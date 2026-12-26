@@ -33,6 +33,11 @@ public sealed class ReportingReadModelBoundaryTests
     [InlineData(typeof(ReportingLedgerPopulationSnapshot))]
     [InlineData(typeof(ReportAmountBindingBuilder))]
     [InlineData(typeof(ReportPeriodRange))]
+    [InlineData(typeof(ReportingCertifiedLedgerPresentationInput))]
+    [InlineData(typeof(ReportingAuthoritativeSourceCapture))]
+    [InlineData(typeof(ReportingAuthoritativeSourceCaptureIntent))]
+    [InlineData(typeof(IReportingAuthoritativeSource))]
+    [InlineData(typeof(ReportingAuthoritativeSourceUnavailableException))]
     public void LeafReader_IsOwnedByIndependentReportingAssemblyAndRetainsLegacyIdentity(Type reader)
     {
         reader.Assembly.GetName().Name.Should().Be("Meridian.Reporting.ReadModels");

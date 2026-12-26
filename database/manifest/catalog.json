@@ -12025,6 +12025,186 @@
       "target_schema": "reporting"
     },
     {
+      "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_dependencies.link_count",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_dependencies",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "ed4cd28a677500ca1ee5bdd5d8d013db82bb4b5b85d60ade174483322ae675cc",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_dependencies.membership_hash",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_dependencies",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "7ea2f28afbf7311c4cc6eaa49fb3a6bdbef48c565893659e43fe092d6c57f890",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_dependencies.membership_key",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_dependencies",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "fb100d2896d2f2d423ca0fcf29239e45583ac604102757c4c5c8ed7eac20480f",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+      "target_kind": "index",
+      "target_name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "30b0de800ab1b4576ace024d926341d6a83b7bd038a96a271927a48fe9b85ece",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.impact_id",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "c3a123d4ff48c47cff81fe128b73119eee2cb6d9a5d54ba163e4f1d48e322687",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.revision_hash",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "f795871130e3207ed5dccbd17aa405dc276a29cbcd918cca2e62fe1530ef375c",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.tenant_id",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "1e7789bffa6a44a7fd4789f37bb431dc2b1e6952acbe2e31d8ea52cf0a1745ed",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.previous_hash",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "ddfa17ff5a926a50c809e12b480645d951f78bda96955de11cb2592c2539deef",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.version",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "2ab50b995912f3711259500fe380ef4b5115a91fd8f32ee936a47e7e4ce5baa1",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.impact_id",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "97e19c322dc30efe0b3a65a770bbdc14d6fdcbb5cd0035e6bcc37dd16389f6ec",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.revision_hash",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "c595ab12a11afafff39ff57b8fc1fc5d3bb113cbfd22124a1b7c866abaf54905",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_governed_runs.run_id",
+      "target_kind": "table column",
+      "target_name": "reporting_governed_runs",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "7e1a2763a41c2ddd551455614fc2f6e786451390c9e23120aacbfd6f3d8ccaa4",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_governed_runs.tenant_id",
+      "target_kind": "table column",
+      "target_name": "reporting_governed_runs",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "16eabc4f5df0eeb09d2276043cc624819b7c738c110d2a4e425916e4b261499c",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_governed_runs_pkey",
+      "target_kind": "index",
+      "target_name": "reporting_governed_runs_pkey",
+      "target_schema": "reporting"
+    },
+    {
+      "fingerprint": "c538b40940962e069d1c6316b98f8b11cb09de481190833631248e710f57f321",
+      "kind": "normal",
+      "source": "reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reporting",
+      "target": "reporting.reporting_financial_impact_revisions.version",
+      "target_kind": "table column",
+      "target_name": "reporting_financial_impact_revisions",
+      "target_schema": "reporting"
+    },
+    {
       "fingerprint": "caf418184b811124c825b6128cdca4813e7d2fd79c38635c87cb8404db2f5e10",
       "kind": "normal",
       "source": "security_master.bond_accrual_convention_projection_security_id_fkey on security_master.bond_accrual_convention_projection",
@@ -24814,6 +24994,62 @@
       "object": "column:reporting.reporting_delivery_receipts.transport_id"
     },
     {
+      "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+      "object": "column:reporting.reporting_financial_dependencies.company_id"
+    },
+    {
+      "fingerprint": "df670925476fc079b3f9422df5038c6f3c7e1f6ec6b360ed711d662721215f9d",
+      "object": "column:reporting.reporting_financial_dependencies.link_count"
+    },
+    {
+      "fingerprint": "e797691bcd17b6c826e88aface7ded19c7db70155df0b226dd9ba0aba467b1bd",
+      "object": "column:reporting.reporting_financial_dependencies.membership_hash"
+    },
+    {
+      "fingerprint": "d5fabe5c58fad5084b059f1cc7f0195a9b43e5b86b8537a411cd167b08441445",
+      "object": "column:reporting.reporting_financial_dependencies.membership_key"
+    },
+    {
+      "fingerprint": "da7279dbbc1b5be08766b5db6ae6b51c213e882007d9a15fa05bd5bf4629b2e5",
+      "object": "column:reporting.reporting_financial_dependencies.membership_payload"
+    },
+    {
+      "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+      "object": "column:reporting.reporting_financial_dependencies.tenant_id"
+    },
+    {
+      "fingerprint": "3fb7b7dd2367ae35f626a49fe74768fa165f5a180832f84d4d03d5bfaa73ea61",
+      "object": "column:reporting.reporting_financial_impact_revisions.impact_id"
+    },
+    {
+      "fingerprint": "709a42c2fd516e2418956eb1ecefa7d3fac776a6c5079602048857784bdd453a",
+      "object": "column:reporting.reporting_financial_impact_revisions.payload"
+    },
+    {
+      "fingerprint": "bca4d3c6dcfb781e43661d7578a9b3fde01ecda1b980922ac6b9acbcb6985ad8",
+      "object": "column:reporting.reporting_financial_impact_revisions.previous_hash"
+    },
+    {
+      "fingerprint": "717226a837bcc2833867b8c5de0d3b44e484aa0fd9efb5952b1dd91c71554626",
+      "object": "column:reporting.reporting_financial_impact_revisions.revision_hash"
+    },
+    {
+      "fingerprint": "34885c989b0bbaaa4d5cda0f9aa48302cddb85eaababf562ac2ed87d485cef1c",
+      "object": "column:reporting.reporting_financial_impact_revisions.run_id"
+    },
+    {
+      "fingerprint": "e91ac89b374c7a29d0d80a0a1cd386b65f1dc0303ab64fa3ae8fd4adb5ed0a5b",
+      "object": "column:reporting.reporting_financial_impact_revisions.series_id"
+    },
+    {
+      "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+      "object": "column:reporting.reporting_financial_impact_revisions.tenant_id"
+    },
+    {
+      "fingerprint": "54df693d66b6a166bac1aaf9590c4f214a5e0c0342697d9d18273c108901175b",
+      "object": "column:reporting.reporting_financial_impact_revisions.version"
+    },
+    {
       "fingerprint": "cc6006150bff1da65d663dfceff157870fba2f2b76e66734098fbfce50877a09",
       "object": "column:reporting.reporting_governance_audit.aggregate_id"
     },
@@ -32342,6 +32578,14 @@
       "object": "comment:table:reconciliation_casework.reconciliation_break_queue_state"
     },
     {
+      "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
+      "object": "comment:table:reporting.reporting_financial_dependencies"
+    },
+    {
+      "fingerprint": "1addacb5b5856e2b54855c628b6656935cc063067716320b2c2b070c4eee1d9a",
+      "object": "comment:table:reporting.reporting_financial_impact_revisions"
+    },
+    {
       "fingerprint": "b587d5959ceb0d91518f07890eb24e03514a7f5d3939ee3df146970829aa1e9d",
       "object": "comment:table:security_master.cap_floor_projection"
     },
@@ -35496,6 +35740,54 @@
     {
       "fingerprint": "6ff325f2049c9b66d5ee069c9c57e73465ad211c3b8306fb66865f5d96bdd47d",
       "object": "constraint:reporting.reporting_delivery_receipts.reporting_delivery_receipts_pkey"
+    },
+    {
+      "fingerprint": "5983677c9b0269bd156507c59b8e75b333927bfcd0198d266ef23c5a682308ca",
+      "object": "constraint:reporting.reporting_financial_dependencies.reporting_financial_dependencies_link_count_check"
+    },
+    {
+      "fingerprint": "e3b8718627e0d3c14aef8a1ef06b731d885560d70d82541ffd6d3d090714ebde",
+      "object": "constraint:reporting.reporting_financial_dependencies.reporting_financial_dependencies_membership_hash_check"
+    },
+    {
+      "fingerprint": "01383c1c8ba16c6d168159e12454d5f143a3a09f633c5fe7c3b993825dbca0a1",
+      "object": "constraint:reporting.reporting_financial_dependencies.reporting_financial_dependencies_membership_key_check"
+    },
+    {
+      "fingerprint": "2deb390241fa60ba118b7a19deb43c47561105c0243a69e20217eca3caf10b05",
+      "object": "constraint:reporting.reporting_financial_dependencies.reporting_financial_dependencies_pkey"
+    },
+    {
+      "fingerprint": "fdf117511dc3ca6e60e9bef9786209060dc95b4317616d08914b4b14e0a3a8e2",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey"
+    },
+    {
+      "fingerprint": "c77eed04131a60b31bed2dc98b072adae53049c7328718035f232bc7172bb146",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_re_tenant_id_impact_id_revision__key"
+    },
+    {
+      "fingerprint": "9d27bf4c528131658e9ef235d8c20e8878e16a3ea488930bb1e899661d3f1809",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_check"
+    },
+    {
+      "fingerprint": "d87b95d1a4afd8183b4ec37b748ff9b8a41a2c9ad8c4a80fdeaf775df42e02e4",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_impact_id_check"
+    },
+    {
+      "fingerprint": "e2a498bd9da17204f2b94fb83e2490329ed4b5554458ffbc8e9e8dacbae3cfd3",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_pkey"
+    },
+    {
+      "fingerprint": "464cdc59e155dbd1262c3db89dbf47602ad0af68f77edd332229480243840c7c",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_revision_hash_check"
+    },
+    {
+      "fingerprint": "2f833177177f80822d8e1e0e478b39f09a87d74638935d3f565c63053c33f379",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_tenant_id_run_id_fkey"
+    },
+    {
+      "fingerprint": "91625ecb50ef164ce87e5c8e6f30805f8976bfe6a02c6af823bcc1401d2bc190",
+      "object": "constraint:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_version_check"
     },
     {
       "fingerprint": "e76ae592703cd073932715c5a64b11956ed67c361fba8d876961e9866bc7c217",
@@ -41610,6 +41902,66 @@
       "object": "dependency:reporting.fk_reporting_statement_revision_previous_blob on reporting.reporting_statement_reconciliation_document_revisions->reporting.reporting_artifact_blobs_pkey:normal"
     },
     {
+      "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
+      "object": "dependency:reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies->reporting.reporting_financial_dependencies.link_count:normal"
+    },
+    {
+      "fingerprint": "ed4cd28a677500ca1ee5bdd5d8d013db82bb4b5b85d60ade174483322ae675cc",
+      "object": "dependency:reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies->reporting.reporting_financial_dependencies.membership_hash:normal"
+    },
+    {
+      "fingerprint": "7ea2f28afbf7311c4cc6eaa49fb3a6bdbef48c565893659e43fe092d6c57f890",
+      "object": "dependency:reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies->reporting.reporting_financial_dependencies.membership_key:normal"
+    },
+    {
+      "fingerprint": "fb100d2896d2f2d423ca0fcf29239e45583ac604102757c4c5c8ed7eac20480f",
+      "object": "dependency:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key:normal"
+    },
+    {
+      "fingerprint": "30b0de800ab1b4576ace024d926341d6a83b7bd038a96a271927a48fe9b85ece",
+      "object": "dependency:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.impact_id:normal"
+    },
+    {
+      "fingerprint": "c3a123d4ff48c47cff81fe128b73119eee2cb6d9a5d54ba163e4f1d48e322687",
+      "object": "dependency:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.revision_hash:normal"
+    },
+    {
+      "fingerprint": "f795871130e3207ed5dccbd17aa405dc276a29cbcd918cca2e62fe1530ef375c",
+      "object": "dependency:reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.tenant_id:normal"
+    },
+    {
+      "fingerprint": "1e7789bffa6a44a7fd4789f37bb431dc2b1e6952acbe2e31d8ea52cf0a1745ed",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.previous_hash:normal"
+    },
+    {
+      "fingerprint": "ddfa17ff5a926a50c809e12b480645d951f78bda96955de11cb2592c2539deef",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.version:normal"
+    },
+    {
+      "fingerprint": "2ab50b995912f3711259500fe380ef4b5115a91fd8f32ee936a47e7e4ce5baa1",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.impact_id:normal"
+    },
+    {
+      "fingerprint": "97e19c322dc30efe0b3a65a770bbdc14d6fdcbb5cd0035e6bcc37dd16389f6ec",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.revision_hash:normal"
+    },
+    {
+      "fingerprint": "c595ab12a11afafff39ff57b8fc1fc5d3bb113cbfd22124a1b7c866abaf54905",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_governed_runs.run_id:normal"
+    },
+    {
+      "fingerprint": "7e1a2763a41c2ddd551455614fc2f6e786451390c9e23120aacbfd6f3d8ccaa4",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_governed_runs.tenant_id:normal"
+    },
+    {
+      "fingerprint": "16eabc4f5df0eeb09d2276043cc624819b7c738c110d2a4e425916e4b261499c",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions->reporting.reporting_governed_runs_pkey:normal"
+    },
+    {
+      "fingerprint": "c538b40940962e069d1c6316b98f8b11cb09de481190833631248e710f57f321",
+      "object": "dependency:reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions->reporting.reporting_financial_impact_revisions.version:normal"
+    },
+    {
       "fingerprint": "caf418184b811124c825b6128cdca4813e7d2fd79c38635c87cb8404db2f5e10",
       "object": "dependency:security_master.bond_accrual_convention_projection_security_id_fkey on security_master.bond_accrual_convention_projection->security_master.securities.security_id:normal"
     },
@@ -43632,6 +43984,10 @@
     {
       "fingerprint": "978093faf89eace2faf38df58f8d3e6bcdf6aabad996c4c9efb2ca5e150e5fe2",
       "object": "function:reporting.guard_reporting_delivery_job_mutation()"
+    },
+    {
+      "fingerprint": "aef8cf091ae6966e625ae2187a38f12d40a76e1cd3ca2b21e97f144bd7d1324a",
+      "object": "function:reporting.guard_reporting_financial_impact()"
     },
     {
       "fingerprint": "ad1a230fbbd584d3842d504bb36d3247f49050a9af65276e64fe39ad12b8f337",
@@ -45690,6 +46046,18 @@
       "object": "index:reporting.ix_reporting_delivery_receipts_tenant_job_sequence"
     },
     {
+      "fingerprint": "89ad7eea8ded0d774919809836afacd9350aa182ad5dd77f56254e0f64a32a22",
+      "object": "index:reporting.ix_reporting_financial_impact_previous"
+    },
+    {
+      "fingerprint": "5d8af98c0ccd01057fdc56d7fb31c101b3bd60ad0342899f4b08f579f0141b12",
+      "object": "index:reporting.ix_reporting_financial_impact_run"
+    },
+    {
+      "fingerprint": "be7cfba79d32bfe0eb29f30023e32484532499c1173bf014c0a273a802ac01d0",
+      "object": "index:reporting.ix_reporting_financial_impact_series"
+    },
+    {
       "fingerprint": "c4bd6217309efc94694b77e1b2c029068d42cf8d5cd73b0fd63e707ac35b931d",
       "object": "index:reporting.ix_reporting_governance_audit_occurred"
     },
@@ -45772,6 +46140,18 @@
     {
       "fingerprint": "e72c7484c1f336169c45f74f00c6ae735bb6dfeaebe516073d02a75e53c0f657",
       "object": "index:reporting.reporting_delivery_receipts_pkey"
+    },
+    {
+      "fingerprint": "ccc0e3040dc6deb074a3109200cd3d80d7e45c539dde4b5f7509ba6fd4c09e99",
+      "object": "index:reporting.reporting_financial_dependencies_pkey"
+    },
+    {
+      "fingerprint": "7b0f9125cfd9dd9e3bf16b6f48baeb0502830e6f72fd981c59e3b2c4db5e541f",
+      "object": "index:reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key"
+    },
+    {
+      "fingerprint": "78031cc62ee2c4beed9eba1f440a3c93c21c2fb4c50d53cb6056fd27bcc4494a",
+      "object": "index:reporting.reporting_financial_impact_revisions_pkey"
     },
     {
       "fingerprint": "02eeed1498a02661202f053882478c707d66c94b06a0eb4f34ebe1e7265f335f",
@@ -47250,6 +47630,14 @@
       "object": "index:security_master.warrant_projection_underlying_idx"
     },
     {
+      "fingerprint": "1e2233469270cd3e312c0c716347f245acb28bd1f69f3125af267a655d2ab6ab",
+      "object": "policy:reporting.reporting_financial_dependencies.reporting_financial_dependencies_scope"
+    },
+    {
+      "fingerprint": "2ef53bc4b1d839c85ea0b04551ef12072291454d03f759136d937430c57a1248",
+      "object": "policy:reporting.reporting_financial_impact_revisions.reporting_financial_impact_revisions_scope"
+    },
+    {
       "fingerprint": "7f4f7a1c7811cd204251244dc765225c1d75543e373fd7ecea4f7e43fe4c86a9",
       "object": "rls:asset_operations.asset_accounting_event_projections"
     },
@@ -48024,6 +48412,14 @@
     {
       "fingerprint": "1d66c71576de3b547cb0a1be5153c76de557416d683aba8fa430c0cbc3eb4c52",
       "object": "rls:reporting.reporting_delivery_receipts"
+    },
+    {
+      "fingerprint": "444359466f99d813152295decf09e5ae1e823ffe297ca5e48fbe3c3d5a54440f",
+      "object": "rls:reporting.reporting_financial_dependencies"
+    },
+    {
+      "fingerprint": "340c40db920b221ed9ddf263e9f837fa5f99ff5f8c03b95219e75a7d189a39ad",
+      "object": "rls:reporting.reporting_financial_impact_revisions"
     },
     {
       "fingerprint": "f60233914e7849e1c73db524507f21ad971926af1cb183116e2b6716ae1ddb55",
@@ -49470,6 +49866,14 @@
       "object": "table:reporting.reporting_delivery_receipts"
     },
     {
+      "fingerprint": "bd2879f0eed0b6003503f23eff81af3cefb69133694125b9dc82410bcc21323f",
+      "object": "table:reporting.reporting_financial_dependencies"
+    },
+    {
+      "fingerprint": "2a741cbacb2fc67ee7abc2a782c57dca1f435956a7f616afcfeaf35fcb23b162",
+      "object": "table:reporting.reporting_financial_impact_revisions"
+    },
+    {
       "fingerprint": "b73ec5253583544a100fbcfad0f89c2a101a927244cc9af5fc7b9fb03a4196d7",
       "object": "table:reporting.reporting_governance_audit"
     },
@@ -50672,6 +51076,10 @@
     {
       "fingerprint": "6006ef4030ee20e42c0200c6a0271e59e727f8c1fc2cbbc6381a3c4a27f46504",
       "object": "trigger:reporting.reporting_delivery_receipts.trg_reporting_delivery_receipts_immutable"
+    },
+    {
+      "fingerprint": "2fac36dfa591067a56e7b844d100231c221ac66eec0a854b2144e28d220c0078",
+      "object": "trigger:reporting.reporting_financial_impact_revisions.trg_reporting_financial_impact_guard"
     },
     {
       "fingerprint": "799de26e4fbc363f5500ac61b093388a9a621ea2ea9345788b634046f8ce7c4b",
@@ -205371,7 +205779,20 @@
         }
       ],
       "comment": null,
-      "comments": [],
+      "comments": [
+        {
+          "comment": "Rebuildable, scoped membership index for retained financial report dependencies.",
+          "fingerprint": "f18d891764aecf7838980cfe1f5b458c5fdf09ca2360ed65b2994eb53d180b0f",
+          "object": "reporting.reporting_financial_dependencies",
+          "object_type": "table"
+        },
+        {
+          "comment": "Append-only correction reviews and release decisions linked to governed report runs.",
+          "fingerprint": "1addacb5b5856e2b54855c628b6656935cc063067716320b2c2b070c4eee1d9a",
+          "object": "reporting.reporting_financial_impact_revisions",
+          "object_type": "table"
+        }
+      ],
       "composite_types": [],
       "dependencies": [
         {
@@ -208073,6 +208494,186 @@
           "target_kind": "index",
           "target_name": "reporting_artifact_blobs_pkey",
           "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "c6a7d4a95193b8271f4b8aba38a21f818da8164a7358a1ba884adf774a6db83f",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_dependencies_link_count_check on reporting.reporting_financial_dependencies",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_dependencies.link_count",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_dependencies",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "ed4cd28a677500ca1ee5bdd5d8d013db82bb4b5b85d60ade174483322ae675cc",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_dependencies_membership_hash_check on reporting.reporting_financial_dependencies",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_dependencies.membership_hash",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_dependencies",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "7ea2f28afbf7311c4cc6eaa49fb3a6bdbef48c565893659e43fe092d6c57f890",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_dependencies_membership_key_check on reporting.reporting_financial_dependencies",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_dependencies.membership_key",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_dependencies",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "fb100d2896d2f2d423ca0fcf29239e45583ac604102757c4c5c8ed7eac20480f",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+          "target_kind": "index",
+          "target_name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "30b0de800ab1b4576ace024d926341d6a83b7bd038a96a271927a48fe9b85ece",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.impact_id",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "c3a123d4ff48c47cff81fe128b73119eee2cb6d9a5d54ba163e4f1d48e322687",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.revision_hash",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "f795871130e3207ed5dccbd17aa405dc276a29cbcd918cca2e62fe1530ef375c",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_re_tenant_id_impact_id_previous_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.tenant_id",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "1e7789bffa6a44a7fd4789f37bb431dc2b1e6952acbe2e31d8ea52cf0a1745ed",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.previous_hash",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "ddfa17ff5a926a50c809e12b480645d951f78bda96955de11cb2592c2539deef",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_check on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.version",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "2ab50b995912f3711259500fe380ef4b5115a91fd8f32ee936a47e7e4ce5baa1",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_impact_id_check on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.impact_id",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "97e19c322dc30efe0b3a65a770bbdc14d6fdcbb5cd0035e6bcc37dd16389f6ec",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_revision_hash_check on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.revision_hash",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "c595ab12a11afafff39ff57b8fc1fc5d3bb113cbfd22124a1b7c866abaf54905",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_governed_runs.run_id",
+          "target_kind": "table column",
+          "target_name": "reporting_governed_runs",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "7e1a2763a41c2ddd551455614fc2f6e786451390c9e23120aacbfd6f3d8ccaa4",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_governed_runs.tenant_id",
+          "target_kind": "table column",
+          "target_name": "reporting_governed_runs",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "16eabc4f5df0eeb09d2276043cc624819b7c738c110d2a4e425916e4b261499c",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_tenant_id_run_id_fkey on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_governed_runs_pkey",
+          "target_kind": "index",
+          "target_name": "reporting_governed_runs_pkey",
+          "target_schema": "reporting"
+        },
+        {
+          "fingerprint": "c538b40940962e069d1c6316b98f8b11cb09de481190833631248e710f57f321",
+          "kind": "normal",
+          "source": "reporting.reporting_financial_impact_revisions_version_check on reporting.reporting_financial_impact_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reporting",
+          "target": "reporting.reporting_financial_impact_revisions.version",
+          "target_kind": "table column",
+          "target_name": "reporting_financial_impact_revisions",
+          "target_schema": "reporting"
         }
       ],
       "domains": [],
@@ -208171,6 +208772,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "guard_reporting_delivery_job_mutation()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "709aa89f7390a0a042b3766fa2b31dd2dcfa50f7ccf59641e82fcb41280af718",
+          "fingerprint": "aef8cf091ae6966e625ae2187a38f12d40a76e1cd3ca2b21e97f144bd7d1324a",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "guard_reporting_financial_impact",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "reporting",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "guard_reporting_financial_impact()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -208647,7 +209279,34 @@
       "name": "reporting",
       "owner": "meridian",
       "partitions": [],
-      "policies": [],
+      "policies": [
+        {
+          "check_expression": null,
+          "command": "all",
+          "fingerprint": "1e2233469270cd3e312c0c716347f245acb28bd1f69f3125af267a655d2ab6ab",
+          "name": "reporting_financial_dependencies_scope",
+          "permissive": true,
+          "relation": "reporting_financial_dependencies",
+          "schema": "reporting",
+          "target_roles": [
+            "PUBLIC"
+          ],
+          "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND company_id = NULLIF(current_setting('meridian.reporting_company_id'::text, true), ''::text)"
+        },
+        {
+          "check_expression": null,
+          "command": "all",
+          "fingerprint": "2ef53bc4b1d839c85ea0b04551ef12072291454d03f759136d937430c57a1248",
+          "name": "reporting_financial_impact_revisions_scope",
+          "permissive": true,
+          "relation": "reporting_financial_impact_revisions",
+          "schema": "reporting",
+          "target_roles": [
+            "PUBLIC"
+          ],
+          "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND series_id = NULLIF(current_setting('meridian.reporting_series_id'::text, true), ''::text)"
+        }
+      ],
       "procedures": [],
       "relations": [
         {
@@ -212767,6 +213426,823 @@
             "start": 1
           },
           "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "d5fabe5c58fad5084b059f1cc7f0195a9b43e5b86b8537a411cd167b08441445",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_key",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "da7279dbbc1b5be08766b5db6ae6b51c213e882007d9a15fa05bd5bf4629b2e5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_payload",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e797691bcd17b6c826e88aface7ded19c7db70155df0b226dd9ba0aba467b1bd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_hash",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "df670925476fc079b3f9422df5038c6f3c7e1f6ec6b360ed711d662721215f9d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "link_count",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Rebuildable, scoped membership index for retained financial report dependencies.",
+          "constraints": [
+            {
+              "columns": [
+                "link_count"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (link_count >= 0)",
+              "delete_action": null,
+              "fingerprint": "5983677c9b0269bd156507c59b8e75b333927bfcd0198d266ef23c5a682308ca",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_link_count_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "membership_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (membership_hash ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "e3b8718627e0d3c14aef8a1ef06b731d885560d70d82541ffd6d3d090714ebde",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_membership_hash_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "membership_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (membership_key ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01383c1c8ba16c6d168159e12454d5f143a3a09f633c5fe7c3b993825dbca0a1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_membership_key_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "company_id",
+                "membership_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (tenant_id, company_id, membership_key)",
+              "delete_action": null,
+              "fingerprint": "2deb390241fa60ba118b7a19deb43c47561105c0243a69e20217eca3caf10b05",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "bd2879f0eed0b6003503f23eff81af3cefb69133694125b9dc82410bcc21323f",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_dependencies_pkey ON reporting.reporting_financial_dependencies USING btree (tenant_id, company_id, membership_key)",
+              "expression": null,
+              "fingerprint": "ccc0e3040dc6deb074a3109200cd3d80d7e45c539dde4b5f7509ba6fd4c09e99",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "company_id",
+                "membership_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_dependencies_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_financial_dependencies",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [
+            {
+              "check_expression": null,
+              "command": "all",
+              "fingerprint": "1e2233469270cd3e312c0c716347f245acb28bd1f69f3125af267a655d2ab6ab",
+              "name": "reporting_financial_dependencies_scope",
+              "permissive": true,
+              "relation": "reporting_financial_dependencies",
+              "schema": "reporting",
+              "target_roles": [
+                "PUBLIC"
+              ],
+              "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND company_id = NULLIF(current_setting('meridian.reporting_company_id'::text, true), ''::text)"
+            }
+          ],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": true,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e91ac89b374c7a29d0d80a0a1cd386b65f1dc0303ab64fa3ae8fd4adb5ed0a5b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "series_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "34885c989b0bbaaa4d5cda0f9aa48302cddb85eaababf562ac2ed87d485cef1c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3fb7b7dd2367ae35f626a49fe74768fa165f5a180832f84d4d03d5bfaa73ea61",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "impact_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "54df693d66b6a166bac1aaf9590c4f214a5e0c0342697d9d18273c108901175b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "bca4d3c6dcfb781e43661d7578a9b3fde01ecda1b980922ac6b9acbcb6985ad8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "previous_hash",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "717226a837bcc2833867b8c5de0d3b44e484aa0fd9efb5952b1dd91c71554626",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "revision_hash",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "709a42c2fd516e2418956eb1ecefa7d3fac776a6c5079602048857784bdd453a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only correction reviews and release decisions linked to governed report runs.",
+          "constraints": [
+            {
+              "columns": [
+                "version",
+                "previous_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((version = 1) = (previous_hash IS NULL))",
+              "delete_action": null,
+              "fingerprint": "9d27bf4c528131658e9ef235d8c20e8878e16a3ea488930bb1e899661d3f1809",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "impact_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (impact_id ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "d87b95d1a4afd8183b4ec37b748ff9b8a41a2c9ad8c4a80fdeaf775df42e02e4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_impact_id_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "revision_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (revision_hash ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "464cdc59e155dbd1262c3db89dbf47602ad0af68f77edd332229480243840c7c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_revision_hash_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version > 0)",
+              "delete_action": null,
+              "fingerprint": "91625ecb50ef164ce87e5c8e6f30805f8976bfe6a02c6af823bcc1401d2bc190",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "previous_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (tenant_id, impact_id, previous_hash) REFERENCES reporting.reporting_financial_impact_revisions(tenant_id, impact_id, revision_hash)",
+              "delete_action": "no_action",
+              "fingerprint": "fdf117511dc3ca6e60e9bef9786209060dc95b4317616d08914b4b14e0a3a8e2",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_previous_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "referenced_schema": "reporting",
+              "referenced_table": "reporting_financial_impact_revisions",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (tenant_id, run_id) REFERENCES reporting.reporting_governed_runs(tenant_id, run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "2f833177177f80822d8e1e0e478b39f09a87d74638935d3f565c63053c33f379",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "reporting_financial_impact_revisions_tenant_id_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "referenced_schema": "reporting",
+              "referenced_table": "reporting_governed_runs",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (tenant_id, impact_id, version)",
+              "delete_action": null,
+              "fingerprint": "e2a498bd9da17204f2b94fb83e2490329ed4b5554458ffbc8e9e8dacbae3cfd3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (tenant_id, impact_id, revision_hash)",
+              "delete_action": null,
+              "fingerprint": "c77eed04131a60b31bed2dc98b072adae53049c7328718035f232bc7172bb146",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "2a741cbacb2fc67ee7abc2a782c57dca1f435956a7f616afcfeaf35fcb23b162",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_previous ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, previous_hash)",
+              "expression": null,
+              "fingerprint": "89ad7eea8ded0d774919809836afacd9350aa182ad5dd77f56254e0f64a32a22",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "previous_hash"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_previous",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_run ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, run_id)",
+              "expression": null,
+              "fingerprint": "5d8af98c0ccd01057fdc56d7fb31c101b3bd60ad0342899f4b08f579f0141b12",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_run",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_series ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, series_id, impact_id, version)",
+              "expression": null,
+              "fingerprint": "be7cfba79d32bfe0eb29f30023e32484532499c1173bf014c0a273a802ac01d0",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "series_id",
+                "impact_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_series",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_impact_re_tenant_id_impact_id_revision__key ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, revision_hash)",
+              "expression": null,
+              "fingerprint": "7b0f9125cfd9dd9e3bf16b6f48baeb0502830e6f72fd981c59e3b2c4db5e541f",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_impact_revisions_pkey ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, version)",
+              "expression": null,
+              "fingerprint": "78031cc62ee2c4beed9eba1f440a3c93c21c2fb4c50d53cb6056fd27bcc4494a",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_impact_revisions_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_financial_impact_revisions",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [
+            {
+              "check_expression": null,
+              "command": "all",
+              "fingerprint": "2ef53bc4b1d839c85ea0b04551ef12072291454d03f759136d937430c57a1248",
+              "name": "reporting_financial_impact_revisions_scope",
+              "permissive": true,
+              "relation": "reporting_financial_impact_revisions",
+              "schema": "reporting",
+              "target_roles": [
+                "PUBLIC"
+              ],
+              "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND series_id = NULLIF(current_setting('meridian.reporting_series_id'::text, true), ''::text)"
+            }
+          ],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": true,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER trg_reporting_financial_impact_guard BEFORE DELETE OR UPDATE OR TRUNCATE ON reporting.reporting_financial_impact_revisions FOR EACH STATEMENT EXECUTE FUNCTION reporting.guard_reporting_financial_impact()",
+              "definition_hash": "d73e0725237942cbc060f4a5412ea6a91782f8f6f0aa9b39a24e3fffb17a0c06",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "2fac36dfa591067a56e7b844d100231c221ac66eec0a854b2144e28d220c0078",
+              "function_schema": "reporting",
+              "function_signature": "guard_reporting_financial_impact()",
+              "level": "statement",
+              "name": "trg_reporting_financial_impact_guard",
+              "relation": "reporting_financial_impact_revisions",
+              "schema": "reporting",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -218663,6 +220139,26 @@
           "schema": "reporting"
         },
         {
+          "enabled": true,
+          "fingerprint": "444359466f99d813152295decf09e5ae1e823ffe297ca5e48fbe3c3d5a54440f",
+          "forced": true,
+          "policies": [
+            "reporting_financial_dependencies_scope"
+          ],
+          "relation": "reporting_financial_dependencies",
+          "schema": "reporting"
+        },
+        {
+          "enabled": true,
+          "fingerprint": "340c40db920b221ed9ddf263e9f837fa5f99ff5f8c03b95219e75a7d189a39ad",
+          "forced": true,
+          "policies": [
+            "reporting_financial_impact_revisions_scope"
+          ],
+          "relation": "reporting_financial_impact_revisions",
+          "schema": "reporting"
+        },
+        {
           "enabled": false,
           "fingerprint": "f60233914e7849e1c73db524507f21ad971926af1cb183116e2b6716ae1ddb55",
           "forced": false,
@@ -222868,6 +224364,823 @@
               "level": "row",
               "name": "trg_reporting_delivery_receipts_immutable",
               "relation": "reporting_delivery_receipts",
+              "schema": "reporting",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "d5fabe5c58fad5084b059f1cc7f0195a9b43e5b86b8537a411cd167b08441445",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_key",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "da7279dbbc1b5be08766b5db6ae6b51c213e882007d9a15fa05bd5bf4629b2e5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_payload",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e797691bcd17b6c826e88aface7ded19c7db70155df0b226dd9ba0aba467b1bd",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "membership_hash",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "integer",
+              "default": null,
+              "fingerprint": "df670925476fc079b3f9422df5038c6f3c7e1f6ec6b360ed711d662721215f9d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "link_count",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "int4",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Rebuildable, scoped membership index for retained financial report dependencies.",
+          "constraints": [
+            {
+              "columns": [
+                "link_count"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (link_count >= 0)",
+              "delete_action": null,
+              "fingerprint": "5983677c9b0269bd156507c59b8e75b333927bfcd0198d266ef23c5a682308ca",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_link_count_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "membership_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (membership_hash ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "e3b8718627e0d3c14aef8a1ef06b731d885560d70d82541ffd6d3d090714ebde",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_membership_hash_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "membership_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (membership_key ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "01383c1c8ba16c6d168159e12454d5f143a3a09f633c5fe7c3b993825dbca0a1",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_membership_key_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "company_id",
+                "membership_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (tenant_id, company_id, membership_key)",
+              "delete_action": null,
+              "fingerprint": "2deb390241fa60ba118b7a19deb43c47561105c0243a69e20217eca3caf10b05",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_dependencies_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "bd2879f0eed0b6003503f23eff81af3cefb69133694125b9dc82410bcc21323f",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_dependencies_pkey ON reporting.reporting_financial_dependencies USING btree (tenant_id, company_id, membership_key)",
+              "expression": null,
+              "fingerprint": "ccc0e3040dc6deb074a3109200cd3d80d7e45c539dde4b5f7509ba6fd4c09e99",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "company_id",
+                "membership_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_dependencies_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_financial_dependencies",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [
+            {
+              "check_expression": null,
+              "command": "all",
+              "fingerprint": "1e2233469270cd3e312c0c716347f245acb28bd1f69f3125af267a655d2ab6ab",
+              "name": "reporting_financial_dependencies_scope",
+              "permissive": true,
+              "relation": "reporting_financial_dependencies",
+              "schema": "reporting",
+              "target_roles": [
+                "PUBLIC"
+              ],
+              "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND company_id = NULLIF(current_setting('meridian.reporting_company_id'::text, true), ''::text)"
+            }
+          ],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": true,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "e91ac89b374c7a29d0d80a0a1cd386b65f1dc0303ab64fa3ae8fd4adb5ed0a5b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "series_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "34885c989b0bbaaa4d5cda0f9aa48302cddb85eaababf562ac2ed87d485cef1c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "run_id",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3fb7b7dd2367ae35f626a49fe74768fa165f5a180832f84d4d03d5bfaa73ea61",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "impact_id",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "54df693d66b6a166bac1aaf9590c4f214a5e0c0342697d9d18273c108901175b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "bca4d3c6dcfb781e43661d7578a9b3fde01ecda1b980922ac6b9acbcb6985ad8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "previous_hash",
+              "nullable": true,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "717226a837bcc2833867b8c5de0d3b44e484aa0fd9efb5952b1dd91c71554626",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "revision_hash",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "709a42c2fd516e2418956eb1ecefa7d3fac776a6c5079602048857784bdd453a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 8,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Append-only correction reviews and release decisions linked to governed report runs.",
+          "constraints": [
+            {
+              "columns": [
+                "version",
+                "previous_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((version = 1) = (previous_hash IS NULL))",
+              "delete_action": null,
+              "fingerprint": "9d27bf4c528131658e9ef235d8c20e8878e16a3ea488930bb1e899661d3f1809",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "impact_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (impact_id ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "d87b95d1a4afd8183b4ec37b748ff9b8a41a2c9ad8c4a80fdeaf775df42e02e4",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_impact_id_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "revision_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (revision_hash ~ '^[0-9a-f]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "464cdc59e155dbd1262c3db89dbf47602ad0af68f77edd332229480243840c7c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_revision_hash_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version > 0)",
+              "delete_action": null,
+              "fingerprint": "91625ecb50ef164ce87e5c8e6f30805f8976bfe6a02c6af823bcc1401d2bc190",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "previous_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (tenant_id, impact_id, previous_hash) REFERENCES reporting.reporting_financial_impact_revisions(tenant_id, impact_id, revision_hash)",
+              "delete_action": "no_action",
+              "fingerprint": "fdf117511dc3ca6e60e9bef9786209060dc95b4317616d08914b4b14e0a3a8e2",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_previous_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "referenced_schema": "reporting",
+              "referenced_table": "reporting_financial_impact_revisions",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (tenant_id, run_id) REFERENCES reporting.reporting_governed_runs(tenant_id, run_id)",
+              "delete_action": "no_action",
+              "fingerprint": "2f833177177f80822d8e1e0e478b39f09a87d74638935d3f565c63053c33f379",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "reporting_financial_impact_revisions_tenant_id_run_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "referenced_schema": "reporting",
+              "referenced_table": "reporting_governed_runs",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (tenant_id, impact_id, version)",
+              "delete_action": null,
+              "fingerprint": "e2a498bd9da17204f2b94fb83e2490329ed4b5554458ffbc8e9e8dacbae3cfd3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_revisions_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "UNIQUE (tenant_id, impact_id, revision_hash)",
+              "delete_action": null,
+              "fingerprint": "c77eed04131a60b31bed2dc98b072adae53049c7328718035f232bc7172bb146",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "unique",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "2a741cbacb2fc67ee7abc2a782c57dca1f435956a7f616afcfeaf35fcb23b162",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_previous ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, previous_hash)",
+              "expression": null,
+              "fingerprint": "89ad7eea8ded0d774919809836afacd9350aa182ad5dd77f56254e0f64a32a22",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "previous_hash"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_previous",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_run ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, run_id)",
+              "expression": null,
+              "fingerprint": "5d8af98c0ccd01057fdc56d7fb31c101b3bd60ad0342899f4b08f579f0141b12",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "run_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_run",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_reporting_financial_impact_series ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, series_id, impact_id, version)",
+              "expression": null,
+              "fingerprint": "be7cfba79d32bfe0eb29f30023e32484532499c1173bf014c0a273a802ac01d0",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "series_id",
+                "impact_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_reporting_financial_impact_series",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_impact_re_tenant_id_impact_id_revision__key ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, revision_hash)",
+              "expression": null,
+              "fingerprint": "7b0f9125cfd9dd9e3bf16b6f48baeb0502830e6f72fd981c59e3b2c4db5e541f",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "revision_hash"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_impact_re_tenant_id_impact_id_revision__key",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX reporting_financial_impact_revisions_pkey ON reporting.reporting_financial_impact_revisions USING btree (tenant_id, impact_id, version)",
+              "expression": null,
+              "fingerprint": "78031cc62ee2c4beed9eba1f440a3c93c21c2fb4c50d53cb6056fd27bcc4494a",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "impact_id",
+                "version"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "reporting_financial_impact_revisions_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "reporting_financial_impact_revisions",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [
+            {
+              "check_expression": null,
+              "command": "all",
+              "fingerprint": "2ef53bc4b1d839c85ea0b04551ef12072291454d03f759136d937430c57a1248",
+              "name": "reporting_financial_impact_revisions_scope",
+              "permissive": true,
+              "relation": "reporting_financial_impact_revisions",
+              "schema": "reporting",
+              "target_roles": [
+                "PUBLIC"
+              ],
+              "using_expression": "tenant_id = NULLIF(current_setting('meridian.reporting_tenant_id'::text, true), ''::text) AND series_id = NULLIF(current_setting('meridian.reporting_series_id'::text, true), ''::text)"
+            }
+          ],
+          "replica_identity": "default",
+          "rls_enabled": true,
+          "rls_forced": true,
+          "schema": "reporting",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER trg_reporting_financial_impact_guard BEFORE DELETE OR UPDATE OR TRUNCATE ON reporting.reporting_financial_impact_revisions FOR EACH STATEMENT EXECUTE FUNCTION reporting.guard_reporting_financial_impact()",
+              "definition_hash": "d73e0725237942cbc060f4a5412ea6a91782f8f6f0aa9b39a24e3fffb17a0c06",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "2fac36dfa591067a56e7b844d100231c221ac66eec0a854b2144e28d220c0078",
+              "function_schema": "reporting",
+              "function_signature": "guard_reporting_financial_impact()",
+              "level": "statement",
+              "name": "trg_reporting_financial_impact_guard",
+              "relation": "reporting_financial_impact_revisions",
               "schema": "reporting",
               "timing": "before"
             }
@@ -228862,6 +231175,25 @@
           "level": "row",
           "name": "trg_reporting_delivery_receipts_immutable",
           "relation": "reporting_delivery_receipts",
+          "schema": "reporting",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER trg_reporting_financial_impact_guard BEFORE DELETE OR UPDATE OR TRUNCATE ON reporting.reporting_financial_impact_revisions FOR EACH STATEMENT EXECUTE FUNCTION reporting.guard_reporting_financial_impact()",
+          "definition_hash": "d73e0725237942cbc060f4a5412ea6a91782f8f6f0aa9b39a24e3fffb17a0c06",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "2fac36dfa591067a56e7b844d100231c221ac66eec0a854b2144e28d220c0078",
+          "function_schema": "reporting",
+          "function_signature": "guard_reporting_financial_impact()",
+          "level": "statement",
+          "name": "trg_reporting_financial_impact_guard",
+          "relation": "reporting_financial_impact_revisions",
           "schema": "reporting",
           "timing": "before"
         },

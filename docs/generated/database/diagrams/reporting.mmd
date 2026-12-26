@@ -102,6 +102,24 @@ erDiagram
     reporting_reporting_delivery_receipts_receipt_sequence_seq {
         text catalogued_object
     }
+    reporting_reporting_financial_dependencies {
+        text tenant_id PK
+        text company_id PK
+        text membership_key PK
+        bytea membership_payload
+        text membership_hash
+        integer link_count
+    }
+    reporting_reporting_financial_impact_revisions {
+        text tenant_id PK,FK
+        text series_id
+        text run_id FK
+        text impact_id PK,FK
+        bigint version PK
+        text previous_hash FK
+        text revision_hash
+        bytea payload
+    }
     reporting_reporting_governance_audit {
         text tenant_id PK
         smallint aggregate_kind PK
@@ -254,4 +272,6 @@ erDiagram
     reporting_reporting_artifact_blobs ||--o{ reporting_reporting_statement_reconciliation_documents : "fk_reporting_statement_document_blob"
     reporting_reporting_artifact_packages ||--o{ reporting_reporting_artifact_catalog : "fk_reporting_artifact_catalog_package"
     reporting_reporting_delivery_jobs ||--o{ reporting_reporting_delivery_receipts : "fk_reporting_delivery_receipt_job"
+    reporting_reporting_financial_impact_revisions ||--o{ reporting_reporting_financial_impact_revisions : "reporting_financial_impact_re_tenant_id_impact_id_previous_fkey"
+    reporting_reporting_governed_runs ||--o{ reporting_reporting_financial_impact_revisions : "reporting_financial_impact_revisions_tenant_id_run_id_fkey"
     reporting_reporting_governed_runs ||--o{ reporting_reporting_restatement_requests : "fk_reporting_restatement_predecessor"

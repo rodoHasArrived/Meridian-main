@@ -122,7 +122,7 @@ public static class ReportingReviewMateriality
 
     // Cross multiplication of decimal coefficients avoids division rounding and intermediate overflow.
     // Threshold equality remains within tolerance even at decimal's full precision.
-    private static bool ExceedsRelative(decimal delta, decimal prior, decimal threshold)
+    internal static bool ExceedsRelative(decimal delta, decimal prior, decimal threshold)
     {
         static (BigInteger Coefficient, int Scale) Parts(decimal value)
         {

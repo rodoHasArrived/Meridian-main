@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Reporting/Migrations/016_reporting_financial_impact_register.sql",
+      "reason": "The sole TRUNCATE keyword declares a BEFORE trigger that rejects attempts to clear the new reporting_financial_impact_revisions table. The function always raises an exception. It prevents loss of pending reviews and release history, and never removes rows. The PostgreSQL impact register tests exercise mutation refusal and reloading the retained review.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

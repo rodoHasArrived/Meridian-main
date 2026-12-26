@@ -13,6 +13,8 @@ public static partial class FundStructureEndpoints
 {
     public static void MapReportingIncomeComparisonEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
+        MapFinancialMovementEndpoints(app);
+        MapFinancialImpactEndpoints(app);
         var group = app.MapGroup("/api/fund-structure/reporting/comparisons")
             .WithTags("Reporting Comparisons").RequireWorkstationTenantScope();
         group.MapGet("/candidates", (Func<HttpContext, Task<IResult>>)(context => IncomeComparisonResult(context, ReportingIncomeComparisonJsonContext.Default.IncomeComparisonRuns,
@@ -50,6 +52,8 @@ public static partial class FundStructureEndpoints
         }
         catch (UnauthorizedAccessException exception) { return Results.Problem(exception.Message, statusCode: StatusCodes.Status403Forbidden); }
         catch (KeyNotFoundException exception) { return Results.Problem(exception.Message, statusCode: StatusCodes.Status404NotFound); }
+        catch (Meridian.Ledger.LedgerValidationException) { return Results.Problem("The retained ledger does not support this comparison.", statusCode: StatusCodes.Status409Conflict); }
+        catch (OverflowException) { return Results.Problem("The selected change exceeds report precision.", statusCode: StatusCodes.Status409Conflict); }
         catch (ArgumentException exception) { return Results.Problem(exception.Message, statusCode: StatusCodes.Status400BadRequest); }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or JsonException)
         { return Results.Problem("The retained comparison could not be safely loaded or persisted.", statusCode: StatusCodes.Status503ServiceUnavailable); }

@@ -13,69 +13,6 @@ using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
-public sealed record ReportingAuthoritativeSourceCapture(
-    ReportingAuthoritativeSourceCheckpoint Checkpoint,
-    ImmutableArray<IReadOnlyDictionary<string, string>> DatasetRows,
-    ReportingCertifiedLedgerPresentationInput? CertifiedLedgerPresentation = null);
-
-/// <summary>
-/// Template identity supplied by the governed certification/revalidation path when an
-/// authoritative source capture may require template-specific presentation evidence.
-/// </summary>
-public sealed record ReportingAuthoritativeSourceCaptureIntent(
-    string TemplateId)
-{
-    public bool RequiresCertifiedLedgerPresentation { get; init; }
-
-    public static ReportingAuthoritativeSourceCaptureIntent FromTemplate(
-        ReportingTemplateMetadata template)
-    {
-        ArgumentNullException.ThrowIfNull(template);
-        return new ReportingAuthoritativeSourceCaptureIntent(template.TemplateId)
-        {
-            RequiresCertifiedLedgerPresentation =
-                template.Family == ReportingTemplateFamily.CapitalAccountStatement
-        };
-    }
-}
-
-/// <summary>
-/// Durable, server-owned source boundary used by certification. Implementations must return the
-/// exact rows represented by the checkpoint hash; callers cannot contribute or replace rows.
-/// </summary>
-public interface IReportingAuthoritativeSource
-{
-    ValueTask<ReportingAuthoritativeSourceCapture> CaptureAsync(
-        ReportingRunParametersDto parameters,
-        ReportAccessQueryContext accessContext,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Captures the same template-neutral authoritative checkpoint while also retaining any
-    /// explicitly required template presentation evidence. Existing sources that do not provide
-    /// template-specific presentations retain their normal capture behavior.
-    /// </summary>
-    ValueTask<ReportingAuthoritativeSourceCapture> CaptureAsync(
-        ReportingRunParametersDto parameters,
-        ReportAccessQueryContext accessContext,
-        ReportingAuthoritativeSourceCaptureIntent intent,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(intent);
-        return CaptureAsync(parameters, accessContext, cancellationToken);
-    }
-}
-
-/// <summary>
-/// Indicates that an authoritative source required for reporting is unavailable.
-/// </summary>
-public class ReportingAuthoritativeSourceUnavailableException : InvalidOperationException
-{
-    public ReportingAuthoritativeSourceUnavailableException(string message) : base(message)
-    {
-    }
-}
-
 /// <summary>
 /// Captures an immutable as-of view from the durable ledger journal. Tenant ownership, fund
 /// structure, organization, book, period, accounting basis, currency, selected dimensions, and
