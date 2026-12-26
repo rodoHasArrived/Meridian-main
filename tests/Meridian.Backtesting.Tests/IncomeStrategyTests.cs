@@ -401,8 +401,12 @@ public sealed class IncomeStrategyTests
     public void Reserve_sizes_whole_units_and_accounts_for_horizon_funding()
     {
         var candidate = Candidate(Bond, Fixed) with { AvailableUnits = 4 };
-        var needs = Study with { Budget = 4000, FundingRate = .01m,
-            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 1100 } };
+        var needs = Study with
+        {
+            Budget = 4000,
+            FundingRate = .01m,
+            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 1100 }
+        };
         var result = IncomeStrategy.Evaluate(needs, [candidate]);
         result.Decisions.Single().Units.Should().Be(3);
         result.Coverage.First().BaseCash.Should().Be(20);
@@ -425,8 +429,12 @@ public sealed class IncomeStrategyTests
     {
         var loan = Candidate(Loan, Fixed with { Amortization = CashFlowAmortization.EqualPrincipal });
         var bullet = Candidate(Bond, Fixed);
-        var study = Study with { Budget = 2000, MaxPositions = 2,
-            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 580 } };
+        var study = Study with
+        {
+            Budget = 2000,
+            MaxPositions = 2,
+            Withdrawals = new Dictionary<DateOnly, decimal> { [Half] = 580 }
+        };
         var exact = IncomeStrategy.Evaluate(study, [loan, bullet]);
         exact.Decisions.Should().OnlyContain(d => d.Units == 1);
         exact.Coverage.First().BaseCash.Should().Be(0);
