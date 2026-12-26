@@ -4168,9 +4168,14 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 `/api/workstation/strategy/builder/*` routes through `STRATEGY_BUILDER_API_ENDPOINTS` and
 `src/lib/api/strategy-builder.api.ts`; the wire types are in `src/types/strategy-builder.types.ts`.
 
-- **Editor.** One section per part of the model (basics, instruments, parameters, series, base
-  allocations, trade rules, rebalances, halts). Every control is addressed by the path the validator
+- **Editor.** One section per part of the model (basics, instruments, groups, parameters, components,
+  series, base allocations, trade rules, rebalances, selections, halts). Every control is addressed by the path the validator
   reports (`rules[0].exits[1].when`), so edits and findings share one addressing scheme.
+- **Composition.** Groups, components, selections, trade stages and parameter rules
+  (`strategy-builder-composition*`) are optional parts of the definition. They are left out until
+  used and removed with their last row, so opening and saving an older definition does not change its
+  revision. `strategy-builder-composition.test.tsx` reads a definition the engine wrote and fails if
+  the form would lose any of it.
 - **Validation.** Each change is checked after a 400 ms pause; only the newest response is applied.
   A finding renders beside the field its path addresses, or on the nearest enclosing row or list
   when that field does not exist; findings with no location are listed in the summary. A result for

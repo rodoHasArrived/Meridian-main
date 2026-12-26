@@ -62,6 +62,21 @@ public static class StrategyDefinitionValidator
         return CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault(), referenceData).Diagnostics;
     }
 
+    /// <summary>
+    /// The series the engine evaluates each day, in order: components written out, and a series
+    /// calculated for a group replaced by one per member. Empty when the definition cannot be expanded.
+    /// </summary>
+    /// <param name="definition">Definition to expand.</param>
+    /// <param name="extensions">Vocabulary it is written in; the built-in one when omitted.</param>
+    public static IReadOnlyList<ExpandedSeries> ExpandedSeries(StrategyDefinition definition, StrategyExtensions? extensions = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var expansion = StrategyDefinitionExpansion.Expand(definition, extensions ?? StrategyExtensions.CreateDefault());
+        return expansion.Diagnostics.Any(diagnostic => diagnostic.Severity == StrategyDiagnosticSeverity.Error)
+            ? []
+            : [.. expansion.Definition.Series.Select(series => new ExpandedSeries(series.Name, series.Expression))];
+    }
+
     /// <summary>True when <paramref name="diagnostics"/> contains no error.</summary>
     public static bool IsRunnable(IReadOnlyList<StrategyDefinitionDiagnostic> diagnostics) =>
         diagnostics.All(diagnostic => diagnostic.Severity != StrategyDiagnosticSeverity.Error);

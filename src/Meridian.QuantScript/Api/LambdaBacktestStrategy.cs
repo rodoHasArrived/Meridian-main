@@ -1,4 +1,5 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Api;
@@ -7,7 +8,7 @@ namespace Meridian.QuantScript.Api;
 /// Adapts lambda callbacks captured by <see cref="BacktestProxy"/> to the
 /// <see cref="IBacktestStrategy"/> interface. Unset callbacks default to no-ops.
 /// </summary>
-internal sealed class LambdaBacktestStrategy : IBacktestStrategy
+internal sealed class LambdaBacktestStrategy : IBacktestStrategy, IBacktestOrderTerminationObserver
 {
     public string Name => "ScriptStrategy";
 
@@ -19,6 +20,7 @@ internal sealed class LambdaBacktestStrategy : IBacktestStrategy
     private Action<FillEvent, IBacktestContext>? _onFill;
     private Action<DateOnly, IBacktestContext>? _onDayEnd;
     private Action<IBacktestContext, BacktestResult>? _onFinished;
+    private Action<Guid>? _onOrderTerminated;
     private BacktestResult? _result;
 
     internal void SetOnInitialize(Action<IBacktestContext> handler) => _onInitialize = handler;
@@ -29,6 +31,7 @@ internal sealed class LambdaBacktestStrategy : IBacktestStrategy
     internal void SetOnFill(Action<FillEvent, IBacktestContext> handler) => _onFill = handler;
     internal void SetOnDayEnd(Action<DateOnly, IBacktestContext> handler) => _onDayEnd = handler;
     internal void SetOnFinished(Action<IBacktestContext, BacktestResult> handler) => _onFinished = handler;
+    internal void SetOnOrderTerminated(Action<Guid>? handler) => _onOrderTerminated = handler;
     internal void SetResult(BacktestResult result) => _result = result;
 
     public void Initialize(IBacktestContext ctx) => _onInitialize?.Invoke(ctx);
@@ -38,5 +41,6 @@ internal sealed class LambdaBacktestStrategy : IBacktestStrategy
     public void OnOrderBook(LOBSnapshot snapshot, IBacktestContext ctx) => _onOrderBook?.Invoke(snapshot, ctx);
     public void OnOrderFill(FillEvent fill, IBacktestContext ctx) => _onFill?.Invoke(fill, ctx);
     public void OnDayEnd(DateOnly date, IBacktestContext ctx) => _onDayEnd?.Invoke(date, ctx);
+    public void OnOrderTerminated(Guid orderId) => _onOrderTerminated?.Invoke(orderId);
     public void OnFinished(IBacktestContext ctx) => _onFinished?.Invoke(ctx, _result!);
 }

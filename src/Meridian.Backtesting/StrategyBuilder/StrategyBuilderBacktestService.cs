@@ -52,7 +52,22 @@ public sealed class StrategyBuilderBacktestService(
             "trend-allocation",
             "Trend-following allocation",
             "Holds a risk asset while it is above its 100-day average and a defensive asset otherwise, rebalancing weekly, with a drawdown halt.",
-            StrategyDefinitionExamples.TrendAllocation())
+            StrategyDefinitionExamples.TrendAllocation()),
+        new(
+            "sector-momentum-rotation",
+            "Sector momentum rotation",
+            "Ranks a group of sector funds each month by momentum per unit of volatility and holds the best three, sized by inverse volatility, with unfilled slots left in cash and half exposure in a market downtrend.",
+            StrategyDefinitionExamples.SectorMomentumRotation()),
+        new(
+            "staged-breakout",
+            "Staged breakout",
+            "Buys a breakout in three stages as the trade proves itself, sells half at a target, and trails a stop below the best close.",
+            StrategyDefinitionExamples.StagedBreakout()),
+        new(
+            "financed-income-selection",
+            "Financed income selection",
+            "Holds the preferred shares whose contractual income most exceeds the cost of financing them, avoiding any close to a call, and goes to cash when none clears the hurdle.",
+            StrategyDefinitionExamples.FinancedIncomeSelection())
     ];
 
     /// <summary>
@@ -298,7 +313,7 @@ public sealed class StrategyBuilderBacktestService(
             [.. result.Fills.Take(MaxReturnedFills).Select(fill => new StrategyBuilderFill(
                 DateOnly.FromDateTime(fill.FilledAt.UtcDateTime), fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission))],
             [.. strategy.Journal.Where(row => row.Events.Count > 0)],
-            [.. request.Definition.Series.Select(series => series.Name)],
+            [.. strategy.ExpandedDefinition.Series.Select(series => series.Name)],
             warnings,
             Baseline: baselineSummary,
             Attribution: attribution,
@@ -306,7 +321,7 @@ public sealed class StrategyBuilderBacktestService(
             TradeStatistics: statistics,
             DataQuality: dataQuality,
             SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
-            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
+            Daily: request.IncludeDailySeries ? DailySeries(strategy.ExpandedDefinition, strategy) : null,
             TradeSignificance: significance,
             Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources,
@@ -682,7 +697,7 @@ public sealed class StrategyBuilderBacktestService(
         if (BarSourceError(request.BarSources) is { } sourceError)
             return sourceError;
         if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
-            && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
+            && !StrategyDefinitionValidator.ExpandedSeries(request.Definition!).Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
         {
             return $"'{request.RegimeSeries}' is not a series of the definition, so trades cannot be split by it.";
         }
@@ -703,7 +718,7 @@ public sealed class StrategyBuilderBacktestService(
     private static string? ShareCountChangeError(
         StrategyDefinition definition, IReadOnlyList<string> symbols, BacktestResult result)
     {
-        if (definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
+        if (definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 } && definition.Selections is not { Count: > 0 })
             return null;
 
         var traded = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);

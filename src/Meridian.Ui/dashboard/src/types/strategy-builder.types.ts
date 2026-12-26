@@ -8,6 +8,16 @@ import type {
   StrategyBuilderDiscoveryInput,
   StrategyBuilderDiscoveryReportedEvidence
 } from "@/types/strategy-builder-fundamentals.types";
+import type {
+  StrategyBuilderSelectionMember,
+  StrategyComponent,
+  StrategyGroup,
+  StrategyParameterConstraint,
+  StrategyParameterSpecification,
+  StrategyScaleIn,
+  StrategyScaleOut,
+  StrategySelection
+} from "@/types/strategy-builder-composition.types";
 
 export type StrategyOrderType = "Market" | "Limit";
 export type StrategyLegSide = "Buy" | "Sell";
@@ -27,6 +37,8 @@ export interface StrategySeries {
   name: string;
   expression: string;
   economicInput?: { receiptSha256: string; nativeUnits: string; maxObservationAgeDays: number };
+  /** Group the series is calculated for; its expression reads each instrument as `member`. */
+  forEach?: string;
 }
 
 export interface StrategyBaseAllocation {
@@ -64,6 +76,8 @@ export interface StrategyTradeRule {
    * sized by what those fills raised. Defaults to false on the server.
    */
   balanceLegs: boolean;
+  scaleIns?: StrategyScaleIn[];
+  scaleOuts?: StrategyScaleOut[];
   entryOrder: StrategyOrderSettings;
   exitOrder: StrategyOrderSettings;
 }
@@ -114,6 +128,13 @@ export interface StrategyDefinition {
   data: StrategyDataPolicy;
   maxOpenTrades: number;
   allowShort: boolean;
+  // Absent unless used, so a definition without them keeps its saved revision.
+  groups?: StrategyGroup[];
+  components?: StrategyComponent[];
+  selections?: StrategySelection[];
+  parameterSpecifications?: Record<string, StrategyParameterSpecification>;
+  parameterConstraints?: StrategyParameterConstraint[];
+  strictUnits?: boolean;
 }
 
 export type StrategyDiagnosticSeverity = "Warning" | "Error";
@@ -166,37 +187,8 @@ export interface StrategyBuilderValidation {
   securityMasterAvailable?: boolean;
   /** One per declared instrument, in declaration order; null or absent means unknown. */
   instruments?: StrategyInstrumentCard[] | null;
-}
-
-export interface StrategyBuilderFunctionParameter {
-  name: string;
-  description: string;
-  optional: boolean;
-  constant: boolean;
-}
-
-export interface StrategyBuilderCatalogFunction {
-  name: string;
-  category: string;
-  signature: string;
-  description: string;
-  parameters: StrategyBuilderFunctionParameter[];
-  /** May only be used inside a series expression. */
-  seriesOnly: boolean;
-}
-
-export interface StrategyBuilderCatalogTerm {
-  name: string;
-  description: string;
-}
-
-export interface StrategyBuilderCatalog {
-  functions: StrategyBuilderCatalogFunction[];
-  fields: StrategyBuilderCatalogTerm[];
-  variables: StrategyBuilderCatalogTerm[];
-  operators: StrategyBuilderCatalogTerm[];
-  /** Read as `Alias.name`; each exists only for instruments that have it on record. */
-  referenceFields?: StrategyBuilderCatalogTerm[];
+  /** Every series as it is evaluated, for a definition that uses groups or components. */
+  expandedSeries?: { name: string; expression: string }[];
 }
 
 export interface StrategyBuilderExample {
@@ -451,13 +443,18 @@ export type StrategyBuilderJournalAction =
   | "Exit"
   | "Rebalance"
   | "Halt"
-  | "Resume";
+  | "Resume"
+  | "Select"
+  | "ScaleIn"
+  | "ScaleOut";
 
 export interface StrategyBuilderJournalEvent {
   rule: string | null;
   action: StrategyBuilderJournalAction;
   reason: string | null;
   notional: number | null;
+  /** For a selection: what it holds and has just dropped. */
+  members?: StrategyBuilderSelectionMember[];
 }
 
 export interface StrategyBuilderJournalDay {
