@@ -54,6 +54,10 @@ public sealed record CloseReadinessProjectionDto(
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto? IntercompanyAdvisories { get; init; }
+
+    /// <summary>Server-computed revision of the applicable financial controls, for the exact scope.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FinancialEvidenceVersion { get; init; }
 }
 
 /// <summary>

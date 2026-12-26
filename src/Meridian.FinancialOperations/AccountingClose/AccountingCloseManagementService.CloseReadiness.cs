@@ -21,7 +21,8 @@ public sealed partial class AccountingCloseManagementService
 
     private static bool IsCoverageReference(string id) =>
         id.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase)
-        || id.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase);
+        || id.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase)
+        || id.StartsWith("close-controls:", StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<string> BindCoverage(IEnumerable<string>? supplied, IEnumerable<string> retained)
         => NormalizeEvidenceLinks(NormalizeEvidenceLinks(supplied ?? []).Where(id => !IsCoverageReference(id))

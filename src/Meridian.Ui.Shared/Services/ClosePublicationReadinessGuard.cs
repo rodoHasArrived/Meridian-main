@@ -88,7 +88,9 @@ public sealed class ClosePublicationReadinessGuard(
                 var coverage = readiness.Contributors.SingleOrDefault(c => c.ContributorId == "source-coverage");
                 if (coverage is not { Status: "Ready" or "AcceptedExceptions" } || !coverage.RecordIds.Any(id => id.StartsWith("coverage:", StringComparison.Ordinal)))
                     return Block("SOURCE_COVERAGE_REQUIRED", "A retained source coverage decision is required.");
-                capture(coverage.RecordIds);
+                capture(readiness.FinancialEvidenceVersion is { } revision
+                    ? [.. coverage.RecordIds, $"close-controls:{revision}"]
+                    : coverage.RecordIds);
                 return [];
             }
             var blockers = readiness.Blockers.Select(static blocker => new OperationsWorkflowBlockerDto(
