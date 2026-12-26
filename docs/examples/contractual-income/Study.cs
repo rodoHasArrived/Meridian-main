@@ -42,7 +42,13 @@ try
             d.Candidate.BaseRun.SubjectId,
             d.Candidate.BaseRun.RunId,
             StressRunId = d.Candidate.StressRun?.RunId,
-            d.Score, d.Units, d.Invested, d.Reason, d.BasePerUnit, d.StressPerUnit
+            d.Score,
+            d.Units,
+            d.Invested,
+            d.Reason,
+            d.BasePerUnit,
+            d.StressPerUnit,
+            d.LifetimeComparison
         }),
         result.Base,
         result.Stress

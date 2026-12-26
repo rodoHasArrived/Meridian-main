@@ -22,23 +22,35 @@ internal static class IncomeEvidence
             var run = candidate.BaseRun;
             if (!seen.Add((run.SubjectKind, run.SubjectId)))
                 throw new ArgumentException($"Duplicate exposure for {run.SubjectId}.");
-            if (candidate.DirtyCost <= 0 || candidate.UnitCost <= 0 || candidate.AvailableUnits < 0
-                || candidate.EntryCostBps < 0 || string.IsNullOrWhiteSpace(candidate.QuoteSource)
-                || candidate.QuotedAt > study.KnowledgeCutoff || UtcDate(candidate.QuotedAt) != study.AsOf)
-                throw new ArgumentException($"Invalid cost, liquidity or quote evidence for {run.SubjectId}.");
-            ValidateRun(study, run);
-            if (candidate.StressRun is { } stress)
-            {
-                ValidateRun(study, stress);
-                if (run.RunId == stress.RunId && run.Result.Evidence.InputHash != stress.Result.Evidence.InputHash)
-                    throw new ArgumentException($"One run identity cannot describe different scenarios for {run.SubjectId}.");
-                if (run.SubjectId != stress.SubjectId || run.SubjectKind != stress.SubjectKind
-                    || run.Result.Evidence.SourceVersion != stress.Result.Evidence.SourceVersion
-                    || run.Result.Evidence.SourceTermsHash != stress.Result.Evidence.SourceTermsHash
-                    || ContractualCashFlowEngine.Hash(run.Contract) != ContractualCashFlowEngine.Hash(stress.Contract))
-                    throw new ArgumentException($"Stress must use the same subject and retained terms as {run.SubjectId}.");
-            }
         }
+    }
+
+    internal static ContractualCashFlowRunComparison? ValidateCandidate(IncomeStudy study, IncomeCandidate candidate)
+    {
+        var run = candidate.BaseRun;
+        if (candidate.DirtyCost <= 0 || candidate.UnitCost <= 0 || candidate.AvailableUnits < 0
+            || candidate.EntryCostBps < 0 || string.IsNullOrWhiteSpace(candidate.QuoteSource)
+            || candidate.QuotedAt > study.KnowledgeCutoff || UtcDate(candidate.QuotedAt) != study.AsOf)
+            throw new ArgumentException($"Invalid cost, liquidity or quote evidence for {run.SubjectId}.");
+        ValidateRun(study, run);
+        if (candidate.StressRun is not { } stress)
+        {
+            if (!ContractualCashFlowEngine.Verify(run))
+                throw new ArgumentException($"Projection replay mismatch for {run.RunId}.");
+            return null;
+        }
+
+        ValidateRun(study, stress);
+        if (run.Result.Evidence.SourceVersion != stress.Result.Evidence.SourceVersion
+            || run.Result.Evidence.SourceTermsHash != stress.Result.Evidence.SourceTermsHash
+            || ContractualCashFlowEngine.Hash(run.Contract) != ContractualCashFlowEngine.Hash(stress.Contract))
+            throw new ArgumentException($"Stress must use the same retained terms as {run.SubjectId}.");
+
+        // The shared comparer checks subject, distinct run IDs and both retained replay hashes.
+        var comparison = ContractualCashFlowRunComparer.Compare(run, stress);
+        if (!comparison.LeftReplayVerified || !comparison.RightReplayVerified)
+            throw new ArgumentException($"Projection replay mismatch for {run.SubjectId}.");
+        return comparison;
     }
 
     private static void ValidateRun(IncomeStudy study, ContractualCashFlowRun run)
@@ -62,9 +74,14 @@ internal static class IncomeEvidence
             "Cross-currency conversion is unsupported.");
         Require(run.Request.ContractOverride is null && !run.Result.Evidence.HasContractOverride,
             "Hypothetical replacement terms are unsupported.");
-        Require(run.Contract.Streams is [{ Direction: CashFlowLegDirection.Receive, ExchangesPrincipal: true,
-            NotionalSchedule: null or { Count: 0 } }], "Only one funded receive stream without notional resets is supported.");
+        Require(run.Contract.Streams is [
+            {
+                Direction: CashFlowLegDirection.Receive, ExchangesPrincipal: true,
+                NotionalSchedule: null or { Count: 0 }
+            }], "Only one funded receive stream without notional resets is supported.");
         var stream = run.Contract.Streams[0];
+        Require(stream.Advances?.All(a => a.Date <= study.AsOf) != false,
+            "Future principal advances require a separate funding commitment.");
         Require(stream.IndexName is null
             ? stream.SpreadBps == 0 && stream.Resets is not { Count: > 0 }
             : !string.IsNullOrWhiteSpace(stream.IndexName) && stream.FixedRate is null && stream.RateSteps is not { Count: > 0 },
@@ -93,7 +110,6 @@ internal static class IncomeEvidence
         }
         if (stream.IndexName is not null && curves.Any(c => c.Definition.CurveKey == stream.IndexName))
             Require(pins.Any(p => p.BenchmarkKey == stream.IndexName), "Forward index must be explicitly pinned.");
-        Require(ContractualCashFlowEngine.Verify(run), "Projection replay mismatch.");
         var future = run.Result.Events.Where(e => e.Date > study.AsOf).ToArray();
         Require(future.Length > 0 && future[0].OpeningBalance > 0 && future[^1].ClosingBalance == 0
             && future.All(e => e.NetCash >= 0 && e.ScheduledPrincipal >= 0),
@@ -106,14 +122,32 @@ internal static class IncomeEvidence
         if (definition.CurveId == Guid.Empty || version.CurveVersionId == Guid.Empty
             || definition.CurveKey != version.CurveKey || definition.Interpolation != SecurityCurveInterpolation.Linear
             || !definition.Currency.Equals(study.DiscountCurve.Definition.Currency, StringComparison.OrdinalIgnoreCase)
-            || version.AsOf > study.AsOf || version.RecordedAt > study.KnowledgeCutoff
+            || version.AsOf == default || version.AsOf > study.AsOf || version.RecordedAt == default
+            || definition.CreatedAt == default || version.RecordedAt > study.KnowledgeCutoff
             || version.SourcedAt > study.KnowledgeCutoff || definition.CreatedAt > study.KnowledgeCutoff)
             throw new ArgumentException($"Invalid or forward-looking curve evidence for {definition.CurveKey}.");
         SecurityCurveRules.Normalize(new DefineSecurityCurveRequest(definition.CurveKey, definition.Kind, definition.Currency,
             definition.IndexName, definition.Tenor, definition.DayCount, definition.Interpolation,
-            definition.Source, definition.Description, definition.CreatedBy));
+            definition.Source, definition.Description, definition.CreatedBy)
+        { RatePolicy = definition.RatePolicy });
         SecurityCurveRules.Normalize(new PublishSecurityCurveVersionRequest(version.CurveId, version.AsOf,
             version.Points, version.Source, version.SourcedAt, version.PublishedBy), definition);
+        foreach (var point in version.Points)
+        {
+            if (point.RateEvidence is not { } evidence)
+                continue;
+            var observation = evidence.Observation;
+            if (observation is null || observation.RetrievedAt > version.RecordedAt
+                || observation.VintageDate > UtcDate(version.RecordedAt))
+                throw new ArgumentException($"Observation outside recorded cutoff for {definition.CurveKey}.");
+
+            // Reuse ingestion's unit, index, economic date and publication checks for typed pillars.
+            var publication = SecurityRateIngestionRules.BuildPublication(new(definition.CurveId, version.AsOf,
+                evidence.ConstructionMethod, evidence.MethodDescription,
+                [new(point.Date, observation, point.Value, point.Tenor)]), definition, evidence.ReviewedBy);
+            if (publication.Points.Single().Value != point.Value)
+                throw new ArgumentException($"Observation value mismatch for {definition.CurveKey}.");
+        }
         if (SecurityCurveRules.ContentSha256(version.AsOf, version.Points) != version.ContentSha256)
             throw new ArgumentException($"Curve content mismatch for {definition.CurveKey}.");
     }

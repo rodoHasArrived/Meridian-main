@@ -70,7 +70,8 @@ public sealed record IncomeDecision(
     int Units,
     string Reason,
     IncomeAttribution BasePerUnit,
-    IncomeAttribution StressPerUnit)
+    IncomeAttribution StressPerUnit,
+    ContractualCashFlowRunComparison? LifetimeComparison)
 {
     public decimal Invested => Units * Candidate.UnitCost;
 }

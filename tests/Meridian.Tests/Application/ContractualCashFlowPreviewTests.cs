@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster.CashFlow;
+using Meridian.Backtesting.ContractualIncome;
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage;
@@ -35,6 +36,47 @@ public sealed class ContractualCashFlowPreviewTests
         StructuredCashFlowScenario scenario, string historicalDigest)
     {
         ContractualCashFlowEngine.Hash(Request with { RateScenario = scenario }).Should().Be(historicalDigest);
+    }
+
+    [Fact]
+    public async Task Income_study_consumes_a_retained_security_preview_after_restart()
+    {
+        var id = Guid.NewGuid();
+        var cutoff = new DateTimeOffset(2026, 1, 1, 16, 0, 0, TimeSpan.Zero);
+        var request = Request with { KnowledgeCutoff = cutoff };
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetRecordedByIdAsOfAsync(id, cutoff, Arg.Any<CancellationToken>()).Returns(Security(id));
+        var service = new ContractualCashFlowPreviewService(query, Substitute.For<ISecurityMasterCashFlowService>());
+        var result = await service.PreviewSecurityAsync(id, request);
+        result!.Blockers.Should().BeEmpty();
+        var run = new ContractualCashFlowRun(Guid.NewGuid(), ContractualCashFlowSubjectKinds.Security, id,
+            cutoff, result.ResolvedContract!, request, result, "operator");
+
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new StorageOptions { RootPath = directory.FullName };
+            await new FileContractualCashFlowRunStore(options).SaveAsync(run);
+            var listing = (await new FileContractualCashFlowRunStore(options).ListAsync(run.SubjectKind, id)).Single();
+            listing.Failure.Should().BeNull();
+            var curveId = Guid.NewGuid();
+            SecurityCurvePointDto[] points = [new(Issue.AddYears(1), .96m)];
+            var curve = new CashFlowCurveSnapshot(
+                new(curveId, "USD", SecurityCurveKind.Discount, "USD", null, null, "Actual365",
+                    SecurityCurveInterpolation.Linear, "synthetic", null, "test", cutoff),
+                new(Guid.NewGuid(), curveId, "USD", 1, Issue, cutoff, cutoff, "synthetic", "test", points,
+                    SecurityCurveRules.ContentSha256(Issue, points)));
+            var study = new IncomeStudy(Issue, cutoff, Issue.AddYears(1), curve, 1000, 1, 1, IncomeObjective.CarryAndRoll);
+            var outcome = IncomeStrategy.Evaluate(study, [new(listing.Run!, 1000, cutoff, "synthetic", 1)]);
+            outcome.Decisions.Single().Units.Should().Be(1);
+            outcome.Base.GrossReceipts.Should().HaveCount(4);
+            outcome.Base.EndingValue.Should().BeApproximately(1050m, .00000003m);
+            outcome.IsPostable.Should().BeFalse();
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
     }
 
     [Fact]

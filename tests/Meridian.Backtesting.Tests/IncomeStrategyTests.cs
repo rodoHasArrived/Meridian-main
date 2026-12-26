@@ -47,6 +47,10 @@ public sealed class IncomeStrategyTests
         var defensive = IncomeStrategy.Evaluate(study with { Objective = IncomeObjective.LowerScenarioReturn }, [callable, loan]);
 
         carry.Decisions.First().Candidate.Should().Be(callable);
+        var comparison = carry.Decisions.First().LifetimeComparison!;
+        comparison.LeftReplayVerified.Should().BeTrue();
+        comparison.RightReplayVerified.Should().BeTrue();
+        comparison.TotalDelta.Should().Be(-40);
         carry.Base.Totals.Profit.Should().Be(19.5m);
         carry.Stress.Totals.FundingCost.Should().Be(10.5m * 181 / 365);
         carry.Stress.Totals.Redemption.Should().Be(1000);
@@ -118,8 +122,15 @@ public sealed class IncomeStrategyTests
     public void Floating_floor_and_cap_bind_on_observed_and_projected_resets()
     {
         var forward = Curve(SecurityCurveKind.Forward, .04m);
-        var floating = Fixed with { FixedRate = null, IndexName = "SOFR", Resets = [new(Start, .01m)],
-            SpreadBps = 100, Floor = .03m, Cap = .06m };
+        var floating = Fixed with
+        {
+            FixedRate = null,
+            IndexName = "SOFR",
+            Resets = [new(Start, .01m)],
+            SpreadBps = 100,
+            Floor = .03m,
+            Cap = .06m
+        };
         var pinned = Request with { CurvePins = [new("SOFR", forward.Definition.CurveId, forward.Version.CurveVersionId)] };
         var candidate = new IncomeCandidate(Run(Bond, floating, pinned, curves: [forward]), 1000, Cutoff, "fixture", 1,
             StressRun: Run(Bond, floating, pinned with { RateScenario = StructuredCashFlowScenario.Up300 }, curves: [forward]));
@@ -170,8 +181,14 @@ public sealed class IncomeStrategyTests
         var future = curve with { Version = curve.Version with { RecordedAt = Cutoff.AddTicks(1) } };
         Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study with { DiscountCurve = future }, [bond]));
         SecurityCurvePointDto[] points = [new(Half, .98m)];
-        var shortCurve = curve with { Version = curve.Version with { Points = points,
-            ContentSha256 = SecurityCurveRules.ContentSha256(Start, points) } };
+        var shortCurve = curve with
+        {
+            Version = curve.Version with
+            {
+                Points = points,
+                ContentSha256 = SecurityCurveRules.ContentSha256(Start, points)
+            }
+        };
         Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study with { Horizon = Half, DiscountCurve = shortCurve }, [bond]))
             .Message.Should().Contain("remaining tenor");
     }
@@ -238,6 +255,82 @@ public sealed class IncomeStrategyTests
         run.Result.IsCalculated.Should().BeTrue();
         Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [new(run, 1000, Cutoff, "fixture", 1)]))
             .Message.Should().Contain("Forward index mismatch");
+    }
+
+    [Fact]
+    public void Advance_hidden_by_larger_coupon_still_requires_additional_funding()
+    {
+        var candidate = Candidate(Loan, Fixed with { Advances = [new(Half, 10)] });
+        candidate.BaseRun.Result.Events.First().NetCash.Should().Be(30);
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [candidate]))
+            .Message.Should().Contain("principal advances");
+    }
+
+    [Fact]
+    public void Dated_reference_bounds_and_spread_change_portfolio_selection()
+    {
+        var forward = Curve(SecurityCurveKind.Forward, .04m);
+        var floating = Fixed with { FixedRate = null, IndexName = "SOFR", SpreadBps = 100 };
+        var stepped = floating with
+        {
+            BoundSteps = [new(Half, null, null, .06m, null)],
+            SpreadSteps = [new(Half, 200)]
+        };
+        var request = Request with { CurvePins = [new("SOFR", forward.Definition.CurveId, forward.Version.CurveVersionId)] };
+        IncomeCandidate Floater(ContractualCashFlowStream stream) =>
+            new(Run(Bond, stream, request, curves: [forward]), 1000, Cutoff, "fixture", 1);
+        var loan = Candidate(Loan, Fixed with { FixedRate = .06m });
+        var level = IncomeStrategy.Evaluate(Study, [Floater(floating), loan]);
+        var reset = IncomeStrategy.Evaluate(Study, [Floater(stepped), loan]);
+
+        level.Decisions.First().Candidate.Should().Be(loan);
+        level.Base.Totals.Profit.Should().Be(60);
+        reset.Decisions.First().Candidate.BaseRun.SubjectId.Should().Be(Bond);
+        reset.Base.GrossReceipts[Half].Should().Be(25);
+        reset.Base.GrossReceipts[End].Should().Be(1040);
+        reset.Base.Totals.Profit.Should().Be(65);
+    }
+
+    [Fact]
+    public void Stress_comparison_requires_distinct_verified_packets()
+    {
+        var candidate = WithExercise(CashFlowExerciseSide.Put, 103);
+        var stress = candidate.StressRun!;
+        var sameId = stress with { RunId = candidate.BaseRun.RunId };
+        var tampered = stress with { Result = stress.Result with { Events = [stress.Result.Events[0] with { CashInterest = 999 }] } };
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [candidate with { StressRun = sameId }]));
+        Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(Study, [candidate with { StressRun = tampered }]))
+            .Message.Should().Contain("replay mismatch");
+    }
+
+    [Fact]
+    public void Valid_hash_cannot_admit_late_observations_or_undated_curve_evidence()
+    {
+        var curve = Study.DiscountCurve;
+        var observation = new SecurityRateObservationDto("fixture", "reviewed", .04m, "0.04",
+            SecurityRateUnit.Fraction, "fraction", Start, Cutoff, Start, null, Cutoff, "raw",
+            SecurityRateObservationKind.Assumption, "USD");
+        IncomeStudy WithObservation(SecurityRateObservationDto source)
+        {
+            var point = curve.Version.Points.Single() with
+            {
+                RateEvidence = new(source, SecurityRateConstructionMethod.ReviewedDiscountFactors, "fixture", "test")
+            };
+            var version = curve.Version with { Points = [point], ContentSha256 = SecurityCurveRules.ContentSha256(Start, [point]) };
+            return Study with { DiscountCurve = curve with { Version = version } };
+        }
+        var bond = Candidate(Bond, Fixed);
+        IncomeStrategy.Evaluate(WithObservation(observation), [bond]).Base.Totals.Profit.Should().Be(80);
+        foreach (var invalid in new[]
+        {
+            WithObservation(observation with { RetrievedAt = Cutoff.AddTicks(1) }),
+            WithObservation(observation with { PublishedAt = Cutoff.AddTicks(1) }),
+            WithObservation(observation with { ObservationDate = Start.AddDays(1) }),
+            WithObservation(observation with { VintageDate = Start.AddDays(1) }),
+            Study with { DiscountCurve = curve with { Version = curve.Version with { RecordedAt = default } } },
+            Study with { DiscountCurve = curve with { Definition = curve.Definition with { CreatedAt = default } } }
+        })
+            Assert.Throws<ArgumentException>(() => IncomeStrategy.Evaluate(invalid, [bond]));
     }
 
     private static IncomeCandidate WithExercise(CashFlowExerciseSide side, decimal price)

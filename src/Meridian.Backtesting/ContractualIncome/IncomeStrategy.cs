@@ -1,5 +1,6 @@
 using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Instruments.FixedIncome;
 
 namespace Meridian.Backtesting.ContractualIncome;
 
@@ -45,6 +46,7 @@ public static class IncomeStrategy
 
     private static IncomeDecision Score(IncomeStudy study, IncomeCandidate candidate)
     {
+        var comparison = IncomeEvidence.ValidateCandidate(study, candidate);
         var baseline = Project(study, candidate, candidate.BaseRun, 0, 0);
         var stress = Project(study, candidate, candidate.StressRun ?? candidate.BaseRun,
             study.StressRateShiftBps, candidate.StressSpreadShiftBps);
@@ -55,7 +57,7 @@ public static class IncomeStrategy
             IncomeObjective.LowerScenarioReturn => Math.Min(baseline.Profit, stress.Profit),
             _ => throw new ArgumentOutOfRangeException(nameof(study))
         };
-        return new(candidate, profit / candidate.UnitCost, 0, "Unallocated", baseline, stress);
+        return new(candidate, profit / candidate.UnitCost, 0, "Unallocated", baseline, stress, comparison);
     }
 
     private static IncomeAttribution Project(IncomeStudy study, IncomeCandidate candidate,
@@ -88,7 +90,7 @@ public static class IncomeStrategy
             var days = e.Date.DayNumber - study.Horizon.DayNumber;
             var factor = SecurityCurveRules.DiscountFactorAt(study.DiscountCurve.Version, study.AsOf, study.AsOf.AddDays(days))
                 ?? throw new ArgumentException($"Discount curve does not cover remaining tenor for {run.SubjectId} on {e.Date}.");
-            decimal Mark(decimal bps) => e.NetCash * factor * (decimal)Math.Exp(-(double)bps * days / 3650000d);
+            decimal Mark(decimal bps) => e.NetCash * factor * AlmEconomics.ShiftMultiplier(bps / 10_000m, study.Horizon, e.Date);
             var value = Mark(candidate.SpreadBps);
             var shocked = Mark(candidate.SpreadBps + rateShift);
             rolled += value;
