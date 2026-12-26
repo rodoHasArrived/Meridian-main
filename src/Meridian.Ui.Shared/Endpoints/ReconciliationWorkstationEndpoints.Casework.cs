@@ -1,18 +1,17 @@
 using System.Text.Json;
-using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Contracts.Workstation;
-using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.Identity;
 using Meridian.Strategies.Services;
-using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     private static IReadOnlyList<string> ReconciliationAssignmentOperators(
         HttpContext context, ReconciliationBreakQueueScope scope)
@@ -41,7 +40,8 @@ public static partial class WorkstationEndpoints
         string breakId,
         ReconciliationCaseworkCommand request,
         HttpContext context,
-        JsonSerializerOptions jsonOptions)
+        JsonSerializerOptions jsonOptions,
+        IStatementReconciliationCaseworkHandoffService? casework)
     {
         if (!CanMutateReconciliationBreakQueue(context))
         {
@@ -71,7 +71,6 @@ public static partial class WorkstationEndpoints
             return Results.BadRequest(new { error = "Select an active operator in this company or route to a team." });
         }
 
-        var casework = context.RequestServices.GetService<IStatementReconciliationCaseworkHandoffService>();
         if (casework is null)
         {
             return Results.Problem(
@@ -120,7 +119,8 @@ public static partial class WorkstationEndpoints
     private static async Task<IResult> ApplyReconciliationBulkEndpointAsync(
         ReconciliationBulkCaseworkRequest request,
         HttpContext context,
-        JsonSerializerOptions jsonOptions)
+        JsonSerializerOptions jsonOptions,
+        IStatementReconciliationCaseworkHandoffService? casework)
     {
         if (!CanMutateReconciliationBreakQueue(context))
         {
@@ -147,7 +147,6 @@ public static partial class WorkstationEndpoints
             return Results.Unauthorized();
         }
 
-        var casework = context.RequestServices.GetService<IStatementReconciliationCaseworkHandoffService>();
         if (casework is null)
         {
             return Results.Problem(

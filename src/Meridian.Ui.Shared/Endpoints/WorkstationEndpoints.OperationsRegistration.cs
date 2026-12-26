@@ -1,46 +1,14 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
-using Meridian.Application.Monitoring;
 using Meridian.FinancialOperations.OperationsContinuity;
-using Meridian.Application.ProviderRouting;
-using Meridian.DataIntegration.Monitoring;
-using Meridian.Reporting;
-using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
-using Meridian.Contracts.AssetOperations;
 using Meridian.Identity.Auth;
-using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Ledger;
-using Meridian.Contracts.StrategyEngine;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Domain.Collectors;
-using Meridian.Execution.Models;
-using Meridian.Execution.Sdk;
-using Meridian.Execution.Services;
-using Meridian.Instruments.AssetOperations;
-using Meridian.QuantScript.Compilation;
-using Meridian.Storage.Export;
-using Meridian.Storage.Interfaces;
-using Meridian.Storage.Query;
-using Meridian.Storage.Services;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
-using Meridian.Strategies.Services;
-using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
-using Meridian.Ui.Shared.Workflows;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using ContractSecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -790,7 +758,7 @@ public static partial class WorkstationEndpoints
                     || string.Equals(trustedRequest.ResolutionStatus.Trim(), "Resolved", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(trustedRequest.ResolutionStatus.Trim(), "Waived", StringComparison.OrdinalIgnoreCase))
                 && TryResolveReconciliationBreakQueueScope(context, out var queueScope)
-                && await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted)
+                && await ReconciliationWorkstationEndpoints.FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted)
                     .ConfigureAwait(false) is { } adjustmentBlocker)
             {
                 return ApiProblemDetails.Conflict(context, adjustmentBlocker);

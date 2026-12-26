@@ -313,7 +313,7 @@ public sealed class FinancingCostReadServiceTests : IDisposable
         };
 
         var center = await CreateService().GetAsync(
-            isAccountVisible: owner => WorkstationEndpoints.IsMarginEvidenceVisible(
+            isAccountVisible: owner => ReconciliationWorkstationEndpoints.IsMarginEvidenceVisible(
                 tenantAOwns, new MarginEvidenceOwner(owner.FundAccountId, owner.ProviderId, owner.AccountId)));
 
         center.Accounts.Select(account => account.AccountId).Should().BeEquivalentTo(["A1", "U1"]);

@@ -10,7 +10,6 @@ using Meridian.QuantScript.Compilation;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Services;
@@ -762,7 +761,7 @@ public static partial class WorkstationEndpoints
         return new StrategyRunReadScope(tenantContext.TenantId, tenantContext.CompanyId);
     }
 
-    private static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
+    internal static async ValueTask<object?> RequireStrategyRunReadAccessAsync(
         EndpointFilterInvocationContext invocationContext,
         EndpointFilterDelegate next)
     {

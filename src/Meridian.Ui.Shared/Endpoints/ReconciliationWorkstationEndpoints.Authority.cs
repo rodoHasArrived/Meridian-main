@@ -1,25 +1,23 @@
-using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     private static readonly JsonSerializerOptions ReconciliationAuditJsonOptions =
         CreateReconciliationAuditJsonOptions();
 
     private static async Task<ReconciliationBreakQueueTransitionResult> ResolveBreakAsync(
-        IServiceProvider services,
+        IReconciliationBreakQueueRepository? repository,
+        IStatementReconciliationCaseworkHandoffService? authority,
         ReconciliationBreakQueueScope scope,
         ResolveReconciliationBreakRequest request,
         CancellationToken ct)
     {
-        var repository = services.GetService<IReconciliationBreakQueueRepository>();
         if (repository is null)
         {
             return new ReconciliationBreakQueueTransitionResult(
@@ -34,7 +32,7 @@ public static partial class WorkstationEndpoints
             return await ResolveBreakAsync(repository, scope, request, ct).ConfigureAwait(false);
         }
 
-        var handoff = services.GetService<IStatementReconciliationCaseworkHandoffService>()
+        var handoff = authority
             ?? throw new StatementReconciliationCaseworkHandoffException(
                 "STATEMENT_CASEWORK_AUTHORITY_REQUIRED",
                 "Authoritative statement reconciliation casework handoff is not registered.");

@@ -8,17 +8,23 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     private static void MapStatementManualMatchEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
         group.MapGet(WorkstationSubroute(UiApiRoutes.ReconciliationStatementRunManualMatch),
-                (string runId, HttpContext context) => StatementManualMatchAsync(runId, null, context, jsonOptions))
+                (string runId, HttpContext context,
+                    [FromServices] IReconciliationApiService? reconciliation,
+                    [FromServices] IStatementRunWorkflowService? runs,
+                    [FromServices] IReconciliationBreakQueueRepository? queue) =>
+                    StatementManualMatchAsync(runId, null, context, jsonOptions,
+                        reconciliation, runs, queue, casework: null, intake: null))
             .WithName("GetStatementManualMatch")
             .RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster,
                 UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
@@ -26,8 +32,14 @@ public static partial class WorkstationEndpoints
             .RequireWorkstationTenantCompanyScope();
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationStatementRunManualMatch),
-                (string runId, StatementManualMatchRequestDto request, HttpContext context) =>
-                    StatementManualMatchAsync(runId, request, context, jsonOptions))
+                (string runId, StatementManualMatchRequestDto request, HttpContext context,
+                    [FromServices] IReconciliationApiService? reconciliation,
+                    [FromServices] IStatementRunWorkflowService? runs,
+                    [FromServices] IReconciliationBreakQueueRepository? queue,
+                    [FromServices] IStatementReconciliationCaseworkHandoffService? casework,
+                    [FromServices] IStatementReconciliationIntakeAuthority? intake) =>
+                    StatementManualMatchAsync(runId, request, context, jsonOptions,
+                        reconciliation, runs, queue, casework, intake))
             .WithName("RecordStatementManualMatch")
             .RequireAnyPermission(UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance)
             .Produces<StatementManualMatchWorkspaceDto>(200)
@@ -36,7 +48,12 @@ public static partial class WorkstationEndpoints
     }
 
     private static async Task<IResult> StatementManualMatchAsync(string runId, StatementManualMatchRequestDto? request,
-        HttpContext context, JsonSerializerOptions jsonOptions)
+        HttpContext context, JsonSerializerOptions jsonOptions,
+        IReconciliationApiService? reconciliation,
+        IStatementRunWorkflowService? runs,
+        IReconciliationBreakQueueRepository? queue,
+        IStatementReconciliationCaseworkHandoffService? casework,
+        IStatementReconciliationIntakeAuthority? intake)
     {
         if (!TryResolveReconciliationBreakQueueScope(context, out var scope) || !CanViewReconciliationBreakQueue(context))
             return EndpointHelpers.Forbidden();
@@ -48,10 +65,6 @@ public static partial class WorkstationEndpoints
             return Results.Unauthorized();
 
         var ct = context.RequestAborted;
-        var services = context.RequestServices;
-        var reconciliation = services.GetService<IReconciliationApiService>();
-        var runs = services.GetService<IStatementRunWorkflowService>();
-        var queue = services.GetService<IReconciliationBreakQueueRepository>();
         if (reconciliation is null || runs is null || queue is null)
             return Results.Problem("The governed statement queue is unavailable.", statusCode: 503);
         var authority = await reconciliation.GetStatementRunAuthorizationAsync(runId, scope, ct).ConfigureAwait(false);
@@ -87,8 +100,6 @@ public static partial class WorkstationEndpoints
         var workspace = await ReadWorkspaceAsync().ConfigureAwait(false);
         if (request is null)
             return Results.Json(workspace, jsonOptions);
-        var casework = services.GetService<IStatementReconciliationCaseworkHandoffService>();
-        var intake = services.GetService<IStatementReconciliationIntakeAuthority>();
         if (casework is null || intake is null)
             return Results.Problem("The governed statement handoff is unavailable.", statusCode: 503);
 

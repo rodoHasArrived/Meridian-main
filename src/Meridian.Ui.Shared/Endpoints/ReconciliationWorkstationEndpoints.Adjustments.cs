@@ -10,12 +10,14 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     private static bool HasAdjustmentAccess(HttpContext context) =>
         EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports);
@@ -73,7 +75,8 @@ public static partial class WorkstationEndpoints
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationBreakAdjustingJournal), async (
             string breakId,
             PrepareReconciliationBreakAdjustmentRequest request,
-            HttpContext context) =>
+            HttpContext context,
+            [FromServices] ReconciliationBreakAdjustmentService? adjustments) =>
         {
             if (!CanMutateReconciliationBreakQueue(context) || !HasAdjustmentAccess(context))
                 return EndpointHelpers.Forbidden();
@@ -86,7 +89,6 @@ public static partial class WorkstationEndpoints
             if (!TryResolveCurrentUser(context, out var currentUser))
                 return Results.Unauthorized();
 
-            var adjustments = context.RequestServices.GetService<ReconciliationBreakAdjustmentService>();
             if (adjustments is null)
             {
                 return Results.Problem(
@@ -135,7 +137,7 @@ public static partial class WorkstationEndpoints
     /// books would not yet carry the correction, and a waiver would orphan the in-flight journal. Returns null when nothing
     /// blocks. A linked journal must be readable even if the adjustment service is unavailable.
     /// </summary>
-    private static async Task<string?> FindAdjustmentResolutionBlockerAsync(
+    internal static async Task<string?> FindAdjustmentResolutionBlockerAsync(
         HttpContext context,
         ReconciliationBreakQueueScope scope,
         IEnumerable<string> breakIds,

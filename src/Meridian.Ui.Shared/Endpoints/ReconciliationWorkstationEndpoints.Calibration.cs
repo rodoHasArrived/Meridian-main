@@ -1,19 +1,84 @@
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-/// <summary>
-/// Reconciliation calibration summary sub-helpers for the workstation API surface: auto-match /
-/// T0-closure rate math, calibration profile + status derivation, signoff predicates, and value
-/// normalization. Split out of the WorkstationEndpoints core partial as a behavior-preserving
-/// relocation; the shared BuildReconciliationCalibrationSummary entry (called from core and the
-/// Reconciliation partial) remains in core and reaches these helpers across the partial.
-/// </summary>
-public static partial class WorkstationEndpoints
+/// <summary>Computes the retained break and statement measures used on the calibration route.</summary>
+internal static partial class ReconciliationWorkstationEndpoints
 {
+    private static ReconciliationCalibrationSummaryDto BuildReconciliationCalibrationSummary(
+        IReadOnlyList<ReconciliationBreakQueueItem> items,
+        DateTimeOffset asOf,
+        ReconciliationAutoMatchMeasureDto? autoMatch = null)
+    {
+        var totalBreakCount = items.Count;
+        var openBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Open);
+        var inReviewBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.InReview);
+        var resolvedBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Resolved);
+        var dismissedBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Dismissed);
+        var activeBreakCount = openBreakCount + inReviewBreakCount;
+        var criticalOpenBreakCount = items.Count(static item =>
+            (item.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview) &&
+            item.Severity == ReconciliationBreakSeverity.Critical);
+        var pendingSignoffCount = items.Count(static item => RequiresCalibrationSignoff(item));
+        var signedOffCount = items.Count(static item => IsSignedOff(item));
+        var missingCalibrationMetadataCount = items.Count(static item => HasMissingCalibrationMetadata(item));
+
+        var status = DetermineReconciliationCalibrationStatus(
+            totalBreakCount,
+            activeBreakCount,
+            criticalOpenBreakCount,
+            pendingSignoffCount,
+            missingCalibrationMetadataCount);
+        var profiles = items
+            .GroupBy(static item => (
+                Profile: NormalizeCalibrationValue(item.ToleranceProfileId, "unassigned-profile"),
+                Route: NormalizeCalibrationValue(item.ExceptionRoute, "operations-triage")))
+            .Select(BuildCalibrationProfileSummary)
+            .OrderByDescending(static profile => profile.HighestSeverity)
+            .ThenBy(static profile => profile.ToleranceProfileId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static profile => profile.ExceptionRoute, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new ReconciliationCalibrationSummaryDto(
+            AsOf: asOf,
+            Status: status,
+            Summary: BuildReconciliationCalibrationSummaryText(
+                status,
+                totalBreakCount,
+                activeBreakCount,
+                criticalOpenBreakCount,
+                pendingSignoffCount,
+                missingCalibrationMetadataCount,
+                profiles.Length),
+            TotalBreakCount: totalBreakCount,
+            ActiveBreakCount: activeBreakCount,
+            OpenBreakCount: openBreakCount,
+            InReviewBreakCount: inReviewBreakCount,
+            ResolvedBreakCount: resolvedBreakCount,
+            DismissedBreakCount: dismissedBreakCount,
+            CriticalOpenBreakCount: criticalOpenBreakCount,
+            PendingSignoffCount: pendingSignoffCount,
+            SignedOffCount: signedOffCount,
+            MissingCalibrationMetadataCount: missingCalibrationMetadataCount,
+            Profiles: profiles)
+        {
+            BreakCountTrend = activeBreakCount - resolvedBreakCount,
+            // reconciliation-011: measured from statement-run match outcomes, never from how many breaks
+            // operators have since resolved.
+            AutoMatchRate = autoMatch?.Rate ?? 0m,
+            AutoMatchRateMeasured = autoMatch?.Rate is not null,
+            AutoMatch = autoMatch,
+            T0ClosureRate = CalculateT0ClosureRate(totalBreakCount, resolvedBreakCount, dismissedBreakCount),
+            BreakCountAlertThreshold = 25,
+            AutoMatchRateAlertThreshold = 0.85m,
+            T0ClosureRateAlertThreshold = 0.90m,
+            RootCauses = ReconciliationRootCauseReport.Build(items)
+        };
+    }
+
     /// <summary>
     /// Break-queue rows for the calibration summary, narrowed to one fund profile when the caller names one,
     /// with the statement-run auto-match measurement for the same scope (reconciliation-011).
@@ -21,7 +86,8 @@ public static partial class WorkstationEndpoints
     private static async Task<(IReadOnlyList<ReconciliationBreakQueueItem> Items, ReconciliationAutoMatchMeasureDto? AutoMatch)> ReadCalibrationInputsAsync(
         HttpContext context,
         IReconciliationBreakQueueRepository? repository,
-        ReconciliationBreakQueueScope queueScope)
+        ReconciliationBreakQueueScope queueScope,
+        Meridian.Contracts.Reconciliation.IReconciliationApiService? statements)
     {
         var ledgerBookId = ParseOptionalGuid(context.Request.Query["ledgerBookId"].FirstOrDefault());
         var fundProfileId = context.Request.Query["fundProfileId"].FirstOrDefault()?.Trim();
@@ -29,7 +95,6 @@ public static partial class WorkstationEndpoints
             ledgerBookId: ledgerBookId, ct: context.RequestAborted).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(fundProfileId))
             items = items.Where(item => string.Equals(item.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var statements = context.RequestServices.GetService<Meridian.Contracts.Reconciliation.IReconciliationApiService>();
         var autoMatch = statements is null
             ? null
             : await statements.MeasureAutoMatchAsync(queueScope, fundProfileId, ledgerBookId, context.RequestAborted).ConfigureAwait(false);
