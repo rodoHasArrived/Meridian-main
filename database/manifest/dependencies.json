@@ -24256,6 +24256,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerDecision"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerOrder"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerReplayRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerReplayResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerReplayRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerSession"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.DesktopLaunchTicketRedemptionDto"
     },
     {
@@ -69773,6 +69809,36 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.DataUploadWorkbookSheetPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.DataUploadValidationIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DesignerReplayRequest",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerSession"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DesignerReplayRequest",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyDesignDocument"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DesignerReplayResult",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerReplayRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DesignerReplayRow",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerDecision"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.DesignerReplayRow",
+      "target": "contract:Meridian.Contracts.Workstation.DesignerOrder"
     },
     {
       "kind": "contract-reference",
@@ -117636,6 +117702,42 @@
       "id": "contract:Meridian.Contracts.Workstation.DesignateShadowBookRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.DesignateShadowBookRequestDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerDecision",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerDecision"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerOrder",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerOrder"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerReplayRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerReplayRequest"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerReplayResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerReplayResult"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerReplayRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerReplayRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.DesignerSession",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.DesignerSession"
     },
     {
       "classification": "dto",
