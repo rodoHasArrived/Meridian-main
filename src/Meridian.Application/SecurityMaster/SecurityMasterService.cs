@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FSharp.SecurityMasterInterop;
-using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
 
@@ -28,7 +27,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     private readonly SecurityMasterOptions _options;
     private readonly ILogger<SecurityMasterService> _logger;
     private readonly ISecurityMasterConflictService? _conflictService;
-    private readonly IPolygonCorporateActionFetcher? _corporateActionFetcher;
+    private readonly ICorporateActionRefreshQueue? _corporateActionRefresh;
     private readonly SecurityMasterProjectionCache? _projectionCache;
     private readonly SecurityMasterCanonicalSymbolSeedService? _seedService;
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
@@ -53,7 +52,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         SecurityMasterOptions options,
         ILogger<SecurityMasterService> logger,
         ISecurityMasterConflictService? conflictService = null,
-        IPolygonCorporateActionFetcher? corporateActionFetcher = null,
+        ICorporateActionRefreshQueue? corporateActionRefresh = null,
         SecurityMasterProjectionCache? projectionCache = null,
         SecurityMasterCanonicalSymbolSeedService? seedService = null,
         Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null,
@@ -77,7 +76,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _options = options;
         _logger = logger;
         _conflictService = conflictService;
-        _corporateActionFetcher = corporateActionFetcher;
+        _corporateActionRefresh = corporateActionRefresh;
         _projectionCache = projectionCache;
         _seedService = seedService;
         _assetProfileCatalog = assetProfileCatalog;
@@ -360,28 +359,12 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             if (persistedProjection is not null)
                 await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
 
-            // Enqueue a best-effort corporate action re-fetch so that updated identifiers
-            // (e.g. ticker changes after a merger rename) are reflected in the backfill history.
-            if (_corporateActionFetcher is not null)
+            // This callback runs only after the canonical write commits. A provider outage or
+            // overloaded queue cannot turn the durable amendment into a retryable failure.
+            if (_corporateActionRefresh is not null && _options.EnableCorporateActionRefresh &&
+                (request.IdentifiersToAdd is { Count: > 0 } || request.IdentifiersToExpire is { Count: > 0 }))
             {
-                var ticker = projection.PrimaryIdentifierValue;
-                var securityId = projection.SecurityId;
-                var ct2 = _serviceCts.Token;
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await _corporateActionFetcher.FetchAndPersistAsync(ticker, securityId, ct2)
-                            .ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) { }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex,
-                            "Background corporate action sync failed after amendment for {Ticker} ({SecurityId})",
-                            ticker, securityId);
-                    }
-                }, ct2);
+                TryScheduleCorporateActionRefresh(projection, request.EffectiveFrom);
             }
         }
         if (PostgresSecurityMasterMutation.IsActiveFor(request.SecurityId))
@@ -397,6 +380,23 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             await AfterCanonicalCommitAsync().ConfigureAwait(false);
 
         return SecurityMasterMapping.ToDetail(projection);
+    }
+
+    private void TryScheduleCorporateActionRefresh(SecurityProjectionRecord projection, DateTimeOffset asOf)
+    {
+        try
+        {
+            var refresh = CorporateActionRefreshRequest.ForActiveTicker(projection.SecurityId, projection.Identifiers, asOf);
+            if (refresh is not null && !_corporateActionRefresh!.TryEnqueue(refresh))
+            {
+                _logger.LogWarning("Corporate action refresh queue unavailable for {SecurityId}", projection.SecurityId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Corporate action refresh scheduling failed for {SecurityId} ({FailureType})",
+                projection.SecurityId, ex.GetType().Name);
+        }
     }
 
     public async Task<SecurityDetailDto> AmendPreferredEquityTermsAsync(Guid securityId, AmendPreferredEquityTermsRequest request, CancellationToken ct = default)

@@ -306,6 +306,10 @@ public sealed partial class WorkstationEndpointsTests
         services.AddSingleton<ISecurityMasterIngestStatusService>(new StubSecurityMasterIngestStatusService());
         RegisterRunReadServices(services);
         services.AddSingleton<ReportGenerationService>();
+        services.AddHttpContextAccessor();
+        services.AddSingleton<SecurityMasterDownstreamImpactReader>();
+        services.AddSingleton<ISecurityMasterImpactReader>(sp => sp.GetRequiredService<SecurityMasterDownstreamImpactReader>());
+        services.AddSingleton<ISecurityMasterBulkConflictCommand, SecurityMasterBulkConflictCommand>();
         services.AddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
     }
 

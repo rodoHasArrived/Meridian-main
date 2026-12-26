@@ -12,6 +12,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Monitoring;
 using Meridian.Execution.Sdk;
@@ -1063,9 +1064,10 @@ public sealed partial class WorkstationEndpointsTests
             DetectedAt: new DateTimeOffset(2026, 4, 20, 12, 30, 0, TimeSpan.Zero),
             Status: "Open");
 
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
         await using var app = await CreateAppAsync(services =>
         {
-            RegisterSecurityMasterWorkbenchServices(services, queryService, new StubSecurityMasterConflictService([conflict]));
+            RegisterSecurityMasterWorkbenchServices(services, queryService, conflicts);
         });
 
         var client = app.GetTestClient();
@@ -1079,6 +1081,151 @@ public sealed partial class WorkstationEndpointsTests
         snapshot.ConflictAssessments[0].Recommendation.Should().Be(SecurityMasterConflictRecommendationKind.DismissAsEquivalent);
         snapshot.ConflictAssessments[0].RecommendedResolution.Should().Be("Dismiss");
         snapshot.ConflictAssessments[0].IsBulkEligible.Should().BeTrue();
+        conflicts.ResolvedRequests.Should().BeEmpty();
+        (await conflicts.GetConflictAsync(conflictId, default)).Should().Be(conflict);
+
+        conflicts.Replace(conflict with { ValueB = "DIFFERENT" });
+        using var responseAfterChange = await client.PostAsJsonAsync(
+            "/api/workstation/security-master/conflicts/bulk-resolve",
+            new BulkResolveSecurityMasterConflictsRequest([conflictId], "operator", "refresh", "fund-alpha"));
+        responseAfterChange.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await responseAfterChange.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
+        result!.Eligible.Should().Be(0);
+        result.SkippedReasons.Should().ContainKey(conflictId);
+        conflicts.ResolvedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkResolve_RechecksTheCanonicalValueEvenWhenTheConflictIsUnchanged()
+    {
+        var id = Guid.NewGuid();
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), id, "FieldMismatch", "DisplayName",
+            "first", "", "second", "proposed", DateTimeOffset.UnixEpoch, "Open");
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "", "A"), CreateSecurityDetail(id, "", "A"));
+        await using var app = await CreateAppAsync(services =>
+            RegisterSecurityMasterWorkbenchServices(services, query, conflicts));
+        var client = app.GetTestClient();
+        var preview = await client.GetFromJsonAsync<SecurityMasterTrustSnapshotDto>(
+            $"/api/workstation/security-master/securities/{id}/trust-snapshot?fundProfileId=fund-alpha", ServerJsonOptions);
+        preview!.ConflictAssessments.Should().ContainSingle().Which.IsBulkEligible.Should().BeTrue();
+
+        query.RegisterSecurity(CreateSecuritySummary(id, "changed", "A"), CreateSecurityDetail(id, "changed", "A"));
+        using var response = await client.PostAsJsonAsync("/api/workstation/security-master/conflicts/bulk-resolve",
+            new BulkResolveSecurityMasterConflictsRequest([conflict.ConflictId], "operator", "review", "fund-alpha"));
+        var result = await response.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
+        result!.Eligible.Should().Be(0);
+        result.SkippedReasons[conflict.ConflictId].Should().Contain("manual review");
+        conflicts.ResolvedRequests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(SecurityMasterConflictKinds.CommonTermMismatch)]
+    [InlineData(SecurityMasterConflictKinds.EconomicTermMismatch)]
+    public async Task BulkResolve_RequiresTheGovernedPathEvenForEquivalentFieldValues(string kind)
+    {
+        var id = Guid.NewGuid();
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "Synthetic", "AB"), CreateSecurityDetail(id, "Synthetic", "AB"));
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), id, kind, "CommonTerms.issuer",
+            "first", "A-B", "second", "AB", DateTimeOffset.UnixEpoch, "Open");
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
+        await using var app = await CreateAppAsync(services =>
+            RegisterSecurityMasterWorkbenchServices(services, query, conflicts));
+
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/workstation/security-master/conflicts/bulk-resolve",
+            new BulkResolveSecurityMasterConflictsRequest([conflict.ConflictId], "operator", "review", "fund-alpha"));
+        var result = await response.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
+
+        result!.Eligible.Should().Be(0);
+        result.SkippedReasons[conflict.ConflictId].Should().Contain("governed");
+        conflicts.ResolvedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkResolve_RejectsUnboundFundEvenIfLegacyReadsAreAllowed()
+    {
+        var id = Guid.NewGuid();
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "Synthetic", "AB"), CreateSecurityDetail(id, "Synthetic", "AB"));
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), id, "IdentifierMismatch", "Identifiers.Primary",
+            "first", "A-B", "second", "AB", DateTimeOffset.UnixEpoch, "Open");
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.IsAccessibleAsync("unknown", Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(registry);
+            RegisterSecurityMasterWorkbenchServices(services, query, conflicts);
+        });
+
+        using var response = await app.GetTestClient().PostAsJsonAsync("/api/workstation/security-master/conflicts/bulk-resolve",
+            new BulkResolveSecurityMasterConflictsRequest([conflict.ConflictId], "operator", "review", "unknown"));
+        var result = await response.Content.ReadFromJsonAsync<BulkResolveSecurityMasterConflictsResult>(ServerJsonOptions);
+
+        result!.Eligible.Should().Be(0);
+        conflicts.ResolvedRequests.Should().BeEmpty();
+        await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("fund-beta", true, SecurityMasterImpactSeverity.None)]
+    [InlineData("fund-alpha", false, SecurityMasterImpactSeverity.Low)]
+    [InlineData("fund-alpha", true, SecurityMasterImpactSeverity.Unknown)]
+    [InlineData(null, true, SecurityMasterImpactSeverity.None)]
+    public async Task BulkResolve_RejectsForeignUnscopedOrUnknownImpact(
+        string? returnedScope, bool isScoped, SecurityMasterImpactSeverity severity)
+    {
+        var id = Guid.NewGuid();
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "Synthetic", "A-B"), CreateSecurityDetail(id, "Synthetic", "A-B"));
+        var conflict = new SecurityMasterConflict(Guid.NewGuid(), id, "IdentifierMismatch", "Identifiers.Primary",
+            "first", "A-B", "second", "AB", DateTimeOffset.UnixEpoch, "Open");
+        var conflicts = new StubSecurityMasterConflictService([conflict]);
+        var reader = Substitute.For<ISecurityMasterImpactReader>();
+        reader.ReadAsync(Arg.Any<SecurityDetailDto>(), "fund-alpha", Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterDownstreamImpactDto(returnedScope, isScoped, severity, "", "", "", "", "", 0, 0, 0, 0, 0, []));
+        var command = new SecurityMasterBulkConflictCommand(query, conflicts, reader);
+
+        var result = await command.ExecuteAsync(new([conflict.ConflictId], "operator", "assist", "fund-alpha"));
+
+        result.Eligible.Should().Be(0);
+        result.SkippedReasons.Should().ContainKey(conflict.ConflictId);
+        conflicts.ResolvedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkResolve_RechecksEachConflictAndDeclinesConcurrentChangesDuringAssessment()
+    {
+        var id = Guid.NewGuid();
+        var query = new StubSecurityMasterQueryService();
+        query.RegisterSecurity(CreateSecuritySummary(id, "Synthetic", "A-B"), CreateSecurityDetail(id, "Synthetic", "A-B"));
+        var first = new SecurityMasterConflict(Guid.NewGuid(), id, "IdentifierMismatch", "Identifiers.Primary",
+            "first", "A-B", "second", "AB", DateTimeOffset.UnixEpoch, "Open");
+        var second = first with { ConflictId = Guid.NewGuid() };
+        var conflicts = new StubSecurityMasterConflictService([first, second]);
+        var reader = Substitute.For<ISecurityMasterImpactReader>();
+        var reads = 0;
+        reader.ReadAsync(Arg.Any<SecurityDetailDto>(), "fund-alpha", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                if (++reads == 1)
+                {
+                    conflicts.Replace(first with { ValueB = "changed" });
+                }
+
+                return new SecurityMasterDownstreamImpactDto("fund-alpha", true,
+                    reads == 1 ? SecurityMasterImpactSeverity.None : SecurityMasterImpactSeverity.High, "", "", "", "", "", 0, 0, 0, 0, 0, []);
+            });
+
+        var command = new SecurityMasterBulkConflictCommand(query, conflicts, reader);
+        var result = await command.ExecuteAsync(new([first.ConflictId, second.ConflictId], "operator", "assist", "fund-alpha"));
+
+        reads.Should().Be(2);
+        result.Skipped.Should().Be(2);
+        result.Resolved.Should().Be(0);
+        conflicts.ResolvedRequests.Should().BeEmpty();
     }
 
     [Fact]
@@ -1142,7 +1289,7 @@ public sealed partial class WorkstationEndpointsTests
         const string route = "/api/workstation/security-master/conflicts/bulk-resolve";
         var request = new BulkResolveSecurityMasterConflictsRequest(
             ConflictIds: [blankWinnerConflictId, skippedConflictId, equivalentConflictId, blankWinnerConflictId],
-            ResolvedBy: "desktop-user",
+            ResolvedBy: "untrusted-body-user",
             Reason: "bulk assist",
             FundProfileId: "fund-alpha");
 
@@ -1156,7 +1303,7 @@ public sealed partial class WorkstationEndpointsTests
             conflictService.ResolvedRequests.Should().BeEmpty();
         }
 
-        await using var app = await CreateAppAsync(Register);
+        await using var app = await CreateAppAsync(Register, currentUserName: "desktop-user");
         using var response = await app.GetTestClient().PostAsJsonAsync(route, request);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);

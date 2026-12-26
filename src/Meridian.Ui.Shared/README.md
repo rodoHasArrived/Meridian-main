@@ -11,6 +11,8 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [domain guide](../../docs/architecture/modularity-domain.md) describes reconciliation contributors and how trust reads and bulk conflict decisions share an assessment policy.
+
 The [registration guide](../../docs/architecture/modularity-registration.md) explains
 how `WorkflowRegistry` validates action aliases, routes and shared definitions for both
 the workflow library and the extensibility catalog. A shared catalog entry lists all

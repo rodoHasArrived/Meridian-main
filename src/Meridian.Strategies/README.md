@@ -11,6 +11,8 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
+
 Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
 description. Supply a stable ID, opaque version and owner. The registry rejects conflicting
 revisions and captures supported modes and validation inputs. `Browse` follows display

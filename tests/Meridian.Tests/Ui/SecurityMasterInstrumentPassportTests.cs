@@ -171,6 +171,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         var runStore = new StrategyRunStore();
         await runStore.RecordRunAsync(FundRun("fund-b"));
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-b", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("fund-b", "tenant-b", null));
         registry.IsAccessibleAsync("fund-b", "tenant-a", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(false);
         var service = CreateService(
@@ -201,6 +203,8 @@ public sealed class SecurityMasterInstrumentPassportTests
         var runStore = new StrategyRunStore();
         await runStore.RecordRunAsync(FundRun("fund-a"));
         var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-a", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("fund-a", "tenant-a", null));
         registry.IsAccessibleAsync("fund-a", "tenant-a", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(true);
         var service = CreateService(
@@ -213,6 +217,26 @@ public sealed class SecurityMasterInstrumentPassportTests
 
         snapshot.Should().NotBeNull();
         snapshot!.DownstreamImpact.MatchedRunCount.Should().Be(1, "the caller owns the fund, so its runs are scoped in");
+        snapshot.DownstreamImpact.Severity.Should().Be(SecurityMasterImpactSeverity.Unknown);
+        snapshot.DownstreamImpact.Summary.Should().Contain("incomplete");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetTrustSnapshotAsync_WithholdsFundScopeWhenOwnershipCannotBeVerified(bool hasIdentity)
+    {
+        var id = Guid.NewGuid();
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync("fund-a", Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<FundProfileOwnership?>(new InvalidOperationException("registry unavailable")));
+        var service = CreateService(new StubSecurityMasterQueryService(id),
+            tenancyRegistry: registry, httpContextAccessor: hasIdentity ? HttpContextForTenant("tenant-a") : null);
+
+        var snapshot = await service.GetTrustSnapshotAsync(id, "fund-a");
+        snapshot!.DownstreamImpact.IsScoped.Should().BeFalse();
+        snapshot.DownstreamImpact.Severity.Should().Be(SecurityMasterImpactSeverity.Unknown);
+        snapshot.DownstreamImpact.MatchedRunCount.Should().Be(0);
     }
 
     private static StrategyRunEntry FundRun(string fundProfileId)

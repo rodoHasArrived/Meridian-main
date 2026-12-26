@@ -224,6 +224,19 @@ public static partial class WorkstationEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            request = request with { ResolvedBy = actor };
+            if (context.RequestServices.GetService<ISecurityMasterBulkConflictCommand>() is { } command)
+            {
+                var resolved = await command.ExecuteAsync(request, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(resolved, jsonOptions);
+            }
+
+            // Older hosts only register the forwarding workbench facade.
             var workbenchService = context.RequestServices.GetService<ISecurityMasterWorkbenchQueryService>();
             if (workbenchService is null)
             {

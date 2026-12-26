@@ -132,6 +132,8 @@ public sealed partial class SecurityMasterCashFlowService
             refused = Blocked("No retained cash-flow source assignment is eligible at the knowledge cutoff; use a retained receipt to replay a replaced assignment.");
         else if (source.SourceKind is not (StructuredCashFlowSourceKind.CalculatedBullet or StructuredCashFlowSourceKind.CalculatedSinker))
             refused = Blocked("Context capture requires calculated cash flows; an external schedule needs its own retained provider receipt.");
+        else if (refused is null && _instruments.CaptureBlocker(security.AssetClass, source.SourceKind) is { } unsupported)
+            refused = Blocked(unsupported.Reason) with { Blocker = unsupported };
 
         if (refused is null)
         {
