@@ -208,7 +208,7 @@ public sealed partial class ReportLedgerAmountProvenanceTests
         ImmutableArray<LedgerJournalEntryRecord> journals, IReadOnlyList<Guid>? fx = null, string? restrictedRun = null,
         ImmutableArray<LedgerTaxLotReliefProjection> disposals = default)
     {
-        var statement = new LedgerStatementControlDefinition(LedgerStatementControlDefinition.CurrentVersion, AccountingBasisKindDto.Gaap)
+        var statement = new LedgerStatementControlDefinition(LedgerStatementControlDefinition.CurrentVersion, fixture.Basis)
         { CashFxRevaluationJournalIds = fx ?? [] };
         var population = fixture.Snapshot with
         {
