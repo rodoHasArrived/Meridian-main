@@ -1,3 +1,5 @@
+using Meridian.DataIntegration.Reconciliation;
+
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
 /// <summary>
@@ -27,8 +29,9 @@ public static class StatementBuiltInProfiles
 
     // The retained workflow records the canonical renderer as MappingProfileId. The executed
     // fingerprint identifies the source mapping even if the connector sidecar is unavailable.
-    public static string ClassifiedCsvV1Fingerprint { get; } = StatementMappingExecutionEvidence.ForProfile(
-        CsvStatementConnector.ConnectorId, All.Single(p => p.ProfileId == ClassifiedCsvV1ProfileId));
+    public static string ClassifiedCsvV1Fingerprint { get; } = StatementExecutedMappingEvidence.ForCanonicalSource(
+        StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StatementMappingExecutionEvidence.ForProfile(
+            CsvStatementConnector.ConnectorId, All.Single(p => p.ProfileId == ClassifiedCsvV1ProfileId)));
 
     // Keep canonical-v1's execution fingerprint unchanged for replay of retained imports.
     private static StatementMappingProfileDocument ClassifiedCsvV1()
