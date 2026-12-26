@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
@@ -16,9 +15,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
+
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     /// <summary>
     /// Transfers between the caller's own external accounts, traced from retained bank lines and

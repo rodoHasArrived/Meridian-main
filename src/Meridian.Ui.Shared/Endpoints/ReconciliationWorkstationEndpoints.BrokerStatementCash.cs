@@ -3,16 +3,17 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Reconciliation;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Shared.Services;
 using Meridian.FinancialOperations.Reconciliation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
+
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     private static void MapBrokerStatementCashEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {

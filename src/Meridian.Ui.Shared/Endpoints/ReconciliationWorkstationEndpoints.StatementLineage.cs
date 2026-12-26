@@ -3,15 +3,16 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
+
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     /// <summary>
     /// Transaction lineage across statement deliveries. Both routes are read-only, and they apply

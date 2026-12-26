@@ -7,28 +7,29 @@ using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Mvc;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class SecurityMasterWorkstationEndpoints
 {
     private static void MapSecurityMasterImpactEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
         var group = app.MapGroup("/api/security-master").RequireWorkstationTenantScope();
         group.MapPost("/{securityId:guid}/revisions/{revisionId:guid}/impact-preview", async (
-            Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) =>
+            Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context,
+            [FromServices] ISecurityMasterImpactPreviewService? service,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scope) =>
         {
-            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
             if (service is null || scope is null)
                 return WorkbenchServiceUnavailable();
             return await ExecuteWorkbenchAsync(() => service.CreateAsync(securityId, revisionId, scope.GetRequired(), request.AsOf, context.RequestAborted), jsonOptions).ConfigureAwait(false);
         }).RequirePermission(UserPermission.ModifySecurityMaster);
-        group.MapGet("/impact-previews/{receiptId}", async (string receiptId, HttpContext context) =>
+        group.MapGet("/impact-previews/{receiptId}", async (string receiptId, HttpContext context,
+            [FromServices] ISecurityMasterImpactPreviewService? service,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scope) =>
         {
-            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
             if (service is null || scope is null)
                 return WorkbenchServiceUnavailable();
             try
@@ -41,11 +42,12 @@ public static partial class WorkstationEndpoints
             catch (SecurityMasterImpactPreviewException ex)
             { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
         }).RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
-        group.MapGet("/impact-previews/{receiptId}/report-references", async (string receiptId, HttpContext context) =>
+        group.MapGet("/impact-previews/{receiptId}/report-references", async (string receiptId, HttpContext context,
+            [FromServices] ISecurityMasterImpactPreviewService? service,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scope,
+            [FromServices] ReportPackWorkflowService? workflow,
+            [FromServices] ISecurityTermsValidTimeReader? reader) =>
         {
-            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
-            var workflow = context.RequestServices.GetService<ReportPackWorkflowService>();
             if (service is null || scope is null || workflow is null)
                 return WorkbenchServiceUnavailable();
             try
@@ -53,7 +55,6 @@ public static partial class WorkstationEndpoints
                 var receipt = await service.GetAsync(scope.GetRequired(), receiptId, context.RequestAborted).ConfigureAwait(false);
                 if (receipt is null || receipt.ContentSha256 != receiptId)
                     return Results.NotFound();
-                var reader = context.RequestServices.GetService<ISecurityTermsValidTimeReader>();
                 var segment = reader is null ? null : await reader.GetValidAtAsync(receipt.SecurityId,
                     receipt.ProposedTerms.EffectiveFrom, ct: context.RequestAborted).ConfigureAwait(false);
                 var references = SecurityImpactReportReferences.Read(receipt, workflow, BuildReportAccessQueryContext(context), segment);
@@ -67,11 +68,11 @@ public static partial class WorkstationEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
             .RequirePermission(UserPermission.ViewReporting)
             .RequireWorkstationTenantCompanyScope();
-        group.MapGet("/impact-previews/{receiptId}/research-lineage", async (string receiptId, string? cursor, HttpContext context) =>
+        group.MapGet("/impact-previews/{receiptId}/research-lineage", async (string receiptId, string? cursor, HttpContext context,
+            [FromServices] ISecurityMasterImpactPreviewService? previews,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scopeAccessor,
+            [FromServices] StrategyBuilderEvidenceStore? research) =>
         {
-            var previews = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scopeAccessor = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
-            var research = context.RequestServices.GetService<StrategyBuilderEvidenceStore>();
             if (previews is null || scopeAccessor is null || research is null)
                 return WorkbenchServiceUnavailable();
             if (!Meridian.Contracts.Integrity.Sha256Digest.IsCanonical(receiptId))
@@ -98,10 +99,10 @@ public static partial class WorkstationEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
             .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
             .RequireWorkstationTenantCompanyScope();
-        group.MapGet("/impact-previews/{receiptId}/cash-flow-diff", async (string receiptId, HttpContext context) =>
+        group.MapGet("/impact-previews/{receiptId}/cash-flow-diff", async (string receiptId, HttpContext context,
+            [FromServices] ISecurityMasterImpactPreviewService? service,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scope) =>
         {
-            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
             if (service is null || scope is null)
                 return WorkbenchServiceUnavailable();
             try

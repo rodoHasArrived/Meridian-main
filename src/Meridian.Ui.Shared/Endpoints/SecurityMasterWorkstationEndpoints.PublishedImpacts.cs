@@ -5,22 +5,23 @@ using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Mvc;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class SecurityMasterWorkstationEndpoints
 {
     private sealed record PublishedSecurityImpact(Guid RevisionId, string ReceiptId, long CanonicalVersion,
         string? FieldPath, DateTimeOffset PublishedAt);
 
     private static void MapPublishedSecurityImpacts(WebApplication app, JsonSerializerOptions jsonOptions)
     {
-        app.MapGet("/api/security-master/{securityId:guid}/published-impacts", async (Guid securityId, string? beforeReceiptId, HttpContext context) =>
+        app.MapGet("/api/security-master/{securityId:guid}/published-impacts", async (Guid securityId, string? beforeReceiptId, HttpContext context,
+            [FromServices] ISecurityMasterRevisionStore? revisions,
+            [FromServices] ISecurityMasterImpactPreviewService? previews,
+            [FromServices] ISecurityMasterImpactScopeAccessor? scopes) =>
         {
-            var revisions = context.RequestServices.GetService<ISecurityMasterRevisionStore>();
-            var previews = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
-            var scopes = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
             if (revisions is null || previews is null || scopes is null)
                 return WorkbenchServiceUnavailable();
 

@@ -1,54 +1,23 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
-using Meridian.Application.Monitoring;
-using Meridian.FinancialOperations.OperationsContinuity;
-using Meridian.Application.ProviderRouting;
-using Meridian.DataIntegration.Monitoring;
-using Meridian.Reporting;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
-using Meridian.Contracts.AssetOperations;
-using Meridian.Identity.Auth;
-using Meridian.Contracts.Configuration;
-using Meridian.Contracts.Ledger;
-using Meridian.Contracts.StrategyEngine;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Domain.Collectors;
-using Meridian.Execution.Models;
-using Meridian.Execution.Sdk;
-using Meridian.Execution.Services;
-using Meridian.Instruments.AssetOperations;
-using Meridian.QuantScript.Compilation;
-using Meridian.Storage.Export;
-using Meridian.Storage.Interfaces;
-using Meridian.Storage.Query;
-using Meridian.Storage.Services;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
-using Meridian.Strategies.Services;
-using Meridian.Contracts.Reconciliation;
-using Meridian.Ui.Shared.Services;
-using Meridian.Ui.Shared.Workflows;
+using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 using ContractSecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
-using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class SecurityMasterWorkstationEndpoints
 {
     // Domain registration keeps authorization, scope filters and registration order intact.
-    private static void MapSecurityMasterReadEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
+    internal static void Map(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterSearch), async (
@@ -152,7 +121,8 @@ public static partial class WorkstationEndpoints
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterTrustSnapshot), async (
             Guid securityId,
             string? fundProfileId,
-            HttpContext context) =>
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchQueryService? workbenchService) =>
         {
             if (!EndpointAuthorization.HasAnyPermission(
                     context,
@@ -162,7 +132,6 @@ public static partial class WorkstationEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
-            var workbenchService = context.RequestServices.GetService<ISecurityMasterWorkbenchQueryService>();
             if (workbenchService is null)
             {
                 return Results.Problem("Security Master workbench service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
@@ -185,7 +154,8 @@ public static partial class WorkstationEndpoints
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterInstrumentPassport), async (
             Guid securityId,
             string? fundProfileId,
-            HttpContext context) =>
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchQueryService? workbenchService) =>
         {
             if (!EndpointAuthorization.HasAnyPermission(
                     context,
@@ -195,7 +165,6 @@ public static partial class WorkstationEndpoints
                 return Results.StatusCode(StatusCodes.Status403Forbidden);
             }
 
-            var workbenchService = context.RequestServices.GetService<ISecurityMasterWorkbenchQueryService>();
             if (workbenchService is null)
             {
                 return Results.Problem("Security Master workbench service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
@@ -217,7 +186,8 @@ public static partial class WorkstationEndpoints
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterBulkResolveConflicts), async (
             BulkResolveSecurityMasterConflictsRequest request,
-            HttpContext context) =>
+            HttpContext context,
+            [FromServices] ISecurityMasterBulkConflictCommand? command) =>
         {
             if (!HasPermission(context, UserPermission.ModifySecurityMaster))
             {
@@ -230,13 +200,13 @@ public static partial class WorkstationEndpoints
             }
 
             request = request with { ResolvedBy = actor };
-            if (context.RequestServices.GetService<ISecurityMasterBulkConflictCommand>() is { } command)
+            if (command is not null)
             {
                 var resolved = await command.ExecuteAsync(request, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(resolved, jsonOptions);
             }
 
-            // Older hosts only register the forwarding workbench facade.
+            // Only a legacy host needs the forwarding workbench. Never construct it on the command path.
             var workbenchService = context.RequestServices.GetService<ISecurityMasterWorkbenchQueryService>();
             if (workbenchService is null)
             {

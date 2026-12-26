@@ -80,7 +80,7 @@ selects the Security Master and bond store implementations.
   `Workstation/SecurityMasterTrustWorkbenchDtos.cs`. **Application** defines
   `ISecurityMasterWorkbenchQueryService`. **Ui.Shared** binds it to
   `SecurityMasterWorkbenchQueryService` in `Services/WorkstationServiceCollectionExtensions.cs`
-  and calls it in `Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs`.
+  and calls it in `Endpoints/SecurityMasterWorkstationEndpoints.Records.cs`.
 - **Decision and edit sites.** Both trust preview and [bulk resolution](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.cs)
   use [AssessConflict](../../src/Meridian.Ui.Shared/Services/SecurityMasterWorkbenchQueryService.Conflicts.cs).
   A change to automatic eligibility must account for winning source, open state and

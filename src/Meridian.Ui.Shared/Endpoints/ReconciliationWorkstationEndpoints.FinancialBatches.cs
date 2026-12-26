@@ -10,7 +10,10 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Mvc;
+using Meridian.Contracts.Tenancy;
+
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -49,20 +52,27 @@ public sealed record FinancialBatchAction(string Action, FinancialBatchSource So
 
 public sealed record FinancialDeliveryRelease(string ScheduleId, long Version, string Reason);
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
-    private static void MapFinancialImportBatchEndpoints(RouteGroupBuilder group)
+    internal static void MapFinancialImportBatchEndpoints(RouteGroupBuilder group)
     {
         var output = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         output.Converters.Add(new IntercompanyDecimalJsonConverter());
         // Keep provider account identifiers in the request body, including on scoped reads.
         group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationFinancialBatches),
-            (HttpContext context, FinancialBatchAction action) => RunFinancialBatchActionAsync(context, action, output, false))
+            (HttpContext context, FinancialBatchAction action,
+            [FromServices] FinancialImportBatchService? batches,
+            [FromServices] IStatementReconciliationIntakeAuthority? intake, [FromServices] IAccountQueryService? accounts,
+            [FromServices] IFundProfileTenancyRegistry? registry) =>
+                RunFinancialBatchActionAsync(context, action, output, false, batches, intake, accounts, registry))
             .WithName("ManageFinancialStatementBatches")
             .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster)
             .RequireWorkstationTenantCompanyScope().RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationFinancialSegments), async (HttpContext context) =>
+        group.MapPost(WorkstationSubroute(UiApiRoutes.ReconciliationFinancialSegments), async (HttpContext context,
+            [FromServices] FinancialImportBatchService? batches,
+            [FromServices] IStatementReconciliationIntakeAuthority? intake, [FromServices] IAccountQueryService? accounts,
+            [FromServices] IFundProfileTenancyRegistry? registry) =>
         {
             if (!HasReconciliationMutationPermission(context) || EndpointAuthorization.IsNonSessionPrincipal(context))
                 return EndpointHelpers.Forbidden();
@@ -75,7 +85,7 @@ public static partial class WorkstationEndpoints
                     || JsonSerializer.Deserialize<FinancialBatchAction>(form["batch"][0]!, JsonSerializerOptions.Web)
                         is not { Action: "Stage" } action)
                     return Results.BadRequest("Choose one statement file and its batch.");
-                return await RunFinancialBatchActionAsync(context, action, output, true).ConfigureAwait(false);
+                return await RunFinancialBatchActionAsync(context, action, output, true, batches, intake, accounts, registry).ConfigureAwait(false);
             }
             catch (Exception e) when (e is JsonException or InvalidDataException)
             {
@@ -92,16 +102,15 @@ public static partial class WorkstationEndpoints
     }
 
     private static async Task<IResult> RunFinancialBatchActionAsync(HttpContext context, FinancialBatchAction action,
-        JsonSerializerOptions output, bool upload)
+        JsonSerializerOptions output, bool upload, FinancialImportBatchService? batches,
+            IStatementReconciliationIntakeAuthority? intake, IAccountQueryService? accounts,
+            IFundProfileTenancyRegistry? registry)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (!HasReconciliationMutationPermission(context) || EndpointAuthorization.IsNonSessionPrincipal(context)
             || string.IsNullOrWhiteSpace(tenant.TenantId) || string.IsNullOrWhiteSpace(tenant.CompanyId) || string.IsNullOrWhiteSpace(tenant.Actor))
             return EndpointHelpers.Forbidden();
-        var services = context.RequestServices;
-        if (services.GetService<FinancialImportBatchService>() is not { } batches
-            || services.GetService<IStatementReconciliationIntakeAuthority>() is not { } intake
-            || services.GetService<IAccountQueryService>() is not { } accounts)
+        if (batches is null || intake is null || accounts is null || registry is null)
             return StatementConnectorsNotRegistered();
         var ct = context.RequestAborted;
         var source = action.Source;
@@ -118,7 +127,7 @@ public static partial class WorkstationEndpoints
                 source.FundAccountId.ToString("D"), source.ExternalAccountId, source.SourceInstitution, source.PeriodStart,
                 source.PeriodEnd)
             { AllowClosedPeriodForRetainedWorkflow = !upload && action.Action is "List" or "Rows" }, ct).ConfigureAwait(false);
-            if (!await OwnsCoverageAsync(context, accounting.FundProfileId).ConfigureAwait(false))
+            if (!await OwnsCoverageAsync(context, registry, accounting.FundProfileId).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var account = await accounts.GetAccountAsync(source.FundAccountId, ct).ConfigureAwait(false);
             if (account?.EntityId is not Guid entity)
@@ -175,20 +184,20 @@ public static partial class WorkstationEndpoints
         }
     }
 
-    private static async Task<IResult> ReleaseFinancialDeliveryAsync(HttpContext context, FinancialDeliveryRelease action)
+    private static async Task<IResult> ReleaseFinancialDeliveryAsync(HttpContext context, FinancialDeliveryRelease action,
+        [FromServices] StatementFetchCheckpointService? checkpoints, [FromServices] IStatementFetchScheduleStore? schedules,
+        [FromServices] IStatementFetchIngestionAuthority? intake, [FromServices] IFundProfileTenancyRegistry? registry)
     {
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (!HasReconciliationMutationPermission(context) || EndpointAuthorization.IsNonSessionPrincipal(context)
             || string.IsNullOrWhiteSpace(tenant.Actor))
             return EndpointHelpers.Forbidden();
-        if (context.RequestServices.GetService<StatementFetchCheckpointService>() is not { } checkpoints
-            || context.RequestServices.GetService<IStatementFetchScheduleStore>() is not { } schedules
-            || context.RequestServices.GetService<IStatementFetchIngestionAuthority>() is not { } intake)
+        if (checkpoints is null || schedules is null || intake is null || registry is null)
             return StatementConnectorsNotRegistered();
         var ct = context.RequestAborted;
         var schedule = (await schedules.ListAsync(ct).ConfigureAwait(false)).SingleOrDefault(s => s.ScheduleId == action.ScheduleId);
         if (schedule?.AccountingScope is not { } scope || schedule.PeriodStart is not { } start || schedule.PeriodEnd is not { } end
-            || !IsStatementFetchScheduleOwnedBy(schedule, tenant) || !await OwnsCoverageAsync(context, scope.FundProfileId).ConfigureAwait(false))
+            || !IsStatementFetchScheduleOwnedBy(schedule, tenant) || !await OwnsCoverageAsync(context, registry, scope.FundProfileId).ConfigureAwait(false))
             return EndpointHelpers.Forbidden();
         try
         {

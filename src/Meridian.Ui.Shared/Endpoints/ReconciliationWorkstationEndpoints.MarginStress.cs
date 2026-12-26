@@ -9,9 +9,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
+using static Meridian.Ui.Shared.Endpoints.WorkstationEndpoints;
+
 namespace Meridian.Ui.Shared.Endpoints;
 
-public static partial class WorkstationEndpoints
+internal static partial class ReconciliationWorkstationEndpoints
 {
     /// <summary>
     /// Hypothetical stress runs over retained brokerage account evidence, scoped exactly as the

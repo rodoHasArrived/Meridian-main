@@ -10,7 +10,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// summaries, plus asset-class sub-type derivation. Split out of the WorkstationEndpoints
 /// core partial.
 /// </summary>
-public static partial class WorkstationEndpoints
+internal static partial class SecurityMasterWorkstationEndpoints
 {
     private static SecurityMasterWorkstationDto MapToWorkstationSecurity(SecuritySummaryDto summary)
         => new(
