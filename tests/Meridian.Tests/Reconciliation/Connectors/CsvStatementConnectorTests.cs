@@ -38,6 +38,27 @@ public sealed class CsvStatementConnectorTests : IDisposable
         legacy.ExecutedMappingFingerprint.Should().NotBe(result.ExecutedMappingFingerprint);
     }
 
+    [Theory]
+    [InlineData("commission", StatementRecordKind.Fee)]
+    [InlineData("borrow-fee", StatementRecordKind.Fee)]
+    [InlineData("withholding-tax", StatementRecordKind.Fee)]
+    [InlineData("payment-in-lieu", StatementRecordKind.Dividend)]
+    [InlineData("dividend-receipt", StatementRecordKind.Dividend)]
+    [InlineData("dividend-declaration", StatementRecordKind.Dividend)]
+    [InlineData("transfer", StatementRecordKind.Transaction)]
+    public async Task AccountingActivityPreservesTypeAndRequiresNarrative(string code, StatementRecordKind kind)
+    {
+        async Task<StatementParseResult> Parse(string memo) => await _connector.ParseAsync(new("activity.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + $"broker,,0,0,-75,{code},2026-05-01,USD,id-1,{memo}"), StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+
+        var activity = await Parse("Reviewed terms");
+        activity.HasErrors.Should().BeFalse();
+        activity.Records.Single().Kind.Should().Be(kind);
+        activity.Records.Single().ProviderActivityCode.Should().Be(code);
+        (await Parse(" ")).HasErrors.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Executed_mapping_proof_tracks_semantics_but_not_display_metadata()
     {

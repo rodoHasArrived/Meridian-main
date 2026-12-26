@@ -25,6 +25,11 @@ public static class StatementBuiltInProfiles
         ClassifiedCsvV1()
     ];
 
+    // The retained workflow records the canonical renderer as MappingProfileId. The executed
+    // fingerprint identifies the source mapping even if the connector sidecar is unavailable.
+    public static string ClassifiedCsvV1Fingerprint { get; } = StatementMappingExecutionEvidence.ForProfile(
+        CsvStatementConnector.ConnectorId, All.Single(p => p.ProfileId == ClassifiedCsvV1ProfileId));
+
     // Keep canonical-v1's execution fingerprint unchanged for replay of retained imports.
     private static StatementMappingProfileDocument ClassifiedCsvV1()
     {
@@ -34,6 +39,17 @@ public static class StatementBuiltInProfiles
             ProfileId = ClassifiedCsvV1ProfileId,
             DisplayName = "Accounting activity CSV v1",
             Fields = [.. canonical.Fields, new("Description", "description", ["narrative", "memo"], Required: true)],
+            ActivityCodes =
+            [
+                .. canonical.ActivityCodes ?? [],
+                new("commission", "fee"),
+                new("withholding-tax", "fee"),
+                new("borrow-fee", "fee"),
+                new("payment-in-lieu", "dividend"),
+                new("dividend-declaration", "dividend"),
+                new("dividend-receipt", "dividend"),
+                new("transfer", "transfer")
+            ],
             Notes = "Preserves transaction type and description for governed accounting classification."
         };
     }

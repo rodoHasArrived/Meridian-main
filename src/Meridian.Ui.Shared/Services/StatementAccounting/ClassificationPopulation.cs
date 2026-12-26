@@ -48,11 +48,15 @@ internal sealed class ClassificationPopulationSource(
     StatementCanonicalEvidenceReader evidence, IAcceptedFinancialPopulationReader? batches = null)
     : IClassificationPopulationSource
 {
+    private static bool Required(CanonicalStatementImport import) =>
+        import.MappingProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId ||
+        import.ExecutedMappingFingerprint == StatementBuiltInProfiles.ClassifiedCsvV1Fingerprint;
+
     public async Task<ClassificationPopulation> LoadAsync(ClassificationSubject subject, Guid periodId, CancellationToken ct)
     {
         var scope = subject.ForPeriod(periodId);
         var owner = await tenancy.ResolveAsync(subject.FundProfileId, ct).ConfigureAwait(false);
-        if (owner is null || !owner.IsHeldBy(subject.TenantId) || string.IsNullOrWhiteSpace(owner.CompanyId) ||
+        if (owner is null || owner.FundProfileId != subject.FundProfileId || !owner.IsHeldBy(subject.TenantId) || string.IsNullOrWhiteSpace(owner.CompanyId) ||
             !string.Equals(owner.CompanyId, subject.CompanyId, StringComparison.OrdinalIgnoreCase) ||
             await subjects.GetSubjectAsync(scope, ct).ConfigureAwait(false) is not { Status: "Ready" } valid || valid.Scope != scope)
             throw new UnauthorizedAccessException("The selected ledger account is unavailable.");
@@ -67,12 +71,11 @@ internal sealed class ClassificationPopulationSource(
         var history = await store.ReadAsync(subject, ct).ConfigureAwait(false);
         var rows = new Dictionary<string, AcceptedFinancialTransaction>(StringComparer.Ordinal);
         var issues = new List<string>();
-        if (batches is not null)
-        {
-            var accepted = await batches.ReadAcceptedAsync(subject.TenantId, subject.CompanyId, scope, ct).ConfigureAwait(false);
-            foreach (var source in accepted)
-                Add(source);
-        }
+        if (batches is null)
+            throw new InvalidOperationException("The accepted batch authority is unavailable.");
+        var accepted = await batches.ReadAcceptedAsync(subject.TenantId, subject.CompanyId, scope, ct).ConfigureAwait(false);
+        foreach (var source in accepted)
+            Add(source);
 
         var includeLegacy = history.Changes.Any(c => c.EnrolledPeriod == periodId);
         var unenrolled = 0;
@@ -83,14 +86,18 @@ internal sealed class ClassificationPopulationSource(
             .OrderBy(i => i.ImportId, StringComparer.Ordinal))
         {
             var artifact = await evidence.ReadImportAsync(import, ct).ConfigureAwait(false);
+            if (Required(import) && (artifact?.ConnectorId != CsvStatementConnector.ConnectorId ||
+                artifact.ProfileId != StatementBuiltInProfiles.ClassifiedCsvV1ProfileId))
+            {
+                issues.Add($"Incomplete retained import {import.ImportId}.");
+                continue;
+            }
             if (artifact?.ConnectorId == "financial-batch-v1")
             {
                 // A retained connector artifact is not proof that batch admission committed.
-                if (batches is null)
-                    issues.Add("Accepted batch authority is unavailable.");
                 continue;
             }
-            if (!includeLegacy && import.MappingProfileId != StatementBuiltInProfiles.ClassifiedCsvV1ProfileId &&
+            if (!includeLegacy && !Required(import) &&
                 artifact?.ProfileId != StatementBuiltInProfiles.ClassifiedCsvV1ProfileId)
             {
                 unenrolled++;
@@ -107,7 +114,7 @@ internal sealed class ClassificationPopulationSource(
             }
             var authorized = await authority.ResolveAccountingScopeAsync(new(subject.TenantId, subject.CompanyId,
                 import.FundAccountId, import.ExternalAccountId, import.SourceInstitution,
-                period.StartDate, period.EndDate, statementScope)
+                import.StatementPeriodStart, import.StatementPeriodEnd, statementScope)
             { AllowClosedPeriodForRetainedWorkflow = true }, ct)
                 .ConfigureAwait(false);
             if (authorized != statementScope)
@@ -132,6 +139,8 @@ internal sealed class ClassificationPopulationSource(
         }
         if (history.Changes.Any(c => c.Claim is { } claim && claim.PeriodId == periodId && !rows.ContainsKey(claim.Source.EconomicId)))
             issues.Add("A reserved or posted activity is missing from the accepted evidence. Review the original journal.");
+        if (history.Changes.Any(c => c.Review is { } review && review.PeriodId == periodId && !rows.ContainsKey(review.Source.EconomicId)))
+            issues.Add("Reviewed activity is missing from the accepted evidence. Restore its source or resolve the correction.");
 
         return new(history, book, period, rows.Values.OrderBy(s => s.Record.TradeDate)
             .ThenBy(s => s.EconomicId, StringComparer.Ordinal).ToArray(), unenrolled, includeLegacy, issues.Distinct().ToArray());

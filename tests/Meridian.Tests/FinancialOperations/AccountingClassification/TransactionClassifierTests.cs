@@ -51,6 +51,8 @@ public sealed class TransactionClassifierTests
         Check(Credit.Record with { CashAmount = -10 }, ClassificationStatus.Unmatched);
         Check(Credit.Record with { Description = "Credit Interest REVERSAL" }, ClassificationStatus.Unsupported);
         Check(Credit.Record with { OrderId = "trade" }, ClassificationStatus.Unsupported);
+        Check(Credit.Record with { ProviderActivityCode = "Buy" }, ClassificationStatus.Unsupported);
+        Check(Credit.Record with { ActivityType = "trade" }, ClassificationStatus.Unsupported);
         Check(Credit.Record with { FeesCommission = 1m }, ClassificationStatus.Unsupported);
         Check(Credit.Record with { SecurityId = Guid.NewGuid() }, ClassificationStatus.Ambiguous);
         Check(Credit.Record with { Description = "Other" }, ClassificationStatus.Unmatched);

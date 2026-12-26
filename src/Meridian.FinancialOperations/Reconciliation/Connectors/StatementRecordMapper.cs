@@ -157,6 +157,13 @@ internal static class StatementRecordMapper
 
         var description = profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId
             ? GetValue(values, StatementCanonicalField.Description)?.Trim() : null;
+        if (profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId &&
+            kind is not (StatementRecordKind.CashBalance or StatementRecordKind.Position) && string.IsNullOrEmpty(description))
+        {
+            issues.Add(StatementParseIssue.Error("ROW_MISSING_DESCRIPTION",
+                "Accounting activity requires a description.", rowNumber, "Description"));
+            return null;
+        }
         var externalTransactionId = GetValue(values, StatementCanonicalField.ExternalTransactionId)?.Trim();
 
         return new StatementCanonicalRecord(

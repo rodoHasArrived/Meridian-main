@@ -120,6 +120,8 @@ public sealed class TransactionClassifier
                 "Review the linked trade, bank case, reversal or settlement in its originating workflow to avoid double recognition.");
 
         var movement = Movement(source, _history.Subject.FundAccountId);
+        if (movement.TransactionType is "TRADE" or "BUY" or "SELL" or "COUPON" or "PRINCIPAL")
+            return new(source, ClassificationStatus.Unsupported, "Review trades and security cash flows in their originating workflow.");
         if (Reversal(movement.TransactionType) || Reversal(movement.Description))
             return new(source, ClassificationStatus.Unsupported, "Reversals and refunds require the original journal.");
         if (decision?.Review?.Treatment is { } choice)
@@ -173,7 +175,20 @@ public sealed class TransactionClassifier
         string explanation, AccountingRuleRevision? rule, ClassificationChange? review)
     {
         var row = source.Record;
-        if (!Enum.IsDefined(treatment) ||
+        var provider = StatementClassificationRule.Normalize(row.ProviderActivityCode ?? row.ActivityType);
+        var explicitTreatment = provider switch
+        {
+            "COMMISSION" => StatementTreatment.Commission,
+            "WITHHOLDING-TAX" => StatementTreatment.WithholdingTax,
+            "BORROW-FEE" => StatementTreatment.BorrowFee,
+            "PAYMENT-IN-LIEU" => StatementTreatment.PaymentInLieu,
+            "DIVIDEND-DECLARATION" => StatementTreatment.DividendDeclaration,
+            "DIVIDEND-RECEIPT" => StatementTreatment.DividendReceipt,
+            "TRANSFER" => StatementTreatment.InternalTransfer,
+            "INTEREST" => StatementTreatment.CashInterest,
+            _ => (StatementTreatment?)null
+        };
+        if (!Enum.IsDefined(treatment) || (explicitTreatment.HasValue && explicitTreatment != treatment) ||
             (treatment != StatementTreatment.InternalTransfer && (row.CashAmount > 0) != (treatment is
                 StatementTreatment.CashInterest or StatementTreatment.DividendReceipt or StatementTreatment.DividendDeclaration)) ||
             (row.Kind == StatementRecordKind.Dividend && treatment is not (StatementTreatment.DividendDeclaration
