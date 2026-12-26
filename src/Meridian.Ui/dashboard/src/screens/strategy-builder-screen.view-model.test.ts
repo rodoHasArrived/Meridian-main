@@ -40,6 +40,7 @@ import {
   definitionFingerprint,
   deriveDefinitionId,
   describeBuilderError,
+  expressionSemanticsOf,
   fieldDomId,
   getDefinitionValue,
   groupDiagnostics,
@@ -58,6 +59,7 @@ import {
   setDefinitionValue,
   setMapEntryValue,
   summarizeValidation,
+  upgradeExpressionSemantics,
   vocabularyInsertText
 } from "./strategy-builder-screen.view-model";
 
@@ -90,10 +92,11 @@ function pairDefinition(): StrategyDefinition {
 }
 
 describe("defaults", () => {
-  it("creates a blank definition holding exactly the server's defaults", () => {
+  it("creates a blank definition holding the server's defaults, except that it is deliberately aligned-v2", () => {
     expect(createBlankDefinition()).toEqual({
       name: "", description: "", version: "1", instruments: [], parameters: {}, series: [], baseAllocations: [],
-      rules: [], rebalances: [], halts: [], data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false }, maxOpenTrades: 1, allowShort: false
+      rules: [], rebalances: [], halts: [], data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false }, maxOpenTrades: 1, allowShort: false,
+      expressionSemantics: "aligned-v2"
     });
   });
 
@@ -318,6 +321,32 @@ describe("normalizing and JSON", () => {
         "maxOpenTrades must be a number."
       ]
     });
+  });
+
+  it("reads an unversioned definition as builder-v1 and keeps an explicit version", () => {
+    const legacy = normalizeDefinition({ name: "Saved before versions" });
+    expect(legacy).toMatchObject({ ok: true, ignored: [], definition: { expressionSemantics: "builder-v1" } });
+    expect(normalizeDefinition({ name: "New", expressionSemantics: "aligned-v2" }))
+      .toMatchObject({ ok: true, definition: { expressionSemantics: "aligned-v2" } });
+    expect(normalizeDefinition({ name: "Bad", expressionSemantics: "aligned-v3" }))
+      .toEqual({ ok: false, errors: ["expressionSemantics must be one of builder-v1, aligned-v2."] });
+    // The server reads the version trimmed and case-insensitively; so does the dashboard.
+    expect(normalizeDefinition({ name: "Spelt", expressionSemantics: " Aligned-V2 " }))
+      .toMatchObject({ ok: true, definition: { expressionSemantics: "aligned-v2" } });
+    expect(normalizeDefinition({ name: "Blank", expressionSemantics: "  " }))
+      .toMatchObject({ ok: true, definition: { expressionSemantics: "builder-v1" } });
+    expect(normalizeDefinition({ name: "Number", expressionSemantics: 2 }))
+      .toEqual({ ok: false, errors: ["expressionSemantics must be one of builder-v1, aligned-v2."] });
+  });
+
+  it("upgrades builder-v1 to aligned-v2 without touching the expressions", () => {
+    const legacy = { ...pairDefinition(), expressionSemantics: undefined };
+    expect(expressionSemanticsOf(legacy)).toBe("builder-v1");
+    const upgraded = upgradeExpressionSemantics(legacy);
+    expect(expressionSemanticsOf(upgraded)).toBe("aligned-v2");
+    expect({ ...upgraded, expressionSemantics: undefined }).toEqual(legacy);
+    expect(isDefinitionDirty(upgraded, definitionFingerprint(legacy))).toBe(true);
+    expect(upgradeExpressionSemantics(upgraded)).toBe(upgraded);
   });
 
   it("explains text that is not JSON or not an object", () => {
@@ -559,6 +588,13 @@ describe("backtest results", () => {
     expect(new Set(rows.map((row) => row.id)).size).toBe(3);
     expect(decisionSeriesNames(["spread", "z"], rows)).toEqual(["spread", "z", "extra"]);
     expect(buildDecisionRows(null)).toEqual([]);
+  });
+
+  it("shows an aligned-v2 gate that had no value as a warning, not as a quiet day", () => {
+    const rows = buildDecisionRows([
+      { date: "2024-01-05", series: {}, events: [{ rule: null, action: "Unavailable", reason: "halt:drawdown", notional: null }] }
+    ]);
+    expect(rows.map((row) => [row.action, row.variant, row.reason])).toEqual([["Gate unavailable", "warning", "halt:drawdown"]]);
   });
 
   it("describes the equity curve and samples long runs for the accessible table", () => {

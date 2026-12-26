@@ -1906,6 +1906,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.PositionLotSelectionMethodMapping"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.PrometheusMetricsDto"
     },
     {
@@ -95166,6 +95172,12 @@
       "id": "contract:Meridian.Contracts.Api.PositionLotSelectionMethod",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.PositionLotSelectionMethod"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.PositionLotSelectionMethodMapping",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.PositionLotSelectionMethodMapping"
     },
     {
       "classification": "dto",

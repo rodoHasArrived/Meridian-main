@@ -340,6 +340,16 @@ Use this module when a backtesting contract must be shared across runtime and st
   win rate, preserving NaN internally rather than reporting measured zeros. Win rate still rejects
   infinite outcomes; Sharpe and Calmar retain strict numeric serialization. Native formulas do not
   define infinite values for those other metrics.
+- `BacktestMetrics.BenchmarkRelative` is null unless the request names a `BenchmarkSymbol`. When a
+  benchmark is named, `BenchmarkRelativeMetrics.Status` is `Available` (beta, alpha, correlation,
+  tracking error, information ratio, active return, and benchmark return and drawdown over the
+  aligned window) or `Unavailable`, with a reason and every numeric field null. Ratios with a zero
+  denominator are null, not zero. `PriceTreatment` (one of `BenchmarkPriceTreatments`) records how
+  the benchmark was put on the strategy's corporate-action basis; an unexplained split-sized move
+  makes the result `Unavailable`. The property and `BacktestRequest.BenchmarkSymbol` are omitted
+  from JSON when null, so existing fingerprints and snapshots are unchanged. A named benchmark is
+  emitted in `ExecutionRealismDescriptor.ToCanonicalString()` as `BenchmarkSymbol`; without one the
+  canonical form is unchanged.
 - `OpenLot.IsShort` is an optional init-only direction flag that preserves the existing positional
   constructor and deconstruction shapes. Lot quantities stay positive; directed short lots calculate unrealized P&L as
   `(entryPrice - currentPrice) * quantity` and retain that direction when exposed through position
