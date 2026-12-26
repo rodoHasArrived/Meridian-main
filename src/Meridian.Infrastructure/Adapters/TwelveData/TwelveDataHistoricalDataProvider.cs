@@ -4,6 +4,7 @@
 // ✅ ThrowIfDisposed() + ValidateSymbol() at entry
 // ✅ Private inner model classes with [JsonPropertyName]
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TwelveDataQuotaConfig = Meridian.Core.Config.TwelveDataQuotaConfig;
@@ -185,6 +186,9 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         return base.HandleHttpResponseAsync(response, symbol, dataType, ct);
     }
 
+    // Twelve Data can answer HTTP 200 with an error code in the body.
+    protected override bool RefusesInResponseBody => true;
+
     private HistoricalPage ParseJsonResponse(string json, string symbol, DateOnly from, DateOnly to)
     {
         TwelveDataResponse? response;
@@ -204,7 +208,10 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
         if (string.Equals(response.Status, "error", StringComparison.OrdinalIgnoreCase))
         {
             if (response.Code is 401 or 403)
+            {
+                RecordHistoricalAccess("daily bars", ProviderHistoricalAccessLog.RefusalOf((HttpStatusCode)response.Code));
                 throw new ConnectionException("Twelve Data rejected the historical request credentials or entitlement.", provider: Name);
+            }
 
             if (response.Code == 429)
             {
@@ -229,6 +236,7 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
 
         if (!string.Equals(response.Status, "ok", StringComparison.OrdinalIgnoreCase) || response.Values is null)
             throw InvalidResponse(symbol, "missing success status or values");
+        RecordHistoricalAccess("daily bars", refusal: null);
         if (response.Values.Count > MaximumDataPoints)
             throw InvalidResponse(symbol, "daily window exceeded the response limit");
 

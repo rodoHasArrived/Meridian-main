@@ -414,11 +414,13 @@ public static partial class FundAccountEndpoints
                 .ConfigureAwait(false);
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
-                reports, states, clock.GetUtcNow(), sync.StaleAfter);
+                reports, states, clock.GetUtcNow(), sync.StaleAfter,
+                report => Meridian.Application.ProviderRouting.ProviderHistoricalAccessVerdict.Read(
+                    Meridian.Infrastructure.Adapters.Core.ProviderHistoricalAccessLog.Shared, tenant.TenantId!, report.ProviderFamilyId, report.ConnectionId));
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions), and whether the vendor last answered or refused historical requests made with the connection's own key. Retained evidence only; no institution is contacted and nothing is authorized.")
         .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();

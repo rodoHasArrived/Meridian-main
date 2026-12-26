@@ -461,7 +461,15 @@ the caller may see):
 | Reported by broker at *time* | For a financing or settlement fact: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
 | Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
 | Not offered | The connection does not read that settlement or financing fact, so nothing about it is known. |
+| Vendor last answered | For historical bars, quotes and trades: the last request of each kind made with this connection's key was answered. |
+| Vendor last refused | The last request of each kind was refused: the key was not accepted, the plan does not include the data, or the request was not permitted. The reason gives the time and when it was last answered. |
+| Vendor refused some requests | As above, for some kinds of request. The reason names each one. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
+
+A "not permitted" refusal (HTTP 403) can be the plan, the symbol or the dates asked for; the vendor does not say
+which. A rate limit is not counted as a refusal. This is separate from provider health: a refused request still
+counts as an error there. The record covers only requests made with this connection's own key since the host
+started, and is marked stale after 24 hours. After you change the key or the plan, it updates with the next request.
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
 report is older than the account sync's staleness limit (30 minutes by default) or dated more than

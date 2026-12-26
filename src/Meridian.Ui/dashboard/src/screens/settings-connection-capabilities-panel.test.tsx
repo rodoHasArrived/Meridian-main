@@ -287,6 +287,23 @@ describe("connection capabilities panel", () => {
     expect(within(settlement).getAllByText("Not offered")).toHaveLength(3);
   });
 
+  it("says when the vendor last refused history that is set up here, apart from a broker block", async () => {
+    const reason = "The last request for daily bars was refused at 2026-12-14 09:12 UTC: the vendor said the plan does not include it.";
+    const load = vi.fn().mockResolvedValue([report({ capabilities: [row({ capability: "HistoricalBars" })] })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [entitlement({ capability: "HistoricalBars", entitlement: "VendorRefused", entitlementReason: reason, conflict: true })]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Tiingo" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Historical bars is set up here, but the vendor last refused it");
+    expect(alert).toHaveTextContent("Check the plan and the key with the vendor.");
+    expect(alert).not.toHaveTextContent("institution");
+    expect(screen.getByText("Vendor last refused")).toBeInTheDocument();
+  });
+
   it("shows an unreported permission as not reported, never as allowed", async () => {
     const load = vi.fn().mockResolvedValue([report({
       capabilities: [row({ capability: "OrderExecution", support: "DeclaredByAdapter", sendsInstructions: true })]
