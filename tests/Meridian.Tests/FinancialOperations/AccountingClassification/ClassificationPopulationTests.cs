@@ -1,0 +1,153 @@
+using System.Text;
+using FluentAssertions;
+using Meridian.Contracts.Tenancy;
+using Meridian.Contracts.Workstation;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.Domain.Reconciliation;
+using Meridian.FinancialOperations.AccountingClassification;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Storage.Archival;
+using Meridian.Ui.Shared.Services;
+using NSubstitute;
+using Xunit;
+using static Meridian.Tests.FinancialOperations.AccountingClassification.AccountingRuleBookTests;
+using static Meridian.Tests.FinancialOperations.AccountingClassification.TransactionClassifierTests;
+using Fixture = Meridian.Tests.FinancialOperations.AccountingClassification.StatementAccountingWorkflowTests.Fixture;
+
+namespace Meridian.Tests.FinancialOperations.AccountingClassification;
+
+/// <summary>Exercises the real connector, canonical artifact verification and completed workflow checkpoints.</summary>
+public sealed class ClassificationPopulationTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"classification-{Guid.NewGuid():N}");
+    private readonly Fixture _fixture = new();
+    private readonly IAcceptedFinancialPopulationReader _batches = Substitute.For<IAcceptedFinancialPopulationReader>();
+    private readonly ICloseReadinessSubjectSource _subjects = Substitute.For<ICloseReadinessSubjectSource>();
+    private readonly IStatementReconciliationIntakeAuthority _authority = Substitute.For<IStatementReconciliationIntakeAuthority>();
+    private readonly StatementAccountingScope _scope = new(Subject.FundProfileId, Subject.LedgerBookId, Period, Fixture.Open.EndDate);
+    private readonly ClassificationPopulationSource _source;
+    private readonly JsonCanonicalStatementStore _canonical;
+    private readonly StatementImportService _imports;
+
+    public ClassificationPopulationTests()
+    {
+        var writer = new AtomicFileWriterAdapter();
+        var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(_root));
+        var registry = new StatementConnectorRegistry([new CsvStatementConnector(catalog)]);
+        _canonical = new JsonCanonicalStatementStore(_root, writer);
+        var recovery = new InMemoryStatementRunRecoveryRepository();
+        var matches = new InMemoryStatementRunMatchArtifactStore();
+        var workflow = new StatementRunWorkflowService(_canonical, new JsonReconciliationCaseStore(_root, writer),
+            new JsonReconciliationBreakStore(_root, writer), new CsvBrokerStatementService(_canonical),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()),
+            recoveryRepository: recovery, matchArtifactStore: matches, caseworkCommitStore: new FileStatementCaseworkCommitStore(_root, writer));
+        _imports = new StatementImportService(registry, catalog, workflow, _root);
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(Subject.FundProfileId).Returns(new FundProfileOwnership(Subject.FundProfileId, "tenant", "company"));
+        _subjects.GetSubjectAsync(Subject.ForPeriod(Period)).Returns(new CloseReadinessSubjectDto(
+            Subject.ForPeriod(Period), "Ready", Now, "v1", ["valid"]));
+        _authority.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>()).Returns(_scope);
+        _batches.ReadAcceptedAsync("tenant", "company", Subject.ForPeriod(Period), default)
+            .Returns(Array.Empty<AcceptedFinancialTransaction>());
+        _source = new(_fixture.Store, _subjects, tenancy, _fixture.Ledger, _authority,
+            _canonical, matches, recovery, new StatementCanonicalEvidenceReader(_root), _batches);
+    }
+
+    private async Task CommitAsync(string id, string amount = "15.00", string? profile = StatementBuiltInProfiles.ClassifiedCsvV1ProfileId)
+    {
+        var document = new StatementSourceDocument("review.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n" +
+            $"bank-account,,0,0,{amount},interest,2026-01-15,USD,{id},Credit interest account 1\n"), profile);
+        await _imports.CommitAsync(new(document, CsvStatementConnector.ConnectorId, "broker", "Bank",
+            Subject.FundAccountId.ToString("D"), "bank-account", Fixture.Open.StartDate, Fixture.Open.EndDate, null, "operator")
+        { AccountingScope = _scope });
+    }
+
+    private Task<ClassificationPopulation> LoadAsync() => _source.LoadAsync(Subject, Period, default);
+
+    [Fact]
+    public async Task OnlyCompletedScopedActivityIsPresentAndLegacyCoverageRequiresEnrollment()
+    {
+        await CommitAsync("current");
+        await CommitAsync("old", profile: null);
+        var population = await LoadAsync();
+        population.CoverageIssues.Should().BeEmpty();
+        population.UnenrolledFiles.Should().Be(1);
+        var activity = population.Transactions.Should().ContainSingle().Which;
+        activity.Record.ProviderActivityCode.Should().Be("interest");
+        activity.Record.ExternalTransactionId.Should().Be("current");
+        activity.Record.Description.Should().Be("Credit interest account 1");
+        activity.EconomicId.Should().Be(FinancialEventIdentity.ProviderKey("tenant", "company", Subject.FundAccountId,
+            "Bank", activity.Record));
+        await _fixture.Store.AppendAsync([new(Subject, 0, new(Guid.NewGuid(), "digest", "preparer", Now,
+            "Include legacy", "mandate", EnrolledPeriod: Period), Period)], default);
+        var all = await LoadAsync();
+        all.Transactions.Should().HaveCount(2);
+        all.IncludesLegacy.Should().BeTrue();
+        all.UnenrolledFiles.Should().Be(0);
+        var missing = Directory.GetFiles(_root, "canonical-evidence.json", SearchOption.AllDirectories).First();
+        File.Move(missing, missing + ".quarantined");
+        (await LoadAsync()).CoverageIssues.Should().ContainSingle(issue => issue.Contains("Incomplete retained import"));
+    }
+
+    [Fact]
+    public async Task MissingAccountingSidecarCannotTurnRequiredImportIntoOptionalLegacyCoverage()
+    {
+        await CommitAsync("required");
+        var retained = (await _canonical.ListImportsAsync()).Single();
+        retained.ExecutedMappingFingerprint.Should().Be(StatementBuiltInProfiles.ClassifiedCsvV1Fingerprint);
+        var path = Directory.GetFiles(_root, "canonical-evidence.json", SearchOption.AllDirectories).Single();
+        File.Move(path, path + ".quarantined");
+        var result = await LoadAsync();
+        result.UnenrolledFiles.Should().Be(0);
+        result.CoverageIssues.Should().ContainSingle(issue => issue.Contains("Incomplete retained import"));
+    }
+
+    [Fact]
+    public async Task ConflictingProviderRowsNeedExplicitCorrectionAndOneAcceptedBatchWins()
+    {
+        await CommitAsync("123");
+        await CommitAsync("123", "19.00");
+        var conflict = await LoadAsync();
+        conflict.CoverageIssues.Should().ContainSingle(issue => issue.Contains("Conflicting retained revisions"));
+        var correction = conflict.Transactions.Single().Record with { CashAmount = 19.00m };
+        var accepted = new AcceptedFinancialTransaction(conflict.Transactions.Single().EconomicId,
+            FinancialEventIdentity.Revision(correction), "accepted", "Bank", Guid.NewGuid(), correction);
+        _batches.ReadAcceptedAsync("tenant", "company", Subject.ForPeriod(Period), default).Returns(new[] { accepted });
+        var resolved = await LoadAsync();
+        resolved.CoverageIssues.Should().BeEmpty();
+        resolved.Transactions.Should().Equal(accepted);
+    }
+
+    [Fact]
+    public async Task UnknownOrForeignScopeNeverFallsBackToAnotherFund()
+    {
+        var foreign = () => _source.LoadAsync(Subject with { TenantId = "foreign" }, Period, default);
+        await foreign.Should().ThrowAsync<UnauthorizedAccessException>();
+        _subjects.GetSubjectAsync(Subject.ForPeriod(Period)).Returns(new CloseReadinessSubjectDto(
+            Subject.ForPeriod(Guid.NewGuid()), "Ready", Now, "stale", ["unknown"]));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(LoadAsync);
+        await _batches.DidNotReceiveWithAnyArgs().ReadAcceptedAsync(default!, default!, default!, default);
+    }
+
+    [Fact]
+    public async Task UnconfiguredHostOnlyOmitsTheCheckOnPositiveProofOfNoApplicableActivity()
+    {
+        var noSource = new ClassificationCloseContributor(null, null, null, _canonical, _batches, false, TimeProvider.System);
+        var configured = new ClassificationCloseContributor(null, null, null, _canonical, _batches, true, TimeProvider.System);
+        var scope = Subject.ForPeriod(Period);
+        (await noSource.EvaluateAsync(scope, "tenant", "company", default)).Should().BeNull();
+        (await configured.EvaluateAsync(scope, "tenant", "company", default))!.Status.Should().Be("Unavailable");
+        var missingBatchReader = new ClassificationCloseContributor(null, null, null, _canonical, null, false, TimeProvider.System);
+        (await missingBatchReader.EvaluateAsync(scope, "tenant", "company", default))!.Status.Should().Be("Unavailable");
+        await CommitAsync("legacy", profile: null);
+        (await noSource.EvaluateAsync(scope, "tenant", "company", default))!.Status.Should().Be("Unavailable");
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, recursive: true);
+    }
+}

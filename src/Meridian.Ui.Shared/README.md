@@ -42,6 +42,10 @@ quantity, cost and contract multiplier. The host withholds comparable monetary t
 when contribution details, multipliers or a single recognized cost currency are missing.
 The existing trade-read permission and account filtering apply before calculation.
 
+The [statement accounting workflow](../../docs/operators/statement-accounting.md) uses
+`LedgerEndpoints.StatementAccounting` and `Services/StatementAccounting` for scoped activity,
+simulation, reviewed journal preparation, workbench revalidation and close evidence.
+
 The broker cash endpoints authorize a statement run and use Financial Operations for
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
 The statement-run broker cash routes require reconciliation visibility and account-scoped

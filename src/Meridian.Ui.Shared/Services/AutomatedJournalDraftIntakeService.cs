@@ -448,6 +448,16 @@ public sealed class AutomatedJournalDraftIntakeService
 
     private sealed record ValuationScopeKey(Guid? SecurityId, string? Symbol, string? FinancialAccountId);
 
+    internal static ManualJournalEntryDraftDto PreviewPreparedDraft(
+        AutomatedJournalPreparedDraftIntakeRequest request, IReadOnlyList<ChartOfAccountsNodeDto> chart)
+    {
+        var draft = request.Drafts.Single();
+        var key = draft.Event.IdempotencyKey ?? throw new ArgumentException("A prepared draft identity is required.");
+        var links = draft.Metadata.EvidenceReferences.Select(r => r.Uri).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return BuildDraftDto(request, draft, BuildDeterministicJournalEntryId(request, key), key,
+            links, ChartAccountLookup.Build(chart), request.EvidenceAssessments?.GetValueOrDefault(key));
+    }
+
     private static ManualJournalEntryDraftDto BuildDraftDto(
         AutomatedJournalPreparedDraftIntakeRequest request,
         AutomatedJournalDraft draft,
@@ -549,7 +559,7 @@ public sealed class AutomatedJournalDraftIntakeService
             AutomatedJournalEventKind.WithholdingTaxAccrued => ManualJournalEntryTypeDto.AccruedExpense,
             AutomatedJournalEventKind.CorporateActionExpense or
             // Borrow fees and payments in lieu are period expenses paid in cash.
-            AutomatedJournalEventKind.ShortCarryCharged => ManualJournalEntryTypeDto.Expense,
+            AutomatedJournalEventKind.StatementCashPayment or AutomatedJournalEventKind.ShortCarryCharged => ManualJournalEntryTypeDto.Expense,
             // Closing entries carry a dedicated type so the workbench posts them as the sanctioned
             // ClosingEntry kind into the (closed) period being finalized.
             AutomatedJournalEventKind.PeriodCloseClosingEntries => ManualJournalEntryTypeDto.ClosingEntry,

@@ -1,3 +1,4 @@
+import { PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
 import { ReviewFilters } from "@/components/meridian/review-filters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Gauge, GitBranch, ListChecks, Lock, RefreshCcw, Workflow } from "lucide-react";
@@ -1043,6 +1044,8 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
   }), [scopeFund, scopeBook, scopeAccount, scopeEntity, scopePeriod]);
   const vm = useOperationsContinuityScreenViewModel(undefined, closeScope, {
     initialWorkflowId: searchParams.get("workflowId"),
+    initialWorkflowVersion: searchParams.get("workflowVersion"),
+    initialAsOfDate: searchParams.get("asOfDate"),
     filters: {
       fundAccountId: searchParams.get("recordScope") === "1" ? closeScope.fundAccountId ?? undefined : undefined,
       ledgerBookId: searchParams.get("ledgerBookId") ?? undefined,
@@ -2338,6 +2341,8 @@ evidence: <><section className="grid gap-4">
           </Button> : null}
         </div>
       </section>
+      {closeHub && vm.closeDetail && <PeriodCloseWorkspace workflow={vm.closeDetail}
+        readiness={vm.sharedReadiness ?? null} refresh={() => void vm.refresh()} />}
 <section className={closeHub ? "close-overview" : "grid gap-4 xl:grid-cols-[1fr_0.75fr]"}>
         <Card className="panel-surface">
           <CardHeader>
@@ -2360,7 +2365,7 @@ evidence: <><section className="grid gap-4">
               getRowAriaControls={(row) => row.detailPanelId}
               getRowAriaExpanded={(row) => row.expanded}
               getRowClassName={(row) => row.rowClassName}
-              onRowSelect={(row) => { vm.selectWorkflow(row.id); navigate({ search: updateWorkstationSearch(updateWorkstationSearch(updateWorkstationSearch(location.search, "closeTasks", null), "reconciliationBreak", null), "workflowId", row.id), hash: location.hash }); }}
+              onRowSelect={(row) => { vm.selectWorkflow(row.id); navigate({ search: selectCloseWorkflow(location.search, row.id), hash: location.hash }); }}
               selectedRowId={vm.selectedWorkflowId}
               emptyText={vm.workflowsEmptyText}
               ariaLabel={vm.workflowsTableLabel}

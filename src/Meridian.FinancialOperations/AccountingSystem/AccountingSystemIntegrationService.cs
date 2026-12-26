@@ -70,13 +70,16 @@ public sealed partial class AccountingSystemIntegrationService
 
     private readonly IReadOnlyList<IAccountingSystemProvider> _providers;
     private readonly ILedgerJournalStore? _ledgerJournalStore;
+    private readonly Meridian.Reporting.IReportingReleaseConsistencyGate? _releaseGate;
     private readonly IIntercompanyBalanceScheduleSource? _intercompanyBalances;
     public AccountingSystemIntegrationService(
         IEnumerable<IAccountingSystemProvider> providers,
         ILedgerJournalStore? ledgerJournalStore = null,
         IIntercompanyBalanceScheduleSource? intercompanyBalances = null,
-        AccountingSystemIntegrationStateStore? stateStore = null)
+        AccountingSystemIntegrationStateStore? stateStore = null,
+        Meridian.Reporting.IReportingReleaseConsistencyGate? releaseGate = null)
     {
+        _releaseGate = releaseGate;
         _providers = providers?.ToArray() ?? [];
         _ledgerJournalStore = ledgerJournalStore;
         _intercompanyBalances = intercompanyBalances;
@@ -485,31 +488,9 @@ public sealed partial class AccountingSystemIntegrationService
         return Task.FromResult<IReadOnlyList<ExternalGlExportPackageDto>>(rows);
     }
 
-    public async Task<AccountingSystemImportDetailDto> ImportAsync(
-        AccountingSystemImportRequestDto request,
-        CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        RefreshRetainedState();
-        request ??= new AccountingSystemImportRequestDto();
-        var provider = await ResolveProviderAsync(request.ProviderId, ct).ConfigureAwait(false);
-        var detail = await provider.ImportAsync(request, ct).ConfigureAwait(false);
-        var tenantId = NormalizeOptional(request.TenantId);
-        var companyId = NormalizeOptional(request.CompanyId);
-        detail = NormalizeImportedDetail(provider, request, detail, tenantId, companyId);
-
-        if (request.PersistPreview)
-        {
-            await RetainAsync(
-                ImportsCollection,
-                _latestImports,
-                ImportKey(detail.Summary.ProviderId, detail.Summary.FundProfileId, detail.Summary.LedgerBookId, tenantId, companyId),
-                detail,
-                ct).ConfigureAwait(false);
-        }
-
-        return detail;
-    }
+    public Task<AccountingSystemImportDetailDto> ImportAsync(
+        AccountingSystemImportRequestDto request, CancellationToken ct = default)
+        => ImportForReviewAsync(request, null, ct);
 
     /// <summary>
     /// Returns the latest persisted import for the scope. When none has been persisted, an
@@ -672,14 +653,15 @@ public sealed partial class AccountingSystemIntegrationService
     private async Task<IReadOnlyList<AccountingConfigurationValidationIssueDto>> ValidateProviderExportAsync(
         string providerId, string fundProfileId, Guid? ledgerBookId, DateOnly periodStart, DateOnly periodEnd,
         IReadOnlyList<ExternalGlExportLineDto> lines, IReadOnlyList<string> evidenceLinks,
-        string? tenantId, string? companyId, CancellationToken ct)
+        string? tenantId, string? companyId, CancellationToken ct, AccountingSystemImportDetailDto? retainedImport = null)
     {
         var provider = _providers.FirstOrDefault(p => string.Equals(p.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
         var issues = new List<AccountingConfigurationValidationIssueDto>();
         if (provider is IAccountingSystemExportValidator validator)
         {
-            _latestImports.TryGetValue(ImportKey(providerId, fundProfileId, ledgerBookId, tenantId, companyId), out var import);
-            issues.AddRange(await validator.ValidateExportAsync(new(ledgerBookId, periodStart, periodEnd, import, lines, evidenceLinks), ct).ConfigureAwait(false));
+            if (retainedImport is null)
+                _latestImports.TryGetValue(ImportKey(providerId, fundProfileId, ledgerBookId, tenantId, companyId), out retainedImport);
+            issues.AddRange(await validator.ValidateExportAsync(new(ledgerBookId, periodStart, periodEnd, retainedImport, lines, evidenceLinks), ct).ConfigureAwait(false));
         }
         if (!IsNetSuiteProvider(providerId))
             return issues;
@@ -1540,6 +1522,10 @@ public sealed partial class AccountingSystemIntegrationService
         if (summary.TrialBalanceBasis is { } basis)
             payload += $"|balance-basis:{basis.IncomeStatementPeriodStart:yyyy-MM-dd}:{basis.RetainedEarningsAccountCode}:" +
                 string.Join(",", basis.IncomeStatementAccountCodes.Order(StringComparer.OrdinalIgnoreCase));
+        if (journalEntries.Any(j => j.Lines.Any(l => l.ProviderDimensions is { Count: > 0 })))
+            payload += "|provider-dimensions:" + JsonSerializer.Serialize(journalEntries.OrderBy(j => j.ExternalJournalEntryId, StringComparer.Ordinal)
+                .SelectMany(j => j.Lines.OrderBy(l => l.ExternalLineId, StringComparer.Ordinal).Select(l =>
+                    new { j.ExternalJournalEntryId, l.ExternalLineId, Dimensions = l.ProviderDimensions?.OrderBy(p => p.Key, StringComparer.Ordinal) })));
         return Sha256Digest.ComputeUtf8(payload);
     }
 

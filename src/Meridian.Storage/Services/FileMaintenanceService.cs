@@ -79,7 +79,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             if (!Directory.Exists(path))
                 continue;
 
-            var files = MarketDataMaintenanceFiles.Enumerate(_options, path)
+            var files = MarketDataMaintenanceFiles.Enumerate(_options, path, includeOpenMerges: true)
                 .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
                 .Select(f => new FileInfo(f))
                 .ToList();
@@ -287,6 +287,11 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
         var cutoffDate = now.UtcDateTime - options.MaxFileAge;
         var policy = new JsonlStoragePolicy(_options);
 
+        // Finish merges an earlier run left half done before looking for new ones. Files of a merge
+        // that still cannot be finished stay out of the scan below.
+        if (!options.DryRun)
+            filesDeleted += await FinishInterruptedMergesAsync(errors, ct).ConfigureAwait(false);
+
         // Find small files eligible for merging. Only plain .jsonl files qualify: merging is a
         // text concatenation, and running it over compressed (.gz/.zst/.lz4) or parquet files
         // corrupted their bytes irreversibly before the originals were deleted.
@@ -382,59 +387,29 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
                 // without holding the leases leaves a check/open/delete race with appenders.
                 foreach (var file in filesToMerge)
                 {
-                    if (!JsonlWriteFence.TryEnterExclusive(file.FullName, out var fence))
-                        throw new IOException($"Refusing to merge a file that is open for writing: {file.FullName}");
-                    leases.Add(fence);
-                    if (!JsonlWriterLock.TryAcquireExclusive(file.FullName, out var writerLock))
-                        throw new IOException($"Refusing to merge a file another process has open for writing: {file.FullName}");
-                    leases.Add(writerLock!);
+                    EnterMergeSource(file.FullName, leases);
                     RequireUnchangedSource(file.FullName, (file.Length, file.LastWriteTimeUtc));
                 }
                 await using var evidence = await EnterUnsealedAsync(filesToMerge.Select(file => file.FullName), ct).ConfigureAwait(false);
-                var mergedPath = await MergeFilesAsync(filesToMerge, options, ct);
-                if (!string.IsNullOrEmpty(mergedPath))
+                var (plan, planPath) = await PublishMergeAsync(filesToMerge, ct).ConfigureAwait(false);
+                filesCreated++;
+                bytesAfter += plan.Merged.Length;
+
+                if (options.PreserveOriginals)
                 {
-                    var mergedInfo = new FileInfo(mergedPath);
-                    bytesAfter += mergedInfo.Length;
-                    filesCreated++;
-
-                    if (!options.PreserveOriginals)
-                    {
-                        foreach (var file in filesToMerge)
-                        {
-                            var sourceLength = file.Length;
-                            try
-                            {
-                                file.Delete();
-                                filesDeleted++;
-                            }
-                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                            {
-                                // A source file survived the merge. It must be surfaced: on replay the
-                                // merged file and the undeleted original both contribute the same
-                                // events, producing duplicates. Log it rather than swallowing it.
-                                errors.Add($"Failed to delete merged-source file '{file.FullName}': {ex.Message}");
-                                bytesAfter += sourceLength;
-                                _log.Warning(
-                                    ex,
-                                    "Failed to delete merged-source file {FilePath} after defragmentation; duplicate events may appear on replay",
-                                    file.FullName);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        bytesAfter += filesToMerge.Sum(file => file.Length);
-                    }
-
-                    if (errors.Count == groupErrorCount)
-                        mergeGroupsSucceeded++;
+                    // The caller asked for both copies, so no later run may retire the originals.
+                    DeleteMergePlan(planPath);
+                    bytesAfter += filesToMerge.Sum(file => file.Length);
                 }
                 else
                 {
-                    errors.Add($"Defragmentation produced no merged file for a group of {filesToMerge.Count} files.");
-                    bytesAfter += filesToMerge.Sum(file => file.Length);
+                    var retired = await RetireMergedSourcesAsync(plan, planPath, errors, ct).ConfigureAwait(false);
+                    filesDeleted += retired.FilesDeleted;
+                    bytesAfter += retired.SurvivingBytes;
                 }
+
+                if (errors.Count == groupErrorCount)
+                    mergeGroupsSucceeded++;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -472,7 +447,7 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
     {
         var orphans = new List<OrphanedFile>();
 
-        var allFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath, includeTemporary: true)
+        var allFiles = MarketDataMaintenanceFiles.Enumerate(_options, _options.RootPath, includeTemporary: true, includeOpenMerges: true)
             .Where(f => DataExtensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
@@ -832,40 +807,6 @@ public sealed partial class FileMaintenanceService : IFileMaintenanceService
             DatePartition.Monthly => start.AddMonths(1),
             _ => null
         };
-    }
-
-    private async Task<string?> MergeFilesAsync(List<FileInfo> files, DefragOptions options, CancellationToken ct)
-    {
-        if (files.Count == 0)
-            return null;
-
-        // Defense in depth behind DefragmentAsync's candidate filter: text concatenation is only
-        // valid for plain .jsonl files, and the originals are deleted after a merge.
-        var nonJsonl = files.FirstOrDefault(f => !f.FullName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
-        if (nonJsonl is not null)
-        {
-            throw new NotSupportedException(
-                $"Refusing to merge '{nonJsonl.Name}': only plain .jsonl files can be text-merged without corruption.");
-        }
-
-        var directory = files[0].DirectoryName!;
-        // Retain the owning partition in the name; the policy parser recognizes this
-        // reserved fragment suffix. A GUID also prevents two maintenance runs colliding.
-        var stem = JsonlStoragePolicy.StripMergeSuffix(Path.GetFileNameWithoutExtension(files[0].Name));
-        var mergedPath = Path.Combine(directory, $"{stem}.merged-{Guid.NewGuid():N}.jsonl");
-
-        await AtomicFileWriter.WriteAsync(mergedPath, async writer =>
-        {
-            foreach (var file in files)
-            {
-                var content = await File.ReadAllTextAsync(file.FullName, ct);
-                await writer.WriteAsync(content);
-                if (!content.EndsWith('\n'))
-                    await writer.WriteLineAsync();
-            }
-        }, ct);
-
-        return mergedPath;
     }
 }
 

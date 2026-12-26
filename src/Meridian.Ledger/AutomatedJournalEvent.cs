@@ -16,6 +16,9 @@ public sealed record AutomatedJournalEvent(
     string? IdempotencyKey = null,
     IReadOnlyList<JournalEvidenceReference>? EvidenceReferences = null)
 {
+    /// <summary>Identity shared by dividend accrual, cash settlement and payable matching.</summary>
+    public const string DividendWithholdingAccrualKeyPrefix = "corp-act-dividend-wht|";
+
     public IReadOnlyList<JournalEvidenceReference> EvidenceReferences { get; init; } =
         EvidenceReferences ?? [];
 }

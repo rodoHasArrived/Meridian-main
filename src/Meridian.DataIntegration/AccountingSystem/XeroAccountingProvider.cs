@@ -104,10 +104,29 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
         {
             Summary = detail.Summary with
             {
+                // These notices describe the supported scope. Invalid provider rows throw during ingestion.
+                ReviewWarnings = [],
                 TrialBalanceBasis = new(incomeStart, incomeCodes,
             retainedIds.Length == 1 ? accountLookup[retainedIds[0]].AccountCode : null)
             }
         };
+    }
+
+    private static IReadOnlyDictionary<string, string>? TrackingDimensions(JsonElement line)
+    {
+        if (!line.TryGetProperty("TrackingCategories", out var tracking) || tracking.ValueKind == JsonValueKind.Null)
+            return null;
+        var values = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in Rows(line, "TrackingCategories"))
+        {
+            var key = RequiredText(item, "TrackingCategoryID").Trim().ToLowerInvariant();
+            var option = Text(item, "TrackingOptionID");
+            if (string.IsNullOrWhiteSpace(option))
+                option = RequiredText(item, "Option");
+            if (!values.TryAdd("tracking:" + key, option.Trim()))
+                throw new InvalidOperationException("A Xero journal line repeats a tracking category.");
+        }
+        return values.Count == 0 ? null : values;
     }
 
     private async Task<IReadOnlyList<AccountingSystemJournalEntryDto>> JournalsAsync(ProviderCredentialReadResult connection,
@@ -143,7 +162,10 @@ public sealed class XeroAccountingProvider(IProviderCredentialStore store, HttpC
                     var amount = Amount(RequiredText(line, "NetAmount"));
                     var lineId = RequiredText(line, "JournalLineID");
                     return new AccountingSystemJournalLineDto(lineId, accountId, account.AccountCode, Text(line, "Description"),
-                        Math.Max(amount, 0), Math.Max(-amount, 0), currency, $"{evidence}:line:{lineId}");
+                        Math.Max(amount, 0), Math.Max(-amount, 0), currency, $"{evidence}:line:{lineId}")
+                    {
+                        ProviderDimensions = TrackingDimensions(line)
+                    };
                 }).ToArray();
                 if (lines.Length == 0 || lines.Select(l => l.ExternalLineId).Distinct().Count() != lines.Length)
                     throw new InvalidOperationException("Xero journal lines are missing or duplicated.");

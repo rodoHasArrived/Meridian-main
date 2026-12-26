@@ -1,3 +1,4 @@
+import { StatementFetchProgress } from "./statement-fetch-progress";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { ArrowRight, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -376,6 +377,7 @@ function StatementFetchSchedulesTable({
 {id:"field-3",label:"Last result",exportValue:schedule=>schedule.lastRunStatus,render:schedule=><>
                       <div>{schedule.lastRunStatus ?? "Not run"}</div>
                       <div className="font-mono text-xs text-muted-foreground">{formatTimestamp(schedule.lastRunAtUtc)}</div>
+                      <StatementFetchProgress key={schedule.progress?.version} schedule={schedule} refresh={viewModel.refreshSchedules} />
                     </>},
 {id:"field-4",label:"Next due",exportValue:schedule=>schedule.nextDueAtUtc,render:schedule=><>{formatTimestamp(schedule.nextDueAtUtc)}</>},
 {id:"field-5",label:"Actions",render:schedule=><>

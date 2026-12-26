@@ -15,6 +15,24 @@ public readonly record struct PaperMarketObservation
 {
     /// <summary>Conservative input population for the price envelope and execution-cost model.</summary>
     public IReadOnlyList<MarketDataInputEvidence>? MarketDataEvidence { get; init; }
+
+    internal Meridian.Contracts.Domain.Models.BboQuotePayload? Quote { get; init; }
+
+    internal string? DisplayedSizeRejection(OrderRequest request)
+    {
+        if (Quote is null || !string.Equals(Quote.Symbol, request.Symbol, StringComparison.OrdinalIgnoreCase) ||
+            BidPrice is not > 0 || AskPrice is not > 0 || AskPrice <= BidPrice)
+            return "Paper market order requires an uncrossed two-sided quote for the requested symbol.";
+        if (Quote.BidSize <= 0 || Quote.AskSize <= 0)
+            return "Paper market order requires positive displayed size on both sides.";
+
+        var buy = request.Side == OrderSide.Buy;
+        var size = buy ? Quote.AskSize : Quote.BidSize;
+        return request.Quantity > size
+            ? $"Paper market order exceeds displayed {(buy ? "ask" : "bid")} size of {size}."
+            : null;
+    }
+
     /// <summary>Best observed bid price, when a quote has been seen.</summary>
     public decimal? BidPrice { get; init; }
 
@@ -164,6 +182,7 @@ public readonly record struct PaperMarketObservation
 
         return new PaperMarketObservation
         {
+            Quote = snapshot.Quote,
             BidPrice = bid,
             AskPrice = ask,
             LastTradePrice = lastTrade,

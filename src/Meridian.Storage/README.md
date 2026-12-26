@@ -243,9 +243,10 @@ With a backlog directory, a failed child flush counts towards that child's circu
 another child stores the events; a fault shared by every child opens no circuit. Only a successful
 flush clears the count: an accepted append says nothing about a buffering sink that cannot store.
 Once the circuit opens, the child's unflushed events are recorded in its backlog and the healthy
-children keep committing. A child that implements `IReclaimableStorageSink` (Parquet) gives those
-events up as they are recorded, so writing its buffers at shutdown cannot store them a second time.
-Other children keep them, and a restart may deliver them again. Composites without a backlog keep reporting every failed flush.
+children keep committing. A child that implements `IReclaimableStorageSink` (Parquet and
+JSONL) gives those events up as they are recorded, so writing its buffers at shutdown cannot store
+them a second time. JSONL events that reached a file but were not confirmed on disk stay recorded,
+and a restart before the next good flush delivers them again. Composites without a backlog keep reporting every failed flush.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
 directory indexes persisted when a file first enters the catalog.
 
@@ -363,6 +364,9 @@ evidence; only evidence-bearing versions add it to content hashes, preserving le
 Typed-rate retries compare all retained source and construction facts except retrieval time under
 the curve row lock. A retry returns its original immutable version, hash and evidence, including
 after a newer distinct publication; it never makes the older observation latest again.
+
+Migration 100 makes PostgreSQL refuse updates, deletes and truncation of the event audit chain, its
+genesis rows and the period close events.
 
 Hard close now retains `LedgerPeriodCloseSnapshot` in the same PostgreSQL transaction as the
 period transition, close event and audit fact. Migration 055 adds immutable, versioned snapshots.
@@ -1292,6 +1296,10 @@ posting that waits at the head has already fixed its snapshot and would be refus
 the barriers of their own book, so a book held up by a dividend entitlement does not hold up the others. They repeat all of it, at most eight attempts with a short random delay, when a concurrent posting makes PostgreSQL
 roll it back (`40001` or `40P01`); the last conflict still reaches the caller. Callers that pass their
 own transaction retain the existing whole-transaction retry requirement.
+A posting's entity, structure and agreement checks open further connections from the same pool. So each
+process lets at most one posting per eight connections of the pool (`Maximum Pool Size`, 100 by default)
+connect at once (`LedgerPostingAdmission`); the others wait, for at most 30 seconds, without holding a
+connection. Loan saves with journals and workflow postings share the limit.
 Each append scans all prior events and covered facts: N new writes recheck at least N(N-1)/2
 prior events, in addition to existing history. This requires volume validation before production
 acceptance. The hashed genesis inventory identifies pre-upgrade facts without claiming their old
@@ -1598,6 +1606,8 @@ lookup paths, and evidence trails those layers rely on.
   the projection tables, including collateral, PIK election, and unamortized discount and premium.
 - `AssetOperations/` - read-model projections for operational terms, lifecycle, cash flow,
   reconciliation, readiness, and evidence views.
+- Stored bank transactions cannot be changed or deleted (Banking migration
+  `009_bank_transaction_guard.sql`). A transaction can only be voided, once.
 - `FundAccounts/`, `Banking/`, and `FundStructure/` - fund accounts, balances, statements, banking
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
@@ -2012,6 +2022,9 @@ snapshot, claim and receipt tables and two compatibility views for the historica
 Do not write new statements into the separate 006 import tables. Reconcile competing history
 and confirm the original file digest before an explicit cutover.
 
+Migration `016_loan_event_guard.sql` makes PostgreSQL refuse updates, deletes and truncation of
+`loan_event`. Correct a loan with a new event.
+
 Direct-lending outbox polling claims pending messages with a PostgreSQL `FOR UPDATE SKIP LOCKED`
 update and moves `visible_after` forward as a short lease before returning work to a dispatcher.
 That keeps multiple hosted workers from processing the same message concurrently while still
@@ -2170,6 +2183,7 @@ authority.
 - **Portable packages.** `PortableDataPackager` writes through `AtomicFileWriter.WriteStreamAsync`, so a cancelled or failed run never leaves a truncated `.zip` under the final name. The package checksum and size are recorded only on the returned manifest and `PackageResult`, and they match the file on disk. The manifest embedded in the zip leaves them empty, because a file cannot contain its own hash; `ListPackageContentsAsync` reports the size from the file on disk. The embedded manifest is written as the last entry, so it includes the supplementary-file inventory.
 - **Package verification and format compatibility.** `ValidatePackageAsync` hashes every declared data file in place, without extracting it, and compares it with the manifest size and SHA-256 digest. A package is valid only when no file is missing, corrupt or carries a malformed digest, and when no entry would make import refuse the package. Such entries are undeclared, escape the destination or are repeated. Files with no recorded digest leave the package valid but are listed in `UnverifiedFiles`, and `ContentVerified` stays false. Validation and import both call `PackageFormatCompatibility.Assess` first. They refuse a manifest with format major version other than 1, a malformed version, or a `minRequiredVersion` newer than this build's reader version (`1.6.1`). Refusal happens before any ledger or data entry is read, and import leaves the destination untouched. Manifests that omit the version fields are read as format 1, the original baseline. Validation does not assess provider licensing, dataset completeness or financial reconstruction.
 - **Parquet conversion.** `ParquetConversionService` writes atomically and throws on cancellation, so a partial output can never be mistaken for a completed conversion.
+- **Defragmentation.** `FileMaintenanceService` records each merge under `_lifecycle/merge-plans` before it publishes the merged file, then deletes the sources and removes the plan last. After a crash or a failed delete, the next defragmentation run checks the merged file against the plan and removes the leftover sources, so no event stays stored twice. Records that arrived in a source meanwhile are kept. Compression, tier migration and lifecycle rules skip the files of an unfinished merge. The scheduled task reports failed merges as failures.
 - **ETL audit and reject logs.** `EtlAuditStore` and `EtlRejectSink` append through `DurableLineAppender`. Appends to one file are serialized by striped locks, hashed case-insensitively on Windows and macOS, and each line is flushed to disk. When a log file or job directory is newly created, its directory entry is fsynced before the append is acknowledged.
 
 `ScheduledArchiveMaintenanceService` computes its "executions today" window in UTC.

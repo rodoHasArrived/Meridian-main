@@ -116,6 +116,12 @@
       "fingerprint": "095ba370bbc99ae16a8e0b7afe5803ac87b476cb478526d761c38a3f050ead29",
       "object": "ledger.recurring_journal_state",
       "object_type": "table"
+    },
+    {
+      "comment": "Append-only rule changes, source reviews and journal reservations in accounting subject revision order.",
+      "fingerprint": "6f320fa38e4f2e17f6ff3556a46b623a9d22bfc5a4350593e951064f0e015ba1",
+      "object": "ledger.statement_accounting_decisions",
+      "object_type": "table"
     }
   ],
   "composite_types": [],
@@ -5917,6 +5923,42 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "51f3bb4472f05fcc09990cf24e2b9be4c6acea847a9aef7759c8b88d42b37017",
+      "kind": "normal",
+      "source": "ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.statement_accounting_decisions.claimed_economic_id",
+      "target_kind": "table column",
+      "target_name": "statement_accounting_decisions",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "e521c9dab9e4eb9608754b917bb843f1b766c402daf2716950a341d0dffcf64a",
+      "kind": "normal",
+      "source": "ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.statement_accounting_decisions.journal_entry_id",
+      "target_kind": "table column",
+      "target_name": "statement_accounting_decisions",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "618ab06f465d7c99fe22ba4a5818645ec6cab1747f7834fe168d455d71e3228e",
+      "kind": "normal",
+      "source": "ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.statement_accounting_decisions.revision",
+      "target_kind": "table column",
+      "target_name": "statement_accounting_decisions",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "d86e4f1f1b345a925df5d2a69bb4d7c43ce58b51a2ab1cb62078e591e261ad8c",
       "kind": "normal",
       "source": "ledger.tax_lot_mutations_corrects_mutation_batch_id_fkey on ledger.tax_lot_mutations",
@@ -6258,8 +6300,8 @@
         }
       ],
       "comment": null,
-      "definition_hash": "c8febf5dc1ce5615848e7c949efa065e0f0a88ad8cd8fdbd3aae9643ff6e20f0",
-      "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+      "definition_hash": "450c4eae00bf476dddef9e232c9b0904d2dee47f7f473fdba6750fe36588ff52",
+      "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
       "kind": "function",
       "language": "plpgsql",
       "name": "enforce_journal_entry_balance",
@@ -6878,6 +6920,37 @@
         }
       ],
       "comment": null,
+      "definition_hash": "ac92cbf4962f054e8e7fec10d54fbf67389d953cc35925cc66ec0abb80b8af96",
+      "fingerprint": "4dd8a910728a8cf907b54b8184f442f78b31fe243d3ffcb778f3a25d798a1b01",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "protect_statement_accounting_decisions",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "protect_statement_accounting_decisions()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
       "definition_hash": "24df697e5626de6401108eed4d2110ba48ddd60abbae3f39e984479003df7fed",
       "fingerprint": "a305bd8111d73c60630025e7780007b906955840d73a86d2d36ab10c16c95ad3",
       "kind": "function",
@@ -7169,6 +7242,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "refuse_ledger_audit_check_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "c5fe4cc91f2c8aba3aa7efdad37c2c52860344ef89369bf11e4223671f5b75fb",
+      "fingerprint": "cb01b15762ee93b7f93b51fda9c1eed75910d91f86d60dbde800d2033f91a2c8",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_ledger_history_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_ledger_history_rewrite()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -31193,7 +31297,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+      "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -31303,7 +31407,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_events_immutable",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_events_no_truncate",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -31446,7 +31586,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+      "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -31487,7 +31627,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_genesis_immutable",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_genesis_no_truncate",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -36440,7 +36616,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+      "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -36503,7 +36679,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_period_close_events_immutable",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_period_close_events_no_truncate",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -38653,6 +38865,482 @@
           "level": "row",
           "name": "recurring_journal_state_retained",
           "relation": "recurring_journal_state",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0bf2f1d488ca7175ac93f0a42c0997a570e243b8f44d14c03370a1bd256cb79e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_profile_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "a7148683f0b00b12c3623ab7eeb7e9b7ca68aaa3bca5dc0430fe48e76c2e17ab",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "481300055286516866e8438cddc403d78c35e75470896520f71eabd4505fb4ac",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "entity_id",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0a8ac0d43e1418eee6c8bf80f6d49c314f1eb7d8e481a21e95e03b2d5bbe92fa",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_account_id",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "010da4be64d97e902615c1eda71e896e6ebad080410b0e6be05f1d2c7d254cc3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "revision",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2f2caa02d0ae65e645cb46a5f23ec727d2b35d67f07c0182c2da76449a31ce7c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c7e4857d4ed1d56ba7310f0393806dddd1d4437dd575f1e751dbfe33ce0b8006",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "claimed_economic_id",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "00f986655d09b671cf572e5bb8d61e123bcfbb340bb352c7afa5ef090dcbf663",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "journal_entry_id",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "386fb98b51c4d67a93c62dc86ec16d5b15f07f4411937e6eeb6112359c238bdf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "66dfe0e6654fe2f89137b73394940e021d44359c02c69b2d1cc655468764cf29",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload_digest",
+          "nullable": false,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "clock_timestamp()",
+          "fingerprint": "84daf1bee5e0312a387d242d785de14ab4a3de134e9529ed3d0ed62410492623",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at_utc",
+          "nullable": false,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Append-only rule changes, source reviews and journal reservations in accounting subject revision order.",
+      "constraints": [
+        {
+          "columns": [
+            "claimed_economic_id",
+            "journal_entry_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK ((claimed_economic_id IS NULL) = (journal_entry_id IS NULL))",
+          "delete_action": null,
+          "fingerprint": "56cf04e95513495dd9a0bc354f99e20e7370b55ec1fdb1ccd538c441ed82b3bc",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "revision"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (revision > 0)",
+          "delete_action": null,
+          "fingerprint": "fe9c4a4c4e278e03fc5ea16d308bed4e607b273b27f17d2b17e629b95dd1c52b",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_revision_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "revision"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, revision)",
+          "delete_action": null,
+          "fingerprint": "32dda8590c398ba78e44e76336129860592f78bf9070bf3e3cfe03452d49b5da",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, command_id)",
+          "delete_action": null,
+          "fingerprint": "d2d65a807805caed7382cbe853076cbd26605bb7c53c02d3016fad167acd43b0",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decision_tenant_id_company_id_fund_pro_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "ced7187b13d07d1c38b23e6b61fe183ab784b13093db9119279b4febca5e193e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_decision_tenant_id_company_id_fund_pro_key ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, command_id)",
+          "expression": null,
+          "fingerprint": "7742a4074744d95dd4412e17d19e39c6b2bb2340362847ce9e3241fbd66ed6dc",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_decision_tenant_id_company_id_fund_pro_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_decisions_pkey ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, revision)",
+          "expression": null,
+          "fingerprint": "8db9fdde56fac0fe69a67d17993ae329d313f321484e5a114a72dee57a163378",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "revision"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_decisions_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_event_claim ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, fund_account_id, claimed_economic_id) WHERE (claimed_economic_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "ef86835763503eae4716f85d5e7b1349e663e02d84e4694f6a5f93355b01e7ab",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "fund_account_id",
+            "claimed_economic_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_event_claim",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "claimed_economic_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "statement_accounting_decisions",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER statement_accounting_decisions_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON ledger.statement_accounting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_statement_accounting_decisions()",
+          "definition_hash": "37ec235540f6ddb7da16d86713161cb2bf79146505aa3aefacc6018149f493c0",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "affb7cbfdc1c5b6e4dd675806adc3bc4d18424c6cdec0eb517a2ff8f72cea2b2",
+          "function_schema": "ledger",
+          "function_signature": "protect_statement_accounting_decisions()",
+          "level": "statement",
+          "name": "statement_accounting_decisions_immutable",
+          "relation": "statement_accounting_decisions",
           "schema": "ledger",
           "timing": "before"
         }
@@ -42399,6 +43087,14 @@
       "forced": false,
       "policies": [],
       "relation": "recurring_journal_state",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
+      "fingerprint": "666cedd4c2105ea5a294f74b97507c073472b3d810f4bbcf909b1b0e140d45c2",
+      "forced": false,
+      "policies": [],
+      "relation": "statement_accounting_decisions",
       "schema": "ledger"
     },
     {
@@ -65785,7 +66481,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+      "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -65895,7 +66591,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_events_immutable",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_events_no_truncate",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -66038,7 +66770,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+      "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -66079,7 +66811,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_genesis_immutable",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_genesis_no_truncate",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -71032,7 +71800,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+      "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -71095,7 +71863,43 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_period_close_events_immutable",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_period_close_events_no_truncate",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -73245,6 +74049,482 @@
           "level": "row",
           "name": "recurring_journal_state_retained",
           "relation": "recurring_journal_state",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "7f116867eb8f0e94c2a8158c8dbdea62560a5b0abd172634361af79a970ebe4c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "900f8e8670dd269b5c0a80be9c4799201d07a69d1f9e3c30c7e907a13da2d1c3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "0bf2f1d488ca7175ac93f0a42c0997a570e243b8f44d14c03370a1bd256cb79e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_profile_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "a7148683f0b00b12c3623ab7eeb7e9b7ca68aaa3bca5dc0430fe48e76c2e17ab",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "ledger_book_id",
+          "nullable": false,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "481300055286516866e8438cddc403d78c35e75470896520f71eabd4505fb4ac",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "entity_id",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "0a8ac0d43e1418eee6c8bf80f6d49c314f1eb7d8e481a21e95e03b2d5bbe92fa",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "fund_account_id",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "010da4be64d97e902615c1eda71e896e6ebad080410b0e6be05f1d2c7d254cc3",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "revision",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2f2caa02d0ae65e645cb46a5f23ec727d2b35d67f07c0182c2da76449a31ce7c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "command_id",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "c7e4857d4ed1d56ba7310f0393806dddd1d4437dd575f1e751dbfe33ce0b8006",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "claimed_economic_id",
+          "nullable": true,
+          "ordinal_position": 9,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "00f986655d09b671cf572e5bb8d61e123bcfbb340bb352c7afa5ef090dcbf663",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "journal_entry_id",
+          "nullable": true,
+          "ordinal_position": 10,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "386fb98b51c4d67a93c62dc86ec16d5b15f07f4411937e6eeb6112359c238bdf",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "66dfe0e6654fe2f89137b73394940e021d44359c02c69b2d1cc655468764cf29",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload_digest",
+          "nullable": false,
+          "ordinal_position": 12,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "clock_timestamp()",
+          "fingerprint": "84daf1bee5e0312a387d242d785de14ab4a3de134e9529ed3d0ed62410492623",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at_utc",
+          "nullable": false,
+          "ordinal_position": 13,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": "Append-only rule changes, source reviews and journal reservations in accounting subject revision order.",
+      "constraints": [
+        {
+          "columns": [
+            "claimed_economic_id",
+            "journal_entry_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK ((claimed_economic_id IS NULL) = (journal_entry_id IS NULL))",
+          "delete_action": null,
+          "fingerprint": "56cf04e95513495dd9a0bc354f99e20e7370b55ec1fdb1ccd538c441ed82b3bc",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "revision"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (revision > 0)",
+          "delete_action": null,
+          "fingerprint": "fe9c4a4c4e278e03fc5ea16d308bed4e607b273b27f17d2b17e629b95dd1c52b",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_revision_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "revision"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, revision)",
+          "delete_action": null,
+          "fingerprint": "32dda8590c398ba78e44e76336129860592f78bf9070bf3e3cfe03452d49b5da",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decisions_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "command_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "UNIQUE (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, command_id)",
+          "delete_action": null,
+          "fingerprint": "d2d65a807805caed7382cbe853076cbd26605bb7c53c02d3016fad167acd43b0",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "statement_accounting_decision_tenant_id_company_id_fund_pro_key",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "unique",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "ced7187b13d07d1c38b23e6b61fe183ab784b13093db9119279b4febca5e193e",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_decision_tenant_id_company_id_fund_pro_key ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, command_id)",
+          "expression": null,
+          "fingerprint": "7742a4074744d95dd4412e17d19e39c6b2bb2340362847ce9e3241fbd66ed6dc",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "command_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_decision_tenant_id_company_id_fund_pro_key",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_decisions_pkey ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id, revision)",
+          "expression": null,
+          "fingerprint": "8db9fdde56fac0fe69a67d17993ae329d313f321484e5a114a72dee57a163378",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "entity_id",
+            "fund_account_id",
+            "revision"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_decisions_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX statement_accounting_event_claim ON ledger.statement_accounting_decisions USING btree (tenant_id, company_id, fund_profile_id, ledger_book_id, fund_account_id, claimed_economic_id) WHERE (claimed_economic_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "ef86835763503eae4716f85d5e7b1349e663e02d84e4694f6a5f93355b01e7ab",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "company_id",
+            "fund_profile_id",
+            "ledger_book_id",
+            "fund_account_id",
+            "claimed_economic_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "statement_accounting_event_claim",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "claimed_economic_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "statement_accounting_decisions",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER statement_accounting_decisions_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON ledger.statement_accounting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_statement_accounting_decisions()",
+          "definition_hash": "37ec235540f6ddb7da16d86713161cb2bf79146505aa3aefacc6018149f493c0",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "affb7cbfdc1c5b6e4dd675806adc3bc4d18424c6cdec0eb517a2ff8f72cea2b2",
+          "function_schema": "ledger",
+          "function_signature": "protect_statement_accounting_decisions()",
+          "level": "statement",
+          "name": "statement_accounting_decisions_immutable",
+          "relation": "statement_accounting_decisions",
           "schema": "ledger",
           "timing": "before"
         }
@@ -77714,6 +78994,76 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_ledger_event_audit_events_immutable",
+      "relation": "ledger_event_audit_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_ledger_event_audit_events_no_truncate",
+      "relation": "ledger_event_audit_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_ledger_event_audit_genesis_immutable",
+      "relation": "ledger_event_audit_genesis",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_ledger_event_audit_genesis_no_truncate",
+      "relation": "ledger_event_audit_genesis",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER tr_legacy_intercompany_attribution_immutable BEFORE DELETE OR UPDATE ON ledger.legacy_intercompany_attributions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_legacy_intercompany_attribution_rewrite()",
       "definition_hash": "ac4fe26e02bf08abda2bb1b74e78e4686ce1685b70985ee54c587d7ada85b0f2",
       "enabled": "origin",
@@ -77890,6 +79240,41 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "row",
+      "name": "tr_period_close_events_immutable",
+      "relation": "period_close_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+      "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+      "function_schema": "ledger",
+      "function_signature": "refuse_ledger_history_rewrite()",
+      "level": "statement",
+      "name": "tr_period_close_events_no_truncate",
+      "relation": "period_close_events",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER close_snapshot_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_snapshots FOR EACH ROW EXECUTE FUNCTION ledger.reject_close_snapshot_mutation()",
       "definition_hash": "f4eeb41de5bd3175be844c08059ed74ba3e1966ceeac1c6e710bfd54defc48ce",
       "enabled": "origin",
@@ -77991,6 +79376,25 @@
       "level": "row",
       "name": "recurring_journal_state_retained",
       "relation": "recurring_journal_state",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER statement_accounting_decisions_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON ledger.statement_accounting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.protect_statement_accounting_decisions()",
+      "definition_hash": "37ec235540f6ddb7da16d86713161cb2bf79146505aa3aefacc6018149f493c0",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update",
+        "truncate"
+      ],
+      "fingerprint": "affb7cbfdc1c5b6e4dd675806adc3bc4d18424c6cdec0eb517a2ff8f72cea2b2",
+      "function_schema": "ledger",
+      "function_signature": "protect_statement_accounting_decisions()",
+      "level": "statement",
+      "name": "statement_accounting_decisions_immutable",
+      "relation": "statement_accounting_decisions",
       "schema": "ledger",
       "timing": "before"
     },

@@ -7,6 +7,7 @@ using Meridian.Core.IO;
 using Meridian.Core.ReferenceData;
 using Meridian.Domain.Reconciliation;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -113,7 +114,8 @@ public sealed partial class StatementImportService(
     IStatementRunWorkflowService workflow,
     string dataRoot,
     StatementIngressLimits? ingressLimits = null,
-    IStatementPublicationSink? publications = null) : IStatementImportCommitService
+    IStatementPublicationSink? publications = null,
+    IFinancialImportStore? financialImports = null) : IStatementImportCommitService
 {
     private readonly StatementIngressLimits _ingressLimits = ingressLimits ?? StatementIngressLimits.Default;
 
@@ -222,6 +224,12 @@ public sealed partial class StatementImportService(
         if (request.Document.Content.Length > _ingressLimits.MaxDocumentBytes)
             throw new InvalidDataException(Describe(_ingressLimits.DocumentTooLarge(request.Document.Content.Length)));
 
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
+        {
+            await FinancialBatchManifest.ResolveAsync(financialImports, request, ct).ConfigureAwait(false);
+            return;
+        }
+
         var (connector, issue) = ResolveConnector(request.Document, request.ConnectorId);
         if (connector is null)
             throw new InvalidDataException(Describe(issue!));
@@ -270,13 +278,19 @@ public sealed partial class StatementImportService(
         var capturedDocument = request.Document with { Content = capturedSourceBytes, RetainedReplay = false };
         var sourceKind = NormalizeSourceKind(request.SourceKind);
 
-        var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
-        if (connector is null)
+        StatementParseResult parse;
+        if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
         {
-            throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await FinancialBatchManifest.ResolveAsync(financialImports, request with { Document = capturedDocument }, ct)
+                .ConfigureAwait(false);
         }
-
-        var parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        else
+        {
+            var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
+            if (connector is null)
+                throw new InvalidDataException(Describe(resolutionIssue!));
+            parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
+        }
 
         // The record cap is enforced here, not only inside the connectors that stream it. camt.053 and
         // BAI2 refuse mid-parse, but every other connector resolves through this service too, so without

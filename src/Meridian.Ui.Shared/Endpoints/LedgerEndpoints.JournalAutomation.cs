@@ -24,6 +24,7 @@ public static partial class LedgerEndpoints
     private static void MapJournalAutomationEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapRecurringJournalEndpoints(app, jsonOptions);
+        MapStatementAccountingEndpoints(app);
         app.MapGet(UiApiRoutes.LedgerJournalAutomationMonthlySchedules, async (HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))

@@ -840,7 +840,10 @@ Unspecified (`Other`) and undefined currency values leave monetary totals unavai
 
 
 Direct-lending outbox deliveries with unsupported topics or missing journal source evidence
-remain failed and retryable; they are never silently acknowledged as processed.
+remain failed and retryable; they are never silently acknowledged as processed. Each failure doubles
+the wait before the next attempt, from 30 seconds up to one hour. Due messages are claimed in due
+order, so deliveries that can never succeed do not hold up newer ones. From the tenth failed attempt
+the dispatcher logs each failure as an error, because the delivery then needs a person.
 
 Direct-lending storage falls back to the Security Master connection string, so it can compose
 without a ledger database. `LoanAccountingProjector` therefore resolves the ledger journal store
