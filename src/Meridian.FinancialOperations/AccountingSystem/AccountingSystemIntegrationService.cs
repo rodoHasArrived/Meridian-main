@@ -650,14 +650,15 @@ public sealed partial class AccountingSystemIntegrationService
     private async Task<IReadOnlyList<AccountingConfigurationValidationIssueDto>> ValidateProviderExportAsync(
         string providerId, string fundProfileId, Guid? ledgerBookId, DateOnly periodStart, DateOnly periodEnd,
         IReadOnlyList<ExternalGlExportLineDto> lines, IReadOnlyList<string> evidenceLinks,
-        string? tenantId, string? companyId, CancellationToken ct)
+        string? tenantId, string? companyId, CancellationToken ct, AccountingSystemImportDetailDto? retainedImport = null)
     {
         var provider = _providers.FirstOrDefault(p => string.Equals(p.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
         var issues = new List<AccountingConfigurationValidationIssueDto>();
         if (provider is IAccountingSystemExportValidator validator)
         {
-            _latestImports.TryGetValue(ImportKey(providerId, fundProfileId, ledgerBookId, tenantId, companyId), out var import);
-            issues.AddRange(await validator.ValidateExportAsync(new(ledgerBookId, periodStart, periodEnd, import, lines, evidenceLinks), ct).ConfigureAwait(false));
+            if (retainedImport is null)
+                _latestImports.TryGetValue(ImportKey(providerId, fundProfileId, ledgerBookId, tenantId, companyId), out retainedImport);
+            issues.AddRange(await validator.ValidateExportAsync(new(ledgerBookId, periodStart, periodEnd, retainedImport, lines, evidenceLinks), ct).ConfigureAwait(false));
         }
         if (!IsNetSuiteProvider(providerId))
             return issues;
