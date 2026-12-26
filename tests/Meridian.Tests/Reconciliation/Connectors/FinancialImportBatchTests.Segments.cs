@@ -77,6 +77,23 @@ public sealed partial class FinancialImportBatchTests
     }
 
     [Fact]
+    public async Task OpeningBalanceInPenceIsRefusedInsteadOfBeingLeftOutOfTheOpeningCheck()
+    {
+        var start = new DateOnly(2026, 5, 1);
+        var subject = _subject with { ExternalAccountId = "DE89370400440532013000", Start = start, End = new DateOnly(2026, 5, 31) };
+        var service = OpenBatch();
+        var batch = await service.CreateAsync(subject, Guid.NewGuid(), null, "operator");
+        var text = System.Text.Encoding.UTF8.GetString(StatementConnectorTestData.ReadFixture("camt053-sample.xml"))
+            .Replace("<Amt Ccy=\"EUR\">10000.00</Amt>", "<Amt Ccy=\"GBp\">10000.00</Amt>", StringComparison.Ordinal);
+        text.Should().Contain("GBp");
+
+        var refused = await Assert.ThrowsAsync<InvalidDataException>(() => service.StageAsync(subject, batch.BatchId, batch.Version,
+            new("camt053-sample.xml", System.Text.Encoding.UTF8.GetBytes(text)), null, subject.Start, subject.End, null, "operator"));
+
+        refused.Message.Should().Contain("opening balance");
+    }
+
+    [Fact]
     public async Task FourOutOfOrderDeliveriesCoverOnlyTheirExactPeriodAndPreserveRows()
     {
         var store = new FileFinancialImportStore(_root);

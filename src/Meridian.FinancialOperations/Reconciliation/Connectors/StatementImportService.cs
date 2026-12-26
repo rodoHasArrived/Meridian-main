@@ -279,6 +279,7 @@ public sealed partial class StatementImportService(
         var sourceKind = NormalizeSourceKind(request.SourceKind);
 
         StatementParseResult parse;
+        IStatementConnector? connector = null;
         if (request.ConnectorId == FinancialImportBatchService.ConnectorId)
         {
             parse = await FinancialBatchManifest.ResolveAsync(financialImports, request with { Document = capturedDocument }, ct)
@@ -286,7 +287,7 @@ public sealed partial class StatementImportService(
         }
         else
         {
-            var (connector, resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
+            (connector, var resolutionIssue) = ResolveConnector(capturedDocument, request.ConnectorId);
             if (connector is null)
                 throw new InvalidDataException(Describe(resolutionIssue!));
             parse = await connector.ParseAsync(capturedDocument, ct).ConfigureAwait(false);
@@ -311,7 +312,9 @@ public sealed partial class StatementImportService(
                 .Select(Describe);
             refusal = new InvalidDataException($"Statement cannot be imported: {string.Join(" ", errors)}");
             // A source retained before minor units were refused still resolves to its run. The match with
-            // that run is proved below, before anything is written.
+            // that run is proved below, before anything is written. A period batch has no earlier reading.
+            if (connector is null)
+                throw refusal;
             parse = await ParseGatedAsync(connector, capturedDocument with { RetainedReplay = true }, ct).ConfigureAwait(false);
             if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
                 throw refusal;

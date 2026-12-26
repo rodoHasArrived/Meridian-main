@@ -27,6 +27,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 public sealed class Camt053StatementConnector : IStatementConnector
 {
     public const string ConnectorId = "camt053";
+    internal const string BalanceBadCurrencyCode = "CAMT_BALANCE_BAD_CURRENCY";
 
     private readonly StatementIngressLimits _limits;
     private readonly string _balanceCode;
@@ -323,7 +324,7 @@ public sealed class Camt053StatementConnector : IStatementConnector
                             if (balanceAmount != CamtAmountResult.Ok)
                             {
                                 var (code, message) = balanceAmount == CamtAmountResult.BadCurrency
-                                    ? ("CAMT_BALANCE_BAD_CURRENCY", "Closing balance requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
+                                    ? (BalanceBadCurrencyCode, "Closing balance requires explicit recognized amount or account currency. A minor unit such as GBp is not converted.")
                                     : balanceAmount == CamtAmountResult.BadDirection
                                     ? ("CAMT_BALANCE_BAD_DIRECTION",
                                         "Closing balance has a missing or unrecognized CdtDbtInd (credit/debit direction); the statement cannot be reconciled.")

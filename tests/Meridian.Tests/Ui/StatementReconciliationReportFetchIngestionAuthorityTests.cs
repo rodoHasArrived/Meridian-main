@@ -108,6 +108,20 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
     }
 
     [Fact]
+    public async Task IngestAsync_SecurityMasterOutage_KeepsItsOwnExceptionSoTheOperatorSeesTheReason()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var exactScope = BuildExactScope();
+        var imports = new RecordingImportService(BuildImportResult()) { Failure = new StatementSecurityMasterUnavailableException() };
+        var intake = new RecordingIntakeAuthority(exactScope, Guid.Parse("8cb409f1-01bd-4ad4-bbbd-7917fe0670de"));
+        var adapter = new StatementReconciliationReportFetchIngestionAuthority(BuildWorkflow(imports, intake), intake);
+
+        Func<Task> ingest = () => adapter.IngestAsync(BuildCommand(exactScope), timeout.Token);
+
+        await ingest.Should().ThrowAsync<StatementSecurityMasterUnavailableException>();
+    }
+
+    [Fact]
     public async Task IngestAsync_ScheduledStatementWithoutOperationsAuthority_Throws()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -196,6 +210,7 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
     {
         public int CommitCount { get; private set; }
         public StatementImportCommitRequest? LastRequest { get; private set; }
+        public Exception? Failure { get; init; }
 
         public Task<StatementImportCommitResultDto> CommitAsync(
             StatementImportCommitRequest request,
@@ -204,7 +219,7 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
             ct.ThrowIfCancellationRequested();
             CommitCount++;
             LastRequest = request;
-            return Task.FromResult(result);
+            return Failure is null ? Task.FromResult(result) : Task.FromException<StatementImportCommitResultDto>(Failure);
         }
 
         public Task<StatementImportValidationResult> ValidateAsync(

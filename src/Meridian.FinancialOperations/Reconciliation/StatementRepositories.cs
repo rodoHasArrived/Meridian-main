@@ -128,8 +128,11 @@ public sealed record StatementRunRecoveryCheckpoint(
 /// The Security Master could not be read, so no comparison was retained. Importing the same statement
 /// again resumes the run.
 /// </summary>
-public sealed class StatementSecurityMasterUnavailableException() : InvalidOperationException(
-    "The Security Master could not be read, so this statement was not compared. The statement is retained; import it again when the Security Master is available.");
+public sealed class StatementSecurityMasterUnavailableException() : InvalidOperationException(Reason)
+{
+    /// <summary>The operator's explanation. A failed report workflow retains it as its failure reason.</summary>
+    public const string Reason = "The Security Master could not be read, so this statement was not compared. The statement is retained; import it again when the Security Master is available.";
+}
 
 /// <summary>
 /// Indicates conflicting retained state during statement-run recovery.
