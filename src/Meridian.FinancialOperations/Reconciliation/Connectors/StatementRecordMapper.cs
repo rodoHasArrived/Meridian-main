@@ -128,6 +128,7 @@ internal static class StatementRecordMapper
             else
             {
                 if (requireInvariantNumbers
+                    || profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId
                     || string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase))
                 {
                     issues.Add(StatementParseIssue.Error(
@@ -145,7 +146,8 @@ internal static class StatementRecordMapper
         }
 
         var currency = GetValue(values, StatementCanonicalField.Currency)?.Trim().ToUpperInvariant();
-        if (string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase)
+        if ((string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase)
+            || profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId)
             && !CurrencyCodeCatalog.IsRecognized(currency))
         {
             issues.Add(StatementParseIssue.Error(
@@ -153,6 +155,8 @@ internal static class StatementRecordMapper
             return null;
         }
 
+        var description = profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId
+            ? GetValue(values, StatementCanonicalField.Description)?.Trim() : null;
         var externalTransactionId = GetValue(values, StatementCanonicalField.ExternalTransactionId)?.Trim();
 
         return new StatementCanonicalRecord(
@@ -168,7 +172,9 @@ internal static class StatementRecordMapper
             settlementDate,
             string.IsNullOrWhiteSpace(currency) ? null : currency,
             fees,
-            string.IsNullOrWhiteSpace(externalTransactionId) ? null : externalTransactionId);
+            string.IsNullOrWhiteSpace(externalTransactionId) ? null : externalTransactionId,
+            ProviderActivityCode: string.IsNullOrEmpty(description) ? null : sourceActivity.Trim(),
+            Description: string.IsNullOrEmpty(description) ? null : description);
     }
 
     /// <summary>
@@ -198,7 +204,7 @@ internal static class StatementRecordMapper
         var value = GetValue(values, field);
         if (string.IsNullOrWhiteSpace(value))
         {
-            if (required || (requireInvariantNumbers && values.ContainsKey(field))
+            if (required || profile.ProfileId == StatementBuiltInProfiles.ClassifiedCsvV1ProfileId || (requireInvariantNumbers && values.ContainsKey(field))
                 || string.Equals(profile.ProfileId, StatementMappingProfileRegistry.CanonicalCsvV1ProfileId, StringComparison.OrdinalIgnoreCase))
             {
                 issues.Add(StatementParseIssue.Error(

@@ -19,6 +19,26 @@ public sealed class CsvStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task AccountingProfileRetainsClassificationEvidenceWithoutChangingTheLegacyShape()
+    {
+        var csv = System.Text.Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + "cash,,0,0,15.20,interest,2026-05-01,USD,id-1,Credit Interest");
+        var result = await _connector.ParseAsync(new("activity.csv", csv, StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+        result.HasErrors.Should().BeFalse();
+        result.Records.Single().Should().BeEquivalentTo(new
+        {
+            ProviderActivityCode = "interest",
+            Description = "Credit Interest",
+            CashAmount = 15.20m,
+            ExternalTransactionId = "id-1"
+        });
+        var legacy = await _connector.ParseAsync(new("legacy.csv", csv));
+        legacy.Records.Single().Description.Should().BeNull();
+        legacy.ExecutedMappingFingerprint.Should().NotBe(result.ExecutedMappingFingerprint);
+    }
+
+    [Fact]
     public async Task Executed_mapping_proof_tracks_semantics_but_not_display_metadata()
     {
         var profile = (await _catalog.FindAsync(StatementMappingProfileRegistry.CanonicalCsvV1ProfileId))!;

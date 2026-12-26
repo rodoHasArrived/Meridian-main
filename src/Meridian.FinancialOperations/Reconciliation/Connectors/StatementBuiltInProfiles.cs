@@ -8,6 +8,7 @@ namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 /// </summary>
 public static class StatementBuiltInProfiles
 {
+    public const string ClassifiedCsvV1ProfileId = "activity-classification-csv-v1";
     public const string OfxBankV1ProfileId = "ofx-bank-v1";
     public const string BankCsvV1ProfileId = "bank-csv-v1";
     public const string IbFlexV1ProfileId = "ib-flex-v1";
@@ -20,8 +21,22 @@ public static class StatementBuiltInProfiles
         OfxBankV1(),
         IbFlexV1(),
         AlpacaActivityV1(),
-        BankCsvV1()
+        BankCsvV1(),
+        ClassifiedCsvV1()
     ];
+
+    // Keep canonical-v1's execution fingerprint unchanged for replay of retained imports.
+    private static StatementMappingProfileDocument ClassifiedCsvV1()
+    {
+        var canonical = CanonicalCsvV1();
+        return canonical with
+        {
+            ProfileId = ClassifiedCsvV1ProfileId,
+            DisplayName = "Accounting activity CSV v1",
+            Fields = [.. canonical.Fields, new("Description", "description", ["narrative", "memo"], Required: true)],
+            Notes = "Preserves transaction type and description for governed accounting classification."
+        };
+    }
 
     private static StatementMappingProfileDocument BankCsvV1() => new(
         StatementMappingProfileDocument.CurrentSchemaVersion, BankCsvV1ProfileId,
