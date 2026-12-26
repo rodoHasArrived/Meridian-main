@@ -4,7 +4,9 @@
 A lane that stops at a ratchet, governance check, formatter or build break used to leave one
 annotation, "Process completed with exit code 1"; the finding was only in the raw job log.
 `scripts/ci.sh` keeps the output of the step it is running (in GitHub Actions only) and calls
-this script when that step fails. Vitest's "FAIL <file> > <test>" lines come first; otherwise the
+this script when that step fails. Vitest's "FAIL <file> > <test>" lines come first, each followed
+by the changed lines of its "- Expected / + Received" diff while room remains (a ratchet's message
+says only "expected [ …(2) ] to deeply equal []"; the diff names the files); otherwise the
 finding is chosen by `ci_triage.diagnose`, the same rules `buildctl ci-failures` applies to
 downloaded job logs: compiler errors, else the check's first finding block (with the file-naming
 lines just above a one-line verdict), else its last lines. A test's own console output is ignored.
@@ -38,6 +40,11 @@ MAX_CONTEXT_LINES = 5
 _VITEST_FAIL = re.compile(r"^\s*FAIL\s+\S+\.(?:test|spec)\.[cm]?[jt]sx?\b")
 # A test's own console output ("stderr | <file> > <test>") is not a finding, whatever it says.
 _TEST_CONSOLE = re.compile(r"^\s*(?:stdout|stderr) \| ")
+# Vitest prints "- Expected" then "+ Received" above a failed assertion's diff.
+_DIFF_HEADER = ("- Expected", "+ Received")
+# A diff line that carries only brackets, braces or punctuation says nothing on its own.
+_DIFF_LINE = re.compile(r"^[+-] ")
+_DIFF_PUNCTUATION = re.compile(r"^[+-]\s*(?:Array|Object)?\s*[\[\]{}(),;]*\s*$")
 _NAMES_FILE = re.compile(r"[\w./-]+\.(?:cs|fs|tsx?|mjs|py|json|ya?ml|csproj|fsproj|props|targets|sql|xaml|sh|ps1|md|txt|toml)\b")
 
 
@@ -74,8 +81,46 @@ def file_context(lines: list[str], found: list[str]) -> list[str]:
     return context
 
 
+def assertion_diff(lines: list[str], start: int) -> list[str]:
+    """The changed lines of the diff printed for the failed test whose FAIL line is at `start`."""
+    end = next((i for i in range(start + 1, len(lines)) if _VITEST_FAIL.match(lines[i])), len(lines))
+    block = lines[start + 1:end]
+    for i in range(len(block) - 1):
+        if (block[i].strip(), block[i + 1].strip()) == _DIFF_HEADER:
+            changed: list[str] = []
+            started = False
+            for line in block[i + 2:]:
+                if not line.strip():
+                    if started:
+                        break
+                    continue
+                # Unchanged lines are indented two spaces; anything else ends the diff.
+                if not _DIFF_LINE.match(line) and not line.startswith("  "):
+                    break
+                started = True
+                if _DIFF_LINE.match(line) and not _DIFF_PUNCTUATION.match(line):
+                    changed.append("  " + line)
+            return changed
+    return []
+
+
+def failed_test_lines(lines: list[str]) -> list[str]:
+    """Each failed test once, then as many of its diff lines as fit after every test name."""
+    first: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        if _VITEST_FAIL.match(line):
+            first.setdefault(line.strip(), index)
+    room = max(ci_triage.MAX_DIAGNOSTIC_LINES - len(first), 0)
+    shown: list[str] = []
+    for test, index in first.items():
+        diff = assertion_diff(lines, index)[:room]
+        room -= len(diff)
+        shown += [test, *diff]
+    return shown
+
+
 def finding(lines: list[str]) -> tuple[str, list[str]]:
-    failed_tests = list(dict.fromkeys(line.strip() for line in lines if _VITEST_FAIL.match(line)))
+    failed_tests = failed_test_lines(lines)
     if failed_tests:
         return "tests", [ci_failures.redact(line) for line in ci_triage.clip(failed_tests)]
     diagnosis = ci_triage.diagnose(lines)
