@@ -225,6 +225,8 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 draft.TenantId, draft.CompanyId).ConfigureAwait(false);
             if (posting is not null)
             {
+                if (ClassificationEvidence.IsProtected(draft) || ClassificationEvidence.IsProtected(prior))
+                    await ValidateStatementAccountingAsync(draft, ct).ConfigureAwait(false);
                 await ValidateCurrentConsolidationDraftAsync(prior ?? draft, ct).ConfigureAwait(false);
                 await ValidateCurrentAgreementDraftAsync(prior ?? draft, ct).ConfigureAwait(false);
             }
