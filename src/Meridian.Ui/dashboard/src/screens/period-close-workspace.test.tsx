@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CloseReturnLink } from "@/components/meridian/close-return-link";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { CloseReadinessProjection } from "@/types";
 import { PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
@@ -74,6 +75,12 @@ describe("Period close workspace", () => {
     const action = link("Review classifications");
     expect(action.searchParams.get("periodId")).toBe("retained-period-id");
     expect(action.searchParams.get("workflowPeriodId")).toBe(scope.periodId);
+  });
+
+  it("distinguishes missing controls from completed checks", () => {
+    open(query.toString(), { ...readiness, contributors: [] });
+    expect(screen.getByText("Sources").nextElementSibling).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
+    expect(screen.getByText("Journals").nextElementSibling).toHaveTextContent(VALUE_STATE_LABELS.unavailable);
   });
 
   it("rejects duplicate parameters in return links", () => {
