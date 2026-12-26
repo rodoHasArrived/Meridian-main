@@ -7,23 +7,46 @@ namespace Meridian.FinancialOperations.AccountingSystem;
 
 public sealed partial class ExternalGlReviewService : IFinancialCloseContributor
 {
-    public string ContributorId => "external-gl";
-    public string Owner => "External ledger reconciliation";
+    private const string CloseId = "external-gl";
+    private const string CloseOwner = "External ledger reconciliation";
+    public string ContributorId => CloseId;
+    public string Owner => CloseOwner;
 
-    public async Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope, string? tenantId,
+    /// <summary>Reading a close without a certified policy must not activate provider clients or credential stores.</summary>
+    public sealed class CloseControl(AccountingSystemIntegrationStateStore state, Func<ExternalGlReviewService> resolve)
+        : IFinancialCloseContributor
+    {
+        public string ContributorId => CloseId;
+        public string Owner => CloseOwner;
+
+        public Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope, string? tenantId,
+            string? companyId, CancellationToken ct)
+            => EvaluateWhenRequiredAsync(state, resolve, scope, tenantId, companyId, ct);
+    }
+
+    public Task<FinancialCloseCheckDto?> EvaluateAsync(CloseReadinessScopeDto scope, string? tenantId,
         string? companyId, CancellationToken ct)
+        => EvaluateWhenRequiredAsync(store, () => this, scope, tenantId, companyId, ct);
+
+    private static Task<FinancialCloseCheckDto?> EvaluateWhenRequiredAsync(AccountingSystemIntegrationStateStore state,
+        Func<ExternalGlReviewService> resolve, CloseReadinessScopeDto scope, string? tenantId, string? companyId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var applicable = Read<ExternalGlPolicyDto[]>(Policies).Values.SelectMany(rows => rows)
+        var applicable = state.Load<ExternalGlPolicyDto[]>(Policies, Options).Values.SelectMany(rows => rows)
             .Where(p => p.RequiredForClose && IsCertified(p)
                 && p.Scope.LedgerBookId == scope.LedgerBookId
                 && string.Equals(p.Scope.FundProfileId, scope.FundProfileId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(p.Scope.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(p.Scope.CompanyId, companyId, StringComparison.OrdinalIgnoreCase))
             .OrderBy(p => p.PolicyId, StringComparer.Ordinal).ToArray();
-        if (applicable.Length == 0)
-            return null;
+        return applicable.Length == 0
+            ? Task.FromResult<FinancialCloseCheckDto?>(null)
+            : resolve().EvaluateRequiredAsync(scope, applicable, ct);
+    }
 
+    private async Task<FinancialCloseCheckDto?> EvaluateRequiredAsync(CloseReadinessScopeDto scope,
+        ExternalGlPolicyDto[] applicable, CancellationToken ct)
+    {
         var records = new List<string>();
         FinancialCloseCheckDto Result(string status, string? explanation = null) =>
             new(status, DateTimeOffset.UtcNow, records.ToArray(), explanation);

@@ -49,12 +49,15 @@ internal sealed class ClassificationDraftGuard(IClassificationPopulationSource s
         TransactionClassifier.SameRevision(prior.Source, current.Source) && prior.Treatment == current.Treatment &&
         prior.RuleId == current.RuleId && prior.RuleRevision == current.RuleRevision && prior.PolicyId == current.PolicyId &&
         prior.PolicyVersion == current.PolicyVersion && prior.ChartVersion == current.ChartVersion &&
+        prior.FundProfileId == current.FundProfileId && prior.LedgerBookId == current.LedgerBookId &&
+        prior.OrganizationId == current.OrganizationId &&
         prior.PrimaryAccountId == current.PrimaryAccountId && prior.RelatedJournalEntryId == current.RelatedJournalEntryId &&
         prior.Lines.SequenceEqual(current.Lines) && prior.EvidenceLinks.SequenceEqual(current.EvidenceLinks);
 
     internal static bool Matches(StatementRecognition claim, ManualJournalEntryDraftDto draft)
     {
-        if (draft.JournalEntryId != claim.JournalEntryId || draft.AccountingBasis != AccountingBasisKindDto.Primary ||
+        if (draft.FundProfileId != claim.FundProfileId || draft.LedgerBookId != claim.LedgerBookId ||
+            draft.JournalEntryId != claim.JournalEntryId || draft.AccountingBasis != AccountingBasisKindDto.Primary ||
             !Guid.TryParse(draft.PeriodId, out var period) || period != claim.PeriodId ||
             draft.AccountingDate != claim.Source.Record.TradeDate || draft.TreasuryContext?.EffectiveDate != draft.AccountingDate ||
             draft.TreasuryContext.IdempotencyKey != claim.Key || draft.Currency != claim.Source.Record.Currency ||
@@ -63,6 +66,8 @@ internal sealed class ClassificationDraftGuard(IClassificationPopulationSource s
             !draft.EvidenceLinks.Where(ClassificationEvidence.IsLink).All(claim.EvidenceLinks.Contains))
             return false;
         return claim.Lines.Zip(draft.Lines).All(x =>
+            x.Second.Dimensions?.FundId == claim.FundProfileId && x.Second.Dimensions?.BookId == claim.LedgerBookId.ToString("D") &&
+            x.Second.Dimensions?.OrganizationId == claim.OrganizationId.ToString("D") &&
             x.First.AccountPath == x.Second.AccountPath && x.First.FinancialAccountId == x.Second.LedgerAccountFinancialAccountId &&
             x.First.Symbol == x.Second.LedgerAccountSymbol && x.First.SecurityId == x.Second.LedgerAccountSecurityId &&
             x.First.SecurityId == x.Second.SecurityId && x.Second.Currency == draft.Currency && x.Second.TransactionCurrency is null &&
@@ -81,7 +86,9 @@ internal sealed class ClassificationDraftGuard(IClassificationPopulationSource s
         var remaining = entry.Lines.ToList();
         foreach (var expected in claim.Lines)
         {
-            var match = remaining.FindIndex(l => l.Account.Name == expected.AccountName &&
+            var match = remaining.FindIndex(l => l.Dimensions?.FundId == claim.FundProfileId &&
+                l.Dimensions?.BookId == claim.LedgerBookId.ToString("D") && l.Dimensions?.OrganizationId == claim.OrganizationId.ToString("D") &&
+                l.Account.Name == expected.AccountName &&
                 l.Account.FinancialAccountId == expected.FinancialAccountId && l.Account.SecurityId == expected.SecurityId &&
                 l.Account.Symbol == expected.Symbol && l.Account.AccountType.ToString() == expected.AccountType &&
                 l.Debit == expected.Debit && l.Credit == expected.Credit);

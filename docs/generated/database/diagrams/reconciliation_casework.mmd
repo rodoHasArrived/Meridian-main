@@ -1,4 +1,15 @@
 erDiagram
+    reconciliation_casework_financial_import_evidence {
+        text account_key PK
+        text digest PK
+        bytea payload
+    }
+    reconciliation_casework_financial_import_heads {
+        text account_key PK
+        bigint revision
+        text digest
+        bytea payload
+    }
     reconciliation_casework_reconciliation_break_audit {
         bigint audit_sequence PK
         text event_key

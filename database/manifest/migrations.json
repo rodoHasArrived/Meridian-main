@@ -1747,6 +1747,15 @@
       "sha256": "fc9afcb73dac03e0bd4c4dfb126ab4e02b80e4165593c866e8656ce290cf31af"
     },
     {
+      "filename": "V_ledger_102__statement_accounting_decisions.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
+      "schema": "ledger",
+      "sha256": "64ea024c0bf80a888cee1e6cbd427fe7bd190efff1b8b836276fe1aa3a8986bc"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -2267,6 +2276,15 @@
       "path": "src/Meridian.Storage/Reconciliation/Migrations/001_reconciliation_break_queue.sql",
       "schema": "reconciliation_casework",
       "sha256": "5c067c2941adecc3d91950a5062f016618ccf5646773a0a6af6c494d5224ce9d"
+    },
+    {
+      "filename": "002_financial_import_batches.sql",
+      "immutable": true,
+      "migration_set_id": "reconciliation-casework",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/002_financial_import_batches.sql",
+      "schema": "reconciliation_casework",
+      "sha256": "2e24112131a05ac093751a4044d0a6480a5229aa72702f81ced76b0b144fc0be"
     },
     {
       "filename": "001_entity_master.sql",
@@ -2961,6 +2979,20 @@
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
       "reason": "Authorized by the repository owner on 2026-12-25 as V_ledger_096; renumbered before merging, with the same statements, because V_ledger_097 merged first. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
       "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_102__statement_accounting_decisions.sql",
+      "reason": "The only TRUNCATE keyword is in the BEFORE UPDATE OR DELETE OR TRUNCATE trigger on the new statement_accounting_decisions table. The trigger raises an exception to protect immutable decisions and journal reservations. No statements remove records. AccountingRuleBookTests verifies that PostgreSQL refuses each of the three operations and retains the accounting history.",
+      "review_after": "2027-06-26",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Reconciliation/Migrations/002_financial_import_batches.sql",
+      "reason": "The only TRUNCATE keyword declares a BEFORE trigger that refuses changes to financial_import_evidence. It raises an error before any rows can be removed. This migration adds two tables and deletes no data. FinancialImportBatchTests exercises direct updates, deletion and truncation against retained evidence and verifies the original can still be read and reused.",
+      "review_after": "2027-06-26",
       "rule_id": "migration-truncate"
     },
     {

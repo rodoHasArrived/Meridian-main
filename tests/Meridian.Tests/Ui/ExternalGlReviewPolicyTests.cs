@@ -91,6 +91,8 @@ internal sealed class ExternalGlReviewFixture : IDisposable
         Review = new(Integration, store, Ledger);
     }
 
+    public AccountingSystemIntegrationStateStore RetainedState() => new(_directory);
+
     public ExternalGlReviewService Restart()
     {
         var state = new AccountingSystemIntegrationStateStore(_directory);

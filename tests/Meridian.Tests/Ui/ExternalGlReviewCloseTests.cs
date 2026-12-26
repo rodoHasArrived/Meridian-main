@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Contracts.AccountingSystem;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.AccountingSystem;
 
 namespace Meridian.Tests.Ui;
 
@@ -9,6 +10,29 @@ public sealed class ExternalGlReviewCloseTests
     private static Task<FinancialCloseCheckDto?> CheckAsync(ExternalGlReviewFixture f, string tenant = "tenant")
         => f.Restart().EvaluateAsync(new(f.Scope.FundProfileId, f.Scope.LedgerBookId, Guid.NewGuid(), "fund",
             f.Periods.Last().PeriodId.ToString("D")), tenant, f.Scope.CompanyId, default);
+
+    [Fact]
+    public async Task CloseResolvesTheProviderOnlyForAnApplicableCertifiedPolicy()
+    {
+        using var f = new ExternalGlReviewFixture();
+        var calls = 0;
+        var control = new ExternalGlReviewService.CloseControl(f.RetainedState(), () =>
+        {
+            calls++;
+            return f.Restart();
+        });
+        var scope = new CloseReadinessScopeDto(f.Scope.FundProfileId, f.Scope.LedgerBookId, Guid.NewGuid(), "fund",
+            f.Period(1).PeriodId.ToString("D"));
+        (await control.EvaluateAsync(scope, "tenant", "company", default)).Should().BeNull();
+        var request = await f.DraftRequestAsync();
+        await f.CertifyAsync(request);
+        (await control.EvaluateAsync(scope, "tenant", "other", default)).Should().BeNull();
+        calls.Should().Be(0);
+
+        (await control.EvaluateAsync(scope, "tenant", "company", default))!.Status.Should().Be("Incomplete");
+        calls.Should().Be(1);
+        f.Provider.Calls.Should().Be(1);
+    }
 
     [Fact]
     public async Task RequiredCoverage_RejectsFileOnlyAndPartialPeriodsBeforeTheyCanBlockClose()
