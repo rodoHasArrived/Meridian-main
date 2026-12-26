@@ -6,10 +6,15 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Ui/dashboard
+
+The Accounting screen keeps conflict review and chart account setup in their
+existing views. `SecurityMasterBulkReview` shows the server's decisions and
+`AccountingChartEditor` owns the configuration form. See the [scope and recovery
+guide](../../../docs/architecture/modularity-presentation.md).
 
 Strategy Designer uses the shared multiline input for rule source. A submitted order
 shows its recorded time in the selected display time zone, including milliseconds.

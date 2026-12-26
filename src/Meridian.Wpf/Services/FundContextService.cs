@@ -26,7 +26,22 @@ public sealed partial class FundContextService : IFundProfileCatalog
 
     public IReadOnlyList<FundProfileDetail> Profiles => _profiles.AsReadOnly();
 
-    public FundProfileDetail? CurrentFundProfile { get; private set; }
+    private FundProfileDetail? _currentFundProfile;
+
+    /// <summary>Raised when a fund becomes active, is cleared or is deleted.</summary>
+    public event EventHandler? CurrentFundChanged;
+
+    public FundProfileDetail? CurrentFundProfile
+    {
+        get => _currentFundProfile;
+        private set
+        {
+            var previous = _currentFundProfile?.FundProfileId;
+            _currentFundProfile = value;
+            if (!string.Equals(previous, value?.FundProfileId, StringComparison.OrdinalIgnoreCase))
+                CurrentFundChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public string? LastSelectedFundProfileId { get; private set; }
 
