@@ -58,22 +58,38 @@ the same event identities during recovery.
 
 ## Progress
 
-As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here. The DL-01, DL-02, DL-04 and
-DL-34 rows were updated at `main` `9f501e3da`, 2026-12-25.
+As of `main` `c92e3c427`, 2026-12-26. "Open" means a pull request exists, not that it was reviewed.
 
 | Finding | State |
 | --- | --- |
+| DL-01, DL-02, DL-04, DL-34 | **Merged** in #4762, which carried #4765 and #4784 |
+| DL-03, DL-20 | **Merged** in #4730 and #4732 |
+| DL-05, DL-15 | **Merged** in #4755 and #4785 |
 | DL-06, DL-07 | **Merged** in #4769 |
-| DL-01, DL-34 | **Merged** in #4762 |
-| DL-04, DL-02 | **Merged** in #4762, which carried #4765 and #4784 |
-| DL-05, DL-15 | Open: #4755, also carried by #4770; #4785 follows |
-| DL-03, DL-20 | #4730 **merged**; #4732 open |
-| DL-11 | Open: #4759 |
-| DL-43, part of DL-36 and DL-37 | Open: #4788 |
-| DL-32 | Open draft: #4794 |
-| DL-42 | Open draft: #4789 |
-| DL-08 | **Partly** open: #4751 refuses amounts finer than a cent only for payments sent as bank transfers. Other payments are still rounded |
-| All others, including DL-45 to DL-47 | No pull request found |
+| DL-08, DL-42 | **Merged** in #4825 and #4841 |
+| DL-10 | **Merged** in #4813 and #4820 |
+| DL-11 | **Merged** in #4759 |
+| DL-12 | **Merged** in #4798 |
+| DL-13, DL-26 | **Merged** in #4797 and #4814 |
+| DL-17 | **Merged** in #4823 |
+| DL-18 | **Merged** per calculation: #4813, #4831, #4833, #4834, #4835, #4837, #4839, #4844 |
+| DL-21, DL-22, DL-24 | **Merged** in #4817, #4821 with #4840, and #4827 |
+| DL-32 | **Merged** in #4794 |
+| DL-40 | **Merged** in #4819 and #4824 |
+| DL-43 | **Merged** in #4788 |
+| DL-45 | **Merged** in #4809, #4866, #4868 and #4872 |
+| DL-09 | Open: #4889 |
+| DL-27 | Open: #4877. Scripts that must run outside a transaction are not covered |
+| DL-28 | Open: #4881 |
+| DL-29 | Open: #4878 |
+| DL-30 | Open: #4888 |
+| DL-31 | Open: #4884, #4882 and #4886. Lending journals are not covered: they change while they are drafts |
+| DL-33 | **Partly** open: #4885 covers lending codes. Free-text statuses and other currencies remain |
+| DL-36, DL-37, DL-44 | **Partly merged** in #4788 and #4852. Open: #4893 (inserts in batches) and #4894 (repeated reads). Unlimited journal reads and cash-transfer tracing remain |
+| DL-38 | Open: #4887 |
+| DL-46, DL-47 | Open: #4873 and #4880 |
+| DL-23 | Needs a decision: exact volume changes a public contract |
+| DL-14, DL-16, DL-19, DL-25, DL-35, DL-39, DL-41 | Not started here |
 
 ## Findings
 
