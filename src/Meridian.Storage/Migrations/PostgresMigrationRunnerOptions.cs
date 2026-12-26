@@ -90,6 +90,19 @@ public sealed class PostgresMigrationRunnerOptions
     public IReadOnlyDictionary<string, IReadOnlySet<string>> EarlierScriptChecksums { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Shortest time one script may run. A longer or unlimited (0) <c>Command Timeout</c> in
+    /// <see cref="ConnectionString"/> is kept.
+    /// </summary>
+    public TimeSpan ScriptTimeout { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Longest wait for a table lock before the run is refused. Every later query of that table waits
+    /// behind the script meanwhile. A <c>lock_timeout</c> already set for the role, the database or in
+    /// the connection string's <c>Options</c> is kept.
+    /// </summary>
+    public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How a checksum mismatch on an already-applied script is handled.</summary>
     public MigrationDriftPolicy DriftPolicy { get; init; } = MigrationDriftPolicy.Throw;
 }
