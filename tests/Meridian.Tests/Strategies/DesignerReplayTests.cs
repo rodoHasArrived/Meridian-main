@@ -55,6 +55,15 @@ public sealed class DesignerReplayTests
         variant.Rows.SelectMany(r => r.Orders).Should().BeEmpty();
     }
 
+    [Fact]
+    public void Rank_must_reduce_squared_price_to_a_supported_unit()
+    {
+        var invalid = Replace(Fixture(), "strength", "PRICE * PRICE");
+        DesignerReplay.Run(_service, invalid).Error.Should().Contain("Squared prices");
+        var reduced = Replace(invalid, "strength", "PRICE * PRICE / PRIOR_CLOSE");
+        DesignerReplay.Run(_service, reduced).Error.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("PRICE > PORTFOLIO_WEIGHT")]
     [InlineData("PRICE + MOMENTUM_63D > 1")]

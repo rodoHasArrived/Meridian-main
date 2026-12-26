@@ -76,7 +76,7 @@ internal abstract class DesignerExpression
 
     // A bare constant may be a price threshold or a scalar. Once combined with a
     // field, retain its unit through the tree, including division of like prices.
-    protected enum Unit { Literal, Price, Ratio }
+    protected enum Unit { Literal, Price, Ratio, PriceSquared }
     private protected virtual Unit Dimension => Unit.Literal;
 
     /// <summary>The shape this expression evaluates to, known statically.</summary>
@@ -142,6 +142,13 @@ internal abstract class DesignerExpression
         try
         {
             var parsed = Parse(source, knownFields);
+            // The raw arithmetic evaluator supports products (and checks their
+            // overflow). Strategy outputs must have a supported financial unit.
+            if (parsed.Dimension == Unit.PriceSquared)
+            {
+                throw new DesignerExpressionException("Squared prices cannot be strategy outputs.");
+            }
+
             if (parsed.ResultKind != requiredKind)
             {
                 expression = null;
@@ -598,7 +605,10 @@ internal abstract class DesignerExpression
             var b = right.Dimension;
             var unit = op switch
             {
-                "*" when a == Unit.Price && b == Unit.Price => throw new DesignerExpressionException("Price squared is unsupported."),
+                "/" when a == Unit.PriceSquared && b == Unit.Price => Unit.Price,
+                _ when a == Unit.PriceSquared || b == Unit.PriceSquared =>
+                    throw new DesignerExpressionException("Reduce a squared price to a price before combining it with other values."),
+                "*" when a == Unit.Price && b == Unit.Price => Unit.PriceSquared,
                 "*" when a == Unit.Price || b == Unit.Price => Unit.Price,
                 "/" when a == Unit.Price && b == Unit.Price => Unit.Ratio,
                 "/" when b == Unit.Price => throw new DesignerExpressionException("Inverse price is unsupported."),
