@@ -29,6 +29,8 @@ internal static class JsonlArchiveFiles
         path.EndsWith(".jsonl.lz4", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".jsonl.br", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsInternalDirectory(string name) => InternalDirectories.Contains(name);
+
     internal static IReadOnlyList<string> Enumerate(string root) =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Where(file => IsCanonicalArchivePath(file) && !Path.GetRelativePath(root, file)
