@@ -407,6 +407,9 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<ISecurityCorporateActionsQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetService<CostAndFillPresetStore>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStrategyEngineDefinitionProvider, CoveredCallStrategyDefinitionProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStrategyEngineDefinitionProvider, SmaStrategyDefinitionProvider>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStrategyEngineDefinitionProvider, DesignerStrategyDefinitionProvider>());
         services.TryAddSingleton<StrategyEngineRegistry>();
         services.TryAddSingleton<StrategyEngineValidationService>();
         services.TryAddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();

@@ -11,6 +11,12 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [registration guide](../../docs/architecture/modularity-registration.md) explains
+how `WorkflowRegistry` validates action aliases, routes and shared definitions for both
+the workflow library and the extensibility catalog. A shared catalog entry lists all
+member IDs followed by the action ID. Workflow entries retain their own evidence tags.
+The configuration permission check still governs catalog reads.
+
 The scoped Designer backtest binds saved rules to the selected account, evidence
 and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
 snapshots and report submissions separately from fills. Replay remains simulated. See

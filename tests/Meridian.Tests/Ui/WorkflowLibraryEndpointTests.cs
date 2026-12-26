@@ -30,6 +30,11 @@ public sealed class WorkflowLibraryEndpointTests
     {
         var registry = WorkflowRegistry.CreateDefault();
 
+        var workItem = new OperatorWorkItemDto("break", OperatorWorkItemKindDto.ReconciliationBreak,
+            "Break", "Review", OperatorWorkItemToneDto.Warning, DateTimeOffset.UnixEpoch);
+        registry.ResolveOperatorWorkItem(workItem)!.ActionId.Should().Be(WorkflowActionIds.AccountingReviewReconciliation);
+        registry.ResolveOperatorWorkItem(workItem with { TargetRoute = UiApiRoutes.ReconciliationBreakQueue })!
+            .ActionId.Should().Be(WorkflowActionIds.AccountingRecordsReviewReconciliationCases);
         registry.ResolveTargetPageTag(WorkflowActionIds.DataOpenProviderHealth, "Fallback")
             .Should()
             .Be("ProviderHealth");

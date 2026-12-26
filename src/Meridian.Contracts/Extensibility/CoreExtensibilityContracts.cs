@@ -206,7 +206,29 @@ public sealed record ExtensibilityCatalogDto(
     IReadOnlyList<StableCoreObjectContractDto> StableCoreObjects,
     IReadOnlyList<ExtensibilityLayerContractDto> ConfigurableLayers,
     IReadOnlyList<GovernedFoundationContractDto> GovernedFoundations,
-    IReadOnlyList<ExtensibilityRegistrationDto> Registrations);
+    IReadOnlyList<ExtensibilityRegistrationDto> Registrations)
+{
+    /// <summary>Host discovery only. Never use these entries to authorize a command.</summary>
+    public IReadOnlyList<ExtensionCapabilityDto> Capabilities { get; init; } = [];
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ExtensionCapabilityState>))]
+public enum ExtensionCapabilityState
+{
+    Disabled,
+    Configured,
+    Available,
+    Degraded,
+    Blocked
+}
+
+/// <summary>Secret-free registration facts, independent of user permissions and live readiness.</summary>
+public sealed record ExtensionCapabilityDto(
+    string CapabilityId,
+    string Owner,
+    ExtensionCapabilityState State,
+    string ReasonCode,
+    IReadOnlyList<string> MissingPrerequisites);
 
 /// <summary>
 /// Publishes the stable core object, extension layer, and governed foundation contracts for extensibility.
