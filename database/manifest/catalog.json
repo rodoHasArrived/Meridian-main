@@ -13669,6 +13669,54 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+      "kind": "normal",
+      "source": "security_master.ck_journal_entry_status_code on security_master.journal_entry",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.journal_entry.status",
+      "target_kind": "table column",
+      "target_name": "journal_entry",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+      "kind": "normal",
+      "source": "security_master.ck_journal_line_currency_code on security_master.journal_line",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.journal_line.currency",
+      "target_kind": "table column",
+      "target_name": "journal_line",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+      "kind": "normal",
+      "source": "security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_contract.base_currency",
+      "target_kind": "table column",
+      "target_name": "loan_contract",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+      "kind": "normal",
+      "source": "security_master.ck_loan_contract_status_code on security_master.loan_contract",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_contract.status",
+      "target_kind": "table column",
+      "target_name": "loan_contract",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
       "kind": "normal",
       "source": "security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
@@ -13741,6 +13789,30 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+      "kind": "normal",
+      "source": "security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_servicing_projection.status",
+      "target_kind": "table column",
+      "target_name": "loan_servicing_projection",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+      "kind": "normal",
+      "source": "security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.loan_terms_version.base_currency",
+      "target_kind": "table column",
+      "target_name": "loan_terms_version",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
       "kind": "normal",
       "source": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
@@ -13774,6 +13846,30 @@
       "target": "security_master.otc_master_agreements.counterparty_lei",
       "target_kind": "table column",
       "target_name": "otc_master_agreements",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+      "kind": "normal",
+      "source": "security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.projected_cash_flow.currency",
+      "target_kind": "table column",
+      "target_name": "projected_cash_flow",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+      "kind": "normal",
+      "source": "security_master.ck_projection_run_status_code on security_master.projection_run",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.projection_run.status",
+      "target_kind": "table column",
+      "target_name": "projection_run",
       "target_schema": "security_master"
     },
     {
@@ -36682,6 +36778,10 @@
       "object": "constraint:security_master.investment_fund_projection.investment_fund_projection_pkey"
     },
     {
+      "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+      "object": "constraint:security_master.journal_entry.ck_journal_entry_status_code"
+    },
+    {
       "fingerprint": "2d574b8ce4ebef7af953e7990dd69ef05122bce46b979bdc8b15642ac47de33b",
       "object": "constraint:security_master.journal_entry.journal_entry_loan_id_fkey"
     },
@@ -36694,6 +36794,10 @@
       "object": "constraint:security_master.journal_entry.journal_entry_source_event_id_fkey"
     },
     {
+      "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+      "object": "constraint:security_master.journal_line.ck_journal_line_currency_code"
+    },
+    {
       "fingerprint": "d00c20572ba93173dac2f3b11b8cecd589b91e45e1e35839746fc03bc04d5599",
       "object": "constraint:security_master.journal_line.journal_line_journal_entry_id_fkey"
     },
@@ -36704,6 +36808,14 @@
     {
       "fingerprint": "1715f27085fb150969cd0221da256f56de3553ea6e4ab4dd372dab290f0f5ec7",
       "object": "constraint:security_master.journal_line.journal_line_pkey"
+    },
+    {
+      "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+      "object": "constraint:security_master.loan_contract.ck_loan_contract_base_currency_code"
+    },
+    {
+      "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+      "object": "constraint:security_master.loan_contract.ck_loan_contract_status_code"
     },
     {
       "fingerprint": "ab3172b447668e149f190e79a8cd6d988e22162650a7abe00d3fdbebed639263",
@@ -36750,6 +36862,10 @@
       "object": "constraint:security_master.loan_rate_reset_projection.pk_loan_rate_reset_projection"
     },
     {
+      "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+      "object": "constraint:security_master.loan_servicing_projection.ck_loan_servicing_projection_status_code"
+    },
+    {
       "fingerprint": "513fc0343246e110f47381c3f077c8de748a6a49b1ae4a7e9bf3e28b1079111f",
       "object": "constraint:security_master.loan_servicing_projection.loan_servicing_projection_pkey"
     },
@@ -36760,6 +36876,10 @@
     {
       "fingerprint": "e6a9258a10d5d5f8d9f851e288799e2903372c646d1c8181881bee543229ff3d",
       "object": "constraint:security_master.loan_state.loan_state_pkey"
+    },
+    {
+      "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+      "object": "constraint:security_master.loan_terms_version.ck_loan_terms_version_base_currency_code"
     },
     {
       "fingerprint": "87168cbd7b9030ba91535bf963fc58882604079175f34b69634054ae082c50bc",
@@ -37054,6 +37174,10 @@
       "object": "constraint:security_master.private_fund_interest_projection.private_fund_interest_projection_pkey"
     },
     {
+      "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+      "object": "constraint:security_master.projected_cash_flow.ck_projected_cash_flow_currency_code"
+    },
+    {
       "fingerprint": "dcb3d4b6157f62c9dcf6a769f0a548eed7009d7388c75913dbfee5a1ea9f0a7f",
       "object": "constraint:security_master.projected_cash_flow.projected_cash_flow_loan_id_fkey"
     },
@@ -37072,6 +37196,10 @@
     {
       "fingerprint": "91117ab97c7e6c06b011e3a5d690e27ba90b3df7eaf6c5b8adff91f50d024903",
       "object": "constraint:security_master.projection_checkpoint.projection_checkpoint_pkey"
+    },
+    {
+      "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+      "object": "constraint:security_master.projection_run.ck_projection_run_status_code"
     },
     {
       "fingerprint": "84bd7d0041452fc5dfd3f8ef73b2c4e8804e583e3e6bbe3ee6c5983c8b871e59",
@@ -42250,6 +42378,22 @@
       "object": "dependency:security_master.ck_corporate_actions_economic_fingerprint on security_master.corporate_actions->security_master.corporate_actions.economic_fingerprint:normal"
     },
     {
+      "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+      "object": "dependency:security_master.ck_journal_entry_status_code on security_master.journal_entry->security_master.journal_entry.status:normal"
+    },
+    {
+      "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+      "object": "dependency:security_master.ck_journal_line_currency_code on security_master.journal_line->security_master.journal_line.currency:normal"
+    },
+    {
+      "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+      "object": "dependency:security_master.ck_loan_contract_base_currency_code on security_master.loan_contract->security_master.loan_contract.base_currency:normal"
+    },
+    {
+      "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+      "object": "dependency:security_master.ck_loan_contract_status_code on security_master.loan_contract->security_master.loan_contract.status:normal"
+    },
+    {
       "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
       "object": "dependency:security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing->security_master.loan_index_fixing.index_name:normal"
     },
@@ -42274,6 +42418,14 @@
       "object": "dependency:security_master.ck_loan_rate_reset_projection_kind on security_master.loan_rate_reset_projection->security_master.loan_rate_reset_projection.reset_kind:normal"
     },
     {
+      "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+      "object": "dependency:security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection->security_master.loan_servicing_projection.status:normal"
+    },
+    {
+      "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+      "object": "dependency:security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version->security_master.loan_terms_version.base_currency:normal"
+    },
+    {
       "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
       "object": "dependency:security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit->security_master.operations_workflow_audit.event_type:normal"
     },
@@ -42284,6 +42436,14 @@
     {
       "fingerprint": "f1b3814e873bec0cf6845f2093f415cb85586f0579925f41ca470a64ee942bf7",
       "object": "dependency:security_master.ck_otc_master_agreements_entity_link_requires_lei on security_master.otc_master_agreements->security_master.otc_master_agreements.counterparty_lei:normal"
+    },
+    {
+      "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+      "object": "dependency:security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow->security_master.projected_cash_flow.currency:normal"
+    },
+    {
+      "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+      "object": "dependency:security_master.ck_projection_run_status_code on security_master.projection_run->security_master.projection_run.status:normal"
     },
     {
       "fingerprint": "164ebd39be706eb9056a6881f4e39926436cb287d1097d28de563ac93231ca5e",
@@ -43506,6 +43666,10 @@
       "object": "function:asset_operations.reject_position_projection_lineage_mutation()"
     },
     {
+      "fingerprint": "a86a3f35c16b51cd9ff3c6d38f0d3bdc9982c2fbc11ea8f4d3f7d689e0e116a9",
+      "object": "function:banking.refuse_bank_transaction_rewrite()"
+    },
+    {
       "fingerprint": "9654d7dc96eae642ef269230e7a11402835679f7b8cc6ccbf54d9640f0a28ae0",
       "object": "function:fund_structure.guard_intercompany_agreement_head()"
     },
@@ -43538,7 +43702,7 @@
       "object": "function:ledger.acquire_journal_entry_integrity_lock(schema_name text, journal_entry_id uuid)"
     },
     {
-      "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+      "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
       "object": "function:ledger.enforce_journal_entry_balance()"
     },
     {
@@ -43660,6 +43824,10 @@
     {
       "fingerprint": "6b9aa2c5fb4101e2a339f75eee688eecb6e7d9fc8b36e7f11e2ce3684dfeb4d4",
       "object": "function:ledger.refuse_ledger_audit_check_rewrite()"
+    },
+    {
+      "fingerprint": "cb01b15762ee93b7f93b51fda9c1eed75910d91f86d60dbde800d2033f91a2c8",
+      "object": "function:ledger.refuse_ledger_history_rewrite()"
     },
     {
       "fingerprint": "e72094e0fdc87f482a7de14afe2ade90b0c851747e1af5e4e63fa199c96763af",
@@ -43832,6 +44000,10 @@
     {
       "fingerprint": "48c0248dd82f3ca5d0a9f2c6210f6a30d9f645b584e346f893473b908cba1767",
       "object": "function:security_master.protect_security_revision_review_context()"
+    },
+    {
+      "fingerprint": "dea85a864b5b8aaadc2505c20e1a93b8e520a512b4c1f72113fb48ccb58424db",
+      "object": "function:security_master.refuse_loan_event_rewrite()"
     },
     {
       "fingerprint": "90fa5c4cd199058391785424968576d30f93f6768a7f76a7273a3741e8390008",
@@ -48890,7 +49062,7 @@
       "object": "table:asset_operations.position_projection_lineages"
     },
     {
-      "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+      "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
       "object": "table:banking.bank_transactions"
     },
     {
@@ -49394,11 +49566,11 @@
       "object": "table:ledger.ledger_books"
     },
     {
-      "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+      "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
       "object": "table:ledger.ledger_event_audit_events"
     },
     {
-      "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+      "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
       "object": "table:ledger.ledger_event_audit_genesis"
     },
     {
@@ -49450,7 +49622,7 @@
       "object": "table:ledger.operations_continuity_workflows"
     },
     {
-      "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+      "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
       "object": "table:ledger.period_close_events"
     },
     {
@@ -49846,19 +50018,19 @@
       "object": "table:security_master.investment_fund_projection"
     },
     {
-      "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+      "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
       "object": "table:security_master.journal_entry"
     },
     {
-      "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+      "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
       "object": "table:security_master.journal_line"
     },
     {
-      "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+      "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
       "object": "table:security_master.loan_contract"
     },
     {
-      "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+      "fingerprint": "6b3ab1907f907d03b5913d29c6c4ce00cb0421da0ae0c7006aac7671a5fe0cce",
       "object": "table:security_master.loan_event"
     },
     {
@@ -49874,7 +50046,7 @@
       "object": "table:security_master.loan_rate_reset_projection"
     },
     {
-      "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+      "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
       "object": "table:security_master.loan_servicing_projection"
     },
     {
@@ -49886,7 +50058,7 @@
       "object": "table:security_master.loan_state"
     },
     {
-      "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+      "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
       "object": "table:security_master.loan_terms_version"
     },
     {
@@ -49970,7 +50142,7 @@
       "object": "table:security_master.private_fund_interest_projection"
     },
     {
-      "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+      "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
       "object": "table:security_master.projected_cash_flow"
     },
     {
@@ -49978,7 +50150,7 @@
       "object": "table:security_master.projection_checkpoint"
     },
     {
-      "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+      "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
       "object": "table:security_master.projection_run"
     },
     {
@@ -50244,6 +50416,14 @@
     {
       "fingerprint": "4b1c7eab43ac03798737c730075375dbddbcf65bf96e93a2eac9baa2f7845fa0",
       "object": "trigger:asset_operations.position_projection_lineages.trg_position_projection_lineages_no_update_delete"
+    },
+    {
+      "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+      "object": "trigger:banking.bank_transactions.tr_bank_transactions_immutable"
+    },
+    {
+      "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+      "object": "trigger:banking.bank_transactions.tr_bank_transactions_no_truncate"
     },
     {
       "fingerprint": "bd41c4705741cd7ead2ee7b8c5e5d5270f609bf55f1cb1dc20bd62973554222d",
@@ -50638,6 +50818,22 @@
       "object": "trigger:ledger.ledger_books.initialize_ledger_book_controls"
     },
     {
+      "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+      "object": "trigger:ledger.ledger_event_audit_events.tr_ledger_event_audit_events_immutable"
+    },
+    {
+      "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+      "object": "trigger:ledger.ledger_event_audit_events.tr_ledger_event_audit_events_no_truncate"
+    },
+    {
+      "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+      "object": "trigger:ledger.ledger_event_audit_genesis.tr_ledger_event_audit_genesis_immutable"
+    },
+    {
+      "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+      "object": "trigger:ledger.ledger_event_audit_genesis.tr_ledger_event_audit_genesis_no_truncate"
+    },
+    {
       "fingerprint": "48db7aa7cd8ec28dfe0d8098807908681289efbf1e75f7e491ebef812129a22b",
       "object": "trigger:ledger.legacy_intercompany_attributions.tr_legacy_intercompany_attribution_immutable"
     },
@@ -50676,6 +50872,14 @@
     {
       "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
       "object": "trigger:ledger.operations_continuity_workflows.operations_workflow_subject_immutable"
+    },
+    {
+      "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+      "object": "trigger:ledger.period_close_events.tr_period_close_events_immutable"
+    },
+    {
+      "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+      "object": "trigger:ledger.period_close_events.tr_period_close_events_no_truncate"
     },
     {
       "fingerprint": "155dacffb9b52dc3901f76e7b4f3b71f3b6f2ce640579c431b81fd4d659a9acc",
@@ -50868,6 +51072,14 @@
     {
       "fingerprint": "4a21981e9473f2897d29b43b6fb0d5a2dce44a3fabdb8100f75ed4e993128eaa",
       "object": "trigger:security_master.corporate_actions.corporate_actions_no_truncate"
+    },
+    {
+      "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+      "object": "trigger:security_master.loan_event.tr_loan_event_immutable"
+    },
+    {
+      "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+      "object": "trigger:security_master.loan_event.tr_loan_event_no_truncate"
     },
     {
       "fingerprint": "55f97ace58093c707a4cbcdf062c7e28034d8605ffdbc4c8e433b45acf410731",
@@ -63909,7 +64121,39 @@
       "exists": true,
       "extensions": [],
       "foreign_tables": [],
-      "functions": [],
+      "functions": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "bbc4a46ada3037517449338051c202528537d0e909501ca23d2303fb0c17db95",
+          "fingerprint": "a86a3f35c16b51cd9ff3c6d38f0d3bdc9982c2fbc11ea8f4d3f7d689e0e116a9",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "refuse_bank_transaction_rewrite",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "banking",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "refuse_bank_transaction_rewrite()",
+          "strict": false,
+          "volatility": "volatile"
+        }
+      ],
       "logical_modules": [
         "banking"
       ],
@@ -64296,7 +64540,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+          "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -64425,7 +64669,43 @@
           "schema": "banking",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "row",
+              "name": "tr_bank_transactions_immutable",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "statement",
+              "name": "tr_bank_transactions_no_truncate",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -65657,7 +65937,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8399679df82e7bbc0b3c6d62341ad97c04c6709b1364998da4ee485225fc4fbe",
+          "fingerprint": "e4c2b82748c42e552194422b1b38961d92fa36bf5c5a329489ede95a62841489",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -65786,7 +66066,43 @@
           "schema": "banking",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "row",
+              "name": "tr_bank_transactions_immutable",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+              "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+              "function_schema": "banking",
+              "function_signature": "refuse_bank_transaction_rewrite()",
+              "level": "statement",
+              "name": "tr_bank_transactions_no_truncate",
+              "relation": "bank_transactions",
+              "schema": "banking",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -66613,7 +66929,43 @@
           "triggers": []
         }
       ],
-      "triggers": [],
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_immutable BEFORE DELETE OR UPDATE ON banking.bank_transactions FOR EACH ROW EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "9fb25f747a2576a706be6292fd659f8fcae05783aba4946a4e00427f8da08214",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "567c8174bd654d774b61856637b3ed25fbb6174d22dc82b5ea045fe2ce43c0ef",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "row",
+          "name": "tr_bank_transactions_immutable",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_bank_transactions_no_truncate BEFORE TRUNCATE ON banking.bank_transactions FOR EACH STATEMENT EXECUTE FUNCTION banking.refuse_bank_transaction_rewrite()",
+          "definition_hash": "4c1e4d8b7fe45a479f755a27178e56455fec86d7c3679cd19b90e0b4d7e3e87a",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "e47c534a664019f7700c3a447716220b29ac4b97bcba33da2e3fd379a4a46920",
+          "function_schema": "banking",
+          "function_signature": "refuse_bank_transaction_rewrite()",
+          "level": "statement",
+          "name": "tr_bank_transactions_no_truncate",
+          "relation": "bank_transactions",
+          "schema": "banking",
+          "timing": "before"
+        }
+      ],
       "views": []
     },
     {
@@ -123731,8 +124083,8 @@
             }
           ],
           "comment": null,
-          "definition_hash": "c8febf5dc1ce5615848e7c949efa065e0f0a88ad8cd8fdbd3aae9643ff6e20f0",
-          "fingerprint": "950938772a09aabbf21584b01d24cbd2b1fdf9c5d431dcf62d54ebcc8450bfd3",
+          "definition_hash": "450c4eae00bf476dddef9e232c9b0904d2dee47f7f473fdba6750fe36588ff52",
+          "fingerprint": "6e3fe7deeb6a81520c9afe8d86c1c3b44a7aa6ab5ba34b86da60d3febccfe55f",
           "kind": "function",
           "language": "plpgsql",
           "name": "enforce_journal_entry_balance",
@@ -124673,6 +125025,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "refuse_ledger_audit_check_rewrite()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "c5fe4cc91f2c8aba3aa7efdad37c2c52860344ef89369bf11e4223671f5b75fb",
+          "fingerprint": "cb01b15762ee93b7f93b51fda9c1eed75910d91f86d60dbde800d2033f91a2c8",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "refuse_ledger_history_rewrite",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "ledger",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "refuse_ledger_history_rewrite()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -148697,7 +149080,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+          "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -148807,7 +149190,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_ledger_event_audit_events_immutable",
+              "relation": "ledger_event_audit_events",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_ledger_event_audit_events_no_truncate",
+              "relation": "ledger_event_audit_events",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -148950,7 +149369,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+          "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -148991,7 +149410,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_ledger_event_audit_genesis_immutable",
+              "relation": "ledger_event_audit_genesis",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_ledger_event_audit_genesis_no_truncate",
+              "relation": "ledger_event_audit_genesis",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -153944,7 +154399,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+          "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -154007,7 +154462,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_period_close_events_immutable",
+              "relation": "period_close_events",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_period_close_events_no_truncate",
+              "relation": "period_close_events",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -183773,7 +184264,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2874ffb9352cf1c05a1cc1663d0400ace6350540c530a919a742792d77945ce5",
+          "fingerprint": "5aa6cb9681e3e6844b4a0175cc628ddbac9f962d2fd756ee45a16b4a8564f58b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -183883,7 +184374,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_ledger_event_audit_events_immutable",
+              "relation": "ledger_event_audit_events",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_ledger_event_audit_events_no_truncate",
+              "relation": "ledger_event_audit_events",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -184026,7 +184553,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "08daa29af9628f2845990012ca0792761f436b2f952f6a13f84590a202778f8a",
+          "fingerprint": "18ae52d1fb7e26d2fa623f2f6e62f9ccc672314caddb5bd2d64f29572ffb03cf",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -184067,7 +184594,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_ledger_event_audit_genesis_immutable",
+              "relation": "ledger_event_audit_genesis",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_ledger_event_audit_genesis_no_truncate",
+              "relation": "ledger_event_audit_genesis",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -189020,7 +189583,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "c0d70f12d6e17a71449aa8bce6bd1bb43597712898d4083138fea4e77d6cd8af",
+          "fingerprint": "8a69d0a659f4312108636d485a93b5cc70abdad4892c45d212f3f8b202497225",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -189083,7 +189646,43 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "row",
+              "name": "tr_period_close_events_immutable",
+              "relation": "period_close_events",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+              "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+              "function_schema": "ledger",
+              "function_signature": "refuse_ledger_history_rewrite()",
+              "level": "statement",
+              "name": "tr_period_close_events_no_truncate",
+              "relation": "period_close_events",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -196178,6 +196777,76 @@
         },
         {
           "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "c19d6af9a0aa796b717528d80b8c38c7eeae038705269224a50635c16fc7a311",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c08226cc4d5ced669a8e00dc6f12c6ceb064cc75964e42e2c4786c232eb61935",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_events_immutable",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_events_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "8573c985dfe838642d504a3d1c3478832d931806d8a703264cbf2433cb06747d",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "2636c45c4ea228abf4c554f11847aef0af6bc6a23490bf50d1d99f95ed614f5b",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_events_no_truncate",
+          "relation": "ledger_event_audit_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_immutable BEFORE DELETE OR UPDATE ON ledger.ledger_event_audit_genesis FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "44feb843834408370596dabf38c846a3d48472e6a59e66d8e19f96242f23daa7",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "2878c33eea503c0bb713efd697a8c339b54d9f25fc6861eb40aeffd52bf59f55",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_ledger_event_audit_genesis_immutable",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_ledger_event_audit_genesis_no_truncate BEFORE TRUNCATE ON ledger.ledger_event_audit_genesis FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "1381d9231204745f0687f63e10914f5a6819183b6f05adb273b011fed41e8496",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "f34c57145eb3e87826a7cce7ca40373f3da60c77420f2139cc631a4dd2d78d26",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_ledger_event_audit_genesis_no_truncate",
+          "relation": "ledger_event_audit_genesis",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
           "definition": "CREATE TRIGGER tr_legacy_intercompany_attribution_immutable BEFORE DELETE OR UPDATE ON ledger.legacy_intercompany_attributions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_legacy_intercompany_attribution_rewrite()",
           "definition_hash": "ac4fe26e02bf08abda2bb1b74e78e4686ce1685b70985ee54c587d7ada85b0f2",
           "enabled": "origin",
@@ -196349,6 +197018,41 @@
           "level": "row",
           "name": "operations_workflow_subject_immutable",
           "relation": "operations_continuity_workflows",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_events FOR EACH ROW EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "ea05d8c2e836a87da233c34bdc46787256c726f96578376fbb9dcf9bf20010c9",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "84775dedfcea004283b478e9ec2c52ee1cada2e634ce39913700f6d2e4a53bb4",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "row",
+          "name": "tr_period_close_events_immutable",
+          "relation": "period_close_events",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_period_close_events_no_truncate BEFORE TRUNCATE ON ledger.period_close_events FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_ledger_history_rewrite()",
+          "definition_hash": "862dd3905952e9b361d905e918799c047918b472734cd95d96389e2e36802849",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "58569a87e911f404d74031d17ee9f42644e1b251431b1f75552984c1aabbdab5",
+          "function_schema": "ledger",
+          "function_signature": "refuse_ledger_history_rewrite()",
+          "level": "statement",
+          "name": "tr_period_close_events_no_truncate",
+          "relation": "period_close_events",
           "schema": "ledger",
           "timing": "before"
         },
@@ -232426,6 +233130,54 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "944500230ecac65f34f616db1d3a70472acfcc8e690705bde3a0f3d762c32d88",
+          "kind": "normal",
+          "source": "security_master.ck_journal_entry_status_code on security_master.journal_entry",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.journal_entry.status",
+          "target_kind": "table column",
+          "target_name": "journal_entry",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "29794b61f5347abd7a7f9649cafe95ab5d2c07d7e14434e61b195e51209ae1f1",
+          "kind": "normal",
+          "source": "security_master.ck_journal_line_currency_code on security_master.journal_line",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.journal_line.currency",
+          "target_kind": "table column",
+          "target_name": "journal_line",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "f452b9235562596ff6ffe41d896fb44897700f3e0f378cbcff5306435d432f65",
+          "kind": "normal",
+          "source": "security_master.ck_loan_contract_base_currency_code on security_master.loan_contract",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_contract.base_currency",
+          "target_kind": "table column",
+          "target_name": "loan_contract",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "be4ee1c25a78d544e5d3e45006de73c2a38fb2b9d46dc4358c48bcdb44133812",
+          "kind": "normal",
+          "source": "security_master.ck_loan_contract_status_code on security_master.loan_contract",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_contract.status",
+          "target_kind": "table column",
+          "target_name": "loan_contract",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "2e8527d27f9236ee524efbb90d072c43b435f6af7a82f4b6d13a22bf9174d39f",
           "kind": "normal",
           "source": "security_master.ck_loan_index_fixing_index_name on security_master.loan_index_fixing",
@@ -232498,6 +233250,30 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "91d1d57a0b630302b9d15cfbbbc486790afbfec83ce3f32a97eafa25c3491e15",
+          "kind": "normal",
+          "source": "security_master.ck_loan_servicing_projection_status_code on security_master.loan_servicing_projection",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_servicing_projection.status",
+          "target_kind": "table column",
+          "target_name": "loan_servicing_projection",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "1e88c850648f926fb7f86d24026ffcf947462ecd75040f2b01efa0c2235ab4b5",
+          "kind": "normal",
+          "source": "security_master.ck_loan_terms_version_base_currency_code on security_master.loan_terms_version",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.loan_terms_version.base_currency",
+          "target_kind": "table column",
+          "target_name": "loan_terms_version",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "3151f7a25893a37324ccc0d56fb94532c2275e173601b59bf8c712ccbf5d4857",
           "kind": "normal",
           "source": "security_master.ck_operations_workflow_audit_event_type on security_master.operations_workflow_audit",
@@ -232531,6 +233307,30 @@
           "target": "security_master.otc_master_agreements.counterparty_lei",
           "target_kind": "table column",
           "target_name": "otc_master_agreements",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "f2480618d8ef297030492689c0c27371f4777037967bb49d3df724c97b633437",
+          "kind": "normal",
+          "source": "security_master.ck_projected_cash_flow_currency_code on security_master.projected_cash_flow",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.projected_cash_flow.currency",
+          "target_kind": "table column",
+          "target_name": "projected_cash_flow",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "423d76964650aa5dcbf062553675b01a61dec866807e046b6f610a45c7c64618",
+          "kind": "normal",
+          "source": "security_master.ck_projection_run_status_code on security_master.projection_run",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.projection_run.status",
+          "target_kind": "table column",
+          "target_name": "projection_run",
           "target_schema": "security_master"
         },
         {
@@ -236378,6 +237178,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "protect_security_revision_review_context()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "bb3feef3bdd4f24cd8f199fc9b1a14a9f586b4860a78464553ff09ccf5ec6640",
+          "fingerprint": "dea85a864b5b8aaadc2505c20e1a93b8e520a512b4c1f72113fb48ccb58424db",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "refuse_loan_event_rewrite",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "security_master",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "refuse_loan_event_rewrite()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -256655,6 +257486,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Posted'::text, 'Failed'::text]))",
+              "delete_action": null,
+              "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_entry_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -256720,7 +257571,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -256980,6 +257831,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_line_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "journal_entry_id"
               ],
               "comment": null,
@@ -257044,7 +257915,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+          "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -257368,6 +258239,46 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -257389,7 +258300,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+          "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -257771,7 +258682,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+          "fingerprint": "6b3ab1907f907d03b5913d29c6c4ce00cb0421da0ae0c7006aac7671a5fe0cce",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -257902,7 +258813,43 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+              "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+              "function_schema": "security_master",
+              "function_signature": "refuse_loan_event_rewrite()",
+              "level": "row",
+              "name": "tr_loan_event_immutable",
+              "relation": "loan_event",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+              "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+              "function_schema": "security_master",
+              "function_signature": "refuse_loan_event_rewrite()",
+              "level": "statement",
+              "name": "tr_loan_event_no_truncate",
+              "relation": "loan_event",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -259306,6 +260253,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_servicing_projection_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -259327,7 +260294,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+          "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -260329,6 +261296,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_terms_version_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id",
                 "terms_version"
               ],
@@ -260351,7 +261338,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -268990,6 +269977,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projected_cash_flow_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -269076,7 +270083,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+          "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -269603,6 +270610,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Requested'::text, 'Completed'::text, 'Failed'::text, 'Superseded'::text]))",
+              "delete_action": null,
+              "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projection_run_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -269690,7 +270717,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+          "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -312819,6 +313846,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Posted'::text, 'Failed'::text]))",
+              "delete_action": null,
+              "fingerprint": "125d4e5226190b498afa05ec2203bc5e990e2a3fecbd8aacfb62ee552712c0dd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_entry_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -312884,7 +313931,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "97f56dfe82375d4f8d1b1c4b21dba4532b16625f27f2d124e7c3831a93bf5b37",
+          "fingerprint": "2d3655a5f59926cd657b469a0171cedeaf3db2a976ea57e1fd239f27b46ab483",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -313144,6 +314191,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "e921e87b4f8f85415ec13a3ea45df04f176be304510ac5d87fdb1ff72829dcb2",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_line_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "journal_entry_id"
               ],
               "comment": null,
@@ -313208,7 +314275,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "3d462ad1fa33889428e59bbce3a2ad4b86f2a104ecb2485e9574798256d19ba8",
+          "fingerprint": "8a39e68b8d74cf46810875c420e5daec38719d917a02cf59012121ec717862d8",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -313532,6 +314599,46 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "d89d8ec09f7ef985cda81fd7e2257ea1038fda1550223622e6e5cb9b69356d29",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "85a5e6d82d36e0d4960a1a28a3fad9d4e3eda7aa016d82c22a39957664b7dc42",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_contract_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -313553,7 +314660,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f9dce8c8ccea138bc621ebee23a25553d261705979b898d389c94921fa666efd",
+          "fingerprint": "152aec3ac897fda7d1b7e28328d933c3d5b00c8fc85768470892e06e199acf65",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -313935,7 +315042,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53e53a6452d84752d04f1920c546a2c02bef7a6483dac9837446f0b54069b1ec",
+          "fingerprint": "6b3ab1907f907d03b5913d29c6c4ce00cb0421da0ae0c7006aac7671a5fe0cce",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -314066,7 +315173,43 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+              "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+              "function_schema": "security_master",
+              "function_signature": "refuse_loan_event_rewrite()",
+              "level": "row",
+              "name": "tr_loan_event_immutable",
+              "relation": "loan_event",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+              "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+              "function_schema": "security_master",
+              "function_signature": "refuse_loan_event_rewrite()",
+              "level": "statement",
+              "name": "tr_loan_event_no_truncate",
+              "relation": "loan_event",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -315364,6 +316507,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Draft'::text, 'Approved'::text, 'Active'::text, 'Suspended'::text, 'Matured'::text, 'Closed'::text, 'Defaulted'::text, 'NonPerforming'::text, 'Workout'::text]))",
+              "delete_action": null,
+              "fingerprint": "b0d3d41b6f23827f8989d2c88af0f6ddc9a9ecc5094c08ad32ab909ea2e20daa",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_servicing_projection_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -315385,7 +316548,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d92f3df958a0fff27d71fc9b361629604427dedbc6f527dff2e28ada03598b2f",
+          "fingerprint": "2ada89f456493afd05ad1f91bfdfe2eeedd2dfb35164405c24428b944abe403f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -316387,6 +317550,26 @@
           "constraints": [
             {
               "columns": [
+                "base_currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (base_currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "9ee6472349a01b4e0e893b04db8e0acdfbb5a7c0e0476a969b0e9ae0f8368da6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_loan_terms_version_base_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id",
                 "terms_version"
               ],
@@ -316409,7 +317592,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "96ee43b84a3d0468e719cdbfd407b872da50815a82fbd5fcc1ac57c498362449",
+          "fingerprint": "2e80ab0bba12ff6fc69ea59431630c4955aea0671c089d4b5e5a656c83593418",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -325048,6 +326231,26 @@
           "constraints": [
             {
               "columns": [
+                "currency"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (currency = ANY (ARRAY['USD'::text, 'EUR'::text, 'GBP'::text, 'JPY'::text, 'Other'::text]))",
+              "delete_action": null,
+              "fingerprint": "ac482c7c27b4dbe417be85cdd1a63743832be5dd8de63a2c84d54b9b1ecc4c50",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projected_cash_flow_currency_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -325134,7 +326337,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8c04366590d6e04477a80e152e03d0bdaa74bf3650d02290b3464da5a4b00745",
+          "fingerprint": "7cd5103c81330eb620ef1fb8c87e9e37d2f1e8ce27bc2e62b7627fae2e7c6ac5",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -325661,6 +326864,26 @@
           "constraints": [
             {
               "columns": [
+                "status"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (status = ANY (ARRAY['Requested'::text, 'Completed'::text, 'Failed'::text, 'Superseded'::text]))",
+              "delete_action": null,
+              "fingerprint": "f7380f6e3e27052698d99dd0e8353f5c8f659ac69bd967c88c6fa2118f9e004b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_projection_run_status_code",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "loan_id"
               ],
               "comment": null,
@@ -325748,7 +326971,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ed0074bdf9cd26a180d298b3d50e4687eef64bfae7aec636f29d9d412f1af18a",
+          "fingerprint": "2e21b1287dc70a22b5742906fee4e4c74ae0e3b6c9061f579045602f66be6c33",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -347028,6 +348251,41 @@
           "level": "statement",
           "name": "corporate_actions_no_truncate",
           "relation": "corporate_actions",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_immutable BEFORE DELETE OR UPDATE ON security_master.loan_event FOR EACH ROW EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "674d7f18eeb6fdd1b1087aed1456d0b37fd01098c43dcc82bad1738bbb028f28",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "35bde027a011c614992e87afaa2cb4850788c172c5e398ffd182ef560378dabd",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "row",
+          "name": "tr_loan_event_immutable",
+          "relation": "loan_event",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_loan_event_no_truncate BEFORE TRUNCATE ON security_master.loan_event FOR EACH STATEMENT EXECUTE FUNCTION security_master.refuse_loan_event_rewrite()",
+          "definition_hash": "c6d2e5bbc6b8da1e04178782e9a3e7ff30cc96ce1d2ed111daec1379d7bc50fc",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "9209c3202a39fadc7a6d548ccc191d1f7a9adb6fc1e574bd61a3422b4f63fecf",
+          "function_schema": "security_master",
+          "function_signature": "refuse_loan_event_rewrite()",
+          "level": "statement",
+          "name": "tr_loan_event_no_truncate",
+          "relation": "loan_event",
           "schema": "security_master",
           "timing": "before"
         },

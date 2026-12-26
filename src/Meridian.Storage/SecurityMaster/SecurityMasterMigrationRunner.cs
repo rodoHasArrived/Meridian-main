@@ -93,8 +93,13 @@ public sealed class SecurityMasterMigrationRunner
 
         command.CommandText = $"select count(*) from (select 1 from {options.Schema}.security_identifiers limit 1000001) identifiers;";
         var rowCount = (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
-        CheckIdentifierHistoryTimeout(rowCount, command.CommandTimeout);
+        CheckIdentifierHistoryTimeout(rowCount, ConfiguredTimeout(options));
     }
+
+    // The runner gives every script at least an hour, but the approved condition is that an operator
+    // plans the time for a table this large. Only what they configured counts.
+    private static int ConfiguredTimeout(SecurityMasterOptions options)
+        => new NpgsqlConnectionStringBuilder(options.ConnectionString).CommandTimeout;
 
     internal static void CheckIdentifierHistoryTimeout(long rowCount, int commandTimeoutSeconds)
     {
@@ -145,7 +150,7 @@ public sealed class SecurityMasterMigrationRunner
 
         command.CommandText = $"select count(*) from (select 1 from {options.Schema}.securities limit 1000001) securities;";
         var rowCount = (long)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
-        CheckTermsFormatBackfillTimeout(rowCount, command.CommandTimeout);
+        CheckTermsFormatBackfillTimeout(rowCount, ConfiguredTimeout(options));
     }
 
     internal static void CheckTermsFormatBackfillTimeout(long rowCount, int commandTimeoutSeconds)

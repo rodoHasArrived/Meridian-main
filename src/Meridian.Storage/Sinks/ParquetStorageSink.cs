@@ -183,7 +183,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
     }
 
     /// <inheritdoc />
-    public async Task ReclaimUnflushedAsync(
+    public async Task<bool> ReclaimUnflushedAsync(
         Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default)
     {
         // The gate keeps the periodic flush from storing an event while it changes hands.
@@ -208,6 +208,9 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink
                 if (buffer.TryRetireWhenEmpty())
                     _buffers.TryRemove(new KeyValuePair<string, MarketEventBuffer>(bufferKey, buffer));
             }
+
+            // Rows leave the buffer only once their file has been published.
+            return true;
         }
         finally
         {

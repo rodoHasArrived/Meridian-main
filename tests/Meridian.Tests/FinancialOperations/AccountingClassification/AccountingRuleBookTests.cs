@@ -76,6 +76,7 @@ public sealed class AccountingRuleBookTests
     }
 
     [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task LedgerMigrationKeepsDecisionsAcrossRestartAndSerializesConcurrentVersions()
     {
         await using var db = await LedgerPostgresTestDatabase.CreateAsync();

@@ -3,8 +3,8 @@
 # `ledger` schema
 
 - Relations: 82
-- Functions/procedures: 47
-- Triggers: 96
+- Functions/procedures: 48
+- Triggers: 102
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.

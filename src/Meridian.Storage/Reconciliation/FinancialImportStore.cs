@@ -32,7 +32,13 @@ public sealed record FinancialImportHead(long Revision, byte[] Journal)
         ? key : throw new ArgumentException("Expected a financial import digest.", nameof(key));
 }
 
-/// <summary>Single filesystem authority, using the same exclusive lease and atomic file convention as reconciliation.</summary>
+/// <summary>
+/// Stores one versioned import journal per account on the workstation filesystem.
+/// Concurrency posture: <see cref="ExclusiveFileLock"/> serializes journal publishers across
+/// processes sharing the same root. A writer checks the revision under the account lease
+/// before atomically replacing the journal. Readers verify the digest. Concurrent evidence
+/// writes for the same digest publish identical bytes under a separate content address.
+/// </summary>
 public sealed class FileFinancialImportStore(string dataRoot) : IFinancialImportStore
 {
     private const int HeaderBytes = sizeof(long) + 64;
