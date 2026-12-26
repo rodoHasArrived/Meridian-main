@@ -6,6 +6,7 @@ using Meridian.Core.Serialization;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.SecurityMaster;
@@ -153,6 +154,48 @@ public sealed class SecurityMasterClassificationDriftReportServiceTests
     }
 
     [Fact]
+    public async Task BuildReportAsync_ReadsABatchingStoreOncePerGroup_WithTheSameReport()
+    {
+        var ids = Enumerable.Range(1, ICurrentSecurityBatchReader.MaxBatchSize + 1).Select(static _ => Guid.NewGuid()).ToArray();
+        var streams = ids.Index().SelectMany(static item => Stream(item.Item,
+            Definition("Swap", "Derivative", item.Index % 3 == 0 ? "ListedDerivative" : "OtcDerivative", item.Item))).ToLookup(static e => e.SecurityId);
+        var (single, singleStore, singleEvents) = BuildSut();
+        var (batched, batchedStore, batchedEvents) = BuildSut(batching: true);
+        foreach (var store in new[] { singleStore, batchedStore })
+            store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns(ids.Select(static id => Projection(id, "Swap")).ToArray());
+        singleEvents.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => streams[call.Arg<Guid>()].ToArray());
+        var reader = (ISecurityEventTailBatchReader)batchedEvents;
+        reader.LoadTailsAsync(Arg.Any<IReadOnlyDictionary<Guid, long?>>(), Arg.Any<CancellationToken>()).Returns(streams);
+
+        var report = await batched.BuildReportAsync();
+
+        report.DriftedSecurityCount.Should().Be(86);
+        report.Should().BeEquivalentTo(await single.BuildReportAsync(), options => options.Excluding(static r => r.GeneratedAt));
+        await reader.Received(2).LoadTailsAsync(
+            Arg.Is<IReadOnlyDictionary<Guid, long?>>(static tails => tails.Values.All(static version => version == null)), Arg.Any<CancellationToken>());
+        await batchedEvents.DidNotReceiveWithAnyArgs().LoadAsync(default, default);
+    }
+
+    [Fact]
+    public async Task BuildReportAsync_CountsOnlyTheUnreadableStream_WhenItsGroupCannotBeRead()
+    {
+        var unreadable = Guid.NewGuid();
+        var drifted = Guid.NewGuid();
+        var (sut, store, events) = BuildSut(batching: true);
+        store.LoadActiveAsync(Arg.Any<CancellationToken>()).Returns([Projection(unreadable, "Swap"), Projection(drifted, "Swap")]);
+        ((ISecurityEventTailBatchReader)events).LoadTailsAsync(Arg.Any<IReadOnlyDictionary<Guid, long?>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new JsonException("one stream is damaged"));
+        events.LoadAsync(unreadable, Arg.Any<CancellationToken>()).ThrowsAsync(new JsonException("damaged"));
+        events.LoadAsync(drifted, Arg.Any<CancellationToken>()).Returns(Stream(drifted, Definition("Swap", "Derivative", "ListedDerivative", drifted)));
+
+        var report = await sut.BuildReportAsync();
+
+        report.SecuritiesScanned.Should().Be(2);
+        report.UnreadableCount.Should().Be(1);
+        report.Entries.Should().ContainSingle().Which.SecurityIds.Should().Equal(drifted);
+    }
+
+    [Fact]
     public async Task BuildReportAsync_SkipsInactiveSecurities()
     {
         var inactive = Guid.NewGuid();
@@ -168,10 +211,12 @@ public sealed class SecurityMasterClassificationDriftReportServiceTests
         await events.DidNotReceiveWithAnyArgs().LoadAsync(default, default);
     }
 
-    private static (SecurityMasterClassificationDriftReportService Service, ISecurityMasterStore Store, ISecurityMasterEventStore Events) BuildSut()
+    private static (SecurityMasterClassificationDriftReportService Service, ISecurityMasterStore Store, ISecurityMasterEventStore Events) BuildSut(bool batching = false)
     {
         var store = Substitute.For<ISecurityMasterStore>();
-        var events = Substitute.For<ISecurityMasterEventStore>();
+        var events = batching
+            ? Substitute.For<ISecurityMasterEventStore, ISecurityEventTailBatchReader>()
+            : Substitute.For<ISecurityMasterEventStore>();
         var service = new SecurityMasterClassificationDriftReportService(
             store, events, NullLogger<SecurityMasterClassificationDriftReportService>.Instance);
         return (service, store, events);

@@ -162,6 +162,30 @@
       "target_schema": "banking"
     },
     {
+      "fingerprint": "e26742759dc9031c3b0c8a3a34a41fc954ccfc25dce3b8d417dcdbe989208edf",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.direction",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "e9d2f4fd5b2de99f54a05c74101b6a6a21ffdacaa76f8f738f47940f77c0e832",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_transfer_terms on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.external_bank_account_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
       "fingerprint": "2ffb2b4f1149d23d999460815cdae25ab79e1fe45c2f1e670548d6859c0ede82",
       "kind": "normal",
       "source": "banking.fk_bank_transactions_pending_payment on banking.bank_transactions",
@@ -190,7 +214,6 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -1059,6 +1082,38 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "direction",
+          "nullable": true,
+          "ordinal_position": 20,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_bank_account_id",
+          "nullable": true,
+          "ordinal_position": 21,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -1130,6 +1185,27 @@
         },
         {
           "columns": [
+            "direction",
+            "external_bank_account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_transfer_terms",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "pending_payment_id"
           ],
           "comment": null,
@@ -1151,7 +1227,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+      "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -2307,6 +2383,38 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "a3b2634a3c7dff7562dd361275377a87ddcb00b265805a35ed642e68735add63",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "direction",
+          "nullable": true,
+          "ordinal_position": 20,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "685c4ae51834e042bd2783a1e721f939534092d0bbc19f6e875a36f9a4b41069",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "external_bank_account_id",
+          "nullable": true,
+          "ordinal_position": 21,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -2378,6 +2486,27 @@
         },
         {
           "columns": [
+            "direction",
+            "external_bank_account_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (direction IS NULL AND external_bank_account_id IS NULL OR direction IS NOT NULL AND (direction = ANY (ARRAY['Debit'::text, 'Credit'::text])) AND external_bank_account_id IS NOT NULL AND btrim(external_bank_account_id) <> ''::text) NOT VALID",
+          "delete_action": null,
+          "fingerprint": "4d6fe14735d666430f5e9c2b9d11ee7b24be78a14cce085a31f273b89243bdac",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_pending_payments_transfer_terms",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": false
+        },
+        {
+          "columns": [
             "pending_payment_id"
           ],
           "comment": null,
@@ -2399,7 +2528,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
+      "fingerprint": "3f63c4734fb923446e611b0cce7593bce0a013023af52d664f6dc9c041545597",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [

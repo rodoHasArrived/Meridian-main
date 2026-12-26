@@ -372,6 +372,8 @@ public sealed class HistoricalBackfillService : IDisposable
                 // Each is kept with the window it was requested for, so a refusal never reaches
                 // sessions another acquisition served.
                 var partialAcquisitions = new ConcurrentQueue<PartialAcquisition>();
+                // Daily bars by source, to record that this run fetched a whole adjusted series again.
+                var fetchedDaily = new ConcurrentQueue<MarketEvent>();
 
                 foreach (var (rangeFrom, rangeTo) in fetchRanges)
                 {
@@ -429,6 +431,15 @@ public sealed class HistoricalBackfillService : IDisposable
 
                     writtenRanges.AddRange(BackfillCoverageMath.ObservedRanges(rangeFrom, rangeTo, rangeSessions,
                         ExpectedSessions(schedule, rangeFrom, rangeTo)));
+                }
+
+                // A resumed run fetched only what was missing, and a partial answer is not the series.
+                if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && !request.ResumeFromCheckpoint
+                    && partialAcquisitions.IsEmpty && !fetchedDaily.IsEmpty)
+                {
+                    await _checkpointStore.SeriesDownloads.RecordAsync(Guid.NewGuid().ToString("N"),
+                        effectiveFrom ?? DateOnly.MinValue, effectiveTo ?? DateOnly.FromDateTime(DateTime.UtcNow),
+                        DateTimeOffset.UtcNow, fetchedDaily, ct).ConfigureAwait(false);
                 }
 
                 // Emit validation signal. Recency comes first: a provider whose dataset is
@@ -594,6 +605,11 @@ public sealed class HistoricalBackfillService : IDisposable
                     }
 
                     await PublishBatchAsync(events, from, to).ConfigureAwait(false);
+                    foreach (var (item, date) in events)
+                    {
+                        if ((from is null || date >= from) && (to is null || date <= to))
+                            fetchedDaily.Enqueue(item);
+                    }
                 }
 
                 async Task PublishBatchAsync(IReadOnlyList<(MarketEvent Event, DateOnly Date)> events, DateOnly? from, DateOnly? to)
@@ -655,9 +671,11 @@ public sealed class HistoricalBackfillService : IDisposable
                             if (receipt is null)
                             {
                                 var before = pipeline.GetStatistics();
+                                // The receipt time orders versions when a source reports a session again.
+                                var receivedAt = DateTimeOffset.UtcNow;
                                 foreach (var (item, _) in batchRows)
                                 {
-                                    var versionedRow = item with { BackfillRevisionId = batch?.Receipt.RevisionId };
+                                    var versionedRow = item with { BackfillRevisionId = batch?.Receipt.RevisionId, ReceivedAtUtc = receivedAt };
                                     if (batch is not null && await pipeline.HasDurableBackfillRowAsync(versionedRow, ct).ConfigureAwait(false))
                                         continue;
                                     await pipeline.PublishAsync(versionedRow, ct).ConfigureAwait(false);

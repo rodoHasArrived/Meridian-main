@@ -72,12 +72,27 @@ public sealed class ShortCoverCurrencyTests
     {
         var usd = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("ACME"), "broker-1");
         var currencyAware = ShortLotJournalProjector.CoverInCurrency(usd, Terms(price: coverPrice, tx: "USD", acquisitionFx: 1m, coverFx: 1m, relieved: relieved));
-        var functional = ShortLotJournalProjector.Cover(usd, relieved, ShortLotJournalProjector.CoverCost(40m, coverPrice));
+        var functional = ShortLotJournalProjector.Cover(usd, relieved, ShortLotJournalProjector.CoverCost(40m, coverPrice, "USD"));
 
         currencyAware.Select(line => (line.Account, line.Debit, line.Credit)).Should().BeEquivalentTo(functional);
         currencyAware.Should().OnlyContain(line => line.TransactionCurrency == "USD" && line.FxRateToFunctional == 1m);
         currencyAware.Should().NotContain(line => line.Account == LedgerAccounts.RealizedFxGainOrDefault("broker-1") || line.Account == LedgerAccounts.RealizedFxLossOrDefault("broker-1"));
         _ = outcome;
+    }
+
+    [Theory]
+    [InlineData("USD", 301.23)]
+    [InlineData("JPY", 301)]
+    [InlineData("KWD", 301.234)]
+    public void FunctionalCoverCost_RoundsToTheBookCurrencysOwnUnit_LikeTheCurrencyAwareCover(string currency, decimal expected)
+    {
+        var account = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("ACME"), "broker-1");
+
+        var cost = ShortLotJournalProjector.CoverCost(40m, 7.53085m, currency);
+
+        cost.Should().Be(expected);
+        ShortLotJournalProjector.CoverInCurrency(account, Terms(price: 7.53085m, tx: currency, acquisitionFx: 1m, coverFx: 1m, relieved: 400m) with { FunctionalCurrency = currency })
+            .Select(line => (line.Account, line.Debit, line.Credit)).Should().BeEquivalentTo(ShortLotJournalProjector.Cover(account, 400m, cost));
     }
 
     [Fact]

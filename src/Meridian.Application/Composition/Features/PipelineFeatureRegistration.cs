@@ -47,9 +47,6 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics()));
         }
 
-        // IReconnectionMetrics - injectable metrics for WebSocket reconnection tracking.
-        services.AddSingleton<IReconnectionMetrics, PrometheusReconnectionMetrics>();
-
         // DataQualityMonitoringService - orchestrates all quality monitoring components
         services.AddSingleton<DataQualityMonitoringService>(sp =>
         {

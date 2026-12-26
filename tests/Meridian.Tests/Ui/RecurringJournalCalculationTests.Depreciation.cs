@@ -212,4 +212,33 @@ public sealed partial class RecurringJournalCalculationTests
         await FluentActions.Awaiting(() => register.UpsertAsync(Asset(Guid.NewGuid(), "Desk", 100m, 10, new(2025, 1, 1)) with { DepreciatedThrough = new DateOnly(2025, 6, 15) }))
             .Should().ThrowAsync<ArgumentException>().WithMessage("*month-end*");
     }
+
+    [Fact]
+    public async Task FixedAssetRegister_NewYenAssetChargesWholeYen_AndAnEarlierOneKeepsItsSchedule()
+    {
+        var scope = new RecurringJournalScope(Fund, Book, "entity", "JPY", Tenant, Company);
+        var register = AssetRegister();
+        var asset = Asset(Guid.NewGuid(), "Press", 100_000m, 36, new(2026, 1, 1));
+        asset = asset with { Asset = asset.Asset with { Currency = "JPY" } };
+
+        var saved = await register.UpsertAsync(asset with { ChargeDecimals = 7 });
+
+        saved.ChargeDecimals.Should().Be(0, "the register decides the precision, not the caller");
+        var charges = FixedAssetDepreciationPlanner.Periods(scope, saved);
+        charges[0].Amount.Should().Be(2_778m);
+        charges.Should().OnlyContain(charge => charge.Amount == decimal.Truncate(charge.Amount));
+        charges.Sum(static charge => charge.Amount).Should().Be(100_000m);
+
+        // The file an earlier build wrote: it has no precision, and its charges were posted at 2 decimals.
+        var path = Path.Combine(_root, "registers", "fixed-asset-register.json");
+        var json = await File.ReadAllTextAsync(path);
+        var earlierJson = System.Text.RegularExpressions.Regex.Replace(json, "\\s*\"chargeDecimals\":\\s*0,", "");
+        earlierJson.Should().NotBe(json).And.NotContain("chargeDecimals");
+        await File.WriteAllTextAsync(path, earlierJson);
+
+        var retired = await AssetRegister().UpsertAsync(asset with { RetiredOn = new DateOnly(2026, 6, 30), EvidenceUri = "evidence://sale" });
+
+        retired.ChargeDecimals.Should().BeNull("a later save must not move the asset to the new rule");
+        FixedAssetDepreciationPlanner.Periods(scope, retired)[0].Amount.Should().Be(2_777.78m);
+    }
 }

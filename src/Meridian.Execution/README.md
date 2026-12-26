@@ -292,9 +292,19 @@ sandbox accounts; only in-process paper execution can omit it. At the configured
 limit, fully processed fills and definitive rejections without a broker identity become compact
 durable tombstones before their full state and sidecars are removed. These identities remain
 reserved across restart and duplicate callbacks cannot be adopted as new external fills. Version 1
-recovery files remain readable; new writes use version 2 with tombstones. Active orders, ambiguous
+and 2 recovery files remain readable; new writes use version 3, which older builds refuse (see
+[rolling back](../../docs/operators/operator-runbook.md#rolling-back-a-host-with-retained-broker-orders)). Active orders, ambiguous
 outcomes, pending fill handoffs, and cancelled/expired orders retain their complete evidence for
 recovery and may exceed the display-cache limit. The permanent minimal identity index is not expired.
+
+The recovery state is the snapshot plus the journal it names (`{file}.journal-{generation}`). Each
+change is one appended line, fsynced before the call returns, and the store periodically compacts:
+it creates the next journal, atomically replaces the snapshot with one naming it, then deletes the
+older journal. The first write after a start, and the first after any failed write, also compacts,
+so a torn final line is ignored on load and never extended. A missing journal, an unreadable
+terminated line, or entries in a journal later than the snapshot fail startup closed. Back up,
+restore and reset the snapshot and its journals together. Hosts that predate version 3 refuse the
+snapshot instead of starting without the journaled dispatches.
 
 ## Purpose
 
@@ -930,7 +940,7 @@ opening lots declared for each account in `Execution:TradeFillLedgerPosting:Brok
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in
-the same account and symbol wait for it. It applies Security Master splits and refuses other corporate
+the same account and security wait for it. It applies Security Master splits and refuses other corporate
 actions that may change quantity or basis, short sales, sales larger than the known lots, and fills
 older than a sale that already took its lots. Amounts are stated at the ledger's ten decimals, which
 fractional-share values can exceed. The accepted event is never rewritten: the evidence and realized

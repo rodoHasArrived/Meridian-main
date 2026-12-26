@@ -339,18 +339,37 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     public async Task MarginFiguresInTheLastRead_AreReported_WithTheBrokersTime()
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
-        var state = State(FundAccountA, "PA-1", false, false) with { MarginDebit = 1_200m, MaintenanceMargin = 900m };
+        var state = State(FundAccountA, "PA-1", false, false) with { InitialMargin = 1_200m, MaintenanceMargin = 900m };
 
-        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+        var row = Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), ProviderCapabilityKind.MarginRequirements);
 
         row.ConfigurationState.Should().Be("ReportedOnly");
         row.DeclaredBy.Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
         row.Entitlement.Should().Be(Report.Reported);
         row.LastAnsweredAt.Should().Be(Reported);
         row.EntitlementReason.Should().Be(
-            "The institution reported a margin loan, maintenance margin on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
+            "The institution reported initial margin, maintenance margin on account 'PA-1' (as of 2026-12-14 09:12 UTC).");
         row.StaleEvidence.Should().BeFalse();
         row.Conflict.Should().BeFalse();
+    }
+
+    // A requirement is not a debt, and a debt is not its terms.
+    [Fact]
+    public async Task ALoanAndARequirement_AreSeparateReports_AndNeitherStatesTheLoansTerms()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var none = State(FundAccountA, "PA-1", false, false);
+
+        string Entitlement(BrokerReportedAccountStateDto state, ProviderCapabilityKind capability)
+            => Row(Report.Build(capabilities, [state], Now, StaleAfter).Single(), capability).Entitlement;
+
+        var loan = none with { MarginDebit = 1_200m };
+        var requirement = none with { MaintenanceMargin = 0m };
+        Entitlement(loan, ProviderCapabilityKind.MarginAndFinancing).Should().Be(Report.Reported);
+        Entitlement(loan, ProviderCapabilityKind.MarginRequirements).Should().Be(Report.NotReported);
+        Entitlement(requirement, ProviderCapabilityKind.MarginAndFinancing).Should().Be(Report.NotReported);
+        Entitlement(requirement, ProviderCapabilityKind.MarginRequirements).Should().Be(Report.Reported, "a reported zero is a report");
+        Entitlement(loan, ProviderCapabilityKind.FinancingTerms).Should().Be(Report.NotOffered);
     }
 
     // Alpaca's adapter concludes "no loan" from the cash balance, which is not a report on margin.
@@ -381,7 +400,7 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
                 State(FundAccountA, "PA-1", false, false) with { ExcessLiquidity = 10m },
                 State(FundAccountB, "PA-2", null, null) with { ReportedAt = null }
             ],
-            Reported.AddHours(1), StaleAfter).Single(), ProviderCapabilityKind.MarginAndFinancing);
+            Reported.AddHours(1), StaleAfter).Single(), ProviderCapabilityKind.MarginRequirements);
 
         row.Entitlement.Should().Be(Report.ReportedForSome);
         row.LastAnsweredAt.Should().Be(Reported);
@@ -396,11 +415,15 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     public async Task AFactTheAdapterDoesNotRead_IsNotOffered_WhateverTheRetainedStateCarries()
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
-        var state = State(FundAccountA, "PA-1", false, false) with { SettledCash = 5m, BorrowTermsReported = true };
+        var state = State(FundAccountA, "PA-1", false, false) with { SettledCash = 5m, BorrowTermsReported = true, BorrowAvailabilityReported = true, CollateralReported = true };
 
         var report = Report.Build(capabilities, [state], Now, StaleAfter).Single();
 
-        foreach (var capability in new[] { ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.SecuritiesBorrow })
+        foreach (var capability in new[]
+                 {
+                     ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.SecuritiesBorrow,
+                     ProviderCapabilityKind.BorrowAvailability, ProviderCapabilityKind.CollateralHoldings
+                 })
         {
             Row(report, capability).Entitlement.Should().Be(Report.NotOffered);
             Row(report, capability).EntitlementReason.Should().Contain("not a statement that there is none");
@@ -417,7 +440,8 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
             ProviderId = "robinhood",
             ConnectionId = "rh",
             SettledCash = 0m,
-            BorrowTermsReported = true
+            BorrowTermsReported = true,
+            CollateralReported = true
         };
 
         var reported = Report.Build(capabilities, [state], Now, StaleAfter).Single();
@@ -425,6 +449,8 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
 
         Row(reported, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.Reported, "a reported zero is a report");
         Row(reported, ProviderCapabilityKind.SecuritiesBorrow).Entitlement.Should().Be(Report.Reported);
+        Row(reported, ProviderCapabilityKind.CollateralHoldings).Entitlement.Should().Be(Report.Reported);
+        Row(reported, ProviderCapabilityKind.BorrowAvailability).Entitlement.Should().Be(Report.NotReported, "a borrow's terms say nothing about what is left to borrow");
         Row(unobserved, ProviderCapabilityKind.SettlementStatus).Entitlement.Should().Be(Report.NoAccountObserved);
     }
 

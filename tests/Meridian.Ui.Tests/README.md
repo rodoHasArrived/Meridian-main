@@ -14,8 +14,8 @@ dotnet test tests/Meridian.Ui.Tests
 
 - **Collections**:
   - `BoundedObservableCollection` (8 tests)
-  - `CircularBuffer` (11 tests)
 - **Services**:
+  - `UnreferencedServiceRatchetTests` (fails when only tests use a `Meridian.Ui.Services` service)
   - `ColorPalette` (C#/XAML color parity and retained status-mapping boundaries)
   - `FormValidationRules` (4 tests)
   - `ApiClientService` and `ApiClientServiceCommandTests` (endpoint generation, redirects, replay and receipt completeness)
@@ -60,7 +60,6 @@ Those belong in:
 ```
 Collections/
   BoundedObservableCollectionTests.cs (8 tests)
-  CircularBufferTests.cs (11 tests)
 Services/
   FormValidationServiceTests.cs (4 tests)
   ApiClientServiceTests.cs (7 tests)

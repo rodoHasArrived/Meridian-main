@@ -159,32 +159,11 @@ tests/Meridian.FSharp.Tests/    # 4 F# test files
 ├── DomainTests.fs
 └── PipelineTests.fs
 
-tests/Meridian.Ui.Tests/        # 15 C# test files
-├── Services/                              # 13 files
-│   ├── ApiClientServiceTests.cs
-│   ├── BackfillProviderConfigServiceTests.cs
-│   ├── BackfillServiceTests.cs
-│   ├── ChartingServiceTests.cs
-│   ├── FixtureDataServiceTests.cs
-│   ├── FormValidationServiceTests.cs
-│   ├── LeanIntegrationServiceTests.cs
-│   ├── OrderBookVisualizationServiceTests.cs
-│   ├── PortfolioImportServiceTests.cs
-│   ├── SchemaServiceTests.cs
-│   ├── SystemHealthServiceTests.cs
-│   ├── TimeSeriesAlignmentServiceTests.cs
-│   └── WatchlistServiceTests.cs
-└── Collections/                           # 2 files
-    ├── BoundedObservableCollectionTests.cs
-    └── CircularBufferTests.cs
+tests/Meridian.Ui.Tests/        # shared desktop services (see its README.md)
+├── Services/
+└── Collections/
 
-tests/Meridian.Wpf.Tests/       # 5 C# test files
-└── Services/                              # 5 files
-    ├── ConfigServiceTests.cs
-    ├── ConnectionServiceTests.cs
-    ├── NavigationServiceTests.cs
-    ├── StatusServiceTests.cs
-    └── WpfDataQualityServiceTests.cs
+tests/Meridian.Wpf.Tests/       # WPF view models, views and services; runs on Windows only
 ```
 
 ### Test Class Naming

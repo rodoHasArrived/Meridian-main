@@ -10,11 +10,12 @@ namespace Meridian.Backtesting.FillModels;
 /// Fallback fill model used when only OHLCV bar data is available.
 /// Supports market, limit, stop-market, and stop-limit semantics with a
 /// configurable midpoint slippage assumption. When <paramref name="spreadAware"/>
-/// is enabled, slippage is scaled by the bar's intrabar volatility (range / midpoint),
+/// is enabled, slippage is scaled by the bar's intrabar volatility (range / reference price),
 /// simulating wider spreads in volatile conditions. The scaling formula is
-/// <c>slippageBasisPoints × (1 + volatilityFactor × <paramref name="volatilityMultiplier"/>)</c>;
-/// the default multiplier of 50 is an empirical calibration that maps a typical 1–2% intraday
-/// bar range to a 50–100% slippage increase — adjust when calibrating against real microstructure data.
+/// <c>slippageBasisPoints × (1 + volatilityFactor × <paramref name="volatilityMultiplier"/>)</c>.
+/// The engine passes <see cref="BacktestRequest.SlippageVolatilityMultiplier"/>; its default of 50
+/// is an empirical calibration that maps a typical 1–2% intraday bar range to a 50–100% slippage
+/// increase, and zero charges exactly the stated basis points.
 /// When <paramref name="tickSizes"/> is provided, fill prices are rounded to the
 /// instrument's tick grid before being returned.
 /// When <paramref name="maxParticipationRate"/> is greater than zero, the fill is
@@ -29,7 +30,7 @@ internal sealed class BarMidpointFillModel(
     ICommissionModel commissionModel,
     decimal slippageBasisPoints = 5m,
     bool spreadAware = false,
-    decimal volatilityMultiplier = 50m,
+    decimal volatilityMultiplier = BacktestDefaults.SlippageVolatilityMultiplier,
     IReadOnlyDictionary<string, decimal>? tickSizes = null,
     decimal maxParticipationRate = 0m,
     FillConservatism conservatism = FillConservatism.Conservative) : IParticipationAwareFillModel
@@ -48,7 +49,7 @@ internal sealed class BarMidpointFillModel(
             return new OrderFillResult(order, [], RemoveOrder: true);
 
         var isBuy = order.Quantity > 0;
-        var (trigger, price, bound) = OrderFillRules.EvaluateBar(order, bar, conservatism,
+        var (trigger, price, bound, slippage) = OrderFillRules.EvaluateBar(order, bar, conservatism,
             slippageBasisPoints, spreadAware ? volatilityMultiplier : 0m);
         if (price is not { } raw)
             return BarTimeInForce.NoFillThisBar(order, trigger);
@@ -76,6 +77,7 @@ internal sealed class BarMidpointFillModel(
 
         return BarTimeInForce.AfterAttempt(order, trigger, [fill], fillQuantitySigned,
             order.CommissionCharged + commission,
-            order.FilledNotional + Math.Abs(fillQuantitySigned) * fillPrice);
+            order.FilledNotional + Math.Abs(fillQuantitySigned) * fillPrice) with
+        { SlippageBasisPoints = slippage };
     }
 }

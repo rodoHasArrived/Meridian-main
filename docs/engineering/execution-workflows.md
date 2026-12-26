@@ -229,21 +229,26 @@ summary has no fills to compare and is reported as `unassessed`, never as agreem
 not change the parity verdict. A paper-to-live evaluation repeats differences as a warning to acknowledge.
 
 The same report carries a `cost` block when execution assumptions are retained for the parent
-run, or for the run itself when it has no parent with them. It sets the flat slippage the
-research assumed (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's
+run, or for the run itself when it has no parent with them. It sets the slippage the
+research stated (`ExecutionRealismDescriptor.SlippageBasisPoints`) beside what the run's
 retained orders cost against their decision prices (`fromDecisionBasisPoints`, from the
 execution-quality report above filtered to the run). Slippage charged to those orders as
 separate cash is added when every one of them reports it (`explicitSlippageIncluded`), so a
 paper run cannot read as inside the assumption on fill prices alone; otherwise none is added
-and the check says so. A backtest applies its slippage to each
-fill off the bar price the strategy saw, so the decision price is the like-for-like baseline;
+and the check says so. Bar fills scale the stated slippage by each bar's range
+(`slippageVolatilityMultiplier`, 50 by default), so 5 bp stated is 10 bp on a bar with a 2% range.
+`benchmark` names what the observed cost is compared with, in this order: the parent backtest's own
+cost from its decision prices (`backtest-decision-cost`, from its fills or its retained cost
+report), the average slippage it charged (`effective-slippage`, `effectiveSlippageBasisPoints`), or
+the stated figure (`flat-slippage`), which the check says is understated when it was scaled. The
+decision price is the like-for-like baseline;
 the dispatch-quote figure leaves out the move from decision to dispatch and is shown as context
 only. Both sides are slippage in basis points of traded value and exclude commissions and
 fees. `status` is `within-assumption`, `above-assumption`, or `no-observed-cost` when no order
 of the run is measured from a decision price. The counts say how many filled orders the observed
 figure covers; a figure from one order of twenty is not a verdict on the run. A non-zero
 `assumedMarketImpactCoefficient` means the research also modelled size-dependent impact, which
-the flat figure leaves out. A `COST_ASSUMPTION` check states the same in words; if the journal
+a slippage figure leaves out. A `COST_ASSUMPTION` check states the same in words; if the journal
 cannot be read it is `unassessed` and the rest of the report is returned. It never
 changes the report's parity `status`, and nothing here alters an assumption, a limit, a
 promotion decision or an order.

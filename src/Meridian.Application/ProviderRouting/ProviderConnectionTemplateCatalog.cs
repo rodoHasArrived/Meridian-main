@@ -30,6 +30,9 @@ internal static partial class ProviderConnectionTemplateCatalog
     [
         BuiltIn("Paper brokerage", "alpaca", "paper", ProviderConnectionType.Brokerage, ProviderConnectionMode.Paper,
             "Tenant", "PaperAccount", 100, ProviderCapabilityKind.AccountBalances, ProviderCapabilityKind.OrderExecution),
+        // Reads a real account. Read-only mode never routes an order, whatever the account's keys allow.
+        BuiltIn("Live brokerage read only", "alpaca", "live", ProviderConnectionType.Brokerage, ProviderConnectionMode.ReadOnly,
+            "Tenant", "BrokerAccountEvidence", 100, ProviderCapabilityKind.AccountBalances, ProviderCapabilityKind.AccountPositions),
         BuiltIn("Historical equities", "tiingo", "production", ProviderConnectionType.DataVendor, ProviderConnectionMode.ReadOnly,
             "Tenant", "EquityDailyBars", 100, ProviderCapabilityKind.HistoricalBars),
         BuiltIn("Options chain", "polygon", "production", ProviderConnectionType.DataVendor, ProviderConnectionMode.ReadOnly,
@@ -43,6 +46,7 @@ internal static partial class ProviderConnectionTemplateCatalog
     private static readonly Dictionary<string, string> Semantics = new(StringComparer.Ordinal)
     {
         ["PaperAccount"] = "Simulated brokerage account state and paper order execution.",
+        ["BrokerAccountEvidence"] = "Balances and positions as the broker reports them for a real account. No orders.",
         ["EquityDailyBars"] = "Daily equity OHLCV. Confirm exchange calendars and adjusted versus raw prices.",
         ["OptionChain"] = "Point-in-time option contracts and quotes. Confirm feed delay, coverage, and entitlements.",
         ["IdentifierMapping"] = "Identifier and symbol mappings. Check exchange, currency, and ambiguous matches.",
@@ -252,7 +256,7 @@ internal static partial class ProviderConnectionTemplateCatalog
     {
         var check = semantics switch
         {
-            "PaperAccount" => "AccountEnvironment",
+            "PaperAccount" or "BrokerAccountEvidence" => "AccountEnvironment",
             "EquityDailyBars" => "EquityBarBasis",
             "OptionChain" => "OptionContractKeys",
             "IdentifierMapping" => "ReferenceIdentity",

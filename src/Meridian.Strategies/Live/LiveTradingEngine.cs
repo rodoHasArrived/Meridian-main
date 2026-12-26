@@ -45,6 +45,7 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
     private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
     private readonly IStrategyDecisionTraceStore? _decisionTraces;
     private readonly IStrategyRunObservationStore? _observations;
+    private readonly StrategyRunObservationSignal? _observationSignal;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly Func<PaperFillPricing?>? _paperFillPricing;
@@ -88,6 +89,7 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
         Func<PaperFillPricing?>? paperFillPricing = null,
         IStrategyDecisionTraceStore? decisionTraces = null,
         IStrategyRunObservationStore? observations = null,
+        StrategyRunObservationSignal? observationSignal = null,
         IStrategyDecisionAgreementSource? decisionAgreement = null,
         StrategyRunBudgetRegistry? runBudgets = null)
     {
@@ -110,6 +112,7 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
         _ledgerJournals = ledgerJournals;
         _decisionTraces = decisionTraces;
         _observations = observations;
+        _observationSignal = observationSignal;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
@@ -428,7 +431,7 @@ public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyR
                 mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive,
                 budget: budget);
 
-            session.SetObservationStore(_observations);
+            session.SetObservationStore(_observations, _observationSignal);
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);

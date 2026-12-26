@@ -480,6 +480,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_consumer_failures_total", "Pipeline consumer loop iterations that failed and were retried",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing: handed to storage, or rejected",
+        new CounterConfiguration { LabelNames = PipelineLabel });
+
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
     public const string LivePipelineLabel = "live";
 
@@ -723,6 +727,8 @@ public static partial class PrometheusMetrics
         MigrationStreamingFactoryHits.IncTo(migrationSnapshot.StreamingFactoryHits);
         MigrationBackfillFactoryHits.IncTo(migrationSnapshot.BackfillFactoryHits);
         MigrationReconnectAttempts.IncTo(migrationSnapshot.ReconnectAttempts);
+        foreach (var (provider, succeeded, count) in MigrationDiagnostics.GetReconnectOutcomes())
+            ProviderReconnectionAttemptsTotal.WithLabels(provider, succeeded ? "success" : "failure").IncTo(count);
         MigrationReconnectSuccesses.IncTo(migrationSnapshot.ReconnectSuccesses);
         MigrationReconnectFailures.IncTo(migrationSnapshot.ReconnectFailures);
         MigrationProvidersRegistered.Set(migrationSnapshot.ProvidersRegistered);
@@ -767,6 +773,8 @@ public static partial class PrometheusMetrics
         {
             PipelineConsumerFailures.WithLabels(pipeline).IncTo(
                 MirrorResettableTotal("consumer_failures:" + pipeline, statistics.ConsumerIterationFailures));
+            PipelineEventsConsumed.WithLabels(pipeline).IncTo(
+                MirrorResettableTotal("events_consumed:" + pipeline, statistics.ConsumedCount));
         }
     }
 
@@ -902,17 +910,6 @@ public static partial class PrometheusMetrics
                 SlaFreshnessMs.WithLabels(safeSymbol).Observe(status.FreshnessMs);
             }
         }
-    }
-
-    /// <summary>
-    /// Records a provider reconnection attempt with outcome.
-    /// </summary>
-    /// <param name="provider">Provider name (e.g., "Alpaca", "Polygon").</param>
-    /// <param name="success">Whether the reconnection attempt succeeded.</param>
-    public static void RecordReconnectionAttempt(string provider, bool success)
-    {
-        var outcome = success ? "success" : "failure";
-        ProviderReconnectionAttemptsTotal.WithLabels(provider, outcome).Inc();
     }
 
     /// <summary>
@@ -1052,17 +1049,6 @@ public static partial class PrometheusMetrics
     /// Use this with Prometheus.MetricServer or ASP.NET Core middleware.
     /// </summary>
     public static CollectorRegistry Registry => Prometheus.Metrics.DefaultRegistry;
-}
-
-/// <summary>
-/// <see cref="IReconnectionMetrics"/> implementation that delegates to
-/// <see cref="PrometheusMetrics.RecordReconnectionAttempt"/>.
-/// Registered as a singleton in DI by the composition root.
-/// </summary>
-public sealed class PrometheusReconnectionMetrics : IReconnectionMetrics
-{
-    public void RecordAttempt(string provider, bool success)
-        => PrometheusMetrics.RecordReconnectionAttempt(provider, success);
 }
 
 /// <summary>

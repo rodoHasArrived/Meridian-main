@@ -165,7 +165,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             new DailyValuationPositionService(
                 sp.GetService<IPositionSnapshotStore>(),
                 sp.GetService<ICanonicalSymbolRegistry>(),
-                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                sp.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton<FileAutomatedJournalScheduleStore>(sp =>
             new FileAutomatedJournalScheduleStore(
                 Path.Combine(ResolveAccountingDataDirectory(sp), "monthly-automated-journal-schedules.json")));

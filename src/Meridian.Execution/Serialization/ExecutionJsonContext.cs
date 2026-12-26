@@ -33,6 +33,8 @@ namespace Meridian.Execution.Serialization;
 [JsonSerializable(typeof(PaperSessionJournalReceipt))]
 [JsonSerializable(typeof(OrderState))]
 [JsonSerializable(typeof(BrokerageOrderRecoverySnapshot))]
+[JsonSerializable(typeof(BrokerageOrderRecoveryJournalHeader))]
+[JsonSerializable(typeof(BrokerageOrderRecoveryJournalEntry))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(Meridian.Ledger.JournalEntryMetadata))]
 [JsonSerializable(typeof(PersistedJournalEntryDto))]

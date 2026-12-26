@@ -323,6 +323,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 nameof(BacktestRequest.AnnualMarginRate) => request with { AnnualMarginRate = ToDouble(value) },
                 nameof(BacktestRequest.AnnualShortRebateRate) => request with { AnnualShortRebateRate = ToDouble(value) },
                 nameof(BacktestRequest.SlippageBasisPoints) => request with { SlippageBasisPoints = ToDecimal(value) },
+                nameof(BacktestRequest.SlippageVolatilityMultiplier) => request with { SlippageVolatilityMultiplier = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionRate) => request with { CommissionRate = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionMinimum) => request with { CommissionMinimum = ToDecimal(value) },
                 nameof(BacktestRequest.CommissionMaximum) => request with { CommissionMaximum = ToDecimal(value) },

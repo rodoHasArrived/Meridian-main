@@ -20,6 +20,9 @@ public interface ISecurityMasterRedirectStore
 
     Task<SecurityMasterRedirect?> GetAsync(Guid retiredSecurityId, CancellationToken ct = default);
 
+    /// <summary>The securities merged directly into <paramref name="survivorSecurityId"/>.</summary>
+    Task<IReadOnlyList<SecurityMasterRedirect>> GetMergedIntoAsync(Guid survivorSecurityId, CancellationToken ct = default);
+
     /// <summary>Follows redirects from <paramref name="securityId"/>; returns it unchanged when none exists.</summary>
     async Task<Guid> ResolveSurvivorAsync(Guid securityId, CancellationToken ct = default)
     {
@@ -60,6 +63,10 @@ public sealed class InMemorySecurityMasterRedirectStore : ISecurityMasterRedirec
 
     public Task<SecurityMasterRedirect?> GetAsync(Guid retiredSecurityId, CancellationToken ct = default)
         => Task.FromResult(_redirects.TryGetValue(retiredSecurityId, out var redirect) ? redirect : null);
+
+    public Task<IReadOnlyList<SecurityMasterRedirect>> GetMergedIntoAsync(Guid survivorSecurityId, CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<SecurityMasterRedirect>>(
+            [.. _redirects.Values.Where(redirect => redirect.SurvivorSecurityId == survivorSecurityId)]);
 }
 
 /// <summary>PostgreSQL redirects (migration 076).</summary>
@@ -102,24 +109,34 @@ public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirec
     }
 
     public async Task<SecurityMasterRedirect?> GetAsync(Guid retiredSecurityId, CancellationToken ct = default)
+        => (await ReadAsync("retired_security_id", retiredSecurityId, ct).ConfigureAwait(false)).SingleOrDefault();
+
+    public Task<IReadOnlyList<SecurityMasterRedirect>> GetMergedIntoAsync(Guid survivorSecurityId, CancellationToken ct = default)
+        => ReadAsync("survivor_security_id", survivorSecurityId, ct);
+
+    private async Task<IReadOnlyList<SecurityMasterRedirect>> ReadAsync(string column, Guid securityId, CancellationToken ct)
     {
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             select retired_security_id, survivor_security_id, merged_at, merged_by, reason
             from {Table}
-            where retired_security_id = @retired;
+            where {column} = @security_id;
             """;
-        command.Parameters.AddWithValue("retired", retiredSecurityId);
+        command.Parameters.AddWithValue("security_id", securityId);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await reader.ReadAsync(ct).ConfigureAwait(false)
-            ? new SecurityMasterRedirect(
+        var redirects = new List<SecurityMasterRedirect>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            redirects.Add(new SecurityMasterRedirect(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 new DateTimeOffset(reader.GetDateTime(2), TimeSpan.Zero),
                 reader.GetString(3),
-                reader.GetString(4))
-            : null;
+                reader.GetString(4)));
+        }
+
+        return redirects;
     }
 
     private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)

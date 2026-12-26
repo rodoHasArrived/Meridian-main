@@ -16,7 +16,7 @@ namespace Meridian.Application.ProviderRouting;
 /// Three statements are kept apart for every capability: the adapter declares it (this build has
 /// code for it), configuration would route it (a binding, a policy and a mode allow it), and the
 /// institution reported on it. An unreported flag stays unreported: it is never taken as
-/// "allowed" or "not blocked". For the reported-only facts (settlement, margin, stock borrow) the
+/// "allowed" or "not blocked". For the reported-only facts (settlement, margin, financing, stock borrow, collateral) the
 /// report says whether the last read of each account carried them, and when.
 /// </remarks>
 public static class ProviderConnectionEntitlementReportBuilder
@@ -326,12 +326,20 @@ public static class ProviderConnectionEntitlementReportBuilder
                 // An adapter can conclude "no loan" from the cash balance alone, so a zero loan by
                 // itself does not show that the institution reported on margin.
                 Add(state.MarginDebit is not null and not 0m, "a margin loan");
+                break;
+            case ProviderCapabilityKind.MarginRequirements:
                 Add(state.InitialMargin is not null, "initial margin");
                 Add(state.MaintenanceMargin is not null, "maintenance margin");
                 Add(state.ExcessLiquidity is not null, "excess liquidity");
                 break;
             case ProviderCapabilityKind.SecuritiesBorrow:
                 Add(state.BorrowTermsReported, "stock-borrow terms");
+                break;
+            case ProviderCapabilityKind.BorrowAvailability:
+                Add(state.BorrowAvailabilityReported, "a quantity available to borrow");
+                break;
+            case ProviderCapabilityKind.CollateralHoldings:
+                Add(state.CollateralReported, "collateral against securities borrowed or lent");
                 break;
         }
 

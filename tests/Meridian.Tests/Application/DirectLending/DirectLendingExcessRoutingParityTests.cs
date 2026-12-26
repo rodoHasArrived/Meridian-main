@@ -47,6 +47,23 @@ public sealed class DirectLendingExcessRoutingParityTests
             .Should().Be(amount, "every unit of cash is allocated or routed");
     }
 
+    [Theory]
+    [InlineData(CurrencyCode.USD, 2_918.38)]
+    [InlineData(CurrencyCode.JPY, 2_918)]
+    [InlineData(CurrencyCode.Other, 2_918.38)]
+    public void PrepaymentPenalty_IsInTheLoanCurrencysOwnUnit_InBothLanes(CurrencyCode currency, decimal expected)
+    {
+        var terms = Terms(ExcessPaymentApplication.PrincipalPrepayment, prepaymentAllowed: true, penaltyRate: 0.02m, interestOnlyMonths: 12) with { BaseCurrency = currency };
+        var servicing = LoanOwingInterest(terms);
+
+        var fsharp = DirectLendingAggregateInterop.ApplyMixedPayment(
+            servicing, terms, new ApplyMixedPaymentRequest(146_919m, PaymentDate, null, "pay")).Resolution;
+        var csharp = DirectLendingServiceSupport.ResolveMixedPayment(servicing, terms, 146_919m, null, PaymentDate);
+
+        fsharp.PrepaymentPenaltyCharged.Should().Be(expected);
+        csharp.Should().Be(fsharp);
+    }
+
     [Fact]
     public void CSharpWaterfall_DuringInterestOnlyPeriod_LeavesScheduledPrincipalAlone()
     {

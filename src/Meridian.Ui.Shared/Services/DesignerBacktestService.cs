@@ -11,6 +11,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Storage.Archival;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Replay;
 using Meridian.Strategies.Artifacts;
@@ -315,7 +316,7 @@ public sealed class DesignerBacktestService(
         var source = new JsonlReplayer(symbolRoot,
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [symbol] = 0 });
         var bars = new SortedDictionary<DateOnly, MarketEvent>();
-        await foreach (var item in source.ReadEventsAsync(ct).ConfigureAwait(false))
+        await foreach (var item in HistoricalBarVersions.SelectAsync(source.ReadEventsAsync(ct), ct).ConfigureAwait(false))
         {
             if (item.Payload is not HistoricalBar bar || bar.SessionDate < from || bar.SessionDate > to)
                 continue;

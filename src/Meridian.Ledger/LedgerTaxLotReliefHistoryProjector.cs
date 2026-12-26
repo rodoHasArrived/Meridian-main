@@ -40,7 +40,9 @@ public sealed record LedgerTaxLotDisposalHistory(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? ProceedsAllocationVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    decimal? SalePrice = null)
+    decimal? SalePrice = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? ProceedsDecimals = null)
 {
     /// <summary>Total wash-sale loss deferred out of this disposal.</summary>
     public decimal DisallowedWashSaleLoss
@@ -166,7 +168,8 @@ public static class LedgerTaxLotReliefHistoryProjector
             // select the same set; SpecificId additionally needs them named in relief order.
             specificLotIds: history.ReliefMethod == LedgerTaxLotReliefMethod.SpecificId
                 ? history.Lots.Select(static lot => lot.LotId).ToArray()
-                : null);
+                : null)
+        { ProceedsDecimals = history.ProceedsDecimals };
 
     /// <summary>
     /// Rounds a recovered per-unit price to a precision that survives re-multiplication by the sold

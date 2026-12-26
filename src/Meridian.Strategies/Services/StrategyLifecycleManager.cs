@@ -20,6 +20,9 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
 {
     private const string LifecycleActorId = "strategy-lifecycle-manager";
 
+    /// <summary>Recorded as the actor of a pause that a run's deployment draft asked for.</summary>
+    internal const string LossTolerancePauseActorId = "loss-tolerance-pause";
+
     private readonly IStrategyRepository _repository;
     private readonly ILogger<StrategyLifecycleManager> _logger;
     private readonly IPromotionRecordStore? _promotionRecordStore;
@@ -498,17 +501,58 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                     return null;
                 }
 
-                return await PauseCoreAsync(strategyId, sessionToken, reason.Trim()).ConfigureAwait(false);
+                return await PauseCoreAsync(strategyId, sessionToken, reason: reason.Trim()).ConfigureAwait(false);
             }));
     }
+
+    /// <summary>
+    /// Pauses <paramref name="runId"/> because it passed its loss tolerance, through the same gates
+    /// and with the same receipt as an operator's pause. Refused when the strategy has moved on to
+    /// another run, or when the run was already paused for a fall at least this large.
+    /// </summary>
+    internal Task<VerifiedOperationOutcome> PauseForLossToleranceAsync(
+        string strategyId,
+        string runId,
+        decimal fall,
+        string reason,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return ExecuteSerializedAsync(
+            strategyId,
+            ct,
+            token => WithSessionControlAsync(strategyId, token,
+                sessionToken =>
+                {
+                    // Waiting for the gates can be given up. A pause that began cannot: cancelling it
+                    // would record the run itself as cancelled.
+                    sessionToken.ThrowIfCancellationRequested();
+                    return PauseCoreAsync(strategyId, CancellationToken.None, new LossTolerancePause(runId, fall, reason));
+                }));
+    }
+
+    private sealed record LossTolerancePause(string RunId, decimal Fall, string Reason);
 
     private async Task<VerifiedOperationOutcome> PauseCoreAsync(
         string strategyId,
         CancellationToken ct,
+        LossTolerancePause? automatic = null,
         string? reason = null)
     {
         var (strategy, currentRun) = await GetRegisteredEntryWithHistoryAsync(strategyId, ct)
             .ConfigureAwait(false);
+        if (automatic is not null &&
+            (!string.Equals(currentRun?.RunId, automatic.RunId, StringComparison.Ordinal) ||
+             (currentRun!.LastLifecycleEvent != StrategyRunLifecycleEventType.PauseRequested &&
+              currentRun.LossTolerancePausedAtFall >= automatic.Fall)))
+        {
+            throw new InvalidOperationException(
+                $"Run '{automatic.RunId}' is no longer the run to pause for this fall.");
+        }
+
+        var actorId = automatic is null ? LifecycleActorId : LossTolerancePauseActorId;
         var pauseTransition = StrategyLifecycleInterop.EvaluatePause(
             strategy.Status.ToString(), strategy.FaultReason ?? string.Empty);
         if (!pauseTransition.IsValid)
@@ -524,7 +568,11 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
 
         var requested = currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
             ? currentRun
-            : currentRun.PauseRequested(LifecycleActorId, reason);
+            : currentRun.PauseRequested(actorId, automatic?.Reason ?? reason) with
+            {
+                // Retained with the request, so a pause whose last record is lost keeps it when reconciled.
+                LossTolerancePausedAtFall = automatic?.Fall ?? currentRun.LossTolerancePausedAtFall
+            };
         if (currentRun.LastLifecycleEvent != StrategyRunLifecycleEventType.PauseRequested)
         {
             await _repository.RecordLifecycleEventAsync(
@@ -555,7 +603,12 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
         catch (Exception exception)
         {
-            var failed = requested.PauseFailed(exception, LifecycleActorId);
+            var failed = requested.PauseFailed(exception, actorId) with
+            {
+                LossTolerancePausedAtFall = currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
+                    ? null
+                    : currentRun.LossTolerancePausedAtFall
+            };
             return await PersistTerminalAndUpdateAsync(
                 strategyId,
                 strategy,
@@ -565,9 +618,10 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
 
         var paused = StrategyLifecycleFactMapping.Attach(
-            requested.Paused(LifecycleActorId, reason ?? "Strategy paused externally."),
+            requested.Paused(actorId, automatic?.Reason ?? reason ?? "Strategy paused externally."),
             StrategyRunLifecycleEventType.Paused, pauseTransition) with
         {
+            LossTolerancePausedAtFall = automatic?.Fall ?? requested.LossTolerancePausedAtFall,
             TerminalStatus = StrategyRunStatus.Paused
         };
         return await PersistExternallyCompletedAsync(
@@ -839,9 +893,18 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
                 StrategyRunLifecycleEventType.PauseRequested or
                 StrategyRunLifecycleEventType.PauseFailed or
                 StrategyRunLifecycleEventType.EvidencePersistenceFailed:
+                var automatic = currentRun is
+                {
+                    LastLifecycleEvent: StrategyRunLifecycleEventType.PauseRequested or StrategyRunLifecycleEventType.EvidencePersistenceFailed,
+                    ActorId: LossTolerancePauseActorId
+                };
                 reconciled = currentRun.Paused(
-                    LifecycleActorId,
-                    "Reconciled externally paused strategy state.") with
+                    automatic ? LossTolerancePauseActorId : LifecycleActorId,
+                    automatic && currentRun.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested
+                        ? currentRun.Reason
+                        : automatic
+                            ? "Paused automatically at the run's loss tolerance; recorded again after a failed write."
+                            : "Reconciled externally paused strategy state.") with
                 {
                     TerminalStatus = StrategyRunStatus.Paused
                 };
@@ -1128,6 +1191,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
             ExceptionType = null,
             ExceptionMessage = null,
             ExceptionStackTrace = null,
+            LossTolerancePausedAtFall = null,
             OutputMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
         };
         return run with
@@ -1246,7 +1310,7 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
             var warning = completed.EvidencePersistenceFailed(
                 persistenceException,
                 warningReason,
-                LifecycleActorId);
+                completed.ActorId ?? LifecycleActorId);
             try
             {
                 return await PersistTerminalAndUpdateAsync(

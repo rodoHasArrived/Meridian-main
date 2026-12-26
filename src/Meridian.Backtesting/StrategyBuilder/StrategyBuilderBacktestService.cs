@@ -156,7 +156,8 @@ public sealed class StrategyBuilderBacktestService(
             BarSources = request.BarSources,
             ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
             WarmupFrom = request.WarmupFrom,
-            BenchmarkSymbol = NormalizeBenchmark(request.BenchmarkSymbol)
+            BenchmarkSymbol = NormalizeBenchmark(request.BenchmarkSymbol),
+            DataReceivedThroughUtc = request.DataReceivedThroughUtc
         };
 
         // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
@@ -187,6 +188,14 @@ public sealed class StrategyBuilderBacktestService(
                     $"No daily bars from {string.Join(", ", request.BarSources)} are stored for {string.Join(", ", unread)} " +
                     $"between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd}. Another source's bars were not substituted.");
             }
+        }
+
+        if (missing.Length == 0 && request.DataReceivedThroughUtc is { } cutoff
+            && strategy.Symbols.Where(symbol => !read.Contains(symbol)).ToArray() is { Length: > 0 } notYetStored)
+        {
+            return Refused(validation,
+                $"No daily bars for {string.Join(", ", notYetStored)} between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd} " +
+                $"had been received by the data cutoff, {cutoff.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC.");
         }
 
         // Weekly, monthly or intraday files put an instrument in the universe but replay no bars.
@@ -310,6 +319,7 @@ public sealed class StrategyBuilderBacktestService(
         {
             RepeatedSessions = repeated.Length > 0,
             SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
+            DataReceivedThroughUtc = result.EngineMetadata?.InputCoverage?.DataReceivedThroughUtc,
             BiasWarnings = BiasWarnings(result.BiasDisclosure),
             Benchmark = result.Metrics.BenchmarkRelative
         };

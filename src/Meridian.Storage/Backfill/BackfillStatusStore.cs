@@ -30,9 +30,13 @@ public sealed class BackfillStatusStore
         _symbolBarCountsPath = Path.Combine(statusDir, "backfill-symbol-barcounts.json");
         _symbolCoveragePath = Path.Combine(statusDir, "backfill-symbol-coverage.json");
         Batches = new BackfillBatchStore(Path.Combine(statusDir, "backfill-batches"));
+        SeriesDownloads = new SeriesDownloads(root);
     }
 
     public BackfillBatchStore Batches { get; }
+
+    /// <summary>Downloads that fetched a whole adjusted series again.</summary>
+    public SeriesDownloads SeriesDownloads { get; }
 
     public static BackfillStatusStore FromConfig(AppConfig cfg) => new(cfg.DataRoot);
 

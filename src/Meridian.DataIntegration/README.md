@@ -63,6 +63,8 @@ Normalized ETL extracts apply `FromDateUtc` and `ToDateUtc` as inclusive UTC cal
 dates to each stored event, including mixed-date and undated-file layouts. Gzip inputs
 remain gzip outputs. A bounded extract rejects records without a valid timestamp rather
 than copying evidence outside the requested range; unbounded extracts preserve the source bytes.
+ETL imports apply the same inclusive dates to each record's UTC timestamp. Records outside the range
+are counted but not stored, so a date-limited import refuses to delete its source files.
 Extracts and local directory deliveries are staged before guarded replacement, so narrower retries
 remove stale files and failed copies retain the previous output. Source/destination overlap is rejected;
 replacing an existing local extract requires `OverwriteIfExists`.
@@ -251,6 +253,10 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `AccountingSystem/QuickBooks/QuickBooksOnlineProviderCredentialConnectionStore.cs` - QuickBooks Online connection metadata, refresh-token, and verification-state adapter backed by the provider credential vault.
 - `Filters/MarketEventFilter.cs` - provider-ingestion market-event filter for symbol,
   event-type, and processing-tier matching.
+- `Historical/TradeMinuteScanner.cs`, `Historical/TradeMinuteCache.cs` - the trades of a stored file as
+  minutes, from which every bar interval is built. Files the `{symbol}/{type}` layout names as another
+  event type are not opened. Files dated two or more UTC days ago are kept in memory until their length or
+  write time changes.
 - `Historical/HistoricalDataQueryService.cs` - JSONL-backed historical market-data query and
   OHLCV bar aggregation service used by CLI, diagnostics, simulation, and shared-data access
   adapters. File-date filtering and date-range discovery inspect paths relative to the configured

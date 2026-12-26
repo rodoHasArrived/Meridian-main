@@ -72,21 +72,18 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
     /// <param name="tradeCollector">Collector for trade data.</param>
     /// <param name="quoteCollector">Collector for quote data.</param>
     /// <param name="options">Polygon configuration options. A valid API key is required to connect.</param>
-    /// <param name="reconnectionMetrics">Unused; kept for backward-compatible constructor signature.</param>
     /// <exception cref="ArgumentNullException">If publisher, tradeCollector, or quoteCollector is null.</exception>
     public PolygonMarketDataClient(
         IMarketEventPublisher publisher,
         TradeDataCollector tradeCollector,
         QuoteCollector quoteCollector,
         PolygonOptions? options = null,
-        IReconnectionMetrics? reconnectionMetrics = null,
         ProviderValidationProfile? validationProfile = null)
         : base(
             providerName: "Polygon",
             config: WebSocketConnectionConfig.Default,
             subscriptionStartId: ProviderSubscriptionRanges.PolygonStart)
     {
-        _ = reconnectionMetrics; // kept for backward-compatible constructor signature
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _tradeCollector = tradeCollector ?? throw new ArgumentNullException(nameof(tradeCollector));
         _quoteCollector = quoteCollector ?? throw new ArgumentNullException(nameof(quoteCollector));

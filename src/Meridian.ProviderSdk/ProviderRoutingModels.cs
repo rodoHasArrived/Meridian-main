@@ -37,10 +37,16 @@ public enum ProviderCapabilityKind : byte
     /// <summary>Settled and unsettled cash as the institution reports it. Declared and reported only; nothing is routed by it.</summary>
     SettlementStatus = 23,
 
-    /// <summary>Margin loan, margin requirements and excess liquidity as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    /// <summary>
+    /// The margin loan as the institution reports it: what the account owes. The requirement on it is
+    /// <see cref="MarginRequirements"/>. Declared and reported only; nothing is routed by it.
+    /// </summary>
     MarginAndFinancing = 24,
 
-    /// <summary>Stock-borrow or lending terms as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    /// <summary>
+    /// The status, rate, cost or recall date of stock borrowed or lent, as the institution reports it.
+    /// Declared and reported only; nothing is routed by it.
+    /// </summary>
     SecuritiesBorrow = 25,
 
     TaxLots = 26,
@@ -49,7 +55,22 @@ public enum ProviderCapabilityKind : byte
     /// <summary>Asks the institution to price or check an order without placing it.</summary>
     OrderPreview = 28,
     OrderCancellation = 29,
-    OrderStatus = 30
+    OrderStatus = 30,
+
+    /// <summary>
+    /// The limit, rate basis, spread or maturity of a loan or credit facility. An amount owed is not a
+    /// term. Declared and reported only; nothing is routed by it.
+    /// </summary>
+    FinancingTerms = 31,
+
+    /// <summary>How much of a security the institution says can be borrowed. Not a locate and not a right to borrow. Declared and reported only; nothing is routed by it.</summary>
+    BorrowAvailability = 32,
+
+    /// <summary>Initial and maintenance margin and excess liquidity as the institution reports them. Declared and reported only; nothing is routed by it.</summary>
+    MarginRequirements = 33,
+
+    /// <summary>Collateral the institution reports holding against a loan or a stock borrow. Declared and reported only; nothing is routed by it.</summary>
+    CollateralHoldings = 34
 }
 
 /// <summary>
@@ -114,7 +135,11 @@ public static class ProviderSafetyModes
     public static bool IsReportedOnly(ProviderCapabilityKind capability)
         => capability is ProviderCapabilityKind.SettlementStatus or
             ProviderCapabilityKind.MarginAndFinancing or
-            ProviderCapabilityKind.SecuritiesBorrow;
+            ProviderCapabilityKind.SecuritiesBorrow or
+            ProviderCapabilityKind.FinancingTerms or
+            ProviderCapabilityKind.BorrowAvailability or
+            ProviderCapabilityKind.MarginRequirements or
+            ProviderCapabilityKind.CollateralHoldings;
 
     /// <summary>
     /// True when <paramref name="overrideMode"/> may replace <paramref name="policyMode"/> for
@@ -337,6 +362,10 @@ public sealed record ProviderSafetyPolicy(
             ProviderCapabilityKind.SettlementStatus or
             ProviderCapabilityKind.MarginAndFinancing or
             ProviderCapabilityKind.SecuritiesBorrow or
+            ProviderCapabilityKind.FinancingTerms or
+            ProviderCapabilityKind.BorrowAvailability or
+            ProviderCapabilityKind.MarginRequirements or
+            ProviderCapabilityKind.CollateralHoldings or
             ProviderCapabilityKind.TaxLots or
             ProviderCapabilityKind.Documents or
             ProviderCapabilityKind.OrderPreview or

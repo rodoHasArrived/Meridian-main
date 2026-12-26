@@ -108,19 +108,18 @@ W1-DATA-ALIGN-001: in_progress; health on_track; evidence in_progress. Shared al
 | Priority | low |
 | Owner lane | Data Confidence and Validation |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-11-19 |
+| Last reviewed | 2026-12-25 |
 
 ### Current Summary
 
-W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The desktop scheduled-maintenance service defines a Deduplication task type, but the server archive-maintenance API has no deduplication task, so the task always reports that nothing was executed. No operator surface currently schedules it.
+W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The server archive-maintenance API has no deduplication task. The desktop scheduled-maintenance service whose Deduplication task type always reported that nothing was executed was used by no screen and was removed on 2026-12-25, so no surface offers the task.
 
 ### Status References
 
 - Decisions: none recorded
 - PR references (not inferred acceptance): none recorded
-- Evidence: [src/Meridian.Ui.Services/Services/ScheduledMaintenanceService.cs](../../../src/Meridian.Ui.Services/Services/ScheduledMaintenanceService.cs)
 - Evidence: [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs](../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs)
-- Evidence: [tests/Meridian.Ui.Tests/Services/ScheduledMaintenanceServiceTests.cs](../../../tests/Meridian.Ui.Tests/Services/ScheduledMaintenanceServiceTests.cs)
+- Evidence: [tests/Meridian.Tests/Storage/MaintenancePersistenceTests.cs](../../../tests/Meridian.Tests/Storage/MaintenancePersistenceTests.cs)
 
 
 ### Exit Criteria
@@ -133,7 +132,6 @@ W1-DATA-DEDUP-001: planned; health yellow; evidence planned_evidence. The deskto
 
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
-- `SRC-UI-SERVICES`
 
 ## W1-DATA-OBS-001 - Provider historical observation integrity and source agreement
 | Field | Value |
@@ -3240,7 +3238,7 @@ W12-ENTMASTER-001: in_progress; health green; evidence partial. Stages 1 and 2 o
 - A recorded merger produces an entity-master link proposal that someone other than its proposer confirms (an independent reviewer under the Institutional profile); nothing is applied automatically, and confirmation is refused when the merger or either link changed.
 - A divergence report lists funds whose linked entities resolve to more than one ultimate parent and entities owned by more than one fund.
 - No ledger, posting, consolidation or intercompany path references the entity master, enforced by an architecture test.
-- Browser and WPF entity views under Data show identity, hierarchy and links from a shared read model (stage 3).
+- Browser and WPF entity views under Accounting, beside Security Master, show identity, hierarchy and links from a shared read model and find entities by id, LEI, CIK or a browse-only name prefix (stage 3; placement and name search by owner decision of 2026-12-25).
 
 ### Source Modules
 

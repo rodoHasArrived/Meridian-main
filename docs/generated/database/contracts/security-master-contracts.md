@@ -5,16 +5,28 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `security_master`.
-Catalogued objects: 695.
 
-The catalog is split into 9 reviewable diagrams; no objects are omitted.
+The catalog is split into diagrams by the first letters of each contract's name; no objects are omitted.
 
-- [Page 1: objects 1-80](security-master-contracts-page-01.md)
-- [Page 2: objects 81-160](security-master-contracts-page-02.md)
-- [Page 3: objects 161-240](security-master-contracts-page-03.md)
-- [Page 4: objects 241-320](security-master-contracts-page-04.md)
-- [Page 5: objects 321-400](security-master-contracts-page-05.md)
-- [Page 6: objects 401-480](security-master-contracts-page-06.md)
-- [Page 7: objects 481-560](security-master-contracts-page-07.md)
-- [Page 8: objects 561-640](security-master-contracts-page-08.md)
-- [Page 9: objects 641-695](security-master-contracts-page-09.md)
+- [a-b](security-master-contracts-a-b.md)
+- [ca-cm](security-master-contracts-ca-cm.md)
+- [coa-com](security-master-contracts-coa-com.md)
+- [con-coq](security-master-contracts-con-coq.md)
+- [corporateactiona-corporateactionm](security-master-contracts-corporateactiona-corporateactionm.md)
+- [corporateactionn-corporateactionz](security-master-contracts-corporateactionn-corporateactionz.md)
+- [cr-ct](security-master-contracts-cr-ct.md)
+- [d](security-master-contracts-d.md)
+- [e-g](security-master-contracts-e-g.md)
+- [h-m](security-master-contracts-h-m.md)
+- [n-q](security-master-contracts-n-q.md)
+- [r](security-master-contracts-r.md)
+- [sa-sd](security-master-contracts-sa-sd.md)
+- [securitya-securityb](security-master-contracts-securitya-securityb.md)
+- [securityc-securityd](security-master-contracts-securityc-securityd.md)
+- [securitye-securityg](security-master-contracts-securitye-securityg.md)
+- [securityh-securitym](security-master-contracts-securityh-securitym.md)
+- [securityn-securityt](security-master-contracts-securityn-securityt.md)
+- [securityu-securityz](security-master-contracts-securityu-securityz.md)
+- [sn-sz](security-master-contracts-sn-sz.md)
+- [t](security-master-contracts-t.md)
+- [u-z](security-master-contracts-u-z.md)

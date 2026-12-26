@@ -670,7 +670,9 @@ function Setup-Config {
 
     if (-not (Test-Path $configPath)) {
         if (Test-Path $samplePath) {
-            Copy-Item $samplePath $configPath
+            . (Join-Path $RepoRoot 'build/scripts/install/new-installation.ps1')
+            $content = ConvertTo-InstallationConfig -Content (Get-Content -LiteralPath $samplePath -Raw -Encoding UTF8) -ConfigPath $configPath
+            Set-Content -LiteralPath $configPath -Value $content -Encoding UTF8 -NoNewline
             Write-Success "Created appsettings.json from template"
             Write-Warning "Remember to edit appsettings.json with your API credentials"
         }

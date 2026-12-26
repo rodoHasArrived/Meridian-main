@@ -1,0 +1,275 @@
+classDiagram
+    %% asset-operations-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto["CorporateActionAccountingProjectionDto"] {
+        +CorporateActionAccountingProjectionScopeDto? AccountingScope
+        +IReadOnlyList~CorporateActionProjectionBlockerDto~ Blockers
+        +bool CanonicalLotRedemptionJournal
+        +bool CanonicalLotTransferJournal
+        +Guid CaseId
+        +long CaseVersion
+        +EconomicEventReferenceDto? EconomicEvent
+        +Guid? ElectionId
+        +long? ElectionVersion
+        +decimal EventAmount
+        +IReadOnlyList~CorporateActionProjectionEvidenceDependencyDto~ EvidenceManifest
+        +CorporateActionLotMutationSetDto? LotMutations
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionScopeDto["CorporateActionAccountingProjectionScopeDto"] {
+        +string CompanyId
+        +long ExpectedPeriodVersion
+        +string FundProfileId
+        +string Jurisdiction
+        +Guid LedgerBookId
+        +Guid PeriodId
+        +string TenantId
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionAccountingTypeDto["CorporateActionAccountingTypeDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionAssetAccountingEventProjectionDto["CorporateActionAssetAccountingEventProjectionDto"] {
+        +AccountingRulePackReferenceDto AppliedAccountingRulePack
+        +ProjectAssetAccountingEventRequestDto Event
+        +AssetLotMutationInstructionDto? LotMutation
+        +CorporateActionLotMutationSetDto LotMutations
+        +string PostingIdempotencyKey
+        +CorporateActionPostingSetDto PostingSet
+        +CorporateActionTreatmentDecisionDto Treatment
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionAutomationDispositionDto["CorporateActionAutomationDispositionDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionBankruptcyMethodDto["CorporateActionBankruptcyMethodDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionBookValueTreatmentDto["CorporateActionBookValueTreatmentDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionCashRecognitionDto["CorporateActionCashRecognitionDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto["CorporateActionEconomicOperationDto"] {
+        +decimal? Amount
+        +string? Description
+        +CorporateActionEconomicOperationKindDto Kind
+        +Guid? LinkedCaseId
+        +decimal? Quantity
+        +Guid? SecurityId
+        +CorporateActionSuccessorRoleDto? SuccessorRole
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto["CorporateActionEconomicOperationKindDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionEconomicsDto["CorporateActionEconomicsDto"] {
+        +decimal? AccruedIncome
+        +decimal? AffectedQuantity
+        +decimal? CarryingAmount
+        +decimal? CashRatePerUnit
+        +decimal? DistributionRatio
+        +decimal? GrossCashConsideration
+        +bool IdentifierChanged
+        +bool IsMakeWhole
+        +bool IsPartial
+        +decimal? ParAmount
+        +decimal? PositionQuantity
+        +decimal? PurchasePricePerUnit
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionExchangeOfferMethodDto["CorporateActionExchangeOfferMethodDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionHoldingPeriodTreatmentDto["CorporateActionHoldingPeriodTreatmentDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto["CorporateActionLotMutationDto"] {
+        +decimal? AllocationPercent
+        +decimal? BasisAmount
+        +decimal? CarryingAmount
+        +string? Description
+        +long? ExpectedSourceLotVersion
+        +long? ExpectedTargetLotVersion
+        +CorporateActionHoldingPeriodTreatmentDto HoldingPeriodTreatment
+        +CorporateActionLotMutationKindDto Kind
+        +Guid? LinkedCaseId
+        +decimal? Quantity
+        +IReadOnlyList~string~ ReportingTags
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotMutationKindDto["CorporateActionLotMutationKindDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotMutationPlanValidator["CorporateActionLotMutationPlanValidator"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotMutationSetDto["CorporateActionLotMutationSetDto"] {
+        +long ExpectedPositionVersion
+        +IReadOnlyList~CorporateActionLotMutationDto~ Mutations
+        +Guid PositionId
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotStateSnapshotDto["CorporateActionLotStateSnapshotDto"] {
+        +decimal BasisAmount
+        +decimal CarryingValue
+        +decimal Quantity
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionLotTargetOperationDto["CorporateActionLotTargetOperationDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionMappedAccountingEffectDto["CorporateActionMappedAccountingEffectDto"] {
+        +AccountingRulePackReferenceDto AccountingRulePack
+        +IReadOnlyList~CorporateActionPostingComponentLineMappingDto~ ComponentLineMappings
+        +ProjectedAccountingEffectDto Effect
+        +string MappingHash
+        +string PostingIntentHash
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionMergerRecognitionDto["CorporateActionMergerRecognitionDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPolicyDependencyDto["CorporateActionPolicyDependencyDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto["CorporateActionPolicyInputsDto"] {
+        +decimal? ApprovedCashRecognitionAmount
+        +decimal? ApprovedSuccessorBasis
+        +CorporateActionTaxClassificationDto? ApprovedTaxClassification
+        +CorporateActionBankruptcyMethodDto? BankruptcyMethod
+        +bool? CarryHoldingPeriod
+        +CorporateActionCashRecognitionDto? CashRecognition
+        +bool ConsentModificationAssessmentApproved
+        +bool? ConsentTermsChanged
+        +bool? ExchangeOfferIsMaterial
+        +CorporateActionExchangeOfferMethodDto? ExchangeOfferMethod
+        +Guid? FractionalCashInLieuCaseId
+        +CorporateActionMergerRecognitionDto? MergerRecognition
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPostingComponentDto["CorporateActionPostingComponentDto"] {
+        +decimal Amount
+        +string Currency
+        +string? Description
+        +CorporateActionPostingComponentKindDto Kind
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPostingComponentKindDto["CorporateActionPostingComponentKindDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineAllocationDto["CorporateActionPostingComponentLineAllocationDto"] {
+        +decimal ComponentAmount
+        +int EffectLineIndex
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineMappingDto["CorporateActionPostingComponentLineMappingDto"] {
+        +IReadOnlyList~CorporateActionPostingComponentLineAllocationDto~ Allocations
+        +int ComponentIndex
+        +CorporateActionPostingComponentKindDto ComponentKind
+        +string? MappingRole
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionPostingSetDto["CorporateActionPostingSetDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +IReadOnlyList~CorporateActionPostingComponentDto~ Components
+        +string Currency
+        +bool RequiresJournalCandidate
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionProjectionBlockerDto["CorporateActionProjectionBlockerDto"] {
+        +string Code
+        +string Message
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceDependencyDto["CorporateActionProjectionEvidenceDependencyDto"] {
+        +string ContentHashSha256
+        +string EvidenceId
+        +string EvidenceUri
+        +long EvidenceVersion
+        +CorporateActionProjectionEvidenceRoleDto Role
+        +string SubjectId
+        +string SubjectType
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceRoleDto["CorporateActionProjectionEvidenceRoleDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionProjectionStatusDto["CorporateActionProjectionStatusDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionSpinOffTaxTreatmentDto["CorporateActionSpinOffTaxTreatmentDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionStockDividendBasisTreatmentDto["CorporateActionStockDividendBasisTreatmentDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto["CorporateActionSuccessorAllocationDto"] {
+        +decimal? BookValueAllocationPercent
+        +decimal? FairValue
+        +decimal Quantity
+        +CorporateActionSuccessorRoleDto Role
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto["CorporateActionSuccessorRoleDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionTaxClassificationDto["CorporateActionTaxClassificationDto"] {
+    }
+    class Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto["CorporateActionTreatmentDecisionDto"] {
+        +AccountingBasisKindDto AccountingBasis
+        +CorporateActionAccountingTypeDto ActionType
+        +CorporateActionAutomationDispositionDto AutomationDisposition
+        +CorporateActionBookValueTreatmentDto BookValueTreatment
+        +IReadOnlyList~string~ Caveats
+        +IReadOnlyList~CorporateActionEconomicOperationKindDto~ DefaultRecipe
+        +CorporateActionHoldingPeriodTreatmentDto HoldingPeriodTreatment
+        +IReadOnlyList~CorporateActionPolicyDependencyDto~ PolicyDependencies
+        +CorporateActionTaxClassificationDto PreliminaryTaxClassification
+        +AccountingRulePackReferenceDto RuleProfile
+        +DateOnly RuleProfileEffectiveFrom
+    }
+    class Meridian_Contracts_AssetOperations_CurrencyReceiptStressDto["CurrencyReceiptStressDto"] {
+        +PortfolioCashLiquidityDto Baseline
+        +decimal BaselineAtJointMinimum
+        +string Currency
+        +PortfolioCashLiquidityDto Joint
+        +decimal JointIncrease
+        +bool JointOnlyIncrease
+        +IReadOnlyList~ReceiptDeferralDto~ Receipts
+        +decimal Reserve
+        +decimal WithheldAtJointMinimum
+    }
+    class Meridian_Contracts_AssetOperations_DirectLoanCovenantDto["DirectLoanCovenantDto"] {
+        +string CovenantType
+        +string? Notes
+        +int Ordinal
+        +Guid SecurityId
+        +string Threshold
+    }
+    class Meridian_Contracts_AssetOperations_DirectLoanPrincipalPaymentDto["DirectLoanPrincipalPaymentDto"] {
+        +decimal Amount
+        +int Ordinal
+        +DateOnly PaymentDate
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_AssetOperations_DirectLoanReferenceDto["DirectLoanReferenceDto"] {
+        +string Borrower
+        +string Currency
+        +decimal? CurrentCouponRate
+        +string DisplayName
+        +DateOnly? Maturity
+        +string? PricingSource
+        +string PrimaryIdentifier
+        +string? ReferenceIndex
+        +string? ResetFrequency
+        +Guid SecurityId
+        +decimal? SpreadBps
+        +long Version
+    }
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionScopeDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionLotMutationSetDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingSetDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionProjectionBlockerDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceDependencyDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionProjectionStatusDto
+    Meridian_Contracts_AssetOperations_CorporateActionAccountingProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto
+    Meridian_Contracts_AssetOperations_CorporateActionAssetAccountingEventProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionLotMutationSetDto
+    Meridian_Contracts_AssetOperations_CorporateActionAssetAccountingEventProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingSetDto
+    Meridian_Contracts_AssetOperations_CorporateActionAssetAccountingEventProjectionDto --> Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto
+    Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto
+    Meridian_Contracts_AssetOperations_CorporateActionEconomicsDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto
+    Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionHoldingPeriodTreatmentDto
+    Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionLotMutationKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionLotStateSnapshotDto
+    Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto --> Meridian_Contracts_AssetOperations_CorporateActionLotTargetOperationDto
+    Meridian_Contracts_AssetOperations_CorporateActionLotMutationSetDto --> Meridian_Contracts_AssetOperations_CorporateActionLotMutationDto
+    Meridian_Contracts_AssetOperations_CorporateActionMappedAccountingEffectDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineMappingDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionBankruptcyMethodDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionCashRecognitionDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionExchangeOfferMethodDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionMergerRecognitionDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionSpinOffTaxTreatmentDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionStockDividendBasisTreatmentDto
+    Meridian_Contracts_AssetOperations_CorporateActionPolicyInputsDto --> Meridian_Contracts_AssetOperations_CorporateActionTaxClassificationDto
+    Meridian_Contracts_AssetOperations_CorporateActionPostingComponentDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineMappingDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineMappingDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentLineAllocationDto
+    Meridian_Contracts_AssetOperations_CorporateActionPostingSetDto --> Meridian_Contracts_AssetOperations_CorporateActionPostingComponentDto
+    Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceDependencyDto --> Meridian_Contracts_AssetOperations_CorporateActionProjectionEvidenceRoleDto
+    Meridian_Contracts_AssetOperations_CorporateActionSuccessorAllocationDto --> Meridian_Contracts_AssetOperations_CorporateActionSuccessorRoleDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionAccountingTypeDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionAutomationDispositionDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionBookValueTreatmentDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionEconomicOperationKindDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionHoldingPeriodTreatmentDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionPolicyDependencyDto
+    Meridian_Contracts_AssetOperations_CorporateActionTreatmentDecisionDto --> Meridian_Contracts_AssetOperations_CorporateActionTaxClassificationDto
