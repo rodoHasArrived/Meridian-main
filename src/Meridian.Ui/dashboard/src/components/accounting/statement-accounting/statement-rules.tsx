@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -57,7 +58,7 @@ export function RuleEditor({ workspace, disabledReason, preview, simulate, clear
         { id: "target", label: "Treatment", render: row => treatments[row.definition.treatment] },
         { id: "start", label: "Effective from", render: row => <LocalDateText value={row.definition.effectiveFrom} /> },
         { id: "state", label: "State", sortValue: row => row.state, render: row => row.state },
-        { id: "review", label: "Approved by", render: row => row.approval?.promotedBy ?? "—" }
+        { id: "review", label: "Approved by", render: row => row.approval?.promotedBy ?? VALUE_STATE_LABELS.unavailable }
       ]} />
     <div className="flex flex-wrap items-center gap-3">
       <h4 className="break-all font-semibold">{selected ? "Rule " + identity(selected) : "New rule"}</h4>

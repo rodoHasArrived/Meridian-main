@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -32,7 +33,7 @@ export function ActivityReview(actions: StatementActions) {
     { id: "select", label: "Draft", render: row => {
       if (row.journalEntryId && row.status !== "Reserved") return <Link className="underline"
         to={statementPath(workspace.scope, row.journalEntryId, search)}>{row.journalStatus || "Inspect"}</Link>;
-      if (row.status !== "Classified" && row.status !== "Reserved") return "—";
+      if (row.status !== "Classified" && row.status !== "Reserved") return VALUE_STATE_LABELS.notApplicable;
       const id = row.event.economicId;
       return <Checkbox aria-label={"Select " + label(row)} checked={selected.includes(id)}
         disabled={events.length >= 25 && !selected.includes(id)}
@@ -44,7 +45,7 @@ export function ActivityReview(actions: StatementActions) {
     { id: "type", label: "Source type", sortValue: row => row.transactionType, render: row => row.transactionType },
     { id: "amount", label: "Signed amount", numeric: true,
       render: row => <span className="whitespace-nowrap font-mono">{row.amount} {row.currency || "Currency missing"}</span> },
-    { id: "treatment", label: "Treatment", render: row => row.treatment ? treatments[row.treatment] : "—" },
+    { id: "treatment", label: "Treatment", render: row => row.treatment ? treatments[row.treatment] : VALUE_STATE_LABELS.unavailable },
     { id: "status", label: "Decision", sortValue: row => row.status, render: row => row.status }
   ];
   const prepareReason = disabledReason || (!preview ? "Preview the selected events first" :
@@ -116,7 +117,7 @@ function Decision({ row, actions }: { row: StatementRow; actions: StatementActio
         {[["Economic ID", row.event.economicId], ["Revision", row.event.revisionId], ["Run", row.runId],
           ["Batch", row.batchId], ["Security ID", row.securityId], ["Reviewer", row.reviewer], ["Evidence", row.evidenceId],
           ["Rule", row.ruleId && row.ruleId + " v" + row.ruleRevision], ["Journal", row.journalEntryId]].map(([key, value]) =>
-          <div key={key}><dt className="text-muted-foreground">{key}</dt><dd className="break-all font-mono">{value || "—"}</dd></div>)}
+          <div key={key}><dt className="text-muted-foreground">{key}</dt><dd className="break-all font-mono">{value || VALUE_STATE_LABELS.unavailable}</dd></div>)}
       </dl>
     </details>
     {workspace.canManage && workspace.open && !row.journalEntryId && <div className="grid items-end gap-3 md:grid-cols-3 xl:grid-cols-4">
