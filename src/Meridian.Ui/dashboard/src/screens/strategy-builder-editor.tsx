@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { InstrumentReferenceCard, InstrumentSymbolField } from "@/screens/strategy-builder-instruments";
 import { BALANCE_LEGS_HINT, SECURITY_MASTER_UNAVAILABLE_DETAIL, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
+import { ComponentRows, ForEachField, GroupRows, ParameterRuleRows, SelectionRows, StageRows } from "@/screens/strategy-builder-composition";
 import { pluralizeCount } from "@/lib/format";
 import {
   CheckboxField,
@@ -120,6 +121,8 @@ function BasicsSection({ counts }: SectionProps) {
           <CheckboxField path="allowShort" label="Allow short positions" hint="When off, a sell leg can only reduce a holding." />
         </div>
       </div>
+      <CheckboxField path="strictUnits" label="Refuse mixed units"
+        hint="Comparing a price with a share count, or sizing a trade with a ratio, is an error instead of a warning. A plain number that scales a value then carries no unit." />
       <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3" id={fieldDomId("data")}>
         <legend className="px-1 text-xs font-semibold text-muted-foreground">Data policy</legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -182,6 +185,7 @@ function ParametersSection({ counts }: SectionProps) {
     <Section id="parameters" counts={counts} description="Named numbers that expressions use by name, so a threshold is changed in one place.">
       <NameValueRows mapPath="parameters" title="Parameters" addLabel="Add parameter" prefix="param" subject="Parameter"
         empty="No parameters yet." />
+      <ParameterRuleRows />
     </Section>
   );
 }
@@ -205,7 +209,10 @@ function SeriesSection({ counts }: SectionProps) {
                   onMoveDown={index < rows.length - 1 ? () => list.move(index, 1) : null}
                   onRemove={() => list.remove(index)} />
               }>
-              <TextField path={`${path}.name`} label="Name" context={context} placeholder="spread" />
+              <div className="min-w-0 space-y-3">
+                <TextField path={`${path}.name`} label="Name" context={context} placeholder="spread" />
+                {rows[index].economicInput ? null : <ForEachField path={`${path}.forEach`} context={context} />}
+              </div>
               {rows[index].economicInput ? (
                 <div className="min-w-0 space-y-1 text-sm">
                   <p>Retained economic input · {rows[index].economicInput?.nativeUnits}</p>
@@ -315,6 +322,8 @@ function RuleCard({ index, total }: { index: number; total: number }) {
           );
         })}
       </RowList>
+
+      <StageRows path={path} context={context} />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <NumberField path={`${path}.entryOrderWorkingDays`} label="Entry order working days" context={context} integer min={0}
@@ -437,11 +446,21 @@ export function StrategyBuilderEditor({ counts, symbolSearch = true }: SectionPr
     <div className="min-w-0 space-y-4" data-testid="strategy-builder-editor">
       <BasicsSection counts={counts} />
       <InstrumentsSection counts={counts} symbolSearch={symbolSearch} />
+      <Section id="groups" counts={counts} description="Sets of instruments to calculate a series for, compare with each other, or choose from.">
+        <GroupRows />
+      </Section>
       <ParametersSection counts={counts} />
+      <Section id="components" counts={counts} description="Expressions with named arguments that other expressions call by name. A component can call the ones above it.">
+        <ComponentRows />
+      </Section>
       <SeriesSection counts={counts} />
       <BaseAllocationsSection counts={counts} />
       <RulesSection counts={counts} />
       <RebalancesSection counts={counts} />
+      <Section id="selections" counts={counts}
+        description="Ranks a group and holds its best members at target weights. A selection owns every position in its group: a member it does not choose is sold.">
+        <SelectionRows />
+      </Section>
       <HaltsSection counts={counts} />
     </div>
   );

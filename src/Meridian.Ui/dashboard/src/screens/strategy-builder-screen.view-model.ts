@@ -41,6 +41,13 @@ import type {
   StrategyTradeLeg,
   StrategyTradeRule
 } from "@/types";
+import {
+  COMPOSITION_KEYS,
+  describeSelection,
+  readComposition,
+  readStages,
+  STAGE_KEYS
+} from "@/screens/strategy-builder-composition.reader";
 
 // --- Defaults (mirror the server's defaults for omitted properties) ---
 
@@ -266,7 +273,7 @@ export type DefinitionParseResult =
   | { ok: true; definition: StrategyDefinition; ignored: string[] }
   | { ok: false; errors: string[] };
 
-class DefinitionReader {
+export class DefinitionReader {
   readonly errors: string[] = [];
   readonly ignored: string[] = [];
 
@@ -354,8 +361,8 @@ function join(path: string, key: string): string {
 
 const DEFINITION_KEYS = [
   "name", "description", "version", "instruments", "parameters", "series", "baseAllocations",
-  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort"
-] as const;
+  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort", ...COMPOSITION_KEYS
+];
 
 /**
  * Reads any value as a definition: omitted properties take the server's defaults, properties
@@ -384,11 +391,12 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     parameters: reader.numberMap(root, "parameters", ""),
     series: reader.list(root, "series", "", (item, path) => {
-      const series = reader.object(item, path, ["name", "expression", "economicInput"]) ?? {};
+      const series = reader.object(item, path, ["name", "expression", "economicInput", "forEach"]) ?? {};
       const binding = series.economicInput == null ? null
         : reader.object(series.economicInput, path + ".economicInput", ["receiptSha256", "nativeUnits", "maxObservationAgeDays"]);
       const bindingPath = path + ".economicInput";
       return { name: reader.text(series, "name", path, ""), expression: reader.text(series, "expression", path, ""),
+        ...(series.forEach == null ? {} : { forEach: reader.text(series, "forEach", path, "") }),
         ...(binding === null ? {} : { economicInput: {
           receiptSha256: reader.text(binding, "receiptSha256", bindingPath, ""),
           nativeUnits: reader.text(binding, "nativeUnits", bindingPath, ""),
@@ -401,7 +409,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     rules: reader.list(root, "rules", "", (item, path) => {
       const rule = reader.object(item, path, [
-        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "balanceLegs", "entryOrder", "exitOrder"
+        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "balanceLegs", "entryOrder", "exitOrder", ...STAGE_KEYS
       ]) ?? {};
       return {
         name: reader.text(rule, "name", path, ""),
@@ -426,6 +434,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
         entryOrderWorkingDays: reader.number(rule, "entryOrderWorkingDays", path, 3),
         cooldownDays: reader.number(rule, "cooldownDays", path, 0),
         balanceLegs: reader.flag(rule, "balanceLegs", path, false),
+        ...readStages(reader, rule, path),
         entryOrder: reader.order(rule, "entryOrder", path),
         exitOrder: reader.order(rule, "exitOrder", path)
       };
@@ -459,7 +468,8 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
       requireFreshPrices: reader.flag(data, "requireFreshPrices", "data", false)
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
-    allowShort: reader.flag(root, "allowShort", "", false)
+    allowShort: reader.flag(root, "allowShort", "", false),
+    ...readComposition(reader, root)
   };
 
   return reader.errors.length > 0
@@ -522,10 +532,19 @@ const DEFINITION_SCHEMA = object({
   version: LEAF,
   maxOpenTrades: LEAF,
   allowShort: LEAF,
+  strictUnits: LEAF,
+  groups: list(object({ name: LEAF, members: list(object({ instrument: LEAF, from: LEAF, to: LEAF })) })),
+  components: list(object({ name: LEAF, description: LEAF, parameters: LEAF, expression: LEAF })),
+  selections: list(object({ order: ORDER, ...Object.fromEntries([
+    "name", "group", "when", "everyDays", "eligible", "score", "prefer", "count", "keepWithin", "shortCount", "weightBy",
+    "exposure", "shortExposure", "maxWeight", "unfilled", "minimumMembers", "tolerance"
+  ].map((key) => [key, LEAF])) })),
+  parameterSpecifications: MAP,
+  parameterConstraints: list(object({ reason: LEAF, require: LEAF })),
   data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF, requireFreshPrices: LEAF }),
   instruments: list(object({ alias: LEAF, symbol: LEAF, constants: MAP })),
   parameters: MAP,
-  series: list(object({ name: LEAF, expression: LEAF,
+  series: list(object({ name: LEAF, expression: LEAF, forEach: LEAF,
     economicInput: object({ receiptSha256: LEAF, nativeUnits: LEAF, maxObservationAgeDays: LEAF }) })),
   baseAllocations: list(object({ instrument: LEAF, weight: LEAF })),
   rules: list(object({
@@ -539,7 +558,9 @@ const DEFINITION_SCHEMA = object({
     exitOrder: ORDER,
     filters: list(object({ reason: LEAF, require: LEAF })),
     legs: list(object({ instrument: LEAF, side: LEAF, weight: LEAF })),
-    exits: list(object({ reason: LEAF, when: LEAF }))
+    exits: list(object({ reason: LEAF, when: LEAF })),
+    scaleIns: list(object({ reason: LEAF, when: LEAF, notional: LEAF })),
+    scaleOuts: list(object({ reason: LEAF, when: LEAF, fraction: LEAF }))
   })),
   rebalances: list(object({
     name: LEAF,
@@ -613,21 +634,25 @@ export function groupDiagnostics(definition: StrategyDefinition, diagnostics: re
 }
 
 export type BuilderSectionId =
-  | "basics" | "instruments" | "parameters" | "series" | "baseAllocations" | "rules" | "rebalances" | "halts";
+  | "basics" | "instruments" | "groups" | "parameters" | "components" | "series" | "baseAllocations" | "rules" | "rebalances" | "selections" | "halts";
 
 export const BUILDER_SECTIONS: ReadonlyArray<{ id: BuilderSectionId; title: string }> = [
   { id: "basics", title: "Basics" },
   { id: "instruments", title: "Instruments" },
+  { id: "groups", title: "Groups" },
   { id: "parameters", title: "Parameters" },
+  { id: "components", title: "Components" },
   { id: "series", title: "Series" },
   { id: "baseAllocations", title: "Base allocations" },
   { id: "rules", title: "Trade rules" },
   { id: "rebalances", title: "Rebalances" },
+  { id: "selections", title: "Selections" },
   { id: "halts", title: "Halts" }
 ];
 
 export function sectionForPath(path: string): BuilderSectionId {
   const root = parseDefinitionPath(path)[0];
+  if (root === "parameterSpecifications" || root === "parameterConstraints") return "parameters";
   const section = BUILDER_SECTIONS.find((candidate) => candidate.id === root);
   return section ? section.id : "basics";
 }
@@ -752,7 +777,8 @@ export function buildVocabularyGroups(catalog: StrategyBuilderCatalog | null, qu
       ...(note ? { note } : {}),
       entries: items
         .filter((item) => matches(item.name, item.description, title))
-        .map((item) => ({ id: `${kind}:${item.name}`, kind, name: item.name, signature: signature(item.name), description: item.description, seriesOnly: false }))
+        .map((item) => ({ id: `${kind}:${item.name}`, kind, name: item.name, signature: signature(item.name),
+          description: item.unit ? `${item.description} Unit: ${item.unit}.` : item.description, seriesOnly: false }))
     });
   }
 
@@ -1053,7 +1079,10 @@ const JOURNAL_ACTION_LABELS: Record<StrategyBuilderJournalAction, string> = {
   Exit: "Exit",
   Rebalance: "Rebalance",
   Halt: "Halt",
-  Resume: "Resume"
+  Resume: "Resume",
+  Select: "Select",
+  ScaleIn: "Add to trade",
+  ScaleOut: "Close part"
 };
 
 const JOURNAL_ACTION_VARIANTS: Record<StrategyBuilderJournalAction, DecisionRow["variant"]> = {
@@ -1063,7 +1092,10 @@ const JOURNAL_ACTION_VARIANTS: Record<StrategyBuilderJournalAction, DecisionRow[
   Exit: "default",
   Rebalance: "outline",
   Halt: "danger",
-  Resume: "success"
+  Resume: "success",
+  Select: "outline",
+  ScaleIn: "success",
+  ScaleOut: "default"
 };
 
 export interface DecisionRow {
@@ -1074,6 +1106,8 @@ export interface DecisionRow {
   variant: "default" | "outline" | "success" | "warning" | "danger";
   reason: string | null;
   notional: number | null;
+  /** What a selection holds and dropped; null for every other decision. */
+  selection: string | null;
   series: Record<string, number | null>;
 }
 
@@ -1091,6 +1125,7 @@ export function buildDecisionRows(journal: readonly StrategyBuilderJournalDay[] 
         variant: JOURNAL_ACTION_VARIANTS[event.action] ?? "outline",
         reason: event.reason ?? null,
         notional: event.notional ?? null,
+        selection: describeSelection(event.members),
         series
       });
     }

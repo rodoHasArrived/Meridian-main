@@ -301,6 +301,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
     { id: "action", label: "Action", render: (row) => <Badge variant={row.variant}>{row.action}</Badge> },
     { id: "reason", label: "Reason", render: (row) => (row.reason ? <code className="font-mono">{row.reason}</code> : NOT_AVAILABLE) },
     { id: "notional", label: "Notional", numeric: true, sortValue: (row) => row.notional, render: (row) => formatAmount(row.notional) },
+    ...(decisions.some((row) => row.selection) ? [{ id: "selection", label: "Selection", render: (row: DecisionRow) => row.selection ?? NOT_AVAILABLE }] : []),
     ...seriesNames.map((name): DenseDataTableColumn<DecisionRow> => ({
       id: `series:${name}`,
       label: name,
@@ -309,7 +310,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
       sortValue: (row) => row.series[name],
       render: (row) => formatSeriesValue(row.series[name])
     }))
-  ], [seriesNames]);
+  ], [decisions, seriesNames]);
 
   const fillColumns = useMemo<DenseDataTableColumn<StrategyBuilderFill & { id: string }>[]>(() => [
     { id: "date", label: "Date", rowHeader: true, sortValue: (row) => row.date, render: (row) => <LocalDateText value={row.date} /> },

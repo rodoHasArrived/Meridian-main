@@ -134,6 +134,9 @@ public abstract class StrategyFunction
     /// <summary>Arguments in call order.</summary>
     public IReadOnlyList<StrategyFunctionParameter> Parameters { get; }
 
+    /// <summary>How the function treats financial units; <c>null</c> when it does not say.</summary>
+    public StrategyFunctionUnits? Units { get; set; }
+
     /// <summary>True when the last argument may be repeated (as in <c>min(a, b, c, ...)</c>).</summary>
     public bool Variadic { get; protected init; }
 
@@ -175,6 +178,62 @@ public sealed class ScalarStrategyFunction : StrategyFunction
     internal double? Invoke(double[] arguments)
     {
         var result = _evaluate(arguments);
+        return double.IsFinite(result) ? result : null;
+    }
+}
+
+/// <summary>
+/// A function of today's values across several instruments. Unlike a scalar function it works on
+/// whichever values are present, so one member without data does not blank the whole group.
+/// </summary>
+/// <remarks>
+/// Written with a group, as in <c>cs_mean(sectors, member.close)</c>, it is expanded to one
+/// argument per member before it is compiled; it can also be called with the values listed.
+/// </remarks>
+public sealed class CrossSectionalStrategyFunction : StrategyFunction
+{
+    private readonly Func<double, double[], double> _evaluate;
+
+    /// <param name="name">Name used in expressions.</param>
+    /// <param name="description">One-line description.</param>
+    /// <param name="comparesOne">True when it places one member's value among the others, as a rank does.</param>
+    /// <param name="evaluate">
+    /// Computes the result from the member's own value (zero unless <paramref name="comparesOne"/>)
+    /// and the values present, of which there is at least one. A non-finite result is missing.
+    /// </param>
+    public CrossSectionalStrategyFunction(string name, string description, bool comparesOne, Func<double, double[], double> evaluate)
+        : base(name, "Cross-section", description, [new("group", "Group to range over."), new("value", "Value of each member, which it reads as member.")])
+    {
+        ArgumentNullException.ThrowIfNull(evaluate);
+        ComparesOne = comparesOne;
+        _evaluate = evaluate;
+    }
+
+    /// <summary>True when it places one member's value among the others.</summary>
+    public bool ComparesOne { get; }
+
+    /// <summary>Evaluates over listed values, the member's own first when it compares one.</summary>
+    internal double? Invoke(ReadOnlySpan<double?> arguments)
+    {
+        var self = 0d;
+        if (ComparesOne)
+        {
+            if (arguments[0] is not { } own)
+                return null;
+            self = own;
+            arguments = arguments[1..];
+        }
+
+        var present = new List<double>(arguments.Length);
+        foreach (var argument in arguments)
+        {
+            if (argument is { } value)
+                present.Add(value);
+        }
+
+        if (present.Count == 0)
+            return null;
+        var result = _evaluate(self, [.. present]);
         return double.IsFinite(result) ? result : null;
     }
 }
@@ -250,7 +309,11 @@ public interface IStatefulStrategyFunctionInstance
 public sealed record StrategyInstrumentField(
     string Name,
     string Description,
-    Func<StrategyInstrumentSnapshot, StrategyEvaluationContext, double?> Read);
+    Func<StrategyInstrumentSnapshot, StrategyEvaluationContext, double?> Read)
+{
+    /// <summary>Financial unit of the field; <c>null</c> when unknown.</summary>
+    public StrategyUnit? Unit { get; set; }
+}
 
 /// <summary>Where a <see cref="StrategyVariable"/> may be used.</summary>
 public enum StrategyVariableScope
@@ -271,7 +334,17 @@ public sealed record StrategyVariable(
     string Name,
     string Description,
     Func<StrategyEvaluationContext, double?> Read,
-    StrategyVariableScope Scope = StrategyVariableScope.Anywhere);
+    StrategyVariableScope Scope = StrategyVariableScope.Anywhere)
+{
+    /// <summary>Financial unit of the variable; <c>null</c> when unknown.</summary>
+    public StrategyUnit? Unit { get; set; }
+
+    /// <summary>
+    /// True when a definition may use the name for its own series or parameter, which then takes
+    /// its place. Set it on a variable added to a vocabulary that definitions already use.
+    /// </summary>
+    public bool YieldsToDeclaredName { get; init; }
+}
 
 /// <summary>Market state of one instrument on the current trading day.</summary>
 public sealed class StrategyInstrumentSnapshot
@@ -361,6 +434,9 @@ public sealed class StrategyEvaluationContext
     /// <summary>Current trading day.</summary>
     public DateOnly Date { get; internal set; }
 
+    /// <summary>Previous trading day in the data, warm-up included; <c>null</c> on the first.</summary>
+    public DateOnly? PreviousDate { get; internal set; }
+
     /// <summary>Count of trading days seen so far, starting at 1.</summary>
     public int TradingDay { get; internal set; }
 
@@ -381,6 +457,15 @@ public sealed class StrategyEvaluationContext
 
     /// <summary>Return of the rule's trade against not having traded; set only while exits are evaluated.</summary>
     public double? TradeReturn { get; internal set; }
+
+    /// <summary>Highest <see cref="TradeReturn"/> since entry, never below zero; set only while an open trade is evaluated.</summary>
+    public double? PeakTradeReturn { get; internal set; }
+
+    /// <summary>Additions the open trade has made; set only while an open trade is evaluated.</summary>
+    public double? ScaleInsDone { get; internal set; }
+
+    /// <summary>Partial closes the open trade has made; set only while an open trade is evaluated.</summary>
+    public double? ScaleOutsDone { get; internal set; }
 
     /// <summary>Trading days since the rule last closed a trade; <c>null</c> when it never has.</summary>
     public double? DaysSinceExit { get; internal set; }

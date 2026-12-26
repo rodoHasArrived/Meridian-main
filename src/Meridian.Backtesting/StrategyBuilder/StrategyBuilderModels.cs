@@ -14,11 +14,23 @@ public sealed record StrategyBuilderValidation(
     bool SecurityMasterAvailable = false,
     IReadOnlyList<StrategyBuilderInstrumentCard>? Instruments = null)
 {
+    /// <summary>
+    /// For a definition that uses groups or components, every series as the engine evaluates it,
+    /// so an author can inspect what the shorthand stands for. Null otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExpandedSeries>? ExpandedSeries { get; init; }
+
+    private static IReadOnlyList<ExpandedSeries>? Expansion(StrategyDefinition definition) =>
+        definition.Groups is { Count: > 0 } || definition.Components is { Count: > 0 }
+            ? StrategyDefinitionValidator.ExpandedSeries(definition) is { Count: > 0 } series ? series : null
+            : null;
+
     /// <summary>Validates <paramref name="definition"/> on its own, without consulting the Security Master.</summary>
     public static StrategyBuilderValidation Of(StrategyDefinition definition)
     {
         var diagnostics = StrategyDefinitionValidator.Validate(definition);
-        return new StrategyBuilderValidation(StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics);
+        return new StrategyBuilderValidation(StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics) { ExpandedSeries = Expansion(definition) };
     }
 
     /// <summary>
@@ -35,7 +47,10 @@ public sealed record StrategyBuilderValidation(
             .. reference.Diagnostics
         ];
         return new StrategyBuilderValidation(
-            StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics, reference.SecurityMasterAvailable, reference.Instruments);
+            StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics, reference.SecurityMasterAvailable, reference.Instruments)
+        {
+            ExpandedSeries = Expansion(definition)
+        };
     }
 }
 
