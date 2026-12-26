@@ -422,8 +422,8 @@ Each row is one capability:
 | Binding skipped | A binding names a capability the connection does not offer. |
 | Binding skipped: account not available | Every binding for the capability names one account, and the connection does not list it or has it turned off. Turn the account on, or correct the binding. Order capabilities accept only the connection's own account. |
 | Connection disabled | Nothing is routed to a disabled connection. |
-| Reported only | Settlement status, margin and financing, or securities borrow: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
-| Not offered | The provider's adapter does not read that settlement, margin or borrow fact. This is not a statement that there is none. |
+| Reported only | One of the [financing and settlement facts](#financing-and-settlement-facts) below: read together with the account's balances. Nothing is routed by it, so it needs no binding and a template cannot request it. |
+| Not offered | The provider's adapter does not read that settlement or financing fact. This is not a statement that there is none. |
 
 **Offered because** says where the capability comes from. *Declared by the provider adapter*
 means the provider's code in this build implements it; for an account capability the row names the
@@ -437,9 +437,7 @@ the adapter does not implement is not offered, whatever the connection's type. A
 Brokers Flex connection reads statements and never offers order execution; Plaid offers balances,
 cash transactions, bank lines and the reconciliation feed, and no positions, execution history or
 orders. The Interactive Brokers gateway offers no cash transactions: it reads executions only, and
-Flex statements are the source for its cash activity. Margin and financing is declared for Alpaca,
-Interactive Brokers, Robinhood and Flex; settlement status for the same providers except Alpaca;
-securities borrow for Robinhood and Flex only. A short position alone is not a borrow term. The connection's type is still a ceiling on
+Flex statements are the source for its cash activity. The connection's type is still a ceiling on
 any declaration: a data-vendor connection offers no account capability, only a brokerage connection
 offers order execution, a bank connection offers no positions or execution history, and a custodian
 connection offers no balances or cash transactions. A provider with no declaration keeps the
@@ -460,9 +458,9 @@ the caller may see):
 | Reported blocked on some accounts | Linked accounts disagree, or one is blocked and another unreported. |
 | Not reported | An account is linked but the institution did not say, or said "not blocked" in a read that was not complete. This is never read as permission. |
 | No linked account observed | No linked account that you may see has a sync naming this connection. An account outside your access, or one linked before connections were recorded, is not included. |
-| Reported by broker at *time* | For settlement status, margin and financing, and securities borrow: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
+| Reported by broker at *time* | For a financing or settlement fact: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
 | Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
-| Not offered | The connection does not read that settlement, margin or borrow fact, so nothing about it is known. |
+| Not offered | The connection does not read that settlement or financing fact, so nothing about it is known. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
@@ -756,6 +754,24 @@ positions, execution history and reconciliation feed are unaffected. A connectio
 orders must be in `Paper` or `Live` mode. Setup from a paper, sandbox, live or production
 environment already selects those modes; a brokerage connection created with no environment is
 `ReadOnly`.
+
+### Financing and settlement facts
+
+These rows say what financing data a connection gives, apart from its balances. Each figure belongs to one
+row. They are read only: nothing here borrows, repays or moves collateral.
+
+| Row | Figures | Read by |
+| --- | --- | --- |
+| Settlement status | Settled or unsettled cash. | Interactive Brokers, Robinhood, Flex |
+| Margin loan | The amount owed on margin. | Alpaca, Interactive Brokers, Robinhood, Flex |
+| Margin requirements | Initial margin, maintenance margin, excess liquidity. | Alpaca, Interactive Brokers, Robinhood, Flex |
+| Securities borrow | Status, rate, cost or recall date of stock borrowed or lent. A short position alone is not a borrow term. | Robinhood, Flex |
+| Borrow availability | The quantity the broker says can be borrowed. It is not a locate. | Robinhood, Flex |
+| Collateral holdings | Collateral against securities borrowed or lent. | Robinhood, Flex |
+| Financing terms | A loan's or facility's limit, rate basis or maturity. | None yet |
+
+"Read by" means the adapter carries the figure when the institution sends it. After an upgrade, borrow
+availability and collateral show **Not reported** until the account's next sync.
 
 ## Institutions and same-institution backups
 

@@ -1095,10 +1095,13 @@ export TIINGO__TOKEN=your-token
   types the adapter catalog names; Plaid and Interactive Brokers Flex are listed with the client or
   connector that backs them. A family with a declaration offers exactly what it declares, bounded by
   the connection's type; a family without one keeps the assumption from its connection type.
-- `SettlementStatus`, `MarginAndFinancing` and `SecuritiesBorrow` are declared and reported only
+- `SettlementStatus`, `MarginAndFinancing`, `MarginRequirements`, `FinancingTerms`,
+  `SecuritiesBorrow`, `BorrowAvailability` and `CollateralHoldings` are declared and reported only
   (`ProviderSafetyModes.IsReportedOnly`). They come from the ordinary account read, are never assumed
   from a connection type, cannot be requested by a template, and no caller routes by them. The
   entitlement report is their only consumer.
+  Each reported figure belongs to one kind: `MarginAndFinancing` is the loan amount alone. No adapter
+  declares `FinancingTerms` until one reads a limit, rate or maturity.
 - `ProviderConnectionCapabilitySupport` applies the declarations, so the router, the capability
   report, the institution view and connection templates agree.
 - `GET /api/provider-routing/connection-entitlements` sets each capability's configuration beside
