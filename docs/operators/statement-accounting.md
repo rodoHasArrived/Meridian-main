@@ -101,7 +101,7 @@ reviewers, command references, supporting evidence and journal links.
 
 ## Deployment and verification
 
-Apply ledger migration `V_ledger_100__statement_accounting_decisions.sql` through the normal
+Apply ledger migration `V_ledger_101__statement_accounting_decisions.sql` through the normal
 PostgreSQL migration workflow. The append-only history and unique event claims share the
 ledger database. Keep retained statement artifacts, completion checkpoints and manual
 workbench evidence available after restart. The API reads `/api/ledger/statement-accounting`,
