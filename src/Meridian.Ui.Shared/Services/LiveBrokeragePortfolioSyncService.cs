@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 
@@ -21,7 +22,7 @@ public sealed record LiveBrokeragePortfolioStatus(
     DateTimeOffset? LastSuccessfulSyncAt,
     BrokeragePortfolioSnapshotDto? Snapshot,
     BrokerageExecutionReconciliationReport? Reconciliation,
-    IReadOnlyList<string> BlockingReasons)
+    IReadOnlyList<string> BlockingReasons) : IBrokerageExposureReadiness
 {
     internal IReadOnlyDictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract> OptionContracts { get; init; }
         = new Dictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract>(StringComparer.OrdinalIgnoreCase);
@@ -35,7 +36,7 @@ public sealed record LiveBrokeragePortfolioStatus(
 /// Restart, disconnect, stale evidence, and subsequent order/fill changes require a fresh sync.
 /// No cached snapshot is restored as trading authority after a restart.
 /// </summary>
-public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPermissionSource
+public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPermissionSource, IBrokerageExposureSource
 {
     private readonly Func<IBrokerageGateway?> _gatewayAccessor;
     private readonly Func<IOrderManager?> _orderManagerAccessor;
@@ -80,6 +81,9 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             && ReferenceEquals(orders, _orderManagerAccessor());
 
     public bool IsActive => _gatewayAccessor() is not null;
+
+    /// <inheritdoc />
+    IBrokerageExposureReadiness IBrokerageExposureSource.GetExposureReadiness(Guid fundAccountId) => GetStatus(fundAccountId);
 
     public TimeSpan MaximumAge => _maxAge;
 

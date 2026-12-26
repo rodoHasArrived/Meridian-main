@@ -66,10 +66,12 @@ internal sealed record OrderAuthorityDecision(
 /// </summary>
 /// <remarks>
 /// <see cref="OrderCommandOrigin.Unattributed"/> authority (every legacy
-/// <see cref="IOrderManager.PlaceOrderAsync"/> call) keeps exactly the behavior the OMS had before
-/// typed authority: paper orders pass, live orders need an approved readiness decision for their
-/// <c>runId</c> metadata. Refusing unattributed live orders waits until every caller submits typed
-/// commands (governed order command boundary, Phase 3).
+/// <see cref="IOrderManager.PlaceOrderAsync"/> call) is accepted only in paper mode. In live mode an
+/// unattributed order is refused at preflight with
+/// <see cref="OrderAuthorityReasonCodes.UnattributedLiveOrder"/>: its only identity is whatever
+/// metadata it carries, so no readiness decision for its <c>runId</c> metadata is consulted and none
+/// can admit it. Live orders must arrive under typed authority (a strategy run or a reviewed manual
+/// intent). Unattributed paper orders keep their legacy path, which has no dispatch-time recheck.
 /// </remarks>
 internal sealed class OrderAuthorityResolver
 {

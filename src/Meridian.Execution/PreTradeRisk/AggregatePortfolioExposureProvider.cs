@@ -8,16 +8,15 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.FSharp.Trading;
 using Meridian.Risk;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Execution.PreTradeRisk;
 
 /// <summary>
-/// Feeds <see cref="IPortfolioExposureProvider"/> from the live
-/// <see cref="IAggregatePortfolioService"/>, so the portfolio-aware pre-trade rules
-/// (gross exposure, symbol concentration, order notional) evaluate against the same
-/// aggregated cross-run positions the Portfolio workspace reports. Positions are valued
+/// Feeds <see cref="IPortfolioExposureProvider"/> from the aggregated cross-run positions an
+/// <see cref="IExposurePositionSource"/> reports (on the workstation, the same aggregation service
+/// the Portfolio workspace reads), so the portfolio-aware pre-trade rules
+/// (gross exposure, symbol concentration, order notional) evaluate against the positions the
+/// operator sees. Positions are valued
 /// at the same live marks the trading screen shows (quote mid, then last trade) — but only
 /// while those marks are still fresh, since a stalled feed would otherwise price risk at a
 /// quote the market has left behind — falling back to each contribution's cost basis when
@@ -32,7 +31,7 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolioExposureProvider
 {
-    private readonly IAggregatePortfolioService _aggregatePortfolio;
+    private readonly IExposurePositionSource _aggregatePortfolio;
     private readonly IPortfolioState? _portfolioState;
     private readonly PortfolioRegistry? _registry;
     private readonly QuoteCollector? _quotes;
@@ -42,7 +41,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     private readonly Func<DateTimeOffset> _clock;
     private readonly Func<ILiveFeedAdapter?>? _liveFeedAccessor;
     private readonly Func<bool> _paperMatchingIsAuthoritative;
-    private readonly Func<LiveBrokeragePortfolioSyncService?>? _livePortfolioAccessor;
+    private readonly Func<IBrokerageExposureSource?>? _livePortfolioAccessor;
     private readonly PaperObservationFreshnessPolicy _paperObservationFreshness;
 
     /// <summary>
@@ -53,7 +52,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     public static readonly TimeSpan DefaultMarkMaxAge = TimeSpan.FromMinutes(5);
 
     public AggregatePortfolioExposureProvider(
-        IAggregatePortfolioService aggregatePortfolio,
+        IExposurePositionSource aggregatePortfolio,
         IPortfolioState? portfolioState = null,
         PortfolioRegistry? registry = null,
         QuoteCollector? quotes = null,
@@ -63,7 +62,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         Func<DateTimeOffset>? clock = null,
         Func<ILiveFeedAdapter?>? liveFeedAccessor = null,
         Func<bool>? paperMatchingIsAuthoritative = null,
-        Func<LiveBrokeragePortfolioSyncService?>? livePortfolioAccessor = null,
+        Func<IBrokerageExposureSource?>? livePortfolioAccessor = null,
         PaperObservationFreshnessPolicy? paperObservationFreshness = null)
     {
         // Must be the policy the paper gateways were composed with: this provider predicts what
@@ -443,7 +442,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     {
         if (_livePortfolioAccessor?.Invoke() is { IsActive: true } live)
             return BuildBrokerageSnapshot(live, null);
-        var positions = _aggregatePortfolio.GetAggregatedPositions();
+        var positions = _aggregatePortfolio.GetExposurePositions();
 
         var symbolExposures = new Dictionary<string, SymbolExposure>(StringComparer.OrdinalIgnoreCase);
         var grossExposure = 0m;
@@ -621,9 +620,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             ? Math.Min(approved, trading)
             : tradingLevel ?? approvedLevel;
 
-    private PortfolioExposureSnapshot BuildBrokerageSnapshot(LiveBrokeragePortfolioSyncService live, Guid? fundAccountId)
+    private PortfolioExposureSnapshot BuildBrokerageSnapshot(IBrokerageExposureSource live, Guid? fundAccountId)
     {
-        var status = fundAccountId is { } accountId ? live.GetStatus(accountId) : null;
+        var status = fundAccountId is { } accountId ? live.GetExposureReadiness(accountId) : null;
         if (status is null || live.GetRiskSnapshot(fundAccountId!.Value) is not { } broker)
             return PortfolioExposureSnapshot.Empty with
             {

@@ -79,6 +79,7 @@ explains the other paths.
 | `PaperTrading:StockSplits` | Applies Security Master splits to open paper positions | Off. Mergers, spin-offs and dividends are not applied |
 | `PaperTrading:FuturesSettlement` | Daily variation-margin settlement of paper futures | Off. It also needs a mark price source. A pass settles at most the last 5 closed days per position |
 | `Strategies:CoveredCall` | Limits for covered-call backtests | 3 concurrent runs, 80 strikes per expiration, results cached for 30 minutes |
+| `Risk:DailyLossLimit` | Pre-trade daily loss limit: `MaxDailyLoss` in the book's reporting currency, measured as the change in account equity (live marks, net of costs) since the trading-day anchor | Unset, so the rule approves every order. When set, orders that open or increase exposure are refused with `DAILY_LOSS_LIMIT_REACHED` once the loss reaches the limit; confirmed reductions still pass. Must be positive |
 
 ### Accounting, reconciliation and reporting
 

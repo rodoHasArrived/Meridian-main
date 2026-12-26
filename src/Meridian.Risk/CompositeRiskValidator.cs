@@ -47,6 +47,12 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
 
     private readonly TimeSpan _perRuleTimeout;
 
+    /// <summary>
+    /// The composed rules in evaluation order (priority, then registration order). Exposed to tests
+    /// so a composition root can be checked for the exact rule set it enforces.
+    /// </summary>
+    internal IReadOnlyList<IRiskRule> Rules => _rules;
+
     public CompositeRiskValidator(
         IEnumerable<IRiskRule> rules,
         ILogger<CompositeRiskValidator> logger,
