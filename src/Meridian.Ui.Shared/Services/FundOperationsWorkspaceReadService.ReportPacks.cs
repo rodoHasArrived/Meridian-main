@@ -4,22 +4,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.OperationsContinuity;
-using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
-using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.Storage.Export;
-using Meridian.Storage.Ledger;
-using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -36,10 +26,11 @@ public sealed partial class FundOperationsWorkspaceReadService
 
         var normalizedFundProfileId = request.FundProfileId.Trim();
         var brandingTheme = FundReportArtifactRenderer.ResolveReportBrandingTheme(request.BrandingThemeId, request.BrandingThemeOverride);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var asOf = request.AsOf ?? _timeProvider.GetUtcNow();
+        var context = CaptureContext(normalizedFundProfileId, asOf);
+        var runs = await LoadRunsAsync(context, ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var currency = ResolveCurrency(request.Currency, []);
-        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var ledgerBook = await BuildLedgerBookAsync(normalizedFundProfileId, runs, asOf, ct).ConfigureAwait(false);
 
         var report = await _reportGenerationService.GenerateAsync(
@@ -88,9 +79,10 @@ public sealed partial class FundOperationsWorkspaceReadService
         var brandingTheme = FundReportArtifactRenderer.ResolveReportBrandingTheme(request.BrandingThemeId, request.BrandingThemeOverride);
         var normalizedFundProfileId = request.FundProfileId.Trim();
         var fundId = TranslateFundProfileId(normalizedFundProfileId);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var asOf = request.AsOf ?? _timeProvider.GetUtcNow();
+        var context = CaptureContext(normalizedFundProfileId, asOf);
+        var runs = await LoadRunsAsync(context, ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
-        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var accountProjections = await GetAccountProjectionsAsync(fundId, ct).ConfigureAwait(false);
         var accountSummaries = accountProjections.Select(static projection => projection.Summary).ToArray();
         var currency = ResolveCurrency(request.Currency, accountSummaries);
@@ -111,7 +103,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             normalizedFundProfileId,
             accountProjections,
             runs,
-            accessScope: null,
+            context,
             ct);
         var navTask = BuildNavSummaryAsync(normalizedFundProfileId, currency, ledgerBook, asOf, ct);
 

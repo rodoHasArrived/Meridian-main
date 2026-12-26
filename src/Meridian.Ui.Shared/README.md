@@ -11,6 +11,8 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+Security Master and fund casework capture the caller, selection and time once. The close command center still owns the close decision. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
 `WorkstationEndpoints` owns the shared tenant route group. Add workstation security reads
 in `SecurityMasterWorkstationEndpoints` and statement, queue or reconciliation routes in
 `ReconciliationWorkstationEndpoints`. The governed Security Master command and rate repair

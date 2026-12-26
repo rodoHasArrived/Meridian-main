@@ -52,7 +52,27 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
     public async Task<SecurityPriceGoldenCopyDto?> GetGoldenCopyPriceAsOfAsync(
         Guid securityId, string? accountId, DateTimeOffset asOf, CancellationToken ct = default, DateTimeOffset? knownAt = null)
     {
-        var knowledgeAsOf = knownAt ?? DateTimeOffset.UtcNow;
+        var preview = await EvaluatePriceAsync(securityId, accountId, asOf, knownAt ?? DateTimeOffset.UtcNow, ct)
+            .ConfigureAwait(false);
+        if (preview is null)
+            return null;
+
+        var selection = preview with { SelectionReceiptId = Guid.NewGuid() };
+        // Timestamp predicates are eligibility filters, not a PostgreSQL commit snapshot. A writer
+        // can commit later with an earlier recorded timestamp; retain the exact evaluated result
+        // and inputs so receipt replay remains stable even in that case.
+        await _store.RetainPriceSelectionAsync(selection, accountId, ct).ConfigureAwait(false);
+        return selection;
+    }
+
+    public Task<SecurityPriceGoldenCopyDto?> PreviewGoldenCopyPriceAsync(
+        Guid securityId, string? accountId, DateTimeOffset asOf, CancellationToken ct = default)
+        => EvaluatePriceAsync(securityId, accountId, asOf, asOf, ct);
+
+    private async Task<SecurityPriceGoldenCopyDto?> EvaluatePriceAsync(Guid securityId, string? accountId,
+        DateTimeOffset asOf, DateTimeOffset knowledgeAsOf, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         if (await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false) is null)
             return null;
 
@@ -100,15 +120,10 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
                     ? CalculateComparisonPercentage(p.Price, selected.Price) : null,
                 p.Unit)
             { Quotation = p.Quotation }).ToArray();
-        var selection = new SecurityPriceGoldenCopyDto(securityId, selected.Price, SecurityPriceKind.MarketGoldenCopy,
+        return new SecurityPriceGoldenCopyDto(securityId, selected.Price, SecurityPriceKind.MarketGoldenCopy,
             selected.SourceId, selected.PriceAsOf, stale, daysStale, comparisons, selected.Unit, asOf, hierarchy.AsOf,
-            knowledgeAsOf, Guid.NewGuid(), hierarchy)
+            knowledgeAsOf, null, hierarchy)
         { Quotation = selected.Quotation };
-        // Timestamp predicates are eligibility filters, not a PostgreSQL commit snapshot. A writer
-        // can commit later with an earlier recorded timestamp; retain the exact evaluated result
-        // and inputs so receipt replay remains stable even in that case.
-        await _store.RetainPriceSelectionAsync(selection, accountId, ct).ConfigureAwait(false);
-        return selection;
     }
 
     public Task<SecurityPriceGoldenCopyDto?> GetGoldenCopySelectionAsync(
