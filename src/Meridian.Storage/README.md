@@ -1560,7 +1560,8 @@ lookup paths, and evidence trails those layers rely on.
 - `Interfaces/` and `Sinks/` - contracts and implementations that receive data to be saved.
 - `Store/WriteOnceJsonStore.cs` - keeps analysis records that must never be rewritten, one durable JSON
   file per id. Of several writers racing for an id exactly one succeeds. Margin stress runs and kept
-  holdings scenarios use it.
+  holdings scenarios and replays use it. `ListAsync` returns whole records; `ProjectAsync` keeps only what
+  its caller makes of each, for records too large to hold together.
 - `Store/`, `Policies/`, and `Replay/` - JSONL market-data storage, rules for using it, and readers
   that can play saved data back. `JsonlReplayer` external-sorts physical partitions by full UTC
   timestamp with ordinal file and physical-line tie-breakers, or explicit symbol ranks for grouped

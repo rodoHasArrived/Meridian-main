@@ -125,6 +125,12 @@ search looked through. A comparison with today pins those dates and closes, and 
 were corrected since. Kept scenarios and replays share `KeptStudyFiles` (one file per study, by account) and
 `HoldingsAttribution` (how a difference is split).
 
+A replay may hold 250,000 closes, so a list never holds more than it must. `KeptStudyFiles.ListAsync` checks and
+parses one file, keeps its summary and lets the study go before the next. `KeptStudyListing` limits this host to
+two such files at a time, whatever the account or kind, so lists that run together wait for each other. A summary
+must not refer to the result, path, holdings or baseline. A file over 64 MiB is counted as unreadable. See the
+[measurements](../../benchmarks/results/kept-study-listing-2026-12-26/README.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
