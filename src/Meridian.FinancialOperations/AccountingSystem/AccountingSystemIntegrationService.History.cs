@@ -28,7 +28,8 @@ public sealed partial class AccountingSystemIntegrationService
         => Sha256Digest.ComputeUtf8("local-external-gl:" + NormalizeProviderId(providerId));
 
     internal async Task<string?> CurrentConnectionIdAsync(string providerId, CancellationToken ct)
-        => await ConnectionIdAsync(await ResolveProviderAsync(providerId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        => SameId(providerId, TrialBalanceFileSchema.ProviderId) ? LocalSourceId(providerId)
+            : await ConnectionIdAsync(await ResolveProviderAsync(providerId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
     internal static void RequireReviewScope(ExternalGlReviewScope scope)
     {
