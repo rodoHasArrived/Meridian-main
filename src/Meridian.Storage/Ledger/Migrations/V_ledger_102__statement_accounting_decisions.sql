@@ -20,6 +20,9 @@ create table if not exists __SCHEMA__.statement_accounting_decisions (
     check ((claimed_economic_id is null) = (journal_entry_id is null))
 );
 
+comment on table __SCHEMA__.statement_accounting_decisions is
+    'Append-only rule changes, source reviews and journal reservations in accounting subject revision order.';
+
 -- A changed revision or account reorganization cannot create a second economic effect.
 create unique index if not exists statement_accounting_event_claim
     on __SCHEMA__.statement_accounting_decisions
