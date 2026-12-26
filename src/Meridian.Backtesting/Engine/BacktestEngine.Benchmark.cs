@@ -109,6 +109,9 @@ public sealed partial class BacktestEngine
                 {
                     if (evt.Payload is not HistoricalBar bar)
                         continue;
+                    // The run's data cutoff applies to its benchmark too, so a repeated run reads the same bars.
+                    if (request.DataReceivedThroughUtc is { } receivedThrough && evt.ReceivedAtUtc > receivedThrough)
+                        continue;
                     if (priceBasis is { } observed && observed != bar.PriceBasis)
                         return Unavailable($"The {symbol} bars mix {observed} and {bar.PriceBasis} price bases.", observed.ToString());
 
