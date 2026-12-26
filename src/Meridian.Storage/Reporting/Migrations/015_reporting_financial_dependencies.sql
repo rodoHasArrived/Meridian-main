@@ -15,3 +15,13 @@ create table if not exists __SCHEMA__.reporting_financial_dependencies
 
 comment on table __SCHEMA__.reporting_financial_dependencies is
     'Rebuildable, scoped membership index for retained financial report dependencies.';
+
+-- The repository binds the authenticated scope for this transaction only.
+-- Missing or reset settings expose no rows, including on a pooled connection.
+alter table __SCHEMA__.reporting_financial_dependencies enable row level security;
+alter table __SCHEMA__.reporting_financial_dependencies force row level security;
+create policy reporting_financial_dependencies_scope on __SCHEMA__.reporting_financial_dependencies
+    for all using (
+        tenant_id = nullif(current_setting('meridian.reporting_tenant_id', true), '')
+        and company_id = nullif(current_setting('meridian.reporting_company_id', true), '')
+    );

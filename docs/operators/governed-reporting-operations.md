@@ -365,6 +365,13 @@ append-only trigger. Restore the **entire** history alongside its original gover
 and preview evidence after failure. A missing, damaged or unresolved register must be
 investigated before releasing a replacement. Never clear reviews to bypass the release gate.
 
+Run reporting with a PostgreSQL role that has neither superuser privileges nor `BYPASSRLS`.
+Migrations 015 and 016 enforce row-level security even for the table owner. The repository
+binds the tenant and company for dependency lookups, or the tenant and report series for
+impact reviews, within each transaction. An unbound transaction sees no rows. Keep the
+application authorization and scope checks in place. Only the trusted reporting service
+should have access to its database credentials or be allowed to set this context.
+
 ## Follow a change in the workstation
 
 1. Open a governed financial statement control pack in Reporting. Expand **Explain financial

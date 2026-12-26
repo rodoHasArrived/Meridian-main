@@ -13,6 +13,7 @@ public sealed partial class PostgresReportingGovernanceRepository
         public async ValueTask<IReadOnlyList<FinancialImpactRevisionDto>> ReadImpactsAsync(
             string tenantId, string seriesId, CancellationToken ct = default)
         {
+            await ReportingFinancialScope.BindAsync(_connection, _transaction, tenantId, null, seriesId, ct).ConfigureAwait(false);
             await using var command = CreateCommand();
             command.CommandText = $"""
                 select run_id, impact_id, version, previous_hash, revision_hash, payload
@@ -53,6 +54,8 @@ public sealed partial class PostgresReportingGovernanceRepository
         {
             if (!Sha256Digest.FixedEquals(revision.ComputeHash(), revision.RevisionHash))
                 throw new ReportingGovernanceException("An impact revision must retain its canonical hash.");
+            await ReportingFinancialScope.BindAsync(_connection, _transaction, revision.Scope.TenantId, null, revision.SeriesId, ct)
+                .ConfigureAwait(false);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(revision, FinancialRestatementJsonContext.Default.FinancialImpactRevisionDto);
             await using var command = CreateCommand();
             command.CommandText = $"""

@@ -23,6 +23,12 @@ create table if not exists __SCHEMA__.reporting_financial_impact_revisions
 create index if not exists ix_reporting_financial_impact_series
     on __SCHEMA__.reporting_financial_impact_revisions (tenant_id, series_id, impact_id, version);
 
+create index if not exists ix_reporting_financial_impact_run
+    on __SCHEMA__.reporting_financial_impact_revisions (tenant_id, run_id);
+
+create index if not exists ix_reporting_financial_impact_previous
+    on __SCHEMA__.reporting_financial_impact_revisions (tenant_id, impact_id, previous_hash);
+
 create or replace function __SCHEMA__.guard_reporting_financial_impact()
 returns trigger language plpgsql as $$
 begin
@@ -36,3 +42,13 @@ create trigger trg_reporting_financial_impact_guard
 
 comment on table __SCHEMA__.reporting_financial_impact_revisions is
     'Append-only correction reviews and release decisions linked to governed report runs.';
+
+-- The repository binds the authenticated scope for this transaction only.
+-- Missing or reset settings expose no rows, including on a pooled connection.
+alter table __SCHEMA__.reporting_financial_impact_revisions enable row level security;
+alter table __SCHEMA__.reporting_financial_impact_revisions force row level security;
+create policy reporting_financial_impact_revisions_scope on __SCHEMA__.reporting_financial_impact_revisions
+    for all using (
+        tenant_id = nullif(current_setting('meridian.reporting_tenant_id', true), '')
+        and series_id = nullif(current_setting('meridian.reporting_series_id', true), '')
+    );

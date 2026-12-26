@@ -34,7 +34,10 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
         var identities = keys.Distinct().ToDictionary(Digest);
         await using var connection = new NpgsqlConnection(_options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ReportingFinancialScope.BindAsync(connection, transaction, scope.TenantId, scope.CompanyId, null, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"""
             select membership_key, membership_payload, membership_hash, link_count
               from {_table}
@@ -64,6 +67,8 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
                 // A corrupt derived row is a miss. The read model will recover from the immutable report.
             }
         }
+        await reader.CloseAsync().ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
         return result;
     }
 
@@ -73,7 +78,11 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
         var bytes = JsonSerializer.SerializeToUtf8Bytes(membership, FinancialDependencyJsonContext.Default.FinancialDependencyMembership);
         await using var connection = new NpgsqlConnection(_options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ReportingFinancialScope.BindAsync(connection, transaction, membership.Key.TenantId, membership.Key.CompanyId, null, ct)
+            .ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"""
             insert into {_table} as existing
                    (tenant_id, company_id, membership_key, membership_payload, membership_hash, link_count)
@@ -91,6 +100,7 @@ public sealed class PostgresFinancialDependencyIndex : IFinancialDependencyIndex
         command.Parameters.AddWithValue("hash", Sha256Digest.Compute(bytes));
         command.Parameters.AddWithValue("count", membership.Links.Length);
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static string Digest(FinancialDependencyKey key) => Sha256Digest.Compute(

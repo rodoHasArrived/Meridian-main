@@ -66,6 +66,7 @@ public sealed partial class ReportingGovernanceRepositoryTests
         var writes = await Task.WhenAll(Write(scenario.Creator), Write(Authority("other", original.Scope)));
         writes.Should().BeEquivalentTo([true, false]);
         (await service.ReadImpactsAsync(original.RunId, scenario.Approver)).History.Should().HaveCount(2);
+        await FinancialDependencyIndexTests.AssertDatabaseScopeAsync(_database.Options, scenario.TenantId, null, original.SeriesId);
         Func<Task> foreign = async () => await service.ReadImpactsAsync(original.RunId,
             scenario.Creator with { TenantId = "another-tenant" });
         await foreign.Should().ThrowAsync<ReportingGovernanceNotFoundException>();
