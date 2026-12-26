@@ -85965,6 +85965,24 @@
       "target": "database:ledger.recurring_journal_state.store_id"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.claimed_economic_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.journal_entry_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.revision"
+    },
+    {
       "constraint": "tax_lot_mutations_corrects_mutation_batch_id_fkey",
       "kind": "foreign-key",
       "label": "corrects_mutation_batch_id",
@@ -92114,6 +92132,12 @@
       "label": "",
       "source": "schema:ledger",
       "target": "database:ledger.recurring_journal_state"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
+      "target": "database:ledger.statement_accounting_decisions"
     },
     {
       "kind": "contains",
@@ -131591,6 +131615,37 @@
       "id": "database:ledger.recurring_journal_state_store_id_check on ledger.recurring_journal_state",
       "kind": "database-object",
       "label": "ledger.recurring_journal_state_store_id_check on ledger.recurring_journal_state"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions",
+      "kind": "database-table",
+      "label": "ledger.statement_accounting_decisions",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.claimed_economic_id",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.claimed_economic_id"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.journal_entry_id",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.journal_entry_id"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.revision",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.revision"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions"
     },
     {
       "id": "database:ledger.tax_lot_mutations",
