@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { CloseReadinessProjection, OperationsContinuityWorkflow } from "@/types";
 import { formatDate, formatDateOnly } from "./operations-continuity-screen.date-format";
@@ -80,7 +81,7 @@ function requirements(readiness: CloseReadinessProjection | null, ids: string[])
   if (!readiness) return "Awaiting verification";
   const controls = readiness.contributors.filter(control => ids.includes(control.contributorId));
   const first = controls.find(control => control.status !== "Ready");
-  return first?.status ?? (controls.length ? "Ready" : "Unavailable");
+  return first?.status ?? (controls.length ? "Ready" : VALUE_STATE_LABELS.unavailable);
 }
 
 export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
