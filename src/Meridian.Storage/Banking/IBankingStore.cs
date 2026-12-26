@@ -13,7 +13,12 @@ public interface IBankingStore
     /// Inserts a pending-payment intent idempotently. Implementations must never use this method
     /// to alter retained economics or a review decision after the identifier has been claimed.
     /// </summary>
-    Task UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default);
+    /// <returns>
+    /// The payment that holds the identifier or, when the intent carries a request key that its entity
+    /// has already used, the payment retained under that key. The caller must check that one against
+    /// the intent; nothing was inserted.
+    /// </returns>
+    Task<PendingPaymentDto> UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default);
     Task<PendingPaymentDto?> GetPendingPaymentAsync(Guid pendingPaymentId, CancellationToken ct = default);
     Task<IReadOnlyList<PendingPaymentDto>> GetAllPendingPaymentsAsync(CancellationToken ct = default);
     /// <summary>

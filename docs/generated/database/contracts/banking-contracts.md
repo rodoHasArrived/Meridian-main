@@ -101,6 +101,7 @@ classDiagram
         +string? ExternalRef
         +Guid? LedgerBookId
         +string? Notes
+        +string? RequestKey
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }

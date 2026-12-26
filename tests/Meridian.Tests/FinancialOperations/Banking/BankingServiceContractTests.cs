@@ -62,6 +62,30 @@ public sealed partial class BankingServiceContractTests
         return AssertPaymentContractAsync(service);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task PaymentAmounts_MatchServiceContract(bool postgresService)
+        => AssertPaymentAmountsAsync(postgresService
+            ? new PostgresBankingService(new TestBankingStore())
+            : new InMemoryBankingService());
+
+    internal static async Task AssertPaymentAmountsAsync(IBankingService service)
+    {
+        var entityId = Guid.NewGuid();
+        var request = new InitiatePaymentRequest(1m, new DateOnly(2026, 2, 1), null, null, "USD");
+        // An amount the currency cannot pay is refused, never rounded to one it can.
+        foreach (var (amount, currency) in new[] { (100.005m, "USD"), (0.00004m, "EUR"), (100.5m, "JPY"), (1.0005m, "KWD") })
+            await Assert.ThrowsAsync<BankingException>(() => service.InitiatePaymentAsync(entityId, request with { Amount = amount, Currency = currency }));
+        Assert.Empty(await service.GetPendingPaymentsAsync(entityId));
+        foreach (var (amount, currency) in new[] { (0.01m, "USD"), (100.50000m, "EUR"), (100m, "JPY"), (1.005m, "KWD") })
+        {
+            var exactEntity = Guid.NewGuid();
+            await service.InitiatePaymentAsync(exactEntity, request with { Amount = amount, Currency = currency });
+            Assert.Equal(amount, Assert.Single(await service.GetPendingPaymentsAsync(exactEntity)).Amount);
+        }
+    }
+
     internal static async Task AssertPaymentContractAsync(IBankingService service)
     {
         var entityId = Guid.NewGuid();
@@ -140,10 +164,13 @@ public sealed partial class BankingServiceContractTests
         private readonly Dictionary<Guid, PendingPaymentDto> _payments = new();
         private readonly Dictionary<(Guid, string), BankTransactionDto> _evidence = new();
 
-        public Task UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
+        public Task<PendingPaymentDto> UpsertPendingPaymentAsync(PendingPaymentDto payment, CancellationToken ct = default)
         {
+            if (payment.RequestKey is not null && _payments.Values.FirstOrDefault(item =>
+                    item.EntityId == payment.EntityId && item.RequestKey == payment.RequestKey) is { } retained)
+                return Task.FromResult(retained);
             _payments.Add(payment.PendingPaymentId, payment);
-            return Task.CompletedTask;
+            return Task.FromResult(payment);
         }
 
         public Task<PendingPaymentDto?> GetPendingPaymentAsync(Guid id, CancellationToken ct = default)

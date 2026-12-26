@@ -80684,6 +80684,18 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "target": "database:banking.pending_payments.amount"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "target": "database:banking.pending_payments.status"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
       "target": "database:banking.pending_payments.company_id"
     },
@@ -126621,6 +126633,11 @@
       "label": "banking.ck_bank_transactions_payment_evidence on banking.bank_transactions"
     },
     {
+      "id": "database:banking.ck_pending_payments_amount_positive on banking.pending_payments",
+      "kind": "database-object",
+      "label": "banking.ck_pending_payments_amount_positive on banking.pending_payments"
+    },
+    {
       "id": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
       "kind": "database-object",
       "label": "banking.ck_pending_payments_book_binding on banking.pending_payments"
@@ -126650,6 +126667,11 @@
       "kind": "database-table",
       "label": "banking.pending_payments",
       "schema": "banking"
+    },
+    {
+      "id": "database:banking.pending_payments.amount",
+      "kind": "database-object",
+      "label": "banking.pending_payments.amount"
     },
     {
       "id": "database:banking.pending_payments.company_id",
@@ -126695,6 +126717,11 @@
       "id": "database:banking.pending_payments.pending_payment_id",
       "kind": "database-object",
       "label": "banking.pending_payments.pending_payment_id"
+    },
+    {
+      "id": "database:banking.pending_payments.status",
+      "kind": "database-object",
+      "label": "banking.pending_payments.status"
     },
     {
       "id": "database:banking.pending_payments.tenant_id",

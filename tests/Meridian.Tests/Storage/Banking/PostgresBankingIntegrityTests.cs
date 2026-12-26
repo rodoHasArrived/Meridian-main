@@ -57,6 +57,100 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task PaymentAmounts_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_amounts", CancellationToken.None);
+        await BankingServiceContractTests.AssertPaymentAmountsAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task UpgradeWithAZeroAmountPayment_KeepsItButOnlyLetsItBeClosed()
+    {
+        var (options, service) = await CreateServiceAsync("banking_zero", CancellationToken.None);
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var payment = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        // The state an earlier version could leave: a tiny amount that the column rounded to zero.
+        await using (var legacy = new NpgsqlCommand($"""
+            ALTER TABLE {options.Schema}.pending_payments DROP CONSTRAINT ck_pending_payments_amount_positive;
+            UPDATE {options.Schema}.pending_payments SET amount = 0;
+            """, connection))
+            await legacy.ExecuteNonQueryAsync();
+        var script = await File.ReadAllTextAsync(Path.Combine(
+            AppContext.BaseDirectory, "Banking", "Migrations", "008_payment_amount_positive.sql"));
+        await using (var upgrade = new NpgsqlCommand(script.Replace("__SCHEMA__", options.Schema, StringComparison.Ordinal), connection))
+            await upgrade.ExecuteNonQueryAsync();
+
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Amount.Should().Be(0m);
+        var approve = () => service.ApprovePaymentAsync(payment.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*can only be rejected*");
+        await service.RejectPaymentAsync(payment.PendingPaymentId, new RejectPaymentRequest("zero amount", "checker"));
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var insert = new NpgsqlCommand($"UPDATE {options.Schema}.pending_payments SET amount = -1 WHERE status = 0", connection);
+        await insert.Invoking(command => command.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentSavedWithAnAmountItsCurrencyCannotPay_CanOnlyBeRejected()
+    {
+        var (options, service) = await CreateServiceAsync("banking_fine", CancellationToken.None);
+        var request = new InitiatePaymentRequest(100.50m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var fine = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        var noCurrency = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        // States an earlier version could leave: a finer amount, and a payment without a currency.
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var legacy = new NpgsqlCommand($"""
+            UPDATE {options.Schema}.pending_payments SET amount = 100.0050 WHERE pending_payment_id = @fine;
+            UPDATE {options.Schema}.pending_payments SET currency = NULL WHERE pending_payment_id = @no_currency;
+            """, connection))
+        {
+            legacy.Parameters.AddWithValue("fine", fine.PendingPaymentId);
+            legacy.Parameters.AddWithValue("no_currency", noCurrency.PendingPaymentId);
+            await legacy.ExecuteNonQueryAsync();
+        }
+
+        var approve = () => service.ApprovePaymentAsync(fine.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than USD*");
+        await service.RejectPaymentAsync(fine.PendingPaymentId, new RejectPaymentRequest("too fine", "checker"));
+        (await service.GetPaymentAsync(fine.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        var asYen = () => service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("JPY", "from the bank file", "checker"));
+        await asYen.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than JPY*");
+        (await service.GetPaymentAsync(noCurrency.PendingPaymentId))!.Currency.Should().BeNull();
+        await service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("USD", "from the bank file", "checker"));
+        (await service.ApprovePaymentAsync(noCurrency.PendingPaymentId, new ApprovePaymentRequest("ok", "checker")))!
+            .Status.Should().Be(PaymentApprovalStatus.Approved);
+    }
+
+    [BankingDatabaseFact]
+    public async Task RequestKey_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_request_key", CancellationToken.None);
+        await BankingServiceContractTests.AssertRequestKeyAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task SimultaneousRequestsWithOneKey_CreateOnePayment()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, service) = await CreateServiceAsync("banking_request_race", cts.Token);
+        var entity = Guid.NewGuid();
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD", RequestKey: "retry-storm");
+
+        var payments = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(() => service.InitiatePaymentAsync(entity, request, cts.Token))));
+
+        payments.Select(payment => payment.PendingPaymentId).Distinct().Should().ContainSingle();
+        (await service.GetPendingPaymentsAsync(entity, cts.Token)).Should().ContainSingle();
+    }
+
+    [BankingDatabaseFact]
     public async Task CompetingReviews_MatchSharedServiceContract()
     {
         var (_, service) = await CreateServiceAsync("banking_reviews", CancellationToken.None);

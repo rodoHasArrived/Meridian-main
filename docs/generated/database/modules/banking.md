@@ -50,6 +50,7 @@ erDiagram
         text initiated_by
         text direction
         text external_bank_account_id
+        text request_key
     }
     banking_schema_migrations {
         text filename PK
@@ -62,5 +63,5 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `bank_transactions` | table | 15 | `bank_transaction_id` | 1 | 5 | - |
-| `pending_payments` | table | 21 | `pending_payment_id` | 0 | 4 | - |
+| `pending_payments` | table | 22 | `pending_payment_id` | 0 | 5 | - |
 | `schema_migrations` | table | 3 | `filename` | 0 | 1 | - |
