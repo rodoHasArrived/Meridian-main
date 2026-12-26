@@ -9145,6 +9145,66 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "d18c47dec553f79445a9acdd3786e6fbef8ca2b413efab635ab1aa2a05a4e6c5",
+      "kind": "normal",
+      "source": "reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reconciliation_casework",
+      "target": "reconciliation_casework.financial_import_evidence.digest",
+      "target_kind": "table column",
+      "target_name": "financial_import_evidence",
+      "target_schema": "reconciliation_casework"
+    },
+    {
+      "fingerprint": "39317ffa946c619d5ded52a3e2cca434c4588fcacd11004c1aec3c48967cc3dc",
+      "kind": "normal",
+      "source": "reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reconciliation_casework",
+      "target": "reconciliation_casework.financial_import_evidence.payload",
+      "target_kind": "table column",
+      "target_name": "financial_import_evidence",
+      "target_schema": "reconciliation_casework"
+    },
+    {
+      "fingerprint": "493bf2e7154a264fb4b48ccd74e234bdd6e34f3630bcb36ba30a0cd4eda4308d",
+      "kind": "normal",
+      "source": "reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reconciliation_casework",
+      "target": "reconciliation_casework.financial_import_heads.digest",
+      "target_kind": "table column",
+      "target_name": "financial_import_heads",
+      "target_schema": "reconciliation_casework"
+    },
+    {
+      "fingerprint": "b1483740908f8521d9926e9c1013880a186637ed9861eddfc933e4c4ccdbd829",
+      "kind": "normal",
+      "source": "reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reconciliation_casework",
+      "target": "reconciliation_casework.financial_import_heads.payload",
+      "target_kind": "table column",
+      "target_name": "financial_import_heads",
+      "target_schema": "reconciliation_casework"
+    },
+    {
+      "fingerprint": "9d18545e514970c639860939068c659a38315cc686b5df5f7894fafedd3ee3e7",
+      "kind": "normal",
+      "source": "reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "reconciliation_casework",
+      "target": "reconciliation_casework.financial_import_heads.revision",
+      "target_kind": "table column",
+      "target_name": "financial_import_heads",
+      "target_schema": "reconciliation_casework"
+    },
+    {
       "fingerprint": "f0853160121333408b928ad902c32bcb08ac9f46a096e3e6d24fca69b99fbf4c",
       "kind": "normal",
       "source": "reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit",
@@ -23982,6 +24042,34 @@
       "object": "column:operator_triage.operator_triage_schema_migrations.filename"
     },
     {
+      "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+      "object": "column:reconciliation_casework.financial_import_evidence.account_key"
+    },
+    {
+      "fingerprint": "7f9bea163af609ae1f79ca4633cdcc6dee09d2b0bca4cf91e635ccaf653b07b9",
+      "object": "column:reconciliation_casework.financial_import_evidence.digest"
+    },
+    {
+      "fingerprint": "b93183c3b0bbc2bfe778a612b07cd14dee738f7d02471c900f52c378db07f3c4",
+      "object": "column:reconciliation_casework.financial_import_evidence.payload"
+    },
+    {
+      "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+      "object": "column:reconciliation_casework.financial_import_heads.account_key"
+    },
+    {
+      "fingerprint": "cb4cfb387c7ff6ce70f27e27129a1af5201d32f62511bc76ca189d51e090be21",
+      "object": "column:reconciliation_casework.financial_import_heads.digest"
+    },
+    {
+      "fingerprint": "04c664afbef6f1aa790e02c05accab5daae6eea8accc1f111cec9252f9c0e9be",
+      "object": "column:reconciliation_casework.financial_import_heads.payload"
+    },
+    {
+      "fingerprint": "bfb1322a3b465ed593716ae9b81be2ae4baf14bef2eff24b6a01c28d05ce16f4",
+      "object": "column:reconciliation_casework.financial_import_heads.revision"
+    },
+    {
       "fingerprint": "8f3748b2695be91652d067d01a42226a352d2c21fe93dccc81eea1c6b2584d61",
       "object": "column:reconciliation_casework.reconciliation_break_audit.audit_sequence"
     },
@@ -31966,6 +32054,14 @@
       "object": "comment:table:ledger.recurring_journal_state"
     },
     {
+      "fingerprint": "a972c9de67146698beaf89bbedb3987ef1a98c8ed11142b2bad5ba475c4550d0",
+      "object": "comment:table:reconciliation_casework.financial_import_evidence"
+    },
+    {
+      "fingerprint": "8c3341fc923bdf1426294eb797bdfbf60f46c383e5608ea19fd979d08aa70271",
+      "object": "comment:table:reconciliation_casework.financial_import_heads"
+    },
+    {
       "fingerprint": "fbe9bf7bf4220791caaf8ebf1b2f8e0a6a9a838e10b824434d11e88ebe3062a8",
       "object": "comment:table:reconciliation_casework.reconciliation_break_audit"
     },
@@ -34752,6 +34848,26 @@
     {
       "fingerprint": "8507e7b933006009f08ce2de9de0be0cb169107a29d7df059eea20012e6fae0b",
       "object": "constraint:operator_triage.operator_triage_schema_migrations.operator_triage_schema_migrations_pkey"
+    },
+    {
+      "fingerprint": "885e68fb0fe3cc7bd1e3422a34d85dae15ce97a5925754efd8ddffa199077676",
+      "object": "constraint:reconciliation_casework.financial_import_evidence.financial_import_evidence_check"
+    },
+    {
+      "fingerprint": "21614747a8a25748f7a5d67d5c6460112a9645cfea46403ac686f8e62a46a07b",
+      "object": "constraint:reconciliation_casework.financial_import_evidence.financial_import_evidence_pkey"
+    },
+    {
+      "fingerprint": "5ba53a843b540fb71b526c3f49480fac3d86a7dc691ec8a2de5d5461ae30f138",
+      "object": "constraint:reconciliation_casework.financial_import_heads.financial_import_heads_check"
+    },
+    {
+      "fingerprint": "9b9760900fdbe52e153d69525316c2c77e0ce71336d1a03cb0b69cacd7419325",
+      "object": "constraint:reconciliation_casework.financial_import_heads.financial_import_heads_pkey"
+    },
+    {
+      "fingerprint": "ca5db08463d9cc00565c1cc091d82c2e75c20545a0e7dcada8f1cda3bf185465",
+      "object": "constraint:reconciliation_casework.financial_import_heads.financial_import_heads_revision_check"
     },
     {
       "fingerprint": "1bd8ca968910c0df322159f3ad5d5f7933cc3cd462cf1f430d6153bd09fc3f9a",
@@ -40226,6 +40342,26 @@
       "object": "dependency:ledger.wash_sale_deferrals_replacement_tax_lot_record_id_fkey on ledger.wash_sale_deferrals->ledger.tax_lots_pkey:normal"
     },
     {
+      "fingerprint": "d18c47dec553f79445a9acdd3786e6fbef8ca2b413efab635ab1aa2a05a4e6c5",
+      "object": "dependency:reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence->reconciliation_casework.financial_import_evidence.digest:normal"
+    },
+    {
+      "fingerprint": "39317ffa946c619d5ded52a3e2cca434c4588fcacd11004c1aec3c48967cc3dc",
+      "object": "dependency:reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence->reconciliation_casework.financial_import_evidence.payload:normal"
+    },
+    {
+      "fingerprint": "493bf2e7154a264fb4b48ccd74e234bdd6e34f3630bcb36ba30a0cd4eda4308d",
+      "object": "dependency:reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads->reconciliation_casework.financial_import_heads.digest:normal"
+    },
+    {
+      "fingerprint": "b1483740908f8521d9926e9c1013880a186637ed9861eddfc933e4c4ccdbd829",
+      "object": "dependency:reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads->reconciliation_casework.financial_import_heads.payload:normal"
+    },
+    {
+      "fingerprint": "9d18545e514970c639860939068c659a38315cc686b5df5f7894fafedd3ee3e7",
+      "object": "dependency:reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads->reconciliation_casework.financial_import_heads.revision:normal"
+    },
+    {
       "fingerprint": "f0853160121333408b928ad902c32bcb08ac9f46a096e3e6d24fca69b99fbf4c",
       "object": "dependency:reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit->reconciliation_casework.reconciliation_break_audit.audit_sequence:normal"
     },
@@ -43110,6 +43246,10 @@
       "object": "function:ledger.sequence_consolidation_transition_receipt()"
     },
     {
+      "fingerprint": "b94ad513514618e39c54dda83e617b17db818fc3c7b09260c2d1d5ab1ad022b8",
+      "object": "function:reconciliation_casework.reject_financial_import_evidence_change()"
+    },
+    {
       "fingerprint": "9fe5590db7b6e6fcb206af41bc4010e943f36ab2157e50f65e881cb00017d679",
       "object": "function:reconciliation_casework.reject_reconciliation_break_audit_change()"
     },
@@ -45060,6 +45200,14 @@
     {
       "fingerprint": "66499493967e9daff72002a283d2ed6eee29a969d5530a28bff4b05b2b3bf7d9",
       "object": "index:operator_triage.operator_triage_schema_migrations_pkey"
+    },
+    {
+      "fingerprint": "a31cc0b7a9787a2324763f1229828bb427b42ec1cc6459e884e5da3657172bd3",
+      "object": "index:reconciliation_casework.financial_import_evidence_pkey"
+    },
+    {
+      "fingerprint": "5644402b6011fb3f1198a6321d5ef597a23d7bd04348b0f420b2efa2348dcbba",
+      "object": "index:reconciliation_casework.financial_import_heads_pkey"
     },
     {
       "fingerprint": "4e03fc4909ea18fbb2db78147b9708b95cd977a723ef58336e52717c682959c1",
@@ -47398,6 +47546,14 @@
       "object": "rls:operator_triage.operator_triage_schema_migrations"
     },
     {
+      "fingerprint": "a475f435d5ad3c769322357591ca032c5dcd5bce57c3bdc9646d748bb52c893b",
+      "object": "rls:reconciliation_casework.financial_import_evidence"
+    },
+    {
+      "fingerprint": "2d1afb9ae078b832a33d08afd5d1faaac2fe9e6b9457afe3e32cce9316dc996b",
+      "object": "rls:reconciliation_casework.financial_import_heads"
+    },
+    {
       "fingerprint": "159573c1898ef6a4ac3f3235386341b98f1d77bc5075cac83783b931c75eeb87",
       "object": "rls:reconciliation_casework.reconciliation_break_audit"
     },
@@ -48822,6 +48978,14 @@
       "object": "table:operator_triage.operator_triage_schema_migrations"
     },
     {
+      "fingerprint": "9deb6af32634b0dac93cce6b2cbb564fd1ea609f873251a5cf833ce3fea66703",
+      "object": "table:reconciliation_casework.financial_import_evidence"
+    },
+    {
+      "fingerprint": "f5fd2d606d109ea91974711011d8dcdd4932691542a2731ef9ec8174b655cc32",
+      "object": "table:reconciliation_casework.financial_import_heads"
+    },
+    {
       "fingerprint": "fb2db2094049d749991f77740eafa075b290f83ab2150cc72ed513cfb869e053",
       "object": "table:reconciliation_casework.reconciliation_break_audit"
     },
@@ -50008,6 +50172,10 @@
     {
       "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
       "object": "trigger:ledger.tax_lots.protect_tax_lot_account_key"
+    },
+    {
+      "fingerprint": "69e0a028f55e5187bae92b39b7bb275c759ecbfb4fe6139349ec546a32bf8950",
+      "object": "trigger:reconciliation_casework.financial_import_evidence.financial_import_evidence_immutable"
     },
     {
       "fingerprint": "4d2fa84f244732e544746ed0b29b8dcc348a6412a12cc5fbeae88514fee148c6",
@@ -197559,6 +197727,18 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Immutable source, parsed records and selection evidence addressed by account and content digest.",
+          "fingerprint": "a972c9de67146698beaf89bbedb3987ef1a98c8ed11142b2bad5ba475c4550d0",
+          "object": "reconciliation_casework.financial_import_evidence",
+          "object_type": "table"
+        },
+        {
+          "comment": "Current version and verified journal of account import batches, decisions and publication receipts.",
+          "fingerprint": "8c3341fc923bdf1426294eb797bdfbf60f46c383e5608ea19fd979d08aa70271",
+          "object": "reconciliation_casework.financial_import_heads",
+          "object_type": "table"
+        },
+        {
           "comment": "Append-only, hash-bound reconciliation audit evidence in one contiguous sequence. Updates and deletes are rejected.",
           "fingerprint": "fbe9bf7bf4220791caaf8ebf1b2f8e0a6a9a838e10b824434d11e88ebe3062a8",
           "object": "reconciliation_casework.reconciliation_break_audit",
@@ -197609,6 +197789,66 @@
       ],
       "composite_types": [],
       "dependencies": [
+        {
+          "fingerprint": "d18c47dec553f79445a9acdd3786e6fbef8ca2b413efab635ab1aa2a05a4e6c5",
+          "kind": "normal",
+          "source": "reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reconciliation_casework",
+          "target": "reconciliation_casework.financial_import_evidence.digest",
+          "target_kind": "table column",
+          "target_name": "financial_import_evidence",
+          "target_schema": "reconciliation_casework"
+        },
+        {
+          "fingerprint": "39317ffa946c619d5ded52a3e2cca434c4588fcacd11004c1aec3c48967cc3dc",
+          "kind": "normal",
+          "source": "reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reconciliation_casework",
+          "target": "reconciliation_casework.financial_import_evidence.payload",
+          "target_kind": "table column",
+          "target_name": "financial_import_evidence",
+          "target_schema": "reconciliation_casework"
+        },
+        {
+          "fingerprint": "493bf2e7154a264fb4b48ccd74e234bdd6e34f3630bcb36ba30a0cd4eda4308d",
+          "kind": "normal",
+          "source": "reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reconciliation_casework",
+          "target": "reconciliation_casework.financial_import_heads.digest",
+          "target_kind": "table column",
+          "target_name": "financial_import_heads",
+          "target_schema": "reconciliation_casework"
+        },
+        {
+          "fingerprint": "b1483740908f8521d9926e9c1013880a186637ed9861eddfc933e4c4ccdbd829",
+          "kind": "normal",
+          "source": "reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reconciliation_casework",
+          "target": "reconciliation_casework.financial_import_heads.payload",
+          "target_kind": "table column",
+          "target_name": "financial_import_heads",
+          "target_schema": "reconciliation_casework"
+        },
+        {
+          "fingerprint": "9d18545e514970c639860939068c659a38315cc686b5df5f7894fafedd3ee3e7",
+          "kind": "normal",
+          "source": "reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "reconciliation_casework",
+          "target": "reconciliation_casework.financial_import_heads.revision",
+          "target_kind": "table column",
+          "target_name": "financial_import_heads",
+          "target_schema": "reconciliation_casework"
+        },
         {
           "fingerprint": "f0853160121333408b928ad902c32bcb08ac9f46a096e3e6d24fca69b99fbf4c",
           "kind": "normal",
@@ -197716,6 +197956,37 @@
             }
           ],
           "comment": null,
+          "definition_hash": "cfa526060d4bb6d747604d9967bf1db04b77e6917842906e032705c37e95907e",
+          "fingerprint": "b94ad513514618e39c54dda83e617b17db818fc3c7b09260c2d1d5ab1ad022b8",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "reject_financial_import_evidence_change",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "reconciliation_casework",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "reject_financial_import_evidence_change()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
           "definition_hash": "6b2025155bd098dc6f3964d9a2b2488d5e84bc5d031fda34cc8ec6e8eaaa686f",
           "fingerprint": "9fe5590db7b6e6fcb206af41bc4010e943f36ab2157e50f65e881cb00017d679",
           "kind": "function",
@@ -197742,6 +198013,430 @@
       "policies": [],
       "procedures": [],
       "relations": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_key",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f9bea163af609ae1f79ca4633cdcc6dee09d2b0bca4cf91e635ccaf653b07b9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "digest",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "b93183c3b0bbc2bfe778a612b07cd14dee738f7d02471c900f52c378db07f3c4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable source, parsed records and selection evidence addressed by account and content digest.",
+          "constraints": [
+            {
+              "columns": [
+                "digest",
+                "payload"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (digest = encode(sha256(payload), 'hex'::text))",
+              "delete_action": null,
+              "fingerprint": "885e68fb0fe3cc7bd1e3422a34d85dae15ce97a5925754efd8ddffa199077676",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_evidence_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_key",
+                "digest"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (account_key, digest)",
+              "delete_action": null,
+              "fingerprint": "21614747a8a25748f7a5d67d5c6460112a9645cfea46403ac686f8e62a46a07b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_evidence_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "9deb6af32634b0dac93cce6b2cbb564fd1ea609f873251a5cf833ce3fea66703",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX financial_import_evidence_pkey ON reconciliation_casework.financial_import_evidence USING btree (account_key, digest)",
+              "expression": null,
+              "fingerprint": "a31cc0b7a9787a2324763f1229828bb427b42ec1cc6459e884e5da3657172bd3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_key",
+                "digest"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "financial_import_evidence_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "financial_import_evidence",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "reconciliation_casework",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER financial_import_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON reconciliation_casework.financial_import_evidence FOR EACH STATEMENT EXECUTE FUNCTION reconciliation_casework.reject_financial_import_evidence_change()",
+              "definition_hash": "3d36f62989fb73a5f0af90d6babdd08df908276b3886162fa6b8ec56989c4571",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "69e0a028f55e5187bae92b39b7bb275c759ecbfb4fe6139349ec546a32bf8950",
+              "function_schema": "reconciliation_casework",
+              "function_signature": "reject_financial_import_evidence_change()",
+              "level": "statement",
+              "name": "financial_import_evidence_immutable",
+              "relation": "financial_import_evidence",
+              "schema": "reconciliation_casework",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_key",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "bfb1322a3b465ed593716ae9b81be2ae4baf14bef2eff24b6a01c28d05ce16f4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "revision",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "cb4cfb387c7ff6ce70f27e27129a1af5201d32f62511bc76ca189d51e090be21",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "digest",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "04c664afbef6f1aa790e02c05accab5daae6eea8accc1f111cec9252f9c0e9be",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Current version and verified journal of account import batches, decisions and publication receipts.",
+          "constraints": [
+            {
+              "columns": [
+                "digest",
+                "payload"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (digest = encode(sha256(payload), 'hex'::text))",
+              "delete_action": null,
+              "fingerprint": "5ba53a843b540fb71b526c3f49480fac3d86a7dc691ec8a2de5d5461ae30f138",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (revision > 0)",
+              "delete_action": null,
+              "fingerprint": "ca5db08463d9cc00565c1cc091d82c2e75c20545a0e7dcada8f1cda3bf185465",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (account_key)",
+              "delete_action": null,
+              "fingerprint": "9b9760900fdbe52e153d69525316c2c77e0ce71336d1a03cb0b69cacd7419325",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "f5fd2d606d109ea91974711011d8dcdd4932691542a2731ef9ec8174b655cc32",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX financial_import_heads_pkey ON reconciliation_casework.financial_import_heads USING btree (account_key)",
+              "expression": null,
+              "fingerprint": "5644402b6011fb3f1198a6321d5ef597a23d7bd04348b0f420b2efa2348dcbba",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "financial_import_heads_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "financial_import_heads",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "reconciliation_casework",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
         {
           "acl": [
             {
@@ -199890,6 +200585,22 @@
       "row_level_security": [
         {
           "enabled": false,
+          "fingerprint": "a475f435d5ad3c769322357591ca032c5dcd5bce57c3bdc9646d748bb52c893b",
+          "forced": false,
+          "policies": [],
+          "relation": "financial_import_evidence",
+          "schema": "reconciliation_casework"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "2d1afb9ae078b832a33d08afd5d1faaac2fe9e6b9457afe3e32cce9316dc996b",
+          "forced": false,
+          "policies": [],
+          "relation": "financial_import_heads",
+          "schema": "reconciliation_casework"
+        },
+        {
+          "enabled": false,
           "fingerprint": "159573c1898ef6a4ac3f3235386341b98f1d77bc5075cac83783b931c75eeb87",
           "forced": false,
           "policies": [],
@@ -199964,6 +200675,430 @@
       "security_labels": [],
       "sequences": [],
       "tables": [
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_key",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7f9bea163af609ae1f79ca4633cdcc6dee09d2b0bca4cf91e635ccaf653b07b9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "digest",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "b93183c3b0bbc2bfe778a612b07cd14dee738f7d02471c900f52c378db07f3c4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable source, parsed records and selection evidence addressed by account and content digest.",
+          "constraints": [
+            {
+              "columns": [
+                "digest",
+                "payload"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (digest = encode(sha256(payload), 'hex'::text))",
+              "delete_action": null,
+              "fingerprint": "885e68fb0fe3cc7bd1e3422a34d85dae15ce97a5925754efd8ddffa199077676",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_evidence_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_key",
+                "digest"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (account_key, digest)",
+              "delete_action": null,
+              "fingerprint": "21614747a8a25748f7a5d67d5c6460112a9645cfea46403ac686f8e62a46a07b",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_evidence_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "9deb6af32634b0dac93cce6b2cbb564fd1ea609f873251a5cf833ce3fea66703",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX financial_import_evidence_pkey ON reconciliation_casework.financial_import_evidence USING btree (account_key, digest)",
+              "expression": null,
+              "fingerprint": "a31cc0b7a9787a2324763f1229828bb427b42ec1cc6459e884e5da3657172bd3",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_key",
+                "digest"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "financial_import_evidence_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "financial_import_evidence",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "reconciliation_casework",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER financial_import_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON reconciliation_casework.financial_import_evidence FOR EACH STATEMENT EXECUTE FUNCTION reconciliation_casework.reject_financial_import_evidence_change()",
+              "definition_hash": "3d36f62989fb73a5f0af90d6babdd08df908276b3886162fa6b8ec56989c4571",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update",
+                "truncate"
+              ],
+              "fingerprint": "69e0a028f55e5187bae92b39b7bb275c759ecbfb4fe6139349ec546a32bf8950",
+              "function_schema": "reconciliation_casework",
+              "function_signature": "reject_financial_import_evidence_change()",
+              "level": "statement",
+              "name": "financial_import_evidence_immutable",
+              "relation": "financial_import_evidence",
+              "schema": "reconciliation_casework",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "efed4bc1d513c150a523ff06fae06b710d3732445b585ea18c5e6eee7a910261",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_key",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "bfb1322a3b465ed593716ae9b81be2ae4baf14bef2eff24b6a01c28d05ce16f4",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "revision",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "cb4cfb387c7ff6ce70f27e27129a1af5201d32f62511bc76ca189d51e090be21",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "digest",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bytea",
+              "default": null,
+              "fingerprint": "04c664afbef6f1aa790e02c05accab5daae6eea8accc1f111cec9252f9c0e9be",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "payload",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "bytea",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Current version and verified journal of account import batches, decisions and publication receipts.",
+          "constraints": [
+            {
+              "columns": [
+                "digest",
+                "payload"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (digest = encode(sha256(payload), 'hex'::text))",
+              "delete_action": null,
+              "fingerprint": "5ba53a843b540fb71b526c3f49480fac3d86a7dc691ec8a2de5d5461ae30f138",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "revision"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (revision > 0)",
+              "delete_action": null,
+              "fingerprint": "ca5db08463d9cc00565c1cc091d82c2e75c20545a0e7dcada8f1cda3bf185465",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_revision_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "account_key"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (account_key)",
+              "delete_action": null,
+              "fingerprint": "9b9760900fdbe52e153d69525316c2c77e0ce71336d1a03cb0b69cacd7419325",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "financial_import_heads_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "f5fd2d606d109ea91974711011d8dcdd4932691542a2731ef9ec8174b655cc32",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX financial_import_heads_pkey ON reconciliation_casework.financial_import_heads USING btree (account_key)",
+              "expression": null,
+              "fingerprint": "5644402b6011fb3f1198a6321d5ef597a23d7bd04348b0f420b2efa2348dcbba",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_key"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "financial_import_heads_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "financial_import_heads",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "reconciliation_casework",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": []
+        },
         {
           "acl": [
             {
@@ -202110,6 +203245,25 @@
         }
       ],
       "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER financial_import_evidence_immutable BEFORE DELETE OR UPDATE OR TRUNCATE ON reconciliation_casework.financial_import_evidence FOR EACH STATEMENT EXECUTE FUNCTION reconciliation_casework.reject_financial_import_evidence_change()",
+          "definition_hash": "3d36f62989fb73a5f0af90d6babdd08df908276b3886162fa6b8ec56989c4571",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update",
+            "truncate"
+          ],
+          "fingerprint": "69e0a028f55e5187bae92b39b7bb275c759ecbfb4fe6139349ec546a32bf8950",
+          "function_schema": "reconciliation_casework",
+          "function_signature": "reject_financial_import_evidence_change()",
+          "level": "statement",
+          "name": "financial_import_evidence_immutable",
+          "relation": "financial_import_evidence",
+          "schema": "reconciliation_casework",
+          "timing": "before"
+        },
         {
           "comment": null,
           "definition": "CREATE TRIGGER reconciliation_break_audit_append_only BEFORE DELETE OR UPDATE ON reconciliation_casework.reconciliation_break_audit FOR EACH ROW EXECUTE FUNCTION reconciliation_casework.reject_reconciliation_break_audit_change()",
