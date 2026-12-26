@@ -38,7 +38,7 @@ internal static class FinancialTransactionResolver
         var institution = subject.Institution.ToUpperInvariant();
         var current = new Dictionary<string, FinancialSourceRow>(StringComparer.Ordinal);
         var known = prior.GroupBy(p => p.Id, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.LastOrDefault(p => !p.SamePeriod) ?? g.Last(), StringComparer.Ordinal);
         var decisions = batch.Reviews.ToDictionary(r => r.CandidateId, StringComparer.Ordinal);
         var exclusions = new List<FinancialExcludedRow>();
         var serial = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -130,26 +130,33 @@ internal static class FinancialTransactionResolver
         // Reversal links are resolved after the full sort, allowing the original to be
         // delivered in a later segment. Related orders without a reversal code are untouched.
         var reversed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var earlier in known.Values.Where(p => !p.SamePeriod && IsReversalRow(p.Record)))
+        {
+            var original = OriginalKey(earlier.Record);
+            if (original is null)
+                continue;
+            reversed.Add(original);
+            if (current.TryGetValue(original, out var changed) && !Offsets(changed.Record, earlier.Record))
+                findings.Add(new("Reversal", "The amendment no longer matches a reversal in another period.",
+                    SegmentId: changed.SegmentId, SourceRow: changed.Number, Incoming: changed.Record, Prior: earlier.Record));
+        }
         foreach (var candidate in current.Values.ToArray())
         {
             var row = candidate.Record;
-            if (!StatementTransactionLineage.IsActivity(row.Kind) ||
-                !(IsReversal(row.ActivityType) || IsReversal(row.ActivitySubtype) || IsReversal(row.ProviderActivityCode)))
+            if (!IsReversalRow(row))
                 continue;
-            var original = FinancialEventIdentity.ProviderKey(subject.TenantId, subject.CompanyId, account,
-                institution, row with { ExternalTransactionId = row.RelatedTransactionId });
+            var original = OriginalKey(row);
             var priorRow = original is null ? null : current.GetValueOrDefault(original)?.Record ?? known.GetValueOrDefault(original)?.Record;
             if (original is null || priorRow is null || original == candidate.EconomicId
-                || !string.Equals(priorRow.Currency, row.Currency, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(priorRow.Symbol, row.Symbol, StringComparison.OrdinalIgnoreCase)
-                || priorRow.SecurityId != row.SecurityId || priorRow.TradeDate > row.TradeDate
-                || priorRow.CashAmount != -row.CashAmount || priorRow.Quantity != -row.Quantity
-                || !reversed.Add(original))
+                || !Offsets(priorRow, row) || !reversed.Add(original))
                 findings.Add(new("Reversal", "Check the original transaction ID, amount, currency and quantity for this reversal.",
                     SegmentId: candidate.SegmentId, SourceRow: candidate.Number, Incoming: row, Prior: priorRow));
             else
                 current[candidate.EconomicId] = candidate with { Reverses = original };
         }
+
+        string? OriginalKey(StatementCanonicalRecord row) => FinancialEventIdentity.ProviderKey(
+            subject.TenantId, subject.CompanyId, account, institution, row with { ExternalTransactionId = row.RelatedTransactionId });
 
         foreach (var previous in prior.Where(p => p.MustCarry && !current.ContainsKey(p.Id)))
             findings.Add(new("MissingPrior", "The replacement omits previously accepted activity. Include the original and any reversal.",
@@ -202,6 +209,15 @@ internal static class FinancialTransactionResolver
             return null;
         }
     }
+
+    private static bool IsReversalRow(StatementCanonicalRecord row) => StatementTransactionLineage.IsActivity(row.Kind)
+        && (IsReversal(row.ActivityType) || IsReversal(row.ActivitySubtype) || IsReversal(row.ProviderActivityCode));
+
+    private static bool Offsets(StatementCanonicalRecord original, StatementCanonicalRecord reversal) =>
+        string.Equals(original.Currency, reversal.Currency, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(original.Symbol, reversal.Symbol, StringComparison.OrdinalIgnoreCase)
+        && original.SecurityId == reversal.SecurityId && original.TradeDate <= reversal.TradeDate
+        && original.CashAmount == -reversal.CashAmount && original.Quantity == -reversal.Quantity;
 
     private static bool IsReversal(string? code) =>
         code?.Trim().ToLowerInvariant() is "reversal" or "reversed" or "cancel" or "cancellation";

@@ -72,6 +72,15 @@ describe("Period statement batches", () => {
     expect(link.getAttribute("href")).toContain("periodId=period-a");
   });
 
+  it.each(["Complete", "Accepted", "Interrupted"] as const)("keeps closed %s batches available for inspection only", async status => {
+    vi.spyOn(financialBatchApi, "list").mockResolvedValue([{ ...draft, status, isReadOnly: true }]);
+    await load();
+    expect(await screen.findByText(/This period is closed/)).toBeVisible();
+    expect(screen.getByLabelText("Batch history")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Publish|publication|replacement|Cancel batch|Create batch|recheck/i })).toBeNull();
+    expect(screen.getByLabelText("Opening")).toBeDisabled();
+  });
+
   it("retains a stale draft until explicit discard and shows omissions in the source inspector", async () => {
     vi.spyOn(financialBatchApi, "list").mockResolvedValue([draft]);
     vi.spyOn(financialBatchApi, "change").mockRejectedValue(new Error("Version changed"));

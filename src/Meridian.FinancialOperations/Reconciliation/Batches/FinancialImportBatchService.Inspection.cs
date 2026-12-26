@@ -11,10 +11,15 @@ public sealed partial class FinancialImportBatchService
 {
     public async Task<FinancialImportBatch[]> ListAsync(FinancialImportSubject subject, CancellationToken ct = default)
     {
-        var owner = await AuthorizeAsync(subject, ct).ConfigureAwait(false);
+        var owner = await AuthorizeAsync(subject, ct, retained: true).ConfigureAwait(false);
         var journal = await ReadAsync(store, owner.AccountKey, ct).ConfigureAwait(false);
-        return journal.Batches.Where(b => b.Subject.SameSource(owner))
-            .OrderByDescending(b => b.History[0].At).ToArray();
+        var closed = await intake.IsPeriodClosedAsync(owner.Authorization(), ct).ConfigureAwait(false);
+        var result = journal.Batches.Where(b => b.Subject.SameSource(owner))
+            .OrderByDescending(b => b.History[0].At)
+            .Select(b => closed ? b with { IsReadOnly = true } : b).ToArray();
+        if (closed && result.Length == 0)
+            throw new InvalidOperationException("This closed period has no retained batches.");
+        return result;
     }
 
     /// <summary>Read a page in source order, including omitted rows and the reason each was omitted.</summary>
@@ -23,7 +28,7 @@ public sealed partial class FinancialImportBatchService
     {
         if (offset < 0 || limit is < 1 or > 100)
             throw new ArgumentException("Select a nonnegative offset and between 1 and 100 rows.");
-        var (_, batch) = await LoadAsync(subject, id, version, ct).ConfigureAwait(false);
+        var (_, batch) = await LoadAsync(subject, id, version, ct, retained: true).ConfigureAwait(false);
         var segments = await ReadSegmentsAsync(store, batch, ct).ConfigureAwait(false);
         var population = batch.Assessment == null ? null : await ReadSelectionAsync(store, batch, ct).ConfigureAwait(false);
         var active = population?.Rows.ToDictionary(r => (r.SegmentId, r.Number)) ?? [];

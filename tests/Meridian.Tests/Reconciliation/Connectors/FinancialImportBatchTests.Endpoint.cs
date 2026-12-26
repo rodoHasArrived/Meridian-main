@@ -39,7 +39,8 @@ public sealed partial class FinancialImportBatchTests
             null, null, null, null, null));
         var intake = Substitute.For<IStatementReconciliationIntakeAuthority>();
         intake.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>(), Arg.Any<CancellationToken>())
-            .Returns(_subject.Authorization().AccountingScope);
+            .Returns(args => _authority.Closed && !args.Arg<StatementReconciliationIntakeScopeRequest>().AllowClosedPeriodForRetainedWorkflow
+                ? throw new InvalidOperationException("Period closed.") : _subject.Authorization().AccountingScope);
         builder.Services.AddSingleton(tenancy);
         builder.Services.AddSingleton(accounts);
         builder.Services.AddSingleton(intake);
@@ -124,6 +125,16 @@ public sealed partial class FinancialImportBatchTests
         (await client.PostAsJsonAsync(route, publish)).EnsureSuccessStatusCode();
         _attempts.Should().ContainSingle();
         var list = await client.PostAsJsonAsync(route, create with { Action = "List" });
-        (await list.Content.ReadFromJsonAsync<FinancialImportBatch[]>())!.Single().Status.Should().Be(FinancialBatchStatus.Accepted);
+        var accepted = (await list.Content.ReadFromJsonAsync<FinancialImportBatch[]>())!.Single();
+        accepted.Status.Should().Be(FinancialBatchStatus.Accepted);
+        accepted.IsReadOnly.Should().BeFalse();
+        _authority.Closed = true;
+        var history = await client.PostAsJsonAsync(route, create with { Action = "List" });
+        (await history.Content.ReadFromJsonAsync<FinancialImportBatch[]>())!.Single().IsReadOnly.Should().BeTrue();
+        var closedRows = await client.PostAsJsonAsync(route, create with { Action = "Rows", Version = accepted.Version });
+        (await closedRows.Content.ReadFromJsonAsync<FinancialImportRowPage>())!.Rows.Single().Number.Should().Be(2);
+        (await client.PostAsJsonAsync(route, publish)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        _authority.Bound = false;
+        (await client.PostAsJsonAsync(route, create with { Action = "List" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

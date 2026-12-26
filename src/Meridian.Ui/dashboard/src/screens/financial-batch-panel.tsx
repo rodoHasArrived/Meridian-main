@@ -136,8 +136,8 @@ function PeriodSession({ source, reset, ...catalog }: Catalog & { source: BatchS
     else if (confirmation) void send({ action: confirmation });
   }
   const scope = batch?.subject.scope;
-  const mayEdit = batch && editable.has(batch.status);
-  const publishing = batch && ["Interrupted", "Publishing"].includes(batch.status);
+  const mayEdit = batch && !batch.isReadOnly && editable.has(batch.status);
+  const publishing = batch && !batch.isReadOnly && ["Interrupted", "Publishing"].includes(batch.status);
   const authority = batch?.receipt?.closeHandoff;
   const bound = authority && authority.entityId === scope?.entityId && authority.fundAccountId === scope?.fundAccountId
     && Number.isSafeInteger(authority.workflowVersion) && authority.workflowVersion >= 0;
@@ -155,6 +155,7 @@ function PeriodSession({ source, reset, ...catalog }: Catalog & { source: BatchS
       {error && <StatusBanner role="alert" tone="danger" title="Check statement batch" detail={error} />}
       {busy && <p role="status">Saving the batch. Keep this period open until the server confirms its status.</p>}
       {!batches && !error && <p role="status">Checking the authorized account and period…</p>}
+      {batch?.isReadOnly && <p role="status">This period is closed. Batch history and source rows are read-only.</p>}
       {batches?.length === 0 && <p role="status">No batch has been opened for this source and period.</p>}
       {batches && <div className="flex flex-wrap items-end gap-2">
         {batches.length > 0 && <div className="min-w-0 flex-1">
@@ -163,7 +164,7 @@ function PeriodSession({ source, reset, ...catalog }: Catalog & { source: BatchS
             {batches.map(b => <option key={b.batchId} value={b.batchId}>{b.status} · {formatTimestamp(b.history[0]?.at)} · {b.batchId}</option>)}
           </Select>
         </div>}
-        {!pending && (!active || active.batchId === selected) && <Button type="button" size="sm" onClick={() => {
+        {!batch?.isReadOnly && !pending && (!active || active.batchId === selected) && <Button type="button" size="sm" onClick={() => {
           createId.current ||= crypto.randomUUID();
           void send({ action: "Create", batchId: createId.current, supersedes: active?.batchId });
         }}>{active ? "Start replacement" : "Create batch"}</Button>}
@@ -191,7 +192,7 @@ function PeriodSession({ source, reset, ...catalog }: Catalog & { source: BatchS
         })}>{bound ? "Review close readiness" : "Review Operations workflow"}</Link>}
       </PanelSurface>}
       <div className="flex flex-wrap gap-2">
-        {(batch.status === "Complete" || publishing) && <Button type="button" disabled={dirty} onClick={() => setConfirmation("Publish")}>
+        {!batch.isReadOnly && (batch.status === "Complete" || publishing) && <Button type="button" disabled={dirty} onClick={() => setConfirmation("Publish")}>
           {publishing ? "Resume publication" : "Review publication"}</Button>}
         {mayEdit && <Button type="button" variant="outline" onClick={() => setConfirmation("Cancel")}>Cancel batch</Button>}
       </div>

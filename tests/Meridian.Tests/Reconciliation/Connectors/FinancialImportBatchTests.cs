@@ -23,9 +23,16 @@ public sealed partial class FinancialImportBatchTests : IDisposable
     private sealed class TestAuthority : IStatementFetchIngestionAuthority, ICloseReadinessSubjectSource
     {
         public bool Bound { get; set; } = true;
+        public bool Closed { get; set; }
         public Func<StatementFetchIngestionCommand, CancellationToken, Task<StatementImportCommitResultDto>>? Ingestion { get; set; }
 
+        public Task<bool> IsPeriodClosedAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default) =>
+            Task.FromResult(Closed);
+
         public Task<StatementAccountingScope> AuthorizeAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default) =>
+            Closed ? throw new InvalidOperationException("Period closed.") : AuthorizeRetainedAsync(command, ct);
+
+        public Task<StatementAccountingScope> AuthorizeRetainedAsync(StatementFetchAuthorizationCommand command, CancellationToken ct = default) =>
             command.TenantId == "alpha" && command.CompanyId == "finance"
                 ? Task.FromResult(command.AccountingScope) : throw new UnauthorizedAccessException();
 

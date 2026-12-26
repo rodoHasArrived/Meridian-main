@@ -107,6 +107,10 @@ public sealed record FinancialImportBatch(Guid BatchId, FinancialImportSubject S
     FinancialBatchTransition[] History, FinancialImportAssessment? Assessment = null,
     FinancialImportReceipt? Receipt = null, Guid? Supersedes = null)
 {
+    /// <summary>Present on a read-only history response after period close. Never stored in the journal.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsReadOnly { get; init; }
+
     internal static FinancialImportBatch Create(Guid id, FinancialImportSubject subject, Guid? supersedes, string actor) =>
         new(id, subject, 1, FinancialBatchStatus.Created, [], [],
             [new(1, FinancialBatchStatus.Created, actor, DateTimeOffset.UtcNow, "Create", null)], Supersedes: supersedes);

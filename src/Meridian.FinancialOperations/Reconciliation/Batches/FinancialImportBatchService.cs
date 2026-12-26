@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Reporting;
 using Meridian.Storage.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation;
@@ -15,7 +16,8 @@ public sealed partial class FinancialImportBatchService(
     ICloseReadinessSubjectSource subjects,
     StatementImportService imports,
     IStatementFetchScheduleStore? schedules = null,
-    StatementFetchCheckpointService? checkpoints = null)
+    StatementFetchCheckpointService? checkpoints = null,
+    IReportingReleaseConsistencyGate? releaseGate = null)
 {
     public const string ConnectorId = "financial-batch-v1";
 
@@ -52,11 +54,13 @@ public sealed partial class FinancialImportBatchService(
         return await SaveAsync(journal, batch.Next(FinancialBatchStatus.Cancelled, actor, "Cancel"), ct).ConfigureAwait(false);
     }
 
-    private async Task<FinancialImportSubject> AuthorizeAsync(FinancialImportSubject subject, CancellationToken ct)
+    private async Task<FinancialImportSubject> AuthorizeAsync(FinancialImportSubject subject, CancellationToken ct, bool retained = false)
     {
         var normalized = subject.Normalize();
         var command = normalized.Authorization();
-        var current = await intake.AuthorizeAsync(command, ct).ConfigureAwait(false);
+        var current = retained
+            ? await intake.AuthorizeRetainedAsync(command, ct).ConfigureAwait(false)
+            : await intake.AuthorizeAsync(command, ct).ConfigureAwait(false);
         var account = await subjects.GetSubjectAsync(normalized.Scope, ct).ConfigureAwait(false);
         if (current != command.AccountingScope || account?.Status != "Ready" || account.Scope != normalized.Scope)
             throw new UnauthorizedAccessException("Financial import account, entity or period authority changed.");
@@ -64,9 +68,9 @@ public sealed partial class FinancialImportBatchService(
     }
 
     private async Task<(FinancialImportJournal Journal, FinancialImportBatch Batch)> LoadAsync(
-        FinancialImportSubject subject, Guid id, long version, CancellationToken ct)
+        FinancialImportSubject subject, Guid id, long version, CancellationToken ct, bool retained = false)
     {
-        subject = await AuthorizeAsync(subject, ct).ConfigureAwait(false);
+        subject = await AuthorizeAsync(subject, ct, retained).ConfigureAwait(false);
         var journal = await ReadAsync(store, subject.AccountKey, ct).ConfigureAwait(false);
         return (journal, journal.Get(subject, id, version));
     }
@@ -91,7 +95,15 @@ public sealed partial class FinancialImportBatchService(
         if (replaced != null)
             batches = batches.Append(replaced);
         var next = new FinancialImportJournal(checked(journal.Revision + 1), batches.ToArray());
-        if (!await store.PublishAsync(batch.Subject.AccountKey, journal.Revision, JsonSerializer.SerializeToUtf8Bytes(next), ct)
+        var payload = JsonSerializer.SerializeToUtf8Bytes(next);
+
+        // Match the outermost close/reopen gate. No provider call, report workflow or queue
+        // lease runs here. Recheck after waiting, before the store takes its account write lock.
+        var period = batch.Subject.Authorization().AccountingScope.AccountingPeriodId;
+        await using var lease = releaseGate == null ? null
+            : await releaseGate.AcquireAsync(period.ToString("D"), ct).ConfigureAwait(false);
+        await AuthorizeAsync(batch.Subject, ct).ConfigureAwait(false);
+        if (!await store.PublishAsync(batch.Subject.AccountKey, journal.Revision, payload, ct)
                 .ConfigureAwait(false))
             throw new InvalidOperationException("The financial account changed. Refresh the batch before continuing.");
         return batch;

@@ -71,6 +71,7 @@ export interface BatchRows { total: number; offset: number; rows: BatchRow[] }
 
 export interface FinancialBatch {
   batchId: string;
+  isReadOnly?: boolean;
   version: number;
   status: "Created" | "Staged" | "NeedsAttention" | "Complete" | "Publishing" | "Interrupted" | "Accepted" | "Superseded" | "Cancelled";
   subject: Omit<BatchSource, "fundAccountId" | "periodStart" | "periodEnd" | "sourceInstitution"> & {

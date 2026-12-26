@@ -139,7 +139,9 @@ or custodian, and the exact start and end of the primary book's accounting perio
 **Load period** to see prior versions, including cancelled and superseded batches. The server
 checks company ownership, the active account, its entity and its primary book. To amend an
 accepted period, select that batch and choose **Start replacement**. Only one pending delivery
-can exist for the same account, institution, external account and period.
+can exist for the same account, institution, external account and period. After close, authorized
+operators can inspect retained batches and source rows. To import replacement evidence, first
+reopen the period through the accounting close controls.
 
 1. **Create batch** starts a pending import. For each statement, enter its inclusive coverage
    dates, choose a connector and mapping if needed, then **Stage file**. Use the CAMT selector

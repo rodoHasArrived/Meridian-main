@@ -59,6 +59,25 @@ public sealed partial class FinancialImportBatchTests
     }
 
     [Fact]
+    public void ASecondReversalOrAConflictingOriginalAmendmentCannotBreakAnotherPeriodsAcceptedReversal()
+    {
+        var batch = FinancialImportBatch.Create(Guid.NewGuid(), _subject, null, "operator");
+        var original = Fee("F-100", -3);
+        var reversal = Fee("F-101", 3) with { ActivitySubtype = "reversal", RelatedTransactionId = "F-100" };
+        FinancialPriorActivity Previous(StatementCanonicalRecord record) => new(
+            FinancialEventIdentity.ProviderKey("alpha", "finance", _subject.Scope.FundAccountId!.Value, "Synthetic broker", record)!,
+            FinancialEventIdentity.Revision(record), record, false, false);
+        var findings = new List<FinancialImportFinding>();
+        FinancialTransactionResolver.Select(batch, [Delivery(reversal with { ExternalTransactionId = "F-102" })],
+            [Previous(original), Previous(reversal)], findings, default);
+        findings.Should().ContainSingle(f => f.Code == "Reversal");
+        findings.Clear();
+        FinancialTransactionResolver.Select(batch, [Delivery(original with { CashAmount = -5 })],
+            [Previous(original) with { SamePeriod = true }, Previous(reversal)], findings, default);
+        findings.Select(f => f.Code).Should().BeEquivalentTo(["Correction", "Reversal"]);
+    }
+
+    [Fact]
     public void ConflictCorrectionMissingOriginalAndReversalAreDistinctFindings()
     {
         var batch = FinancialImportBatch.Create(Guid.NewGuid(), _subject, null, "operator");

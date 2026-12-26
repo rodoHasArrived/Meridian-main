@@ -116,7 +116,8 @@ public static partial class WorkstationEndpoints
                 return Results.BadRequest(toleranceIssue);
             var accounting = await intake.ResolveAccountingScopeAsync(new(tenant.TenantId, tenant.CompanyId,
                 source.FundAccountId.ToString("D"), source.ExternalAccountId, source.SourceInstitution, source.PeriodStart,
-                source.PeriodEnd), ct).ConfigureAwait(false);
+                source.PeriodEnd)
+            { AllowClosedPeriodForRetainedWorkflow = !upload && action.Action is "List" or "Rows" }, ct).ConfigureAwait(false);
             if (!await OwnsCoverageAsync(context, accounting.FundProfileId).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var account = await accounts.GetAccountAsync(source.FundAccountId, ct).ConfigureAwait(false);

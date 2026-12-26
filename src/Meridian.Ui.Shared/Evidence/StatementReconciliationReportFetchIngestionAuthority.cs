@@ -34,15 +34,21 @@ public sealed class StatementReconciliationReportFetchIngestionAuthority(
             ct);
     }
 
-    public async Task<StatementPeriodSearch> FindNextPeriodAsync(
+    public Task<StatementAccountingScope> AuthorizeRetainedAsync(
         StatementFetchAuthorizationCommand command, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
-        // Ownership is proved against the period the schedule already holds before the next is read.
-        var current = await intakeAuthority.ResolveAccountingScopeAsync(
+        return intakeAuthority.ResolveAccountingScopeAsync(
             new StatementReconciliationIntakeScopeRequest(command.TenantId, command.CompanyId, command.FundAccountId,
                 command.ExternalAccountId, command.SourceInstitution, command.PeriodStart, command.PeriodEnd, command.AccountingScope)
-            { AllowClosedPeriodForRetainedWorkflow = true }, ct).ConfigureAwait(false);
+            { AllowClosedPeriodForRetainedWorkflow = true }, ct);
+    }
+
+    public async Task<StatementPeriodSearch> FindNextPeriodAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+    {
+        // Ownership is proved against the period the schedule already holds before the next is read.
+        var current = await AuthorizeRetainedAsync(command, ct).ConfigureAwait(false);
         return await intakeAuthority.FindNextOpenPeriodAsync(current, ct).ConfigureAwait(false);
     }
 

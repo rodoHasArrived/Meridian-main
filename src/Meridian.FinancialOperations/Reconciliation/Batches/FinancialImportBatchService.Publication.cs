@@ -62,7 +62,7 @@ public sealed partial class FinancialImportBatchService
                 await FinishAsync(pending, null, actor, timeout.Token).ConfigureAwait(false);
             }
             catch (Exception e) when (e is IOException or InvalidOperationException or OperationCanceledException
-                or System.Data.Common.DbException)
+                or System.Data.Common.DbException or UnauthorizedAccessException)
             {
                 // Recovery will recheck the immutable reservation and replay the same manifest.
             }

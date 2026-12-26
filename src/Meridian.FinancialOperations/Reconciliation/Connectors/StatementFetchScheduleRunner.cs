@@ -69,6 +69,11 @@ public interface IStatementFetchIngestionAuthority
         StatementFetchAuthorizationCommand command,
         CancellationToken ct = default);
 
+    /// <summary>Authorize retained evidence inspection only, including history after period close.</summary>
+    Task<StatementAccountingScope> AuthorizeRetainedAsync(
+        StatementFetchAuthorizationCommand command, CancellationToken ct = default)
+        => AuthorizeAsync(command, ct);
+
     Task<StatementImportCommitResultDto> IngestAsync(
         StatementFetchIngestionCommand command,
         CancellationToken ct = default);
