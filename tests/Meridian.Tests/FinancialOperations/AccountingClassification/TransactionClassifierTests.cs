@@ -72,6 +72,19 @@ public sealed class TransactionClassifierTests
         new TransactionClassifier(history, Guid.NewGuid(), "USD", "policy-v1").Evaluate(Credit).Status.Should().Be(ClassificationStatus.Unmatched);
     }
 
+    [Theory]
+    [InlineData("JPY", "123", ClassificationStatus.Unmatched)]
+    [InlineData("JPY", "123.50", ClassificationStatus.Unsupported)]
+    [InlineData("KWD", "1.002", ClassificationStatus.Unmatched)]
+    [InlineData("KWD", "1.0002", ClassificationStatus.Unsupported)]
+    public void NeverRoundsAwaySourcePrecision(string currency, string text, ClassificationStatus status)
+    {
+        var amount = decimal.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var classifier = new TransactionClassifier(History(), Period, currency, "policy-v1");
+        var source = Credit with { Record = Credit.Record with { Currency = currency, CashAmount = amount } };
+        classifier.Evaluate(source).Status.Should().Be(status);
+    }
+
     [Fact]
     public void LargePopulationRetainsEveryIndependentEvent()
     {
