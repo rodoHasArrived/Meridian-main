@@ -30,7 +30,7 @@ public sealed class PostgresMigrationRunner
     {
         var scripts = GetMigrationScripts();
 
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(ct, forScripts: true).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         await using (var migrationLock = connection.CreateCommand())
@@ -41,6 +41,15 @@ public sealed class PostgresMigrationRunner
             migrationLock.Parameters.AddWithValue(
                 "migration_scope",
                 $"meridian.{_options.LockScopeName}.migrations.{_options.Schema}");
+            await migrationLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+            // Only after the advisory lock: waiting for another starter's long migration is expected,
+            // while a script waiting for a table lock makes every later reader of that table wait too.
+            migrationLock.CommandText =
+                "select set_config('lock_timeout', @lock_timeout, true) where current_setting('lock_timeout') = '0';";
+            migrationLock.Parameters.Clear();
+            migrationLock.Parameters.AddWithValue("lock_timeout",
+                $"{(long)_options.LockTimeout.TotalMilliseconds}ms");
             await migrationLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -95,7 +104,7 @@ public sealed class PostgresMigrationRunner
                         // content, and any changed script in Reapply mode, also runs so the revised
                         // idempotent behavior takes effect.
                         await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
-                        await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
+                        await ExecuteScriptAsync(connection, transaction, script.FileName, sql, ct).ConfigureAwait(false);
                         await UpdateChecksumAsync(connection, transaction, script.FileName, checksum, ct)
                             .ConfigureAwait(false);
                         continue;
@@ -105,7 +114,7 @@ public sealed class PostgresMigrationRunner
             }
 
             await BeforeScriptAsync(script.FileName, connection, transaction, isUpgrade, ct).ConfigureAwait(false);
-            await ExecuteScriptAsync(connection, transaction, sql, ct).ConfigureAwait(false);
+            await ExecuteScriptAsync(connection, transaction, script.FileName, sql, ct).ConfigureAwait(false);
             await RecordMigrationAsync(connection, transaction, script, checksum, ct).ConfigureAwait(false);
         }
 
@@ -336,7 +345,7 @@ public sealed class PostgresMigrationRunner
                "ordinal (see database/migration-reservations.json).";
     }
 
-    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct)
+    private async Task<NpgsqlConnection> OpenConnectionAsync(CancellationToken ct, bool forScripts = false)
     {
         if (string.IsNullOrWhiteSpace(_options.ConnectionString))
         {
@@ -344,9 +353,23 @@ public sealed class PostgresMigrationRunner
                 $"{_options.ConnectionStringSettingName} is not configured.");
         }
 
-        var connection = new NpgsqlConnection(_options.ConnectionString);
+        var connection = new NpgsqlConnection(
+            forScripts ? ScriptConnectionString(_options.ConnectionString, _options.ScriptTimeout) : _options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         return connection;
+    }
+
+    /// <summary>
+    /// Command Timeout is chosen for the feature's queries. A script that moves a whole table needs
+    /// longer, and one that times out rolls back and fails again at every start. A longer or unlimited
+    /// setting is kept. The connection is not pooled, because no query would ever reuse it.
+    /// </summary>
+    internal static string ScriptConnectionString(string connectionString, TimeSpan scriptTimeout)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
+        if (builder.CommandTimeout != 0)
+            builder.CommandTimeout = Math.Max(builder.CommandTimeout, (int)Math.Ceiling(scriptTimeout.TotalSeconds));
+        return builder.ConnectionString;
     }
 
     private async Task EnsureMigrationLedgerAsync(
@@ -396,6 +419,7 @@ public sealed class PostgresMigrationRunner
     private async Task ExecuteScriptAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
+        string fileName,
         string sql,
         CancellationToken ct)
     {
@@ -404,7 +428,23 @@ public sealed class PostgresMigrationRunner
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = rendered;
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            throw new InvalidOperationException(
+                $"{_options.DisplayName} migration '{fileName}' could not lock a table that another session is using. " +
+                "Nothing was changed. Stop the other writers and long-running readers, then start again.", exception);
+        }
+        catch (NpgsqlException exception) when (exception.InnerException is TimeoutException)
+        {
+            throw new InvalidOperationException(
+                $"{_options.DisplayName} migration '{fileName}' did not finish within {command.CommandTimeout} seconds. " +
+                $"Nothing was changed. Raise Command Timeout in {_options.ConnectionStringSettingName} (0 means unlimited), then start again.",
+                exception);
+        }
     }
 
     private bool IsEarlierVersion(string fileName, string? appliedChecksum)

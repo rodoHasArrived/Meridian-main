@@ -1215,7 +1215,8 @@ public sealed partial class PostgresDirectLendingStateStore
                 where processed_at is null
                   and visible_after <= now()
                   and (not @require_tenant or headers ->> 'tenantId' is not null)
-                order by occurred_at
+                -- Due time, not age: messages that keep failing are old, and would fill every batch.
+                order by visible_after, occurred_at, outbox_message_id
                 limit @take
                 for update skip locked
             )
@@ -1275,7 +1276,7 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("outbox_message")}
             set error_count = error_count + 1,
                 last_error = @last_error,
-                visible_after = now() + interval '30 seconds'
+                visible_after = now() + least(interval '1 hour', interval '30 seconds' * power(2, least(error_count, 7)))
             where outbox_message_id = @outbox_message_id;
             """;
         command.Parameters.AddWithValue("last_error", error);

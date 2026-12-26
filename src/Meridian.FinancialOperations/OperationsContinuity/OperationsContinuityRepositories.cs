@@ -209,7 +209,7 @@ public sealed class InMemoryOperationsWorkflowAuditStore : IOperationsWorkflowAu
             }
 
             return Task.FromResult<IReadOnlyList<OperationsWorkflowAuditDto>>(
-                timeline.OrderBy(static entry => entry.OccurredAtUtc).ToArray());
+                timeline.ToArray());
         }
     }
 
@@ -225,8 +225,7 @@ public sealed class InMemoryOperationsWorkflowAuditStore : IOperationsWorkflowAu
             _events[draft.WorkflowId] = timeline;
         }
 
-        var previousHash = timeline.LastOrDefault()?.CurrentHash;
-        var entry = OperationsWorkflowAuditHashing.Create(draft, previousHash, DateTimeOffset.UtcNow);
+        var entry = OperationsWorkflowAuditHashing.CreateNext(draft, timeline.LastOrDefault(), DateTimeOffset.UtcNow);
         timeline.Add(entry);
         return entry;
     }
@@ -499,9 +498,9 @@ public sealed class FileOperationsContinuityRepository :
             var timeline = await OperationsContinuityFileCommitPersistence
                 .LoadTimelineAsync(_dataDirectory, workflow.WorkflowId, _jsonOptions, ct)
                 .ConfigureAwait(false);
-            var audit = OperationsWorkflowAuditHashing.Create(
+            var audit = OperationsWorkflowAuditHashing.CreateNext(
                 persistWorkflowState ? OperationsWorkflowChecklistSnapshots.ForCommit(auditDraft, workflow) : auditDraft,
-                timeline.LastOrDefault()?.CurrentHash,
+                timeline.LastOrDefault(),
                 DateTimeOffset.UtcNow);
             if (persistWorkflowState)
             {
@@ -622,8 +621,7 @@ public sealed class FileOperationsWorkflowAuditStore : IOperationsWorkflowAuditS
         try
         {
             var timeline = await GetTimelineCoreAsync(draft.WorkflowId, ct).ConfigureAwait(false);
-            var previousHash = timeline.LastOrDefault()?.CurrentHash;
-            var entry = OperationsWorkflowAuditHashing.Create(draft, previousHash, DateTimeOffset.UtcNow);
+            var entry = OperationsWorkflowAuditHashing.CreateNext(draft, timeline.LastOrDefault(), DateTimeOffset.UtcNow);
             var line = JsonSerializer.Serialize(entry, _jsonOptions);
             await AtomicFileWriter.AppendLinesAsync(GetPath(draft.WorkflowId), [line], ct).ConfigureAwait(false);
             return entry;
@@ -792,11 +790,8 @@ internal static class OperationsContinuityFileCommitPersistence
             events[entry.AuditId] = entry;
         }
 
-        var timeline = events.Values
-            .OrderBy(static entry => entry.OccurredAtUtc)
-            .ThenBy(static entry => entry.AuditId)
-            .ToArray();
-        if (timeline.Length > 0 &&
+        var timeline = OperationsWorkflowAuditHashing.InChainOrder(events.Values);
+        if (timeline.Count > 0 &&
             !OperationsWorkflowAuditHashing.TryValidateChain(timeline, out var blockerCode, out var message))
         {
             throw new InvalidDataException(
