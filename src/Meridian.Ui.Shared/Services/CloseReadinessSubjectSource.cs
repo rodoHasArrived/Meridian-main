@@ -22,21 +22,12 @@ public sealed class CloseReadinessSubjectSource(
         if (book is null || account is null)
             return null;
 
-        var belongsToBook = book.FundStructureNodeId != Guid.Empty && (book.FundStructureNodeKind switch
-        {
-            FundStructureNodeKindDto.Account => book.FundStructureNodeId == account.AccountId,
-            FundStructureNodeKindDto.Entity => book.FundStructureNodeId == account.EntityId,
-            FundStructureNodeKindDto.Fund => book.FundStructureNodeId == account.FundId,
-            FundStructureNodeKindDto.Sleeve => book.FundStructureNodeId == account.SleeveId,
-            FundStructureNodeKindDto.Vehicle => book.FundStructureNodeId == account.VehicleId,
-            _ => false
-        });
         var now = DateTimeOffset.UtcNow;
         var bound = book.LedgerBookId == bookId && book.FundProfileId == scope.FundProfileId
             && account.AccountId == accountId && account.IsActive
             && account.EffectiveFrom <= now && (account.EffectiveTo is null || account.EffectiveTo > now)
             && Guid.TryParse(scope.EntityId, out var entityId) && entityId != Guid.Empty
-            && account.EntityId == entityId && belongsToBook;
+            && account.EntityId == entityId && BelongsToBook(book, account);
         // Only fields governing membership enter the token. An unrelated balance refresh must
         // not invalidate close, but reassignment/deactivation during evaluation must do so.
         var version = Sha256Digest.ComputeUtf8(string.Join("|",
@@ -48,4 +39,15 @@ public sealed class CloseReadinessSubjectSource(
         return new(scope, bound ? "Ready" : "ScopeMismatch", now, version,
             [book.LedgerBookId.ToString("D"), account.AccountId.ToString("D"), account.EntityId?.ToString("D") ?? "entity:missing"]);
     }
+
+    internal static bool BelongsToBook(LedgerBookDto book, AccountSummaryDto account)
+        => book.FundStructureNodeId != Guid.Empty && (book.FundStructureNodeKind switch
+        {
+            FundStructureNodeKindDto.Account => book.FundStructureNodeId == account.AccountId,
+            FundStructureNodeKindDto.Entity => book.FundStructureNodeId == account.EntityId,
+            FundStructureNodeKindDto.Fund => book.FundStructureNodeId == account.FundId,
+            FundStructureNodeKindDto.Sleeve => book.FundStructureNodeId == account.SleeveId,
+            FundStructureNodeKindDto.Vehicle => book.FundStructureNodeId == account.VehicleId,
+            _ => false
+        });
 }
