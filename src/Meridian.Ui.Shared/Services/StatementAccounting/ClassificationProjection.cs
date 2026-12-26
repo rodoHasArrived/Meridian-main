@@ -76,6 +76,29 @@ internal sealed partial class ClassificationProjectionService(
         return new(workspace, retained, entries.Where(e => e.AccountingBasis == population.Book.AccountingBasis).ToArray());
     }
 
+    private static AutomatedJournalDraft WithReportingScope(AutomatedJournalDraft draft, ClassificationSubject subject, Guid organization)
+    {
+        var book = subject.LedgerBookId.ToString("D");
+        var owner = organization.ToString("D");
+        var lines = draft.Lines.Select(line =>
+        {
+            var dimensions = line.dimensions ?? new LedgerLineDimensionSet();
+            if (Conflicts(dimensions.FundId, subject.FundProfileId) || Conflicts(dimensions.BookId, book)
+                || Conflicts(dimensions.OrganizationId, owner))
+                throw new InvalidOperationException("A projected line disagrees with the reporting fund, book or organization.");
+            return (line.account, line.debit, line.credit, (LedgerLineDimensionSet?)(dimensions with
+            {
+                FundId = subject.FundProfileId,
+                BookId = book,
+                OrganizationId = owner
+            }));
+        }).ToArray();
+        return draft with { Lines = lines };
+
+        static bool Conflicts(string? actual, string expected) =>
+            !string.IsNullOrWhiteSpace(actual) && !string.Equals(actual, expected, StringComparison.Ordinal);
+    }
+
     internal async Task<StatementProjection> ProjectAsync(ClassificationPopulation population, ClassificationDecision decision,
         ClassificationLedger current, string actor, DateTimeOffset at, CancellationToken ct, Guid? validating = null)
     {
@@ -86,6 +109,8 @@ internal sealed partial class ClassificationProjectionService(
         current.CheckChart(population);
         var s = population.Subject;
         var book = population.Book;
+        if (population.OrganizationId is not { } organizationId || organizationId == Guid.Empty)
+            throw new InvalidOperationException("Resolve the ledger book's reporting organization before preparing journals.");
         var account = s.FundAccountId.ToString("D");
         var row = decision.Source.Record;
         var period = population.Period;
@@ -128,6 +153,9 @@ internal sealed partial class ClassificationProjectionService(
                 throw new InvalidOperationException("This treatment has no authorized projector.");
         }
 
+        if (destination is not null && destination.OrganizationId != organizationId)
+            throw new InvalidOperationException("Both transfer accounts must resolve to the same reporting organization.");
+        draft = WithReportingScope(draft, s, organizationId);
         draft = ClassificationEvidence.Attach(draft, s.FundAccountId, decision, other, at, actor);
         if (draft.Event.Amount != amount || draft.Metadata.EffectiveDate != date || !draft.IsBalanced ||
             draft.TotalDebits <= 0 || draft.Lines.Count < 2 || draft.Lines.Any(l => l.debit < 0 || l.credit < 0 ||
@@ -143,7 +171,7 @@ internal sealed partial class ClassificationProjectionService(
             decision.Rule?.RuleId, decision.Rule?.Revision, draft.Event.IdempotencyKey!, preview.JournalEntryId, lines,
             preview.EvidenceLinks, book.AccountingPolicyId, book.AccountingPolicyVersion,
             current.Workspace.ConfigurationVersion, decision.Explanation, s.FundAccountId,
-            decision.Review?.Review?.RelatedJournalEntryId);
+            s.FundProfileId, s.LedgerBookId, organizationId, decision.Review?.Review?.RelatedJournalEntryId);
         CheckRecognition(population, current, claim, validating);
         if (destination is null || other is null)
             return new(request, claim);

@@ -17,6 +17,23 @@ namespace Meridian.Tests.FinancialOperations.AccountingClassification;
 
 public sealed class StatementAccountingWorkflowTests
 {
+    [Fact]
+    public async Task PreparationNeedsAnAuthoritativeReportingOrganization()
+    {
+        var fixture = new Fixture { OrganizationId = null };
+        fixture.Accept(Credit);
+        await fixture.ExecuteAsync(fixture.Command(StatementAccountingAction.Adjudicate, 0, Credit)
+            with
+        { Treatment = StatementTreatment.CashInterest });
+        var population = await fixture.LoadAsync(Subject, Period, default);
+        var current = await fixture.Projector.ReadAsync(population, default);
+        var prepare = () => fixture.Projector.ProjectAsync(population, population.Classifier.Evaluate(Credit),
+            current, "preparer", Now, default);
+        await prepare.Should().ThrowAsync<InvalidOperationException>().WithMessage("*reporting organization*");
+        (await fixture.AllDrafts()).Should().BeEmpty();
+        (await fixture.Store.ReadAsync(Subject, default)).Version.Should().Be(1);
+    }
+
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
     public async Task DurableReservationResumesAndOnlyAnIndependentWorkbenchPostingClearsTheSource()
@@ -54,6 +71,9 @@ public sealed class StatementAccountingWorkflowTests
         draft.Status.Should().Be(ManualJournalEntryStatusDto.Draft);
         draft.Lines.Select(l => l.AccountPath).Should().Equal("Assets:Cash", "Income:Interest");
         draft.Lines.Select(l => l.Amount).Should().Equal(15m, 15m);
+        draft.Lines.Should().OnlyContain(line => line.Dimensions != null && line.Dimensions.FundId == "fund"
+            && line.Dimensions.BookId == Fixture.Book.LedgerBookId.ToString("D")
+            && line.Dimensions.OrganizationId == restarted.OrganizationId!.Value.ToString("D"));
         draft.EvidenceLinks.Should().Contain(ClassificationEvidence.Link("FinancialTransaction", Credit.EconomicId));
         (await db.JournalStore.GetByPeriodAsync(Period)).Should().BeEmpty();
         (await restarted.CloseAsync()).Status.Should().Be("Blocked");
@@ -70,11 +90,23 @@ public sealed class StatementAccountingWorkflowTests
         await self.Should().ThrowAsync<InvalidOperationException>();
         var approved = await restarted.ActAsync(submitted, JournalEntryLifecycleActionDto.Approve, "reviewer");
         (await restarted.CloseAsync()).Status.Should().Be("Blocked");
+        var originalOrganization = restarted.OrganizationId;
+        restarted.OrganizationId = Guid.NewGuid();
+        var wrongOwner = () => restarted.ActAsync(approved, JournalEntryLifecycleActionDto.Post, "controller");
+        await wrongOwner.Should().ThrowAsync<InvalidOperationException>();
+        (await db.JournalStore.GetByPeriodAsync(Period)).Should().BeEmpty();
+        restarted.OrganizationId = originalOrganization;
         var posted = await restarted.ActAsync(approved, JournalEntryLifecycleActionDto.Post, "controller");
         posted.Status.Should().Be(ManualJournalEntryStatusDto.Posted);
         var entry = (await db.JournalStore.GetByPeriodAsync(Period)).Should().ContainSingle().Which.Entry;
         entry.Metadata.EvidenceReferences.Should().Contain(r => r.SubjectType == "FinancialTransaction" && r.SubjectId == Credit.EconomicId);
         entry.Metadata.EvidenceReferences.Should().Contain(r => r.SubjectType == "FinancialImportBatch" && r.SubjectId == Credit.BatchId.ToString("D"));
+        entry.Lines.Should().OnlyContain(line => line.Dimensions != null &&
+            line.Dimensions.BookId == Fixture.Book.LedgerBookId.ToString("D") &&
+            line.Dimensions.OrganizationId == originalOrganization!.Value.ToString("D"));
+        restarted.OrganizationId = Guid.NewGuid();
+        (await restarted.CloseAsync()).Status.Should().Be("Blocked");
+        restarted.OrganizationId = originalOrganization;
         var ready = await restarted.CloseAsync();
         ready.Status.Should().Be("Ready", ready.Message);
         ready.RecordIds.Should().NotEqual(before.RecordIds);
@@ -362,6 +394,7 @@ public sealed class StatementAccountingWorkflowTests
         internal StatementAccountingService Service { get; }
         internal IReadOnlyList<string> Issues { get; set; } = [];
         internal bool FailRead { get; set; }
+        internal Guid? OrganizationId { get; set; } = Guid.Parse("c20f6959-4fe0-4d98-afc3-53d477bdf071");
 
         internal void Accept(params AcceptedFinancialTransaction[] transactions) => AcceptFor(Subject, transactions);
         internal void AcceptFor(ClassificationSubject subject, params AcceptedFinancialTransaction[] transactions) => _accepted[subject] = transactions;
@@ -373,7 +406,7 @@ public sealed class StatementAccountingWorkflowTests
             if (!_accepted.TryGetValue(subject, out var rows) || periodId != Period)
                 throw new UnauthorizedAccessException();
             var history = await Store.ReadAsync(subject, ct);
-            return new(history, Book, Open, rows, 0, false, Issues);
+            return new(history, Book, Open, rows, 0, false, Issues, OrganizationId);
         }
 
         internal StatementAccountingCommand Command(StatementAccountingAction action, int expected, params AcceptedFinancialTransaction[] rows) =>

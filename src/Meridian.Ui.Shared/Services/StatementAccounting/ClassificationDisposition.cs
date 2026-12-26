@@ -42,6 +42,13 @@ internal sealed class ClassificationDisposition(ClassificationPopulation populat
         }
         if (claim is null || decision.Status == ClassificationStatus.CorrectionRequired)
             return decision;
+        if (claim.FundProfileId != population.Subject.FundProfileId || claim.LedgerBookId != population.Book.LedgerBookId ||
+            claim.OrganizationId != population.OrganizationId)
+            return decision with
+            {
+                Status = ClassificationStatus.CorrectionRequired,
+                Explanation = "The reporting scope changed. Review the original reservation before closing."
+            };
         var draft = Draft(claim.JournalEntryId);
         var receipt = Journal(claim.JournalEntryId);
         if (draft is null && receipt is null)

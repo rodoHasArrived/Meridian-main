@@ -11,6 +11,12 @@ Use **Accounting → Journal entries → Review statement activity** or **Review
 from period close. Select the fund profile, ledger book, fund account, entity and accounting
 period. Verify the account and period above the activity before recording a decision.
 
+For journal preparation, the ledger book must resolve to a single active organization in the
+fund structure at the end of the period. Its base currency must match the book. Every proposed
+line carries the verified fund, book and organization into the workbench and certified reports.
+A change in ownership after preparation blocks posting or close. Review the effective dates in
+the fund structure and the original reservation before continuing.
+
 Ledger viewers can inspect and simulate. Ledger managers can review transactions, save rules
 and prepare drafts. Rule approval, retirement and exclusion approval also require controller
 or certification authority. The signed-in user supplies the actor. Rule authors cannot approve
@@ -101,7 +107,7 @@ reviewers, command references, supporting evidence and journal links.
 
 ## Deployment and verification
 
-Apply ledger migration `V_ledger_100__statement_accounting_decisions.sql` through the normal
+Apply ledger migration `V_ledger_102__statement_accounting_decisions.sql` through the normal
 PostgreSQL migration workflow. The append-only history and unique event claims share the
 ledger database. Keep retained statement artifacts, completion checkpoints and manual
 workbench evidence available after restart. The API reads `/api/ledger/statement-accounting`,

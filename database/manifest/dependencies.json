@@ -86445,6 +86445,24 @@
       "target": "database:ledger.recurring_journal_state.store_id"
     },
     {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.claimed_economic_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.journal_entry_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions",
+      "target": "database:ledger.statement_accounting_decisions.revision"
+    },
+    {
       "constraint": "tax_lot_mutations_corrects_mutation_batch_id_fkey",
       "kind": "foreign-key",
       "label": "corrects_mutation_batch_id",
@@ -86671,6 +86689,36 @@
       "label": "",
       "source": "database:ledger.wash_sale_deferrals_replacement_tax_lot_record_id_fkey on ledger.wash_sale_deferrals",
       "target": "database:ledger.tax_lots_pkey"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+      "target": "database:reconciliation_casework.financial_import_evidence.digest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+      "target": "database:reconciliation_casework.financial_import_evidence.payload"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+      "target": "database:reconciliation_casework.financial_import_heads.digest"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+      "target": "database:reconciliation_casework.financial_import_heads.payload"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads",
+      "target": "database:reconciliation_casework.financial_import_heads.revision"
     },
     {
       "kind": "normal",
@@ -92569,6 +92617,12 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
+      "target": "database:ledger.statement_accounting_decisions"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:ledger",
       "target": "database:ledger.tax_lot_mutations"
     },
     {
@@ -92649,6 +92703,18 @@
       "label": "",
       "source": "schema:operator_triage",
       "target": "migration-module:operator-triage"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.financial_import_evidence"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.financial_import_heads"
     },
     {
       "kind": "contains",
@@ -132187,6 +132253,37 @@
       "label": "ledger.recurring_journal_state_store_id_check on ledger.recurring_journal_state"
     },
     {
+      "id": "database:ledger.statement_accounting_decisions",
+      "kind": "database-table",
+      "label": "ledger.statement_accounting_decisions",
+      "schema": "ledger"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.claimed_economic_id",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.claimed_economic_id"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.journal_entry_id",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.journal_entry_id"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions.revision",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions.revision"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions_check on ledger.statement_accounting_decisions"
+    },
+    {
+      "id": "database:ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions",
+      "kind": "database-object",
+      "label": "ledger.statement_accounting_decisions_revision_check on ledger.statement_accounting_decisions"
+    },
+    {
       "id": "database:ledger.tax_lot_mutations",
       "kind": "database-table",
       "label": "ledger.tax_lot_mutations",
@@ -132510,6 +132607,58 @@
       "kind": "database-table",
       "label": "operator_triage.operator_triage_schema_migrations",
       "schema": "operator_triage"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_evidence",
+      "kind": "database-table",
+      "label": "reconciliation_casework.financial_import_evidence",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_evidence.digest",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_evidence.digest"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_evidence.payload",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_evidence.payload"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_evidence_check on reconciliation_casework.financial_import_evidence"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads",
+      "kind": "database-table",
+      "label": "reconciliation_casework.financial_import_heads",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads.digest",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_heads.digest"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads.payload",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_heads.payload"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads.revision",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_heads.revision"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_heads_check on reconciliation_casework.financial_import_heads"
+    },
+    {
+      "id": "database:reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads",
+      "kind": "database-object",
+      "label": "reconciliation_casework.financial_import_heads_revision_check on reconciliation_casework.financial_import_heads"
     },
     {
       "id": "database:reconciliation_casework.reconciliation_break_audit",
