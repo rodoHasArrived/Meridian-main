@@ -13,6 +13,26 @@ public sealed partial class ReportingIncomeComparisonService
             DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId, StringComparison.OrdinalIgnoreCase)
             && manifest.AuthoritativeSource?.LedgerPopulation is not null, ct);
 
+    public Task<IReadOnlyList<ReportingIncomeComparisonRunDto>> ListJournalCandidatesAsync(
+        Guid ledgerBookId, Guid periodId, Guid journalEntryId, ReportAccessQueryContext access, CancellationToken ct = default)
+    {
+        if (ledgerBookId == Guid.Empty || periodId == Guid.Empty || journalEntryId == Guid.Empty)
+            throw new ArgumentException("Select the posted journal, ledger book and original period.");
+        return ListCandidatesCoreAsync(access, manifest =>
+        {
+            if (!string.Equals(manifest.TemplateId, DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId,
+                    StringComparison.OrdinalIgnoreCase)
+                || manifest.AuthoritativeSource is not { LedgerPopulation: not null } source
+                || !Guid.TryParse(source.LedgerBookId, out var book) || book != ledgerBookId
+                || !Guid.TryParse(source.AccountingPeriodId, out var period) || period != periodId)
+                return false;
+            var retained = ReportingLedgerPopulationSnapshot.ReadCertified(manifest);
+            return retained.Scope.LedgerBookId == ledgerBookId && retained.Scope.PeriodId == periodId
+                && retained.Journals.Any(item => item.PeriodId == periodId && item.Entry.JournalEntryId == journalEntryId
+                    && item.Entry.Lines.All(line => LedgerDimensionScope.Matches(line.Dimensions, retained.Request.LineDimensions)));
+        }, ct);
+    }
+
     public IReadOnlyList<FinancialMovementMeasureDto> ListMovementMeasures(
         string baselineRunId, string currentRunId, ReportAccessQueryContext access)
     {

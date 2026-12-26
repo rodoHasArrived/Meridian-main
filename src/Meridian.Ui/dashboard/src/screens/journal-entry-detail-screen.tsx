@@ -12,6 +12,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { getManualJournalEntryWorkbench, getRunLedgerJournal } from "@/lib/api";
 import { getLedgerBooks, getLedgerPeriodJournalEntries } from "@/lib/ledger-reports-api";
+import { JournalCorrectionPanel } from "@/screens/reporting-financial-correction";
 import { JournalEntryPostingRule } from "@/screens/journal-entry-posting-rule";
 import { JournalEntryTaxResults } from "@/screens/journal-entry-tax-results";
 import { evidenceWorkbenchPath, WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
@@ -36,7 +37,7 @@ const JOURNAL_ENTRY_SOURCE_LABELS: Record<JournalEntryDetailSourceKind, string> 
 export function JournalEntryDetailScreen() {
   const [searchParams] = useSearchParams();
   // Reset evidence before children can read a previous book under the new URL.
-  const scope = ["journalEntryId", "periodId", "ledgerBookId", "fundProfileId", "runId"].map(key => searchParams.get(key));
+  const scope = ["journalEntryId", "periodId", "ledgerBookId", "fundProfileId", "runId", "correctionSourceRun"].map(key => searchParams.get(key));
   return <ScopedJournalEntryDetail key={JSON.stringify(scope)} searchParams={searchParams} />;
 }
 
@@ -399,11 +400,17 @@ function ScopedJournalEntryDetail({ searchParams }: { searchParams: URLSearchPar
       ) : null}
 
       {postedEntry?.ledgerBookId && periodId ? (
-        <JournalEntryPostingRule key={`${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
+        <JournalCorrectionPanel
+          identity={{ journalEntryId: postedEntry.journalEntryId, ledgerBookId: postedEntry.ledgerBookId, periodId: postedEntry.periodId }}
+          sourceRunId={searchParams.get("correctionSourceRun") ?? undefined} />
       ) : null}
 
       {postedEntry?.ledgerBookId && periodId ? (
-        <JournalEntryTaxResults key={`${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
+        <JournalEntryPostingRule key={`rule:${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
+      ) : null}
+
+      {postedEntry?.ledgerBookId && periodId ? (
+        <JournalEntryTaxResults key={`tax:${periodId}:${journalEntryId}`} ledgerBookId={postedEntry.ledgerBookId} periodId={periodId} journalEntryId={journalEntryId} />
       ) : null}
 
       {/* Lifecycle, Evidence and Approval belong to the manual workbench's workflow. A governed

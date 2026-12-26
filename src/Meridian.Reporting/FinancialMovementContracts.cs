@@ -3,6 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace Meridian.Reporting;
 
+/// <summary>Retained reports containing the complete posted journal, scoped to its book and original period.</summary>
+public sealed record FinancialJournalCandidatesDto(
+    IReadOnlyList<ReportingIncomeComparisonRunDto> Reports, bool CanPreview, bool CanRegister);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(FinancialJournalCandidatesDto))]
+public sealed partial class FinancialJournalCandidatesJsonContext : JsonSerializerContext;
+
 /// <summary>Keys identify a single ledger control row. Labels and amounts are always server-derived.</summary>
 public sealed record FinancialMovementRequestDto(
     string BaselineRunId, string CurrentRunId, string Statement, string RowKey, string Measure);

@@ -39,7 +39,7 @@ public sealed partial class ReportingIncomeComparisonService(
                 var manifest = snapshot.Manifest;
                 if (!seen.Add(manifest.RunId))
                     throw new InvalidDataException("Retained run pagination returned duplicate identities.");
-                if (eligible(manifest) && ReportAccessPolicyEvaluator.Evaluate(manifest, access).IsAccessible)
+                if (ReportAccessPolicyEvaluator.Evaluate(manifest, access).IsAccessible && eligible(manifest))
                     candidates.Add(manifest);
             }
             var governed = await GovernedAsync(access.TenantId!, candidates.Select(manifest => manifest.RunId).ToArray(), ct)

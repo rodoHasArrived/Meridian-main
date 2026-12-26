@@ -17,6 +17,14 @@ public static partial class FundStructureEndpoints
                 service.ListMovementCandidatesAsync(access, ct))))
             .WithName("ListFinancialMovementCandidates")
             .RequireAnyPermission(UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting, UserPermission.DeliverReporting, UserPermission.AdminMaintenance);
+        group.MapGet("/journal-candidates", (Guid ledgerBookId, Guid periodId, Guid journalEntryId, HttpContext context) =>
+            IncomeComparisonResult(context, FinancialJournalCandidatesJsonContext.Default.FinancialJournalCandidatesDto,
+                async (service, access, ct) => new FinancialJournalCandidatesDto(
+                    await service.ListJournalCandidatesAsync(ledgerBookId, periodId, journalEntryId, access, ct).ConfigureAwait(false),
+                    HasReportingWorkflowPermission(context) || HasReportingApprovalPermission(context),
+                    HasReportingWorkflowPermission(context))))
+            .WithName("ListFinancialJournalCandidates")
+            .RequireAnyPermission(UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting, UserPermission.DeliverReporting, UserPermission.AdminMaintenance);
         group.MapGet("/measures", (string baselineRunId, string currentRunId, HttpContext context) =>
             IncomeComparisonResult(context, json.MovementMeasures, (service, access, _) =>
                 Task.FromResult(service.ListMovementMeasures(baselineRunId, currentRunId, access))))

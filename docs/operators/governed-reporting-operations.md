@@ -365,6 +365,31 @@ append-only trigger. Restore the **entire** history alongside its original gover
 and preview evidence after failure. A missing, damaged or unresolved register must be
 investigated before releasing a replacement. Never clear reviews to bypass the release gate.
 
+## Follow a change in the workstation
+
+1. Open a governed financial statement control pack in Reporting. Expand **Explain financial
+   statement movements**. The open run is current. Choose a specific baseline publication,
+   statement and measure available in both retained packs. A missing measure cannot be treated
+   as zero. Review the input checks and residual, including any offsetting unsupported lines.
+2. The waterfall and table show the exact signed amounts. Select **Inspect lines** for
+   the journal, posting policy, currency, retained source and valuation references.
+   Save the **Reopen this retained bridge** link to reproduce the same comparison later.
+   **Trace a financial source across reporting periods** also accepts a source transaction,
+   rule revision, case, journal, security, lot or other retained ID. Use the original ID and
+   preserve its case. A classification rule revision takes the form `<rule-guid>@<revision>`.
+3. Open the posted journal. Expand **Preview a correction and trace affected reports** and
+   choose a retained pack from the original period. Enter the proposal and reason. Inspect
+   original, reversing and replacement lines, modeled effects, limitations and close actions.
+   Save the preview ID shown under **Retained preview and source versions**. Editing the
+   proposal clears its displayed result. A new preview is required for changed inputs.
+4. A reporting manager can expand **Register affected publications for review** and submit
+   a correction reference, owner and required action. Follow an affected publication into
+   **Correction and restatement register**. Inspect the retained simulation, decision history
+   and original publication before recording an authorized action. The governed download
+   link retrieves exact released bytes. Table exports are working analyses.
+5. Refresh the register after a concurrent action or when another operator has completed
+   review. Complete and release each replacement in its governed report workflow.
+
 ## Canonical statement-to-delivery handoff
 
 The [Statement Reconciliation Report](./statement-reconciliation-report-operations.md) is the
