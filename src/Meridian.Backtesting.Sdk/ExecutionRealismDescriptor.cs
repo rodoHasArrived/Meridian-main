@@ -96,6 +96,10 @@ public sealed record ExecutionRealismDescriptor(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? RandomSeed { get; init; }
 
+    /// <summary><see cref="BacktestRequest.DataReceivedThroughUtc"/> when the request set one; null when it read everything stored.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
     /// <summary>
     /// <see cref="BacktestRequest.SlippageVolatilityMultiplier"/> when it is not the default; null for
     /// the default, which every descriptor retained before the setting existed used.
@@ -141,6 +145,8 @@ public sealed record ExecutionRealismDescriptor(
             Append(builder, nameof(WarmupFrom), warmup.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (RandomSeed is { } seed)
             Append(builder, nameof(RandomSeed), seed.ToString(CultureInfo.InvariantCulture));
+        if (DataReceivedThroughUtc is { } received)
+            Append(builder, nameof(DataReceivedThroughUtc), received.UtcTicks.ToString(CultureInfo.InvariantCulture));
         Append(builder, nameof(MarketImpactCoefficient), Canonical(MarketImpactCoefficient));
         Append(builder, nameof(OrderBookQueueAheadFraction), Canonical(OrderBookQueueAheadFraction));
         if (OrderBookReplay is { } book)

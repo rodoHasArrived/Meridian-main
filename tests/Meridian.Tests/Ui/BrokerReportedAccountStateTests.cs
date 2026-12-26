@@ -87,6 +87,25 @@ public sealed class BrokerReportedAccountStateTests
     }
 
     [Fact]
+    public void From_BorrowRows_KeepTermsAvailabilityAndCollateralApart()
+    {
+        BrokerageBorrowPositionSnapshotDto row = new("XYZ", -100m, BrokerageBorrowStatus.Unknown, "USD", AccountId: "U100");
+
+        (bool Terms, bool Available, bool Collateral) Reported(BrokerageBorrowPositionSnapshotDto borrow)
+        {
+            var state = BrokerReportedAccountState.From(
+                Fund, Link, Portfolio(Account(cash: 10m)) with { BorrowPositions = [borrow] }, Synced);
+            return (state.BorrowTermsReported, state.BorrowAvailabilityReported, state.CollateralReported);
+        }
+
+        Reported(row).Should().Be((false, false, false));
+        Reported(row with { BorrowRate = 0.03m }).Should().Be((true, false, false));
+        Reported(row with { AvailableQuantity = 0m }).Should().Be((false, true, false), "a reported zero is a report");
+        Reported(row with { Collateral = 5_000m }).Should().Be((false, false, true));
+        Reported(row with { Collateral = 5_000m, AvailableQuantity = 1m, AccountId = "U999" }).Should().Be((false, false, false));
+    }
+
+    [Fact]
     public void From_ReportedZeroLoan_IsAReportedZero()
     {
         var state = BrokerReportedAccountState.From(Fund, Link, Portfolio(Account(cash: 40_000m) with { MarginLoan = 0m }), Synced);

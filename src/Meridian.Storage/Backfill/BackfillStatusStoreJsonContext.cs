@@ -16,5 +16,6 @@ namespace Meridian.Storage.Backfill;
 [JsonSerializable(typeof(Dictionary<string, long>))]
 [JsonSerializable(typeof(BackfillCoverageDocument))]
 [JsonSerializable(typeof(BackfillBatchRevision))]
+[JsonSerializable(typeof(SeriesDownloadPart))]
 [JsonSerializable(typeof(StreamingReconciliationReport))]
 internal sealed partial class BackfillStatusStoreJsonContext : JsonSerializerContext;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.StrategyBuilder;
 using Meridian.Contracts.Domain.Models;
@@ -93,6 +94,131 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         actual.Warnings.Should().ContainSingle(warning => warning.Contains("were set aside", StringComparison.Ordinal))
             .Which.Should().StartWith(usesLatest ? "10 stored bars for SPY" : "10 later versions of stored bars for SPY");
     }
+
+    [Theory]
+    [InlineData(HistoricalPriceBasis.Raw)]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted)]
+    public async Task Rerun_AtTheRecordedCutoff_RepeatsTheFirstRun_AfterBarsAreDownloadedAgain(HistoricalPriceBasis basis)
+    {
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        var root = Root("cutoff");
+        await WriteScheduledAsync(root, original);
+        var first = await RunAsync(root);
+        // Ten sessions restated, and one bar the first run never saw.
+        await WriteScheduledAsync(root, original.Skip(Sessions - 10).Select(bar => Restate(bar, basis, 0.5m)));
+        var last = original[^1];
+        await WriteScheduledAsync(root, [new HistoricalBar(last.Symbol, last.SessionDate.AddDays(3), 100m, 101m, 99m, 100m,
+            1_000_000, last.Source, PriceBasis: basis)]);
+
+        var rerun = await RunAsync(root, first.DataReceivedThroughUtc);
+        var latest = await RunAsync(root);
+
+        first.Error.Should().BeNull();
+        first.DataReceivedThroughUtc.Should().NotBeNull();
+        rerun.Error.Should().BeNull();
+        rerun.Summary.Should().Be(first.Summary);
+        rerun.Fills.Should().Equal(first.Fills);
+        rerun.Equity.Should().Equal(first.Equity);
+        rerun.DataReceivedThroughUtc.Should().Be(first.DataReceivedThroughUtc);
+        rerun.Warnings.Should().ContainSingle(warning => warning.StartsWith("11 stored records for SPY were left out", StringComparison.Ordinal));
+        rerun.Warnings.Should().NotContain(warning => warning.Contains("were set aside", StringComparison.Ordinal));
+        latest.Summary!.TradingDays.Should().Be(Sessions + 1);
+        latest.DataReceivedThroughUtc.Should().BeAfter(first.DataReceivedThroughUtc!.Value);
+    }
+
+    [Fact]
+    public async Task Cutoff_BeforeAnyBarWasReceived_IsRefused()
+    {
+        var root = Root("too-early");
+        await WriteScheduledAsync(root, Bars());
+
+        (await RunAsync(root, DateTimeOffset.UtcNow.AddDays(-1))).Error.Should().Contain("had been received by the data cutoff");
+    }
+
+    [Fact]
+    public async Task Cutoff_KeepsBarsWithoutAReceiptTime_AndSaysSo()
+    {
+        var root = Root("undated");
+        await WriteRetiredAsync(root, Bars());
+
+        var response = await RunAsync(root, DateTimeOffset.UtcNow.AddDays(-1));
+
+        response.Error.Should().BeNull();
+        response.Summary!.TradingDays.Should().Be(Sessions);
+        response.Warnings.Should().ContainSingle(warning => warning.StartsWith($"{Sessions} stored records for SPY have no receipt time", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Cutoff_IsPartOfTheFingerprint_OnlyWhenSet()
+    {
+        var request = new BacktestRequest(First, First.AddDays(60));
+        var cutoff = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.FromHours(2));
+
+        request.ToRealismDescriptor().ToCanonicalString().Should().NotContain("DataReceivedThroughUtc");
+        JsonSerializer.Serialize(request).Should().NotContain("DataReceivedThroughUtc");
+        (request with { DataReceivedThroughUtc = cutoff }).ToRealismDescriptor().ToCanonicalString()
+            .Should().Contain("DataReceivedThroughUtc").And
+            .Be((request with { DataReceivedThroughUtc = cutoff.ToUniversalTime() }).ToRealismDescriptor().ToCanonicalString());
+    }
+
+    [Theory]
+    [InlineData(HistoricalPriceBasis.SplitAdjusted)]
+    [InlineData(HistoricalPriceBasis.Unknown)]
+    public async Task WholeAdjustedSeriesDownloadedAgain_ReplacesTheOriginal_AndARerunAtTheCutoffDoesNot(HistoricalPriceBasis basis)
+    {
+        // The source restates everything before the last five sessions, which it repeats unchanged.
+        var original = Bars().Select(bar => Restate(bar, basis, 1m)).ToArray();
+        HistoricalBar[] restated = [.. original.Take(Sessions - 5).Select(bar => Restate(bar, basis, 0.5m)), .. original.Skip(Sessions - 5)];
+        var root = Root("whole-series");
+        await WriteScheduledAsync(root, original);
+        var before = await RunAsync(root);
+        await WriteScheduledAsync(root, restated);
+        await RecordAsync(root, restated, First);
+        var expectedRoot = Root("whole-expected");
+        await WriteScheduledAsync(expectedRoot, restated);
+
+        var after = await RunAsync(root);
+
+        var expected = await RunAsync(expectedRoot);
+        after.Error.Should().Be(expected.Error);
+        after.Summary.Should().Be(expected.Summary);
+        after.Fills.Should().Equal(expected.Fills);
+        after.Warnings.Should().ContainSingle(warning => warning.StartsWith($"{Sessions - 5} earlier versions of stored bars for SPY", StringComparison.Ordinal));
+        var rerun = await RunAsync(root, before.DataReceivedThroughUtc);
+        rerun.Summary.Should().Be(before.Summary);
+        rerun.Fills.Should().Equal(before.Fills);
+    }
+
+    [Fact]
+    public async Task DownloadThatStartsInsideTheRun_KeepsTheOriginal()
+    {
+        var original = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var again = original.Skip(10).Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 0.5m)).ToArray();
+        var root = Root("late-start");
+        await WriteScheduledAsync(root, original);
+        var before = await RunAsync(root);
+        await WriteScheduledAsync(root, again);
+        await RecordAsync(root, again, again[0].SessionDate);
+
+        (await RunAsync(root)).Summary.Should().Be(before.Summary);
+    }
+
+    [Fact]
+    public async Task DamagedSeriesDownloadRecord_RefusesTheRun()
+    {
+        var bars = Bars().Select(bar => Restate(bar, HistoricalPriceBasis.SplitAdjusted, 1m)).ToArray();
+        var root = Root("damaged-record");
+        await WriteScheduledAsync(root, bars);
+        await RecordAsync(root, bars, First);
+        var file = Directory.EnumerateFiles(Path.Combine(root, "_status", "series-downloads"), "*.json", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(file, "{");
+
+        (await RunAsync(root)).Error.Should().Contain("series download record");
+    }
+
+    private static Task RecordAsync(string root, IReadOnlyList<HistoricalBar> bars, DateOnly from) =>
+        new JsonlBackfillBarWriter(root).RecordDownloadAsync(
+            "job-1", from, DateOnly.FromDateTime(DateTime.UtcNow), bars, "stooq");
 
     private static HistoricalBar Restate(HistoricalBar bar, HistoricalPriceBasis basis, decimal scale) =>
         new(bar.Symbol, bar.SessionDate, bar.Open * scale, bar.High * scale, bar.Low * scale, bar.Close * scale,
@@ -242,10 +368,11 @@ public sealed class ScheduledBackfillReplayTests : IDisposable
         [.. Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .Select(file => $"{file}\n{File.ReadAllText(file)}")];
 
-    private static Task<StrategyBuilderBacktestResponse> RunAsync(string root) =>
+    private static Task<StrategyBuilderBacktestResponse> RunAsync(string root, DateTimeOffset? receivedThrough = null) =>
         new StrategyBuilderBacktestService(
                 _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(root, new StorageOptions())), root)
             .RunAsync(new StrategyBuilderBacktestRequest(
                 StrategyDefinitionExamples.MeanReversionDip(), First, First.AddDays(60),
-                CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly));
+                CorporateActions: StrategyBuilderCorporateActionSource.CashEventsOnly)
+            { DataReceivedThroughUtc = receivedThrough });
 }

@@ -1131,7 +1131,9 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 ? bar
                 : new HistoricalBar(request.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close,
                     bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis);
-        });
+        }).ToArray();
+        // A retry can fetch other values than the sessions its first attempt already stored.
+        var oneFetch = request.RetainedSessions.Count == 0;
         var partitions = normalized.GroupBy(bar => bar.SessionDate);
         foreach (var partition in partitions)
         {
@@ -1153,6 +1155,12 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             }
         }
 
+        // Only a job that fetches stored sessions again can replace a series.
+        if (oneFetch && _jobManager.GetJob(request.JobId)?.Options is { SkipExistingData: false, FillGapsOnly: false })
+        {
+            await _barWriter.RecordDownloadAsync(
+                request.JobId, request.FromDate, request.ToDate, normalized, successful, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

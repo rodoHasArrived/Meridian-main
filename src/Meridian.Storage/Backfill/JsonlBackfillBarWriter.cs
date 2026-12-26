@@ -39,10 +39,7 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
 
         ct.ThrowIfCancellationRequested();
         var receivedAt = _clock.GetUtcNow();
-        var events = bars.Select(bar => MarketEvent.HistoricalBar(
-            bar.ToTimestampUtc(), bar.Symbol, bar, ResolveSource(bar.Source), bar.SequenceNumber)
-            with
-        { ReceivedAtUtc = receivedAt }).ToArray();
+        var events = bars.Select(bar => ToEvent(bar, fallbackSource) with { ReceivedAtUtc = receivedAt }).ToArray();
         var path = GetPath(granularity, events[0]);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // The live sink's order: fence and shared writer lock, which hold off compression, then the
@@ -66,12 +63,22 @@ public sealed class JsonlBackfillBarWriter(string dataRoot, TimeProvider? timePr
         if (!await PublishedJsonlArchive.TryAppendAsync(path, stream => WriteLinesAsync(stream, lines), logger: null, checksumFault: null, ct).ConfigureAwait(false))
             await AtomicFileWriter.AppendLinesAsync(path, lines, ct).ConfigureAwait(false);
         return PublishedPath(path);
-
-        string ResolveSource(string? source) =>
-            string.IsNullOrWhiteSpace(source) || string.Equals(source, "composite", StringComparison.OrdinalIgnoreCase)
-                ? fallbackSource
-                : source;
     }
+
+    /// <inheritdoc />
+    public Task RecordDownloadAsync(
+        string downloadId, DateOnly from, DateOnly to, IReadOnlyList<HistoricalBar> bars, string fallbackSource, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(bars);
+        return new SeriesDownloads(dataRoot).RecordAsync(downloadId, from, to, _clock.GetUtcNow(), bars.Select(bar => ToEvent(bar, fallbackSource)), ct);
+    }
+
+    private static MarketEvent ToEvent(HistoricalBar bar, string fallbackSource) => MarketEvent.HistoricalBar(
+        bar.ToTimestampUtc(), bar.Symbol, bar,
+        string.IsNullOrWhiteSpace(bar.Source) || string.Equals(bar.Source, "composite", StringComparison.OrdinalIgnoreCase)
+            ? fallbackSource
+            : bar.Source,
+        bar.SequenceNumber);
 
     private static string PublishedPath(string path) => File.Exists(path) || !File.Exists(path + ".gz") ? path : path + ".gz";
 
