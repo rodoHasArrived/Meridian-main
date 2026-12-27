@@ -31,6 +31,7 @@ const KIND_GROUP: Record<OperatorWorkItemKind, AttentionGroup> = {
   ReportPackApproval: "approval",
   LedgerPeriodClose: "approval",
   RiskEscalationApproval: "approval",
+  BackupRecovery: "notWorking",
   PaperReplay: "notWorking",
   BrokerageSync: "notWorking",
   ProviderTrustGate: "notWorking",
