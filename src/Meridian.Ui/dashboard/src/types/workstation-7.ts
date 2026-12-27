@@ -286,6 +286,7 @@ export interface PlaidAccountLinkRequest {
 // userId is the session operator identity when the shell supplies one; omitted otherwise so the
 // server resolves the session actor.
 export interface PlaidLinkTokenRequest {
+  connectionId?: string;
   userId?: string | null;
   meridianAccountId?: string | null;
   products?: string[] | null;
@@ -312,6 +313,7 @@ export interface PlaidLinkTokenResponse {
 // requestedBy is the session operator identity when the shell supplies one; omitted otherwise so
 // the server resolves the session actor.
 export interface PlaidPublicTokenExchangeRequest {
+  connectionId?: string;
   publicToken: string;
   institutionId?: string | null;
   institutionName?: string | null;
@@ -319,21 +321,26 @@ export interface PlaidPublicTokenExchangeRequest {
   requestedBy?: string | null;
 }
 
+interface PlaidExchangedItem {
+  itemId: string;
+  institutionId: string;
+  institutionName: string;
+  status: string | number;
+  statusName?: string;
+  linkedAt: string;
+}
+
+interface PlaidExchangedAccount {
+  plaidAccountId: string;
+  name: string;
+  mask?: string | null;
+  type: string;
+  subtype?: string | null;
+}
+
 export interface PlaidPublicTokenExchangeResult {
-  item: {
-    itemId: string;
-    institutionId: string;
-    institutionName: string;
-    status: string;
-    linkedAt: string;
-  };
-  accounts: Array<{
-    plaidAccountId: string;
-    name: string;
-    mask?: string | null;
-    type: string;
-    subtype?: string | null;
-  }>;
+  item: PlaidExchangedItem;
+  accounts: PlaidExchangedAccount[];
   requestId?: string | null;
 }
 

@@ -26,7 +26,7 @@ public sealed class FinancialSyncMonitorService(PlaidSyncScopeResolver scopes, I
             {
                 var access = await scopes.ResolveAsync(binding.ItemId, false, ct).ConfigureAwait(false);
                 var item = await repository.GetItemAsync(binding.ItemId, ct).ConfigureAwait(false);
-                if (item is null || item.Environment != access.Credentials.Environment ||
+                if (item is null || item.PendingExternalAccountId is not null || item.Environment != access.Credentials.Environment ||
                     (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key))
                     continue;
                 var health = await Store.HealthAsync(new(binding.Scope, access.Accounts), ct).ConfigureAwait(false);

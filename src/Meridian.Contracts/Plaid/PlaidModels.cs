@@ -27,7 +27,9 @@ public enum PlaidItemStatusDto
     Linked,
     RequiresUpdate,
     Revoked,
-    Error
+    Error,
+    PendingMapping,
+    ExchangeIncomplete
 }
 
 public enum PlaidTransferStatusDto
@@ -114,7 +116,8 @@ public sealed record PlaidLinkTokenRequest(
     IReadOnlyList<string>? CountryCodes = null,
     string? InstitutionId = null,
     string? InstitutionName = null,
-    string? UpdateItemId = null);
+    string? UpdateItemId = null,
+    string? ConnectionId = null);
 
 public sealed record PlaidLinkTokenResponse(
     string LinkToken,
@@ -157,7 +160,8 @@ public sealed record PlaidPublicTokenExchangeRequest(
     IReadOnlyList<PlaidAccountLinkRequest> Accounts,
     // Optional client hint only: the endpoint always rewrites this with the authenticated
     // session actor (PlaidEndpoints.ResolveActor), so browsers may omit it entirely.
-    string? RequestedBy = null);
+    string? RequestedBy = null,
+    string? ConnectionId = null);
 
 public sealed record PlaidPublicTokenExchangeResult(
     PlaidItemDto Item,
@@ -182,6 +186,10 @@ public sealed record PlaidItemDto(
 {
     // Retained in the connection repository. Workstation responses strip this marker and credential fields.
     public string? FinancialOwnerKey { get; init; }
+    public string? PendingExternalAccountId { get; init; }
+
+    // Preserve the numeric status contract while exposing names to workstation clients.
+    public string StatusName => Status.ToString();
 }
 
 /// <summary>
@@ -522,6 +530,12 @@ public interface IPlaidClient
 /// </summary>
 public interface IPlaidConnectionRepository
 {
+    /// <summary>Persist a non-secret recovery marker before a one-use exchange leaves the host.</summary>
+    Task<Guid> BeginLinkAttemptAsync(string tenantId, string companyId, string connectionId, CancellationToken ct);
+
+    /// <summary>Atomically replace the in-flight marker with an inactive item and its unmapped accounts.</summary>
+    Task RetainExchangedItemAsync(Guid attemptId, PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct);
+
     Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default);
 
     Task<PlaidItemDto?> GetItemAsync(string itemId, CancellationToken ct = default);
@@ -606,9 +620,12 @@ public interface IPlaidIngestionService
         string query,
         IReadOnlyList<PlaidProductDto>? products = null,
         IReadOnlyList<string>? countryCodes = null,
+        string? connectionId = null,
         CancellationToken ct = default);
 
     Task<PlaidPublicTokenExchangeResult> ExchangePublicTokenAsync(PlaidPublicTokenExchangeRequest request, CancellationToken ct = default);
+
+    Task<PlaidItemDto> ApproveMappingAsync(string itemId, CancellationToken ct = default);
 
     Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default);
 

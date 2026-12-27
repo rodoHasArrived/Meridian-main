@@ -240,6 +240,9 @@ class PipelineBenchmarkTests(unittest.TestCase):
         self.assertEqual(set(STAGES), set(profile["requiredStages"]))
         self.assertEqual("10.0.100", profile["sdkVersion"])
         self.assertEqual("10.0.0", profile["runtimeVersion"])
+        host = json.loads((ROOT / "src/Meridian/runtimeconfig.template.json").read_text())
+        self.assertEqual("1" if host["configProperties"]["System.GC.Server"] else "0",
+                         profile["environment"]["DOTNET_gcServer"], "measure under the host's GC mode")
         self.assertEqual("Linux", result["hardware"]["os"])
         self.assertTrue(result["hardware"]["cpuModels"])
         self.assertGreater(result["hardware"]["logicalCpuCount"], 0)

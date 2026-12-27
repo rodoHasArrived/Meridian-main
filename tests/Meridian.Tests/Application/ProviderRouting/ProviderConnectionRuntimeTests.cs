@@ -404,6 +404,7 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData("authorized", "NotConfirmed", "authorize this connection")]
+    [InlineData("link-only", "ConfiguredNotServed", "approved account mapping")]
     [InlineData("none", "ConfiguredNotServed", "do not name it")]
     [InlineData("other-tenant", "ConfiguredNotServed", "do not name it")]
     [InlineData("other-account", "ConfiguredNotServed", "external account and environment match")]
@@ -419,14 +420,15 @@ public sealed class ProviderConnectionRuntimeTests : IDisposable
             "item-1", new Dictionary<string, Guid> { ["deposit"] = Guid.NewGuid() });
         PlaidConnectionBinding[] bindings = setup switch
         {
-            "none" => [],
+            "none" or "link-only" => [],
             "duplicate-item" => [binding, binding with { ConnectionId = "bank-2" }],
             _ => [binding]
         };
         var vault = new FileProviderCredentialStore(_root);
         var accounts = Substitute.For<IFundAccountService>();
         var resolver = new PlaidSyncScopeResolver(store, vault, Substitute.For<IFinancialSyncCaller>(), accounts,
-            PlaidOptions.Default, bindings, new(true));
+            PlaidOptions.Default, bindings, new(true), setup == "link-only"
+                ? [new(Tenant, "company-a", "bank", "inst-1", "sandbox")] : []);
 
         var rows = (await new ProviderConnectionCapabilityService(store, Substitute.For<IProviderFamilyCatalogService>(),
             runtime: new ProviderConnectionRuntimeService(source: Facts(ProviderRuntimeAccountMatch.Same), plaid: resolver))
