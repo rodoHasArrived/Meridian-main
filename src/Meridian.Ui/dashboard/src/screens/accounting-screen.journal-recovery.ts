@@ -52,7 +52,10 @@ export function readManualJournalRecoverySnapshot(
 export function writeManualJournalRecoverySnapshot(draft: ManualJournalEntryDraft, background = false): void {
   if (typeof window === "undefined") return;
   try {
-    const snapshot: ManualJournalRecoverySnapshot = { capturedAtUtc: new Date().toISOString(), draft: withManualJournalTotals(draft) };
+    const snapshot: ManualJournalRecoverySnapshot = {
+      capturedAtUtc: new Date().toISOString(),
+      draft: withManualJournalTotals(draft)
+    };
     const data = JSON.stringify(snapshot);
     const bookKey = manualJournalRecoveryStorageKey(draft);
     window.localStorage.setItem(entryKey(draft), data);

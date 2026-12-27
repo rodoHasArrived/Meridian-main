@@ -186,9 +186,12 @@ describe("SecurityPassportEditorLauncher", () => {
     await screen.findByText("Retained fund profile: reviewed-fund.");
     await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /^approve/i }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ workflowId: "revision-review", expectedWorkflowVersion: 2, impactReceiptId: refreshed.contentSha256 })));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ impactReceiptId: refreshed.contentSha256 })));
     expect(fund).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh impact preview" })).toBeDisabled();
+    expect(approve).toHaveBeenCalledExactlyOnceWith(SECURITY_ID, expect.objectContaining({
+      workflowId: "revision-review", expectedWorkflowVersion: 2
+    }));
   });
 });
 
