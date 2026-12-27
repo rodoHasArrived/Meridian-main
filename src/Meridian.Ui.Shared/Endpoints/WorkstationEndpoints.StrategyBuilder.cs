@@ -204,6 +204,13 @@ public static partial class WorkstationEndpoints
             response => response.Runs is not null);
 
         MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderDecisiveDays, "RunStrategyBuilderDecisiveDays",
+            StrategyBuilderJsonContext.Default.StrategyBuilderDecisiveDaysRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderDecisiveDaysResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderDecisiveDaysRequest request, CancellationToken ct) => service.DecisiveDaysAsync(request, ct),
+            response => response.Days is not null);
+
+        MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPeriods, "RunStrategyBuilderPeriods",
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodResponse,

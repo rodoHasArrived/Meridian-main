@@ -81,6 +81,8 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return item.runId ? "Open run review" : "Open review queue";
     case "RiskEscalationApproval":
       return "Open Trading approvals";
+    case "PaymentApproval":
+      return item.targetRoute?.includes("entityId=") ? "Review payment" : "Open payment approvals";
     case "BackupRecovery":
       return "Open diagnostics";
   }
@@ -127,6 +129,8 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return `${WORKSTATION_ROUTE_CATALOG.strategyPromotions}#run-review-queue`;
     case "RiskEscalationApproval":
       return `${WORKSTATION_ROUTE_CATALOG.tradingRisk}#risk-approvals`;
+    case "PaymentApproval":
+      return WORKSTATION_ROUTE_CATALOG.accountingApprovals;
     case "BackupRecovery":
       return WORKSTATION_ROUTE_CATALOG.settingsDiagnostics;
   }

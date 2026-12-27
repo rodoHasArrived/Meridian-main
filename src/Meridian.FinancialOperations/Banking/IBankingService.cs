@@ -47,6 +47,13 @@ public interface IBankingService : IBankTransactionSource
     /// </summary>
     Task<IReadOnlyList<PendingPaymentDto>> GetPendingPaymentsAsync(Guid? entityId = null, CancellationToken ct = default);
 
+    /// <summary>
+    /// Every pending payment that records exactly this tenant and company, oldest first, and whether
+    /// pending payments with no recorded company exist. Throws <see cref="ArgumentException"/> when
+    /// either id is blank or the unscoped <c>all</c> value; it never falls back to a wider read.
+    /// </summary>
+    Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(string tenantId, string companyId, CancellationToken ct = default);
+
     // -----------------------------------------------------------------------
     // Bank transaction records — inherited from IBankTransactionSource
     // -----------------------------------------------------------------------

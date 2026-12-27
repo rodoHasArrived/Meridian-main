@@ -6,6 +6,7 @@ import {
   getStrategyBuilderDefinition,
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
+  runStrategyBuilderDecisiveDays,
   runStrategyBuilderPeriods,
   runStrategyBuilderPlacebo,
   runStrategyBuilderProviderSensitivity,
@@ -17,6 +18,7 @@ import type {
   StrategyBuilderBacktestRequest,
   StrategyBuilderCombinationResponse,
   StrategyBuilderCostSensitivityResponse,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderObjective,
   StrategyBuilderPeriodLength,
   StrategyBuilderPeriodResponse,
@@ -52,7 +54,7 @@ import {
   type WalkForwardForm
 } from "@/screens/strategy-builder-studies.view-model";
 
-export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "periods" | "combination" | "placebo";
+export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "providerSensitivity" | "decisiveDays" | "periods" | "combination" | "placebo";
 
 interface StudyOutcome<T> {
   /** Fingerprint of the definition the study ran on. */
@@ -110,6 +112,9 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [walkForward, setWalkForward] = useState<StudySlot<StrategyBuilderWalkForwardResponse>>(EMPTY_SLOT);
   const [costSensitivity, setCostSensitivity] = useState<StudySlot<StrategyBuilderCostSensitivityResponse>>(EMPTY_SLOT);
   const [providerSensitivity, setProviderSensitivity] = useState<StudySlot<StrategyBuilderProviderSensitivityResponse>>(EMPTY_SLOT);
+  const [decisiveDays, setDecisiveDays] = useState<StudySlot<StrategyBuilderDecisiveDaysResponse>>(EMPTY_SLOT);
+  /** The two sources of the last disputed-day test, the one it started from first. */
+  const [decisivePair, setDecisivePair] = useState<readonly [string, string] | null>(null);
   const [periods, setPeriods] = useState<StudySlot<StrategyBuilderPeriodResponse>>(EMPTY_SLOT);
   const [combination, setCombination] = useState<StudySlot<StrategyBuilderCombinationResponse>>(EMPTY_SLOT);
   const [placebo, setPlacebo] = useState<StudySlot<StrategyBuilderPlaceboResponse>>(EMPTY_SLOT);
@@ -246,11 +251,28 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     start(
       "providerSensitivity",
       setProviderSensitivity,
-      (backtest, signal) => runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints, ...(sourcePlan.sources && { sources: sourcePlan.sources }) }, { signal }),
+      (backtest, signal) => {
+        // A disputed-day test explains one comparison; a new comparison replaces both.
+        setDecisiveDays(EMPTY_SLOT);
+        return runStrategyBuilderProviderSensitivity({ backtest, priceToleranceBasisPoints, ...(sourcePlan.sources && { sources: sourcePlan.sources }) }, { signal });
+      },
       "The source comparison could not be run.",
       providerInputs
     );
   }, [providerInputs, sharedBlocker, sourcePlan, start, tolerancePlan.basisPoints]);
+
+  const runDecisiveDays = useCallback((baseSource: string, otherSource: string) => {
+    const priceToleranceBasisPoints = tolerancePlan.basisPoints;
+    if (sharedBlocker || priceToleranceBasisPoints === null) return;
+    setDecisivePair([baseSource, otherSource]);
+    start(
+      "decisiveDays",
+      setDecisiveDays,
+      (backtest, signal) => runStrategyBuilderDecisiveDays({ backtest, baseSource, otherSource, priceToleranceBasisPoints }, { signal }),
+      "The disputed days could not be tested.",
+      providerInputs
+    );
+  }, [providerInputs, sharedBlocker, start, tolerancePlan.basisPoints]);
 
   const runPeriods = useCallback(() => {
     if (sharedBlocker) return;
@@ -320,6 +342,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     costSensitivity: viewSlot(costSensitivity, fingerprint),
     toleranceText, setToleranceText, tolerancePlan, sourceText, setSourceText, sourcePlan,
     providerSensitivity: viewSlot(providerSensitivity, fingerprint + providerInputs),
+    decisiveDays: { ...viewSlot(decisiveDays, fingerprint + providerInputs), pair: decisivePair },
     periodLength, setPeriodLength,
     periods: viewSlot(periods, fingerprint + periodInputs),
     savedDefinitions: saved,
@@ -328,7 +351,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     combination: viewSlot(combination, fingerprint + combinationInputs),
     placeboDrawsText, setPlaceboDrawsText, placeboDraws, placeboSeedText, setPlaceboSeedText, placeboSeed,
     placebo: viewSlot(placebo, fingerprint + placeboInputs),
-    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runPeriods, runCombination, runPlacebo
+    runSweep, runWalkForward, runCostSensitivity, runProviderSensitivity, runDecisiveDays, runPeriods, runCombination, runPlacebo
   };
 }
 

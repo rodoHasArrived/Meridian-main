@@ -1480,6 +1480,11 @@ and that bank-side transaction retains the operator that recorded the evidence. 
 command also carries reviewed-automation action origin and rejects assistant or automation-origin
 requests before the cash-evidence record is retained. This keeps payment work in the
 request/approval/cash-evidence lane rather than treating approval as live payment execution.
+A payment records the tenant and company of the session that started it, with or without a ledger book.
+`PaymentCompanyScope` is the one rule for who may see and act on it: only that tenant and company, or
+anyone holding the permission when it records neither. `GetPendingPaymentsForCompanyAsync` lists one
+company's pending payments in full and says only whether payments with no recorded company exist.
+`InMemoryBankingService`, used when no banking database is configured, loses payments on restart.
 Operations Continuity also projects reviewed-automation output artifacts for extraction, match
 suggestion, journal draft, report commentary, audit request list, missing-support, and evidence
 summary review stages. These artifacts are review rows backed by retained workflow evidence; they

@@ -991,6 +991,13 @@ callers with `ModifySecurityMaster`: a warning when they can decide, information
 The items reuse the `SecurityMasterCoverage` kind and target the asset page. A damaged record adds its own
 warning, and `GET /api/security-master/{id}/exercise-notices` then returns `503` rather than a partial list.
 
+The operator inbox adds the caller company's pending bank payments (`PaymentApproval`) for callers with
+both `ViewDirectLending` and `ManageDirectLending`: a warning when they can approve, information when they
+started the payment. Ten are listed and the rest counted. A failed read adds a `payment-approval-unavailable`
+warning. Payments with no recorded company are announced without a count, amount or id. The banking entity
+routes answer `404` for a payment that records another tenant or company. See
+[Bank payment approvals](../../docs/operators/payment-approvals.md).
+
 Capital-call intake resolves frozen call plans and approved commitment terms from durable
 private-capital authority. Legacy caller-supplied totals are consistency checks. Trusted automated
 intake alone retains `PrivateCapitalAuthorityJson`; client edits cannot replace it. Draft review

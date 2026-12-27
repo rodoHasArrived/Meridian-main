@@ -42,6 +42,7 @@ import {
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
   runStrategyBuilderPlacebo,
+  runStrategyBuilderDecisiveDays,
   runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
@@ -220,6 +221,15 @@ describe("research studies", () => {
     vi.stubGlobal("fetch", retry);
     await runStrategyBuilderProviderSensitivity(request);
     expect(sent(retry)).toEqual({ path, method: "POST", body: request });
+  });
+
+  it("posts a disputed-day test and returns a refusal with its suggested tolerance", async () => {
+    const request = { backtest, baseSource: "ALPHA", otherSource: "BETA", priceToleranceBasisPoints: 10 };
+    const refusal = { validation, priceToleranceBasisPoints: 10, disputedDays: 118, toleranceForLimit: 42.17, error: "118 days are disputed at 10 bp." };
+    const fetchMock = respond(400, refusal);
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await runStrategyBuilderDecisiveDays(request)).toEqual(refusal);
+    expect(sent(fetchMock)).toEqual({ path: "/api/workstation/strategy/builder/provider-sensitivity/days", method: "POST", body: request });
   });
 
   it("posts a cost sensitivity study with its slippage levels", async () => {

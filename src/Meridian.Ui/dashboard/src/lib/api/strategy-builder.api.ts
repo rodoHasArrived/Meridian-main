@@ -37,6 +37,8 @@ import type {
   StrategyBuilderPeriodResponse,
   StrategyBuilderPlaceboRequest,
   StrategyBuilderPlaceboResponse,
+  StrategyBuilderDecisiveDaysRequest,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderPublication,
@@ -202,6 +204,14 @@ export function runStrategyBuilderProviderSensitivity(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderProviderSensitivityResponse> {
   return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
+}
+
+/** Reruns one source's backtest once per disputed day, reading that day from another source. */
+export function runStrategyBuilderDecisiveDays(
+  request: StrategyBuilderDecisiveDaysRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDecisiveDaysResponse> {
+  return postRun<StrategyBuilderDecisiveDaysResponse>(STRATEGY_BUILDER_API_ENDPOINTS.decisiveDays, request, options);
 }
 
 export function runStrategyBuilderCostSensitivity(

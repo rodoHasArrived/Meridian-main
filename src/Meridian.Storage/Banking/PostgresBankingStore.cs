@@ -1,4 +1,5 @@
 using Meridian.Contracts.Banking;
+using Meridian.Contracts.Tenancy;
 using Meridian.Core.ReferenceData;
 using Meridian.Ledger;
 using Npgsql;
@@ -181,6 +182,52 @@ public sealed class PostgresBankingStore : IBankingStore
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
             results.Add(ReadPendingPayment(reader));
         return results;
+    }
+
+    public async Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(
+        string tenantId,
+        string companyId,
+        CancellationToken ct = default)
+    {
+        if (!TenantReadPredicate.IsResolvedTenant(tenantId))
+            throw new ArgumentException("A concrete tenant is required.", nameof(tenantId));
+        if (!TenantReadPredicate.IsResolvedTenant(companyId))
+            throw new ArgumentException("A concrete company is required.", nameof(companyId));
+
+        await using var connection = new NpgsqlConnection(_options.ConnectionString);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+
+        await using var cmd = connection.CreateCommand();
+        // The status is a literal so the partial index on pending rows applies.
+        cmd.CommandText = $"""
+            SELECT {PendingPaymentColumns}
+            FROM {_options.Schema}.pending_payments
+            WHERE status = {(short)PaymentApprovalStatus.Pending}
+              AND lower(btrim(tenant_id)) = lower(btrim(@tenant_id))
+              AND lower(btrim(company_id)) = lower(btrim(@company_id))
+            ORDER BY initiated_at, pending_payment_id;
+            SELECT EXISTS (
+                SELECT 1
+                FROM {_options.Schema}.pending_payments
+                WHERE status = {(short)PaymentApprovalStatus.Pending}
+                  AND tenant_id IS NULL
+                  AND company_id IS NULL);
+            """;
+        cmd.Parameters.AddWithValue("tenant_id", tenantId.Trim());
+        cmd.Parameters.AddWithValue("company_id", companyId.Trim());
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var payments = new List<PendingPaymentDto>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            payments.Add(ReadPendingPayment(reader));
+
+        if (!await reader.NextResultAsync(ct).ConfigureAwait(false)
+            || !await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The unattributed-payment check returned no result.");
+        }
+
+        return new CompanyPendingPayments(payments, reader.GetBoolean(0));
     }
 
     public async Task<PendingPaymentDto?> TryRemediatePendingPaymentCurrencyAsync(

@@ -3,6 +3,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.ReferenceRates;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -482,6 +483,26 @@ public sealed class StrategyBuilderBacktestService(
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
+    }
+
+    /// <summary>
+    /// How the stored data now differs from the request's sealed working set, or null when it still
+    /// matches or the set could not be checked.
+    /// </summary>
+    internal async Task<string?> SealedDataChangeAsync(StrategyBuilderBacktestRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.WorkingSetId) || request.Definition is null)
+            return null;
+        var symbols = request.Definition.Instruments.Select(instrument => instrument.Symbol).ToArray();
+        Task<ResearchWorkingSetReplayDecision> CheckAsync(DateOnly from) => FileResearchWorkingSetStore
+            .CheckReplayAsync(dataRoot, request.WorkingSetId.Trim(), symbols, from, request.To, ct: ct);
+
+        var from = request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+        var decision = await CheckAsync(from).ConfigureAwait(false);
+        // The engine shortens a warm-up that starts before the sealed range; check what it reads.
+        if (decision.Manifest is { } manifest && from < manifest.From && manifest.From <= request.From)
+            decision = await CheckAsync(manifest.From).ConfigureAwait(false);
+        return decision.Verification is { Integrity: ResearchWorkingSetIntegrity.Changed } ? decision.Reason : null;
     }
 
     /// <summary>One reading of the stored bars for a study whose runs lie inside <paramref name="request"/>'s warm-up and window.</summary>

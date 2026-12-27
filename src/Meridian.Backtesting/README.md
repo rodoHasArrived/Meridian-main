@@ -542,6 +542,13 @@ definition model) to the workstation:
     the limit or names an absent source, the refusal also carries `storedSources`. Clients can
     offer those names for a new request. The service checks availability again on every run.
     An empty restriction remains invalid and omission requests all sources.
+  - **Which days mattered** (`/provider-sensitivity/days`): the run on `baseSource`, repeated once
+    per disputed day with only that day read from `otherSource`
+    (`StrategyBuilderResearchService.DecisiveDaysAsync`), and once with every disputed day replaced.
+    More than 30 disputed days are refused with a tolerance that leaves 30 or fewer. Days are
+    replaced at replay by `StudyReplayInputs.Substituting`, which reads no file twice and which no
+    API caller can set. See
+    [which disputed days mattered](../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
   - **Periods** (`/periods`): one run split by calendar month, quarter or year
     (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
     rules-off baseline's change, the difference (what the rules added), its return, the largest
@@ -625,7 +632,7 @@ Copies of a session with the same source, prices, volume and price basis (two ba
 days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
 says how many. A run whose instrument has only such bars is refused.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
 trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
@@ -696,7 +703,7 @@ run that promotion refuses.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need

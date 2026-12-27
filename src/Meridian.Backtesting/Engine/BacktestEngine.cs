@@ -692,7 +692,7 @@ public sealed partial class BacktestEngine(
         {
             // JsonlReplayer filters selected symbols before sorting and uses the same ranks as the
             // outer merge. Shared roots are therefore captured once, rather than once per symbol.
-            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, ct);
+            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, studyInputs?.Substitution, ct);
             if (inputEvidence is not null)
                 source = inputEvidence.VerifyAsync(inputEvidence.ReceivedByCutoffAsync(source, ct), ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
@@ -985,16 +985,15 @@ public sealed partial class BacktestEngine(
         DateOnly from,
         DateOnly to,
         IReadOnlySet<string>? allowedSources,
+        BarSourceSubstitution? substitution,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         await foreach (var evt in source.WithCancellation(ct))
         {
             if (!symbols.ContainsKey(evt.EffectiveSymbol))
                 continue;
-            if (allowedSources is not null && !allowedSources.Contains(BacktestInputEvidence.SourceLabel(evt.Source)))
-                continue;
             var date = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
-            if (date < from || date > to)
+            if (date < from || date > to || !BarSourceSubstitution.Reads(substitution, allowedSources, evt, date))
                 continue;
             yield return evt;
         }

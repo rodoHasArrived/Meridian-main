@@ -4286,6 +4286,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   Open a pair for shared equity observations, full-run drawdowns, simulated fill coverage and
   the effect of commissions. **Inspect sources** in retained research reopens these findings on
   the recorded revision. See [measurement and compatibility](../../../docs/engineering/strategy-builder-research-evidence.md#investigating-identical-exits-with-different-risk).
+  A pair with disputed closes also offers **Which days mattered?**
+  (`strategy-builder-decisive-days.tsx`, `/provider-sensitivity/days`): choose the source to start
+  from and test each disputed day, at most 30. The result shows in its own pair, goes out of date
+  with the comparison, and is not recorded. No source is called right. See
+  [which disputed days mattered](../../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are

@@ -36,6 +36,68 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task CompanyListing_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_company", CancellationToken.None);
+        await BankingServiceContractTests.AssertCompanyScopeAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task Migration010_ReplacesTheBookConstraint_AndKeepsEarlierRows()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (options, service) = await CreateServiceAsync("banking_scope_upgrade", cts.Token);
+        var entityId = Guid.NewGuid();
+        var unowned = Guid.NewGuid();
+        var bound = Guid.NewGuid();
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync(cts.Token);
+        async Task ExecuteAsync(string sql)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(cts.Token);
+        }
+
+        string Insert(Guid id, string tenant, string company, string book) => $"""
+            INSERT INTO {options.Schema}.pending_payments
+                (pending_payment_id, entity_id, amount, effective_date, status, initiated_at, currency, tenant_id, company_id, ledger_book_id)
+            VALUES ('{id}', '{entityId}', 10, DATE '2026-02-01', 0, now(), 'USD', {tenant}, {company}, {book});
+            """;
+
+        // The state migration 004 left behind, holding rows it admitted.
+        await ExecuteAsync($"""
+            ALTER TABLE {options.Schema}.pending_payments DROP CONSTRAINT ck_pending_payments_company_scope;
+            DROP INDEX {options.Schema}.ix_pending_payments_company_pending;
+            ALTER TABLE {options.Schema}.pending_payments ADD CONSTRAINT ck_pending_payments_book_binding CHECK (
+                (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL)
+                OR (tenant_id IS NOT NULL AND company_id IS NOT NULL AND ledger_book_id IS NOT NULL)) NOT VALID;
+            DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';
+            """);
+        await ExecuteAsync(Insert(unowned, "NULL", "NULL", "NULL"));
+        await ExecuteAsync(Insert(bound, "'tenant-a'", "'company-a'", $"'{Guid.NewGuid()}'"));
+        var beforeUpgrade = () => ExecuteAsync(Insert(Guid.NewGuid(), "'tenant-a'", "'company-a'", "NULL"));
+        await Assert.ThrowsAsync<PostgresException>(beforeUpgrade);
+
+        await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
+        // The script itself is safe to apply again, not only skipped by the ledger.
+        await ExecuteAsync($"DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';");
+        await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
+
+        (await service.GetPaymentAsync(unowned, cts.Token))!.TenantId.Should().BeNull("no owner is inferred for an earlier payment");
+        await ExecuteAsync(Insert(Guid.NewGuid(), "'tenant-a'", "'company-a'", "NULL"));
+        var listed = await service.GetPendingPaymentsForCompanyAsync("tenant-a", "company-a", cts.Token);
+        listed.Payments.Should().HaveCount(2).And.Contain(payment => payment.PendingPaymentId == bound);
+        listed.HasUnattributed.Should().BeTrue();
+        foreach (var (tenant, company, book) in new[]
+                 { ("NULL", "NULL", $"'{Guid.NewGuid()}'"), ("'tenant-a'", "NULL", "NULL"), ("NULL", "'company-a'", "NULL"), ("'tenant-a'", "' '", "NULL") })
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(Guid.NewGuid(), tenant, company, book)));
+            refused.ConstraintName.Should().Be("ck_pending_payments_company_scope");
+        }
+    }
+
+    [BankingDatabaseFact]
     public async Task TransferTerms_MatchSharedServiceContract_AndCannotChangeOnceRetained()
     {
         var (options, service) = await CreateServiceAsync("banking_terms", CancellationToken.None);
