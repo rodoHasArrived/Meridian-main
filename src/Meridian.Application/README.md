@@ -11,6 +11,21 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+### Security Master consumer safeguards
+
+The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers
+independent identity repair, file approvals, dated valuation and outbox recovery. Lifecycle
+proposals retain both versions for merges. A dedicated workflow binds each import row to its
+reviewed file, book and maker. The close workflow used to select the scope remains unchanged.
+The change dispatcher proposes closed-period review and records the delivery decision before
+acknowledgement. Quote and DCF models use v3. New cash-flow contexts use v7 and earlier
+contexts retain their original schedule rules.
+
+`SecurityMasterMoneyMarketFundDirectory` joins the typed fund projection to the lifecycle
+record and reads event histories in a batch. Its dated response uses the current economic
+segment's effective date and version. Treasury retains overrides and verifies a canonical
+rebuild before writing a checkpoint.
+
 The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains module selection, worker ownership and redacted dependency checks.
 
 [Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)

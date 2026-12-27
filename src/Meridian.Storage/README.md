@@ -57,6 +57,18 @@ legacy data is explicitly Unknown. See the [migration notes](../../docs/developm
 
 Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 
+Security Master migrations 085 through 088 add indexed identifier lookups, retained conflict
+decisions, file review evidence and identifier withdrawal reasons. Apply 083 and 084 first when
+integrating the pending historical cash flow and quote currency changes. Governed creation and
+identifier replacement take ordered PostgreSQL transaction locks on normalized identifier
+claims. Provider names form part of the key only for provider symbols. The ownership check
+runs again after the locks are acquired and before the event and projection commit together.
+
+Retiring a security preserves existing lot keys. A disposal, paydown, capital return or
+predecessor relief can reduce an existing position after the identity, version, book and
+remaining lot checks pass. Purchases and new successor lots still require an active security.
+See [Security Master repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
+
 Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
 manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
 progress DELETE/TRUNCATE. The scoped schema-control waiver covers only the lexical TRUNCATE in those

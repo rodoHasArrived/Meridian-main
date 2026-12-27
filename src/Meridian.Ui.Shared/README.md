@@ -24,6 +24,11 @@ groups retain their independent `/api/security-master` prefix and tenant filter.
 service parameters. For optional dependencies, check permissions and scope before returning
 the feature’s documented 501 or 503 response. A missing case or security remains a 404.
 
+The Security Master review routes validate fund scope and revision evidence before a file
+batch can advance. Identity, lifecycle and corporate action commands use the authenticated
+operator. The money market fund rebuild route reports a missing fund as 404 when the
+canonical projection cannot be recovered. See [operator recovery steps](../../docs/operators/security-master-repairs-and-evidence.md).
+
 [WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)
 compares the mapped application with the [121 route signatures](../../tests/fixtures/http/workstation-feature-routes.txt)
 captured at `b7b3cf0ff7`. Each row contains HTTP methods, path, name, scope, permissions,

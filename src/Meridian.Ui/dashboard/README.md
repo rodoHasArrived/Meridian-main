@@ -11,6 +11,14 @@ last_reviewed: 2026-12-26
 
 # src/Meridian.Ui/dashboard
 
+Use Accounting → Security Master for duplicate review, file preview, independent batch
+decisions and restatement cases. The reference tab on a pool shows its factor history.
+The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)
+covers failed requests and activation order. Run `node scripts/e2e-security-integrity.mjs`
+with Chromium available for desktop browser checks against controlled responses. The script
+uses synthetic records and verifies the reviewer link, four batch writes for 500 rows,
+factor recovery and the staged identity action at both supported test widths.
+
 The Accounting screen keeps conflict review and chart account setup in their
 existing views. `SecurityMasterBulkReview` shows the server's decisions and
 `AccountingChartEditor` owns the configuration form. See the [scope and recovery
