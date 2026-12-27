@@ -15,7 +15,7 @@ it("compares on demand, shows the broker explanation and clears stale outcomes",
     scenario: "spread", mark: 100, pnlDifference: -202, idealized: row,
     constrained: {
       ...row, netPnl: -202, spreadCost: 200, explicitCosts: 2, evidence: ["Venue Closed"],
-      decisions: [{ execution: { orderId: "entry", timestamp: "2025-01-06T15:00:01Z", filledQuantity: 100, orderQuantity: 100 },
+      decisions: [{ execution: { orderId: "entry", timestamp: "2025-01-06T15:00:01.123Z", filledQuantity: 100, orderQuantity: 100 },
         reason: "Filled", averagePrice: 101 }]
     }
   });
@@ -27,6 +27,7 @@ it("compares on demand, shows the broker explanation and clears stale outcomes",
   expect(await screen.findByRole("status")).toHaveTextContent(/[-−]202\.00 USD/);
   await user.click(screen.getByText("Constrained order history and evidence"));
   expect(screen.getByText("Venue Closed")).toBeVisible();
+  expect(screen.getByText(/15:00:01\.123 UTC/)).toHaveAttribute("datetime", "2025-01-06T15:00:01.123Z");
   await user.selectOptions(screen.getByLabelText("Scenario"), "depth");
   expect(screen.queryByRole("status")).toBeNull();
 });

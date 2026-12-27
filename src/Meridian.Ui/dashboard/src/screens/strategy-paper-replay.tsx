@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { TimeText } from "@/components/ui/time-text";
 import { apiGetJson } from "@/lib/api";
 import { STRATEGY_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 
@@ -192,7 +193,7 @@ export function StrategyPaperReplay() {
               <summary className="cursor-pointer">Constrained order history and evidence</summary>
               <ol className="mt-2 space-y-1 text-xs">
                 {report.constrained.decisions.map(({ execution: e, reason, averagePrice }, index) => (
-                  <li key={index}><span className="font-mono">{new Date(e.timestamp).toISOString().slice(0, 23).replace("T", " ")} UTC · {e.orderId} · {e.filledQuantity}/{e.orderQuantity}</span> {reason}
+                  <li key={index}><span className="font-mono"><TimeText value={e.timestamp} precision="millisecond" /> · {e.orderId} · {e.filledQuantity}/{e.orderQuantity}</span> {reason}
                     {averagePrice != null && <> · Average <ReplayAmount value={averagePrice} /></>}</li>
                 ))}
               </ol>
