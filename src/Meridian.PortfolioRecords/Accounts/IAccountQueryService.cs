@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.Storage.FundAccounts;
 
 namespace Meridian.PortfolioRecords.Accounts;
 
@@ -19,6 +20,17 @@ public interface IAccountQueryService
         DateTimeOffset? knownAt = null, CancellationToken ct = default)
         => Task.FromException<CustodianHoldingSnapshotDto?>(new NotSupportedException("Accepted custodian snapshots are unavailable."));
     Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(Guid accountId, DateOnly? fromDate = null, DateOnly? toDate = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// The bank lines that can decide one question about the account, for the shared closing-balance rules to
+    /// choose from. The default returns the whole history.
+    /// </summary>
+    async Task<BankStatementEvidence> GetBankStatementEvidenceAsync(Guid accountId, BankStatementEvidenceScope scope, CancellationToken ct = default)
+    {
+        var lines = await GetBankStatementLinesAsync(accountId, ct: ct).ConfigureAwait(false);
+        return new(lines, lines.Count);
+    }
+
     Task<IReadOnlyList<AccountReconciliationRunDto>> GetReconciliationRunsAsync(Guid accountId, CancellationToken ct = default);
     /// <summary>Reads retained results for the exact account set in one batch; openOnly excludes
     /// superseded, matched and unverified observations without changing their history.</summary>

@@ -2567,13 +2567,14 @@ describe("accounting-screen view model", () => {
     const services = createSecurityMasterServices();
     const drillInServices = createSecurityMasterDrillInServices({ getInstrumentPassport });
 
-    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0));
+    const { result } = renderHook(() => useSecurityMasterViewModel(true, services, drillInServices, 0,
+      { fundProfileId: "fund-alpha", operator: "ops", sessionKey: "ops" }));
 
     act(() => {
       void result.current.selectSecurity("sec-1");
     });
 
-    await waitFor(() => expect(getInstrumentPassport).toHaveBeenCalledWith("sec-1"));
+    await waitFor(() => expect(getInstrumentPassport).toHaveBeenCalledWith("sec-1", expect.objectContaining({ fundProfileId: "fund-alpha", signal: expect.any(AbortSignal) })));
     await waitFor(() => expect(result.current.instrumentPassportView.providerRows).toHaveLength(2));
 
     expect(result.current.trustSnapshot).toBe(securityTrustSnapshot);

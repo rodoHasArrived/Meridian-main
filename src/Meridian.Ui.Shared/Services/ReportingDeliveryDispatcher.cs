@@ -1,9 +1,7 @@
-using System.Data.Common;
-using System.Net;
 using System.Security.Cryptography;
-using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Reporting;
+using static Meridian.Ui.Shared.Services.ReportingDeliveryReceiptPolicy;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -17,7 +15,7 @@ public sealed class ReportingDeliveryDispatcher
     private readonly IReportingReleaseAuthorizationVerifier _releaseVerifier;
     private readonly IReadOnlyDictionary<string, IReportingDeliveryTransport> _transports;
     private readonly TimeProvider _timeProvider;
-    private readonly ReportingDeliveryDispatcherOptions _options;
+    private readonly ReportingDeliveryAttempts _attempts;
 
     public ReportingDeliveryDispatcher(
         IReportingDeliveryStore store,
@@ -33,7 +31,8 @@ public sealed class ReportingDeliveryDispatcher
             .GroupBy(static transport => NormalizeRequired(transport.TransportId, nameof(IReportingDeliveryTransport.TransportId)), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.Single(), StringComparer.OrdinalIgnoreCase);
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _options = ValidateOptions(options ?? ReportingDeliveryDispatcherOptions.Default);
+        _attempts = new ReportingDeliveryAttempts(_store, _releaseVerifier, _transports,
+            _timeProvider, ValidateOptions(options ?? ReportingDeliveryDispatcherOptions.Default));
     }
 
     public async Task<ReportingDeliveryJobRecord> QueueAsync(
@@ -74,15 +73,7 @@ public sealed class ReportingDeliveryDispatcher
             request.Payload);
         var existing = await _store.GetByIdempotencyKeyAsync(idempotencyKey, ct).ConfigureAwait(false);
         if (existing is not null)
-        {
-            if (!QueueRequestMatches(existing, request, tenantId, packageId, distributionId, transportId))
-            {
-                throw new InvalidOperationException(
-                    "The reporting distribution idempotency key is already bound to different immutable delivery content.");
-            }
-
-            return existing;
-        }
+            return VerifyReplay(existing);
 
         var now = _timeProvider.GetUtcNow();
         var job = new ReportingDeliveryJobRecord(
@@ -114,8 +105,20 @@ public sealed class ReportingDeliveryDispatcher
             return job;
         }
 
-        return await _store.GetByIdempotencyKeyAsync(idempotencyKey, ct).ConfigureAwait(false)
-               ?? throw new InvalidOperationException("The delivery queue rejected a job without retaining its idempotency key.");
+        var retained = await _store.GetByIdempotencyKeyAsync(idempotencyKey, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The delivery queue rejected a job without retaining its idempotency key.");
+        return VerifyReplay(retained);
+
+        // A concurrent creator can win between the lookup and insert. Compare the winner
+        // against the same immutable inputs required for a normal replay.
+        ReportingDeliveryJobRecord VerifyReplay(ReportingDeliveryJobRecord existing)
+        {
+            if (!QueueRequestMatches(existing, request, tenantId, packageId, distributionId, transportId))
+                throw new InvalidOperationException(
+                    "The reporting distribution idempotency key is already bound to different immutable delivery content.");
+
+            return existing;
+        }
     }
 
     /// <summary>True only when a concrete transport adapter is present in this process.</summary>
@@ -126,32 +129,9 @@ public sealed class ReportingDeliveryDispatcher
     public IReadOnlyCollection<string> ConfiguredTransportIds =>
         _transports.Keys.OrderBy(static id => id, StringComparer.OrdinalIgnoreCase).ToArray();
 
-    public async Task<IReadOnlyList<ReportingDeliveryJobRecord>> DispatchDueAsync(
-        string leaseOwner,
-        CancellationToken ct = default)
-    {
-        var normalizedLeaseOwner = NormalizeRequired(leaseOwner, nameof(leaseOwner));
-        var claimed = await _store.ClaimDueAsync(
-            _timeProvider.GetUtcNow(),
-            normalizedLeaseOwner,
-            _options.LeaseDuration,
-            _options.BatchSize,
-            ct).ConfigureAwait(false);
-        var results = new List<ReportingDeliveryJobRecord>(claimed.Count);
-        foreach (var job in claimed)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (job.State != ReportingDeliveryState.Dispatching
-                || !string.Equals(job.LeaseOwner, normalizedLeaseOwner, StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException("Delivery store returned a job without an active matching dispatch lease.");
-            }
-
-            results.Add(await DispatchClaimedAsync(job, ct).ConfigureAwait(false));
-        }
-
-        return results;
-    }
+    public Task<IReadOnlyList<ReportingDeliveryJobRecord>> DispatchDueAsync(
+        string leaseOwner, CancellationToken ct = default) =>
+        _attempts.DispatchDueAsync(leaseOwner, ct);
 
     public async Task<ReportingDeliveryJobRecord> AppendReceiptAsync(
         string jobId,
@@ -330,299 +310,6 @@ public sealed class ReportingDeliveryDispatcher
             ComputePayloadHash(request.Payload),
             StringComparison.Ordinal);
 
-    private async Task<ReportingDeliveryJobRecord> DispatchClaimedAsync(
-        ReportingDeliveryJobRecord job,
-        CancellationToken ct)
-    {
-        ReportingDeliveryTransportResult result;
-        var release = await _releaseVerifier
-            .VerifyAsync(job.ReleaseAuthorization, ct)
-            .ConfigureAwait(false);
-        if (!release.IsAuthorized)
-        {
-            result = ReportingDeliveryTransportResult.PermanentFailure(
-                $"RELEASE_{NormalizeErrorCode(release.Code)}",
-                "The governed release authorization could not be verified immediately before dispatch.");
-        }
-        else if (!_transports.TryGetValue(job.TransportId, out var transport))
-        {
-            result = ReportingDeliveryTransportResult.PermanentFailure(
-                "MISSING_TRANSPORT",
-                $"No reporting delivery transport is registered for '{job.TransportId}'.");
-        }
-        else
-        {
-            try
-            {
-                var transportRequest = new ReportingDeliveryTransportRequest(
-                    job.JobId,
-                    job.TenantId,
-                    job.PackageId,
-                    job.DistributionId,
-                    job.IdempotencyKey,
-                    ResolveProviderAttemptNumber(job),
-                    job.ReleaseAuthorization,
-                    job.Payload);
-                if (transport is IReportingDeliveryAttemptBindingProvider bindingProvider)
-                {
-                    job = await BindAttemptAccessGrantAsync(
-                            job,
-                            bindingProvider.ResolveAccessGrantId(transportRequest),
-                            ct)
-                        .ConfigureAwait(false);
-                }
-
-                result = await transport.DeliverAsync(transportRequest, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                result = IsTransient(ex)
-                    ? transport is IReportingDeliveryAttemptBindingProvider
-                      && job.AccessGrantId is not null
-                        ? new ReportingDeliveryTransportResult(
-                            ReportingDeliveryTransportOutcome.TransientFailure,
-                            "RELAY_OUTCOME_UNKNOWN",
-                            $"Bound relay attempt failed with transient error type {ex.GetType().Name}; the same provider attempt will be replayed.",
-                            AccessGrantId: job.AccessGrantId)
-                        : ReportingDeliveryTransportResult.TransientFailure(
-                            "TRANSPORT_EXCEPTION",
-                            $"Transport failed with transient error type {ex.GetType().Name}.")
-                    : ReportingDeliveryTransportResult.PermanentFailure(
-                        "TRANSPORT_REJECTED",
-                        $"Transport rejected the attempt with error type {ex.GetType().Name}.");
-            }
-        }
-
-        var updated = ProjectTransportResult(job, result);
-        var commitCancellationToken = ct.IsCancellationRequested ? CancellationToken.None : ct;
-        if (!await _store.TryUpdateAsync(job.JobId, job.Version, updated, commitCancellationToken).ConfigureAwait(false))
-        {
-            var reconciled = await TryResolveReceiptRaceAsync(job, result, commitCancellationToken)
-                .ConfigureAwait(false);
-            if (reconciled is not null)
-            {
-                return reconciled;
-            }
-
-            throw new InvalidOperationException("Delivery result could not be committed against the active lease version.");
-        }
-
-        return updated;
-    }
-
-    private async Task<ReportingDeliveryJobRecord> BindAttemptAccessGrantAsync(
-        ReportingDeliveryJobRecord job,
-        string accessGrantId,
-        CancellationToken ct)
-    {
-        var normalizedGrantId = NormalizeIdentifier(accessGrantId)
-                                ?? throw new InvalidDataException(
-                                    "Delivery transport returned an invalid deterministic access grant id.");
-        if (job.AccessGrantId is not null)
-        {
-            if (!string.Equals(job.AccessGrantId, normalizedGrantId, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    "Delivery transport attempted to replace the immutable attempt access grant binding.");
-            }
-
-            return job;
-        }
-
-        var bound = job with
-        {
-            AccessGrantId = normalizedGrantId,
-            UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            Version = job.Version + 1
-        };
-        if (!await _store.TryUpdateAsync(job.JobId, job.Version, bound, ct).ConfigureAwait(false))
-        {
-            throw new InvalidOperationException(
-                "Delivery attempt access grant could not be bound before provider dispatch.");
-        }
-
-        return bound;
-    }
-
-    private async Task<ReportingDeliveryJobRecord?> TryResolveReceiptRaceAsync(
-        ReportingDeliveryJobRecord claimed,
-        ReportingDeliveryTransportResult result,
-        CancellationToken ct)
-    {
-        var retained = await _store.GetAsync(claimed.JobId, ct).ConfigureAwait(false);
-        if (retained is null
-            || retained.Version <= claimed.Version
-            || retained.State is not (
-                ReportingDeliveryState.Sent
-                or ReportingDeliveryState.Delivered
-                or ReportingDeliveryState.Failed)
-            || retained.LeaseOwner is not null
-            || retained.LeaseExpiresAtUtc is not null)
-        {
-            return null;
-        }
-
-        var providerMessageId = NormalizeIdentifier(result.ProviderMessageId);
-        if (providerMessageId is null
-            || !string.Equals(retained.ProviderMessageId, providerMessageId, StringComparison.Ordinal)
-            || !string.Equals(
-                retained.AccessGrantId,
-                result.AccessGrantId ?? claimed.AccessGrantId,
-                StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        return retained;
-    }
-
-    private ReportingDeliveryJobRecord ProjectTransportResult(
-        ReportingDeliveryJobRecord job,
-        ReportingDeliveryTransportResult result)
-    {
-        var now = _timeProvider.GetUtcNow();
-        var attemptCount = job.AttemptCount + 1;
-        result = NormalizeTransportResult(result);
-        var safeCode = NormalizeErrorCode(result.Code);
-        var normalizedResult = result with
-        {
-            Code = safeCode,
-            Detail = NormalizePersistedDetail(result.Detail),
-            ProviderMessageId = NormalizeIdentifier(result.ProviderMessageId),
-            AccessGrantId = NormalizeIdentifier(result.AccessGrantId)
-        };
-        var receipt = NormalizeReceipt(
-            result.Receipt ?? BuildAttemptReceipt(job, normalizedResult, now, attemptCount));
-        if (receipt.Kind == ReportingDeliveryReceiptKind.Downloaded)
-        {
-            throw new InvalidOperationException(
-                "Delivery transports cannot create Downloaded receipts; use the atomic access-grant consumption boundary.");
-        }
-
-        var receipts = job.Receipts.Any(item => string.Equals(item.ReceiptId, receipt.ReceiptId, StringComparison.Ordinal))
-                ? job.Receipts
-                : job.Receipts.Append(receipt).ToArray();
-        var state = result.Outcome switch
-        {
-            ReportingDeliveryTransportOutcome.Sent => ReportingDeliveryState.Sent,
-            ReportingDeliveryTransportOutcome.Delivered => ReportingDeliveryState.Delivered,
-            ReportingDeliveryTransportOutcome.PermanentFailure => ReportingDeliveryState.Failed,
-            ReportingDeliveryTransportOutcome.TransientFailure when attemptCount < job.MaxAttempts => ReportingDeliveryState.RetryScheduled,
-            ReportingDeliveryTransportOutcome.TransientFailure
-                when normalizedResult.AccessGrantId is not null
-                     && IsProviderOutcomeUnknownCode(safeCode) => ReportingDeliveryState.Blocked,
-            ReportingDeliveryTransportOutcome.TransientFailure => ReportingDeliveryState.Failed,
-            _ => ReportingDeliveryState.Blocked
-        };
-        var failed = normalizedResult.Outcome is ReportingDeliveryTransportOutcome.TransientFailure or ReportingDeliveryTransportOutcome.PermanentFailure;
-        var safeDetail = normalizedResult.Detail;
-        return job with
-        {
-            State = state,
-            AttemptCount = attemptCount,
-            UpdatedAtUtc = now,
-            NextAttemptAtUtc = state == ReportingDeliveryState.RetryScheduled
-                ? now.Add(ComputeRetryDelay(attemptCount))
-                : null,
-            LeaseOwner = null,
-            LeaseExpiresAtUtc = null,
-            LastErrorCode = failed ? safeCode : null,
-            LastError = failed ? safeDetail : null,
-            ProviderMessageId = normalizedResult.ProviderMessageId ?? job.ProviderMessageId,
-            AccessGrantId = normalizedResult.AccessGrantId ?? job.AccessGrantId,
-            Receipts = receipts,
-            Version = job.Version + 1
-        };
-    }
-
-    private TimeSpan ComputeRetryDelay(int attemptCount)
-    {
-        var exponent = Math.Clamp(attemptCount - 1, 0, 30);
-        var multiplier = 1L << exponent;
-        var requestedTicks = _options.BaseRetryDelay.Ticks > long.MaxValue / multiplier
-            ? long.MaxValue
-            : _options.BaseRetryDelay.Ticks * multiplier;
-        return TimeSpan.FromTicks(Math.Min(requestedTicks, _options.MaximumRetryDelay.Ticks));
-    }
-
-    private static ReportingDeliveryState ApplyReceiptState(
-        ReportingDeliveryJobRecord job,
-        ReportingDeliveryReceiptKind receiptKind) =>
-        job.State switch
-        {
-            ReportingDeliveryState.Delivered => ReportingDeliveryState.Delivered,
-            ReportingDeliveryState.Failed => ReportingDeliveryState.Failed,
-            ReportingDeliveryState.Blocked when !IsAwaitingProviderOutcome(job) => ReportingDeliveryState.Blocked,
-            _ => receiptKind switch
-            {
-                ReportingDeliveryReceiptKind.Delivered or
-                ReportingDeliveryReceiptKind.Accessed or
-                ReportingDeliveryReceiptKind.Downloaded => ReportingDeliveryState.Delivered,
-                ReportingDeliveryReceiptKind.Bounced or
-                ReportingDeliveryReceiptKind.Rejected or
-                ReportingDeliveryReceiptKind.Failed => ReportingDeliveryState.Failed,
-                _ => ReportingDeliveryState.Sent
-            }
-        };
-
-    private static bool IsAwaitingProviderOutcome(ReportingDeliveryJobRecord job) =>
-        job.State == ReportingDeliveryState.Blocked
-        && job.AccessGrantId is not null
-        && job.ProviderMessageId is null
-        && IsProviderOutcomeUnknownCode(job.LastErrorCode);
-
-    private static bool IsProviderOutcomeUnknownCode(string? code) =>
-        string.Equals(code, "RELAY_OUTCOME_UNKNOWN", StringComparison.Ordinal)
-        || string.Equals(code, "TRANSPORT_CANCELLED", StringComparison.Ordinal);
-
-    private static ReportingDeliveryReceipt BuildAttemptReceipt(
-        ReportingDeliveryJobRecord job,
-        ReportingDeliveryTransportResult result,
-        DateTimeOffset occurredAtUtc,
-        int attemptCount)
-    {
-        var kind = result.Outcome switch
-        {
-            ReportingDeliveryTransportOutcome.Sent => ReportingDeliveryReceiptKind.Sent,
-            ReportingDeliveryTransportOutcome.Delivered => ReportingDeliveryReceiptKind.Delivered,
-            _ => ReportingDeliveryReceiptKind.Failed
-        };
-        var receiptId = SecurePortalReportingDeliveryTransport.BuildStableReference(
-            $"delivery-attempt-{attemptCount}",
-            $"{job.IdempotencyKey}:{result.Code}:{(int)result.Outcome}");
-        return new ReportingDeliveryReceipt(
-            receiptId,
-            kind,
-            occurredAtUtc,
-            job.TransportId,
-            result.ProviderMessageId,
-            EvidenceReference: job.ReleaseAuthorization.ReceiptId,
-            Detail: result.Outcome is ReportingDeliveryTransportOutcome.TransientFailure
-                or ReportingDeliveryTransportOutcome.PermanentFailure
-                ? $"{result.Code}: {NormalizePersistedDetail(result.Detail) ?? "no provider detail"}"
-                : result.Code);
-    }
-
-    private static bool IsTransient(Exception exception) =>
-        exception is DbException
-            or TimeoutException
-            or TaskCanceledException
-            or HttpRequestException
-            or IOException;
-
-    private static int ResolveProviderAttemptNumber(ReportingDeliveryJobRecord job) =>
-        checked(1 + job.Receipts.Count(static receipt =>
-            receipt.Kind == ReportingDeliveryReceiptKind.Failed
-            && !IsStableProviderReplayReceipt(receipt)));
-
-    private static bool IsStableProviderReplayReceipt(ReportingDeliveryReceipt receipt) =>
-        receipt.Detail?.StartsWith("RELAY_OUTCOME_UNKNOWN:", StringComparison.Ordinal) == true
-        || receipt.Detail?.StartsWith("TRANSPORT_CANCELLED:", StringComparison.Ordinal) == true;
-
     private static ReportingDeliveryDispatcherOptions ValidateOptions(ReportingDeliveryDispatcherOptions options)
     {
         if (options.LeaseDuration <= TimeSpan.Zero)
@@ -775,12 +462,6 @@ public sealed class ReportingDeliveryDispatcher
         }
     }
 
-    private static string NormalizeRequired(string value, string parameterName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
-        return value.Trim();
-    }
-
     private static string ComputePayloadHash(ReportingDeliveryPayload payload)
     {
         IEnumerable<string> artifacts = payload.ExternalAccess?.ArtifactIds?
@@ -809,125 +490,6 @@ public sealed class ReportingDeliveryDispatcher
         return Sha256Digest.ComputeUtf8(canonical);
     }
 
-    private static string NormalizeErrorCode(string? code)
-    {
-        var normalized = new string((code ?? "UNVERIFIED")
-            .Trim()
-            .ToUpperInvariant()
-            .Select(static character => char.IsLetterOrDigit(character) ? character : '_')
-            .Take(64)
-            .ToArray());
-        return string.IsNullOrWhiteSpace(normalized) ? "UNVERIFIED" : normalized;
-    }
-
-    private static string? NormalizePersistedDetail(string? detail)
-    {
-        var normalized = detail?.Trim();
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return null;
-        }
-
-        if (normalized.Contains("token=", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("#token", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            return "Transport detail was suppressed because it contained credential-shaped material.";
-        }
-
-        return normalized.Length <= 4_096 ? normalized : normalized[..4_096];
-    }
-
-    private static ReportingDeliveryReceipt NormalizeReceipt(ReportingDeliveryReceipt receipt) =>
-        receipt with
-        {
-            ReceiptId = NormalizeRequired(receipt.ReceiptId, nameof(receipt.ReceiptId)),
-            TransportId = NormalizeRequired(receipt.TransportId, nameof(receipt.TransportId)),
-            ProviderReference = NormalizeProviderReference(receipt.ProviderReference),
-            EvidenceReference = NormalizePersistedDetail(receipt.EvidenceReference),
-            Detail = NormalizePersistedDetail(receipt.Detail)
-        };
-
-    private static ReportingDeliveryTransportResult NormalizeTransportResult(
-        ReportingDeliveryTransportResult result)
-    {
-        if (!TryNormalizeIdentifier(
-                result.ProviderMessageId,
-                ReportingDistributionValueLimits.ProviderMessageIdLength,
-                out var providerMessageId)
-            || !TryNormalizeIdentifier(result.AccessGrantId, 256, out var accessGrantId)
-            || result.Receipt is { } receipt
-            && !TryNormalizeIdentifier(
-                receipt.ProviderReference,
-                ReportingDistributionValueLimits.ProviderMessageIdLength,
-                out _))
-        {
-            return ReportingDeliveryTransportResult.PermanentFailure(
-                "TRANSPORT_IDENTIFIER_INVALID",
-                $"Transport identifiers cannot exceed {ReportingDistributionValueLimits.ProviderMessageIdLength} characters or contain credential-shaped material.");
-        }
-
-        return result with
-        {
-            ProviderMessageId = providerMessageId,
-            AccessGrantId = accessGrantId
-        };
-    }
-
-    private static string? NormalizeProviderReference(string? value)
-    {
-        if (!TryNormalizeIdentifier(
-                value,
-                ReportingDistributionValueLimits.ProviderMessageIdLength,
-                out var normalized))
-        {
-            throw new ArgumentException(
-                $"Provider references cannot exceed {ReportingDistributionValueLimits.ProviderMessageIdLength} characters or contain credential-shaped material.",
-                nameof(value));
-        }
-
-        return normalized;
-    }
-
-    private static string? NormalizeIdentifier(string? value)
-    {
-        _ = TryNormalizeIdentifier(value, 256, out var normalized);
-        return normalized;
-    }
-
-    private static bool TryNormalizeIdentifier(
-        string? value,
-        int maximumLength,
-        out string? normalized)
-    {
-        normalized = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            normalized = null;
-            return true;
-        }
-
-        if (normalized.Length > maximumLength
-            || normalized.Contains("token=", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("#token", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("bearer ", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = null;
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool ReceiptEquals(
-        ReportingDeliveryReceipt left,
-        ReportingDeliveryReceipt right) =>
-        left.Kind == right.Kind
-        && left.OccurredAtUtc.Equals(right.OccurredAtUtc)
-        && string.Equals(left.TransportId, right.TransportId, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(left.ProviderReference, right.ProviderReference, StringComparison.Ordinal)
-        && string.Equals(left.EvidenceReference, right.EvidenceReference, StringComparison.Ordinal)
-        && string.Equals(left.Detail, right.Detail, StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -1013,7 +575,8 @@ public sealed class SecurePortalReportingDeliveryTransport : IReportingDeliveryT
 /// </summary>
 public sealed class HttpRelayReportingDeliveryTransport :
     IReportingDeliveryTransport,
-    IReportingDeliveryAttemptBindingProvider
+    IReportingDeliveryAttemptBindingProvider,
+    IPreparedReportingDeliveryTransport
 {
     private readonly IReportingHttpRelayClient _relayClient;
     private readonly ReportingAccessGrantService _accessGrants;
@@ -1049,7 +612,20 @@ public sealed class HttpRelayReportingDeliveryTransport :
 
     public async Task<ReportingDeliveryTransportResult> DeliverAsync(
         ReportingDeliveryTransportRequest request,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await DeliverCoreAsync(request, null, ct).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("Standalone relay delivery requires an outcome.");
+
+    Task<ReportingDeliveryTransportResult?> IPreparedReportingDeliveryTransport.DeliverWhileAuthorizedAsync(
+        ReportingDeliveryTransportRequest request,
+        ReportingDeliveryGuard guard,
+        CancellationToken ct) =>
+        DeliverCoreAsync(request, guard, ct);
+
+    private async Task<ReportingDeliveryTransportResult?> DeliverCoreAsync(
+        ReportingDeliveryTransportRequest request,
+        ReportingDeliveryGuard? guard,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var access = request.Payload.ExternalAccess;
@@ -1067,7 +643,7 @@ public sealed class HttpRelayReportingDeliveryTransport :
         try
         {
             var credential = _credentialDeriver.Derive(attemptIdempotencyKey);
-            secret = await _accessGrants.IssueIdempotentAsync(
+            var prepared = await _accessGrants.PrepareDeliveryGrantAsync(
                 new ReportingAccessGrantIssueRequest(
                     request.TenantId,
                     access.Audience,
@@ -1080,11 +656,26 @@ public sealed class HttpRelayReportingDeliveryTransport :
                     access.AudienceKind),
                 credential,
                 ct).ConfigureAwait(false);
+            secret = prepared.Secret;
             var selectedArtifactId = access.ArtifactIds?.Count == 1 ? access.ArtifactIds[0] : null;
             var recipientAccessUri = ReportingAccessGrantService.BuildRecipientAccessUri(
                 access.AccessBaseUri,
                 secret,
                 selectedArtifactId);
+            if (guard is not null)
+            {
+                var release = await guard.VerifyAsync(_accessGrants, prepared.Grant, ct).ConfigureAwait(false);
+                if (release is null)
+                    return null;
+                if (!release.IsAuthorized)
+                    return ReportingDeliveryAttempts.ReleaseDenied(release);
+            }
+            if (secret.ExpiresAtUtc <= _timeProvider.GetUtcNow())
+            {
+                return ReportingDeliveryTransportResult.PermanentFailure(
+                    "ACCESS_GRANT_EXPIRED", "The recipient access grant expired before relay dispatch.");
+            }
+
             ReportingHttpRelayResult relayResult;
             try
             {
@@ -1120,6 +711,9 @@ public sealed class HttpRelayReportingDeliveryTransport :
                         secret.GrantId,
                         $"Relay returned transient result {relayResult.Code}; the same provider idempotency key and access credential will be replayed.");
                 }
+
+                if (guard is not null)
+                    return ReportingDeliveryTransportResult.PermanentFailure(relayResult.Code, relayResult.Detail);
 
                 var revoked = await _accessGrants.RevokeAsync(
                     secret.GrantId,
@@ -1172,7 +766,7 @@ public sealed class HttpRelayReportingDeliveryTransport :
         }
         catch
         {
-            if (secret is not null)
+            if (guard is null && secret is not null)
             {
                 var revoked = await _accessGrants.RevokeAsync(
                     secret.GrantId,

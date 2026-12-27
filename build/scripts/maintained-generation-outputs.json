@@ -373,8 +373,24 @@
         "required": true
       },
       "docs/reference/api-reference.md": {
-        "strategy": "manual",
-        "reason": "Resolve handwritten API guidance before regenerating the declared HTTP reference block."
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-endpoint-reference.py",
+        "required": true
+      },
+      "docs/reference/ledger-posting-close-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
+      },
+      "docs/reference/provider-acquisition-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
+      },
+      "docs/reference/reconciliation-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
       },
       "database/manifest/contracts.json": {
         "strategy": "regenerate",

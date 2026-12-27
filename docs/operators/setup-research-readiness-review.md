@@ -72,11 +72,11 @@ Reviewed main at `ba8e244aa3`. Each finding was reproduced on an isolated host.
 
 | Alternative | Why not |
 | --- | --- |
-| Switch on paper orders by default, or from setup | The refusal is a deliberate execution control. Changing it is an owner's decision. |
+| Switch on paper orders by default, or from setup | The refusal was a deliberate execution control, so it needed the owner's decision, recorded below. |
 | Add Synthetic to `BackfillProviderCatalog` and reuse its editor | Entries in that catalog count as observed vendors in routing warnings. |
 | Turn generated prices on for the offline goal automatically | A goal only selects what the plan shows, and fallback could then store generated bars beside real ones. |
 
-Next: decide whether a new installation should accept paper orders (product owner, execution), then
-ranks 3, 6 and 9 above.
+Decided by the owner on 2026-12-24: new installations accept paper orders, and existing configuration
+files are not changed. Next: ranks 3, 6 and 9 above.
 
 No onboarding time, completion rate or satisfaction figure is claimed.

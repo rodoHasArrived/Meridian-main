@@ -22,8 +22,10 @@ public enum OperatorWorkItemKindDto
     StrategyRunReview = 12,
     /// <summary>An order the risk checks parked. It routes only after an operator other than its submitter approves it.</summary>
     RiskEscalationApproval = 13,
+    /// <summary>The nightly restore check failed or stopped running, so backups may not be restorable.</summary>
+    BackupRecovery = 14,
     /// <summary>A bank payment waiting for approval by an operator other than the one who started it.</summary>
-    PaymentApproval = 14
+    PaymentApproval = 15
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]

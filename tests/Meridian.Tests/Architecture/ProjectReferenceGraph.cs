@@ -20,12 +20,51 @@ internal static class ProjectReferenceGraph
 
     // Repository projects do not change while the tests run, and the boundary tests walk
     // overlapping graphs (Contracts, Core, Domain, ProviderSdk, ...) in each configuration.
-    // Each repository context is evaluated once per test process. Temporary fixture projects
-    // are never shared: their paths are outside the repository.
+    // Share only real source projects. A checkout can itself live under the system
+    // temporary directory, and fixture projects may be rewritten between assertions.
     private static readonly string? RepositoryRoot = FindRepositoryRoot();
+
+    internal static string SourceDirectory => Path.Combine(RepositoryRoot ??
+        throw new InvalidOperationException("Unable to locate Meridian.sln from the test output directory."), "src");
 
     private static readonly ConcurrentDictionary<ProjectContext, Lazy<Task<IReadOnlyList<ProjectContext>>>>
         RepositoryReferences = new(new ProjectContextComparer());
+
+    // Use the compiler's source list, global imports and framework symbols for the
+    // same configuration as the project graph. This also covers imported .props items.
+    internal static async Task<(string[] Files, string GlobalUsings, string[] Symbols)> ReadCSharpInputsAsync(
+        string projectFile, string configuration)
+    {
+        // Ask the SDK to render aliases and static usings exactly as it would for
+        // the compiler. Keep this evaluation separate from the build's obj files.
+        var generated = Path.GetTempFileName();
+        try
+        {
+            var output = await RunMSBuildAsync(RootContext(projectFile, configuration),
+                "-target:AddImplicitDefineConstants,GenerateGlobalUsings",
+                $"-property:GeneratedGlobalUsingsFile={EscapePropertyValue(generated)}",
+                "-getProperty:DefineConstants", "-getItem:Compile");
+            using var evaluation = JsonDocument.Parse(output);
+            var files = evaluation.RootElement.GetProperty("Items").GetProperty("Compile").EnumerateArray()
+                .Select(item => ReadMetadata(item, "FullPath"))
+                .Where(file => !PathComparer.Equals(file, generated)).ToArray();
+            var symbols = evaluation.RootElement.GetProperty("Properties").GetProperty("DefineConstants").GetString()!;
+            return (files, await File.ReadAllTextAsync(generated), symbols.Split(';', StringSplitOptions.RemoveEmptyEntries));
+        }
+        finally
+        {
+            File.Delete(generated);
+        }
+    }
+
+    private static ProjectContext RootContext(string projectFile, string configuration, bool resolvePackageAssets = true)
+    {
+        var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration };
+        if (!resolvePackageAssets)
+            properties["SkipResolvePackageAssets"] = "true";
+
+        return new ProjectContext(Path.GetFullPath(projectFile), properties);
+    }
 
     public static Task AssertNoDependencyAsync(string sourceProject, string forbiddenProject, string configuration)
         => AssertNoDependencyAsync(sourceProject, [forbiddenProject], configuration);
@@ -36,7 +75,8 @@ internal static class ProjectReferenceGraph
         string configuration)
     {
         Assert.NotEmpty(forbiddenProjects);
-        var dependencyPath = await FindDependencyPathAsync(sourceProject, forbiddenProjects, configuration);
+        var source = RootContext(sourceProject, configuration);
+        var dependencyPath = await FindDependencyPathAsync(source, forbiddenProjects);
         Assert.True(
             dependencyPath.Count == 0,
             $"Forbidden project dependency ({configuration}): " +
@@ -44,13 +84,43 @@ internal static class ProjectReferenceGraph
             ". Project boundaries apply to unused, imported and transitive references as well as compiled dependencies.");
     }
 
-    private static async Task<IReadOnlyList<string>> FindDependencyPathAsync(
-        string sourceProject,
-        IReadOnlyCollection<string> forbiddenProjects,
-        string configuration)
+    // Visit each effective context once. An active ancestor is a cycle, while a
+    // completed ancestor shared by two branches is an ordinary diamond.
+    internal static async Task AssertAcyclicAsync(
+        IEnumerable<string> projects, string configuration, Action<IReadOnlyList<string>> checkPath)
     {
-        var source = new ProjectContext(Path.GetFullPath(sourceProject),
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration });
+        var visited = new HashSet<ProjectContext>(new ProjectContextComparer());
+        var active = new HashSet<ProjectContext>(new ProjectContextComparer());
+        var path = new List<string>();
+        foreach (var project in projects)
+        {
+            // A test-project restore omits standalone projects. Let the SDK negotiate
+            // references without requiring NuGet's cached transitive edges.
+            await VisitAsync(RootContext(project, configuration, resolvePackageAssets: false));
+        }
+
+        async Task VisitAsync(ProjectContext project)
+        {
+            path.Add(project.Path);
+            Assert.True(active.Add(project), $"Project cycle ({configuration}): " +
+                string.Join(" -> ", path.Select(Path.GetFileNameWithoutExtension)));
+            checkPath(path); // Check incoming edges even when the target was already visited.
+            if (visited.Add(project))
+            {
+                AssertContextBudget(visited, project, path);
+                foreach (var reference in await ReadReferencesAsync(project))
+                    await VisitAsync(reference);
+            }
+
+            active.Remove(project);
+            path.RemoveAt(path.Count - 1);
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> FindDependencyPathAsync(
+        ProjectContext source,
+        IReadOnlyCollection<string> forbiddenProjects)
+    {
         var forbidden = forbiddenProjects.Select(Path.GetFullPath).ToHashSet(PathComparer);
         var visited = new HashSet<ProjectContext>(new ProjectContextComparer()) { source };
         var pending = new Queue<(ProjectContext Project, string[] Path)>();
@@ -68,18 +138,22 @@ internal static class ProjectReferenceGraph
 
                 if (visited.Add(reference))
                 {
-                    // Context identity alone cannot bound a cycle that expands a property.
-                    // Fail closed rather than silently dropping a potentially forbidden edge.
-                    Assert.True(visited.Count <= 1024 &&
-                        visited.Count(context => PathComparer.Equals(context.Path, reference.Path)) <= 32,
-                        $"Project-reference context budget exceeded at {reference.Path}; " +
-                        "possible non-stabilizing property cycle: " + string.Join(" -> ", nextPath));
+                    AssertContextBudget(visited, reference, nextPath);
                     pending.Enqueue((reference, nextPath));
                 }
             }
         }
 
         return [];
+    }
+
+    // Context identity alone cannot bound a cycle that keeps expanding a property.
+    private static void AssertContextBudget(HashSet<ProjectContext> visited, ProjectContext project, IEnumerable<string> path)
+    {
+        Assert.True(visited.Count <= 1024 &&
+            visited.Count(context => PathComparer.Equals(context.Path, project.Path)) <= 32,
+            $"Project-reference context budget exceeded at {project.Path}; " +
+            "possible non-stabilizing property cycle: " + string.Join(" -> ", path));
     }
 
     private static Task<IReadOnlyList<ProjectContext>> ReadReferencesAsync(ProjectContext project)
@@ -278,8 +352,7 @@ internal static class ProjectReferenceGraph
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return RepositoryRoot is not null &&
-            projectPath.StartsWith(RepositoryRoot + Path.DirectorySeparatorChar, comparison) &&
-            !projectPath.StartsWith(Path.GetFullPath(Path.GetTempPath()), comparison);
+            projectPath.StartsWith(SourceDirectory + Path.DirectorySeparatorChar, comparison);
     }
 
     private static string? FindRepositoryRoot()

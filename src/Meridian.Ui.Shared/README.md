@@ -11,8 +11,43 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains how the catalog reports workstation prerequisites. The endpoint still checks permissions on every action.
+
+The [reporting guide](../../docs/architecture/modularity-reporting.md) follows a scheduled run through preparation, approval, release checks, leased delivery attempts and retained receipts. It also documents how to reopen older report packs.
+
+Security Master and fund casework capture the caller, selection and time once. The close command center still owns the close decision. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+`WorkstationEndpoints` owns the shared tenant route group. Add workstation security reads
+in `SecurityMasterWorkstationEndpoints` and statement, queue or reconciliation routes in
+`ReconciliationWorkstationEndpoints`. The governed Security Master command and rate repair
+groups retain their independent `/api/security-master` prefix and tenant filter. Use typed
+service parameters. For optional dependencies, check permissions and scope before returning
+the feature’s documented 501 or 503 response. A missing case or security remains a 404.
+
+[WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)
+compares the mapped application with the [121 route signatures](../../tests/fixtures/http/workstation-feature-routes.txt)
+captured at `b7b3cf0ff7`. Each row contains HTTP methods, path, name, scope, permissions,
+rate policy, handler inputs, accepted payload, request media types and declared responses.
+Review intentional changes with both clients before updating this fixture.
+Run this test with `WorkstationEndpointsTests` and `DesktopClientRouteContractTests`
+to check actual requests. To restore the prior mapping, revert the registration and
+handler moves together. Never register both maps in one host.
+
+The [domain guide](../../docs/architecture/modularity-domain.md) describes reconciliation contributors and how trust reads and bulk conflict decisions share an assessment policy.
+
+The [registration guide](../../docs/architecture/modularity-registration.md) explains
+how `WorkflowRegistry` validates action aliases, routes and shared definitions for both
+the workflow library and the extensibility catalog. A shared catalog entry lists all
+member IDs followed by the action ID. Workflow entries retain their own evidence tags.
+The configuration permission check still governs catalog reads.
+
+The scoped Designer backtest binds saved rules to the selected account, evidence
+and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
+snapshots and report submissions separately from fills. Replay remains simulated. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 Margin stress execution accepts an optional retained source run and exposes a comparison POST
-through `WorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
+through `ReconciliationWorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
 tenant/company context, current owner registry and calculation rate limit. The Risk service owns
 all calculation, frozen-input validation and comparison eligibility. A hidden source/candidate is
 not found; incompatible visible evidence returns no deltas. These routes retain analytical
@@ -41,6 +76,10 @@ the same authorized read as the cost summary. Each contribution uses its own abs
 quantity, cost and contract multiplier. The host withholds comparable monetary totals
 when contribution details, multipliers or a single recognized cost currency are missing.
 The existing trade-read permission and account filtering apply before calculation.
+
+The [statement accounting workflow](../../docs/operators/statement-accounting.md) uses
+`LedgerEndpoints.StatementAccounting` and `Services/StatementAccounting` for scoped activity,
+simulation, reviewed journal preparation, workbench revalidation and close evidence.
 
 The broker cash endpoints authorize a statement run and use Financial Operations for
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
@@ -577,7 +616,12 @@ Daily valuation carrying-value reads use the durable store's as-of trial-balance
 which can combine an immutable period-close checkpoint with subsequent journal activity.
 Compatibility stores retain journal hydration. Both paths preserve entity scope and distinguish
 an absent securities account from a retained account whose balance is zero; integrity failures
-are propagated before a valuation draft is prepared.
+are propagated before a valuation draft is prepared. Trade-fill journals without a recorded ledger scope name no entity, so
+`EntitySecuritiesLines` attributes such lines to the requested entity unless another entity posts to
+the same account; the carrying-value evidence then carries `includesUnscopedLines=true`.
+`ClosedPositionMarkReader` finds sold holdings whose marks are still carried and returns them as
+zero-quantity positions, only when the ledger holds no cost for them. The rest become
+`DailyValuationPositionResolution.Notes`, which the schedule reports without blocking.
 
 Fund workspace research-ledger reads hydrate archived journal details only after the fund and
 selected-run filters admit a run, then recheck its run, fund, archive hash and retained count.
@@ -2104,7 +2148,7 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
 - `Evidence/StatementReconciliationReportWorkflowService.cs` - tenant/company-scoped persisted coordinator for
   statement retention, import, Evidence Vault linkage, reconciliation gating, restart recovery, and
   hash-verified JSON/CSV reconciliation support artifacts.
-- `Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs` - authenticated start, status,
+- `Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs` - authenticated start, status,
   resume, and integrity-checked artifact-download adapters for that bounded workflow.
 - `Services/ReportingDeploymentReadinessService.cs` - independent fail-closed Reporting deployment
   capability over the resolved production persistence, rendering, recipient, and migration graph.
@@ -4736,7 +4780,7 @@ migration or inferred deadline is introduced.
 ## Security Master governance controls (2026-11)
 
 - **Stale field proposals.** The workbench publish route answers a `StaleFieldProposalException` with 409 `stale-field-proposal`, carrying the base and current versions. A successful publish carries `canonicalMerge`, which says whether the approved edit changed the golden record.
-- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
+- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`SecurityMasterWorkstationEndpoints.Commands.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
 - **Identifier change route.** `POST /api/security-master/{securityId}/workbench/identifier-change` stages a governed identifier rename through `ProposeIdentifierChangeAsync`, with the same permission, tenant scope, session-actor and fund-profile guards as the historical-window route. `AddWorkstationSharedServices` registers `ApprovedIdentifierChangeHandler` (order 7) and `CorporateActionIdentifierChangeRouter`; corporate-action source-proposal acceptance calls the router after it commits (also on a replayed acceptance) and logs, rather than fails, a routing fault. `LedgerMarkToMarketCarryingValueSource` takes the optional `ISecurityResolver` so legacy ticker-keyed balances are merged by the era their ticker named the security, and `DailyValuationPositionService` prices a SecurityId-keyed snapshot position by the ticker in force on the valuation date (a security that never carries a ticker keeps its captured canonical symbol). A legacy account whose ticker was ambiguous over its posting window and may hold the security's balance makes the carrying-value read fail closed.
 - **Governed creation routes (review Priority 3).** `POST /api/security-master/workbench/create` stages a creation draft through `ProposeSecurityCreationAsync`, with the same permission, tenant, session-actor and fund-profile guards as the other workbench proposals. Under the Institutional governance profile the direct `POST /api/security-master` and `POST /api/security-master/import` refuse with 403 `GovernedCreationRequired` and point to the draft path; the Standard profile keeps them. `POST /api/security-master/import/plan?stageDrafts=true` (ModifySecurityMaster) also stages a creation draft for each valid create row and returns its `PendingRevisionId`. `AddWorkstationSharedServices` registers `ApprovedSecurityCreationHandler` (order 4).
 - **Governed term-amendment refusal.** The Security Master endpoints build their HTTP 403 problem from `GovernedTermAmendmentPolicy.RefusalTitle` and `RefusalDetail`, so the API and the WPF editor show the same guidance when governed term amendments are required. The routes read the effective requirement from `ISecurityMasterGovernanceRequirements`, so they refuse when `RequireGovernedTermAmendments` is on or the Institutional governance profile is in force (declared by `SecurityMasterWorkbench:GovernanceProfile`, or implied by a production composition). Once the profile is in force on a running host it stays in force until restart. The direct write routes also answer the service's own `GovernedTermAmendmentRequiredException` with that same 403. `AddWorkstationSharedServices` binds the `SecurityMasterWorkbench` section and calls `AddSecurityMasterGovernanceRequirements`; a host that maps these routes must register that seam.

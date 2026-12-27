@@ -26,7 +26,8 @@ public sealed record DeclarativeConnectorPreviewRequest(
     DateOnly? From,
     DateOnly? To,
     IReadOnlyList<string>? SamplePages,
-    IReadOnlyList<string>? Currencies = null);
+    IReadOnlyList<string>? Currencies = null,
+    string? RateSeries = null);
 
 /// <summary>A request the connector would send, with any credential replaced by <c>***</c>.</summary>
 public sealed record DeclarativePreviewRequestLine(int Page, string Url, bool CredentialAttached);
@@ -52,6 +53,7 @@ public sealed record DeclarativePreviewRequestLine(int Page, string Url, bool Cr
 /// <param name="Rejections">Refused rows (at most <see cref="DeclarativeConnectorEvidence.MaxRejectionSamples"/>).</param>
 /// <param name="UnusedSamplePages">Sample pages the connector never requested (pagination stopped earlier).</param>
 /// <param name="FxFixings">Admitted exchange-rate fixings, when the preview asked for currencies.</param>
+/// <param name="RateFixings">Admitted interest-rate fixings, when the preview asked for a rate series.</param>
 public sealed record DeclarativeConnectorPreviewResult(
     bool Valid,
     IReadOnlyList<DeclarativeConnectorDiagnostic> Diagnostics,
@@ -69,7 +71,8 @@ public sealed record DeclarativeConnectorPreviewResult(
     IReadOnlyDictionary<string, int>? RejectionsByCode = null,
     IReadOnlyList<DeclarativeRejectionSample>? Rejections = null,
     int UnusedSamplePages = 0,
-    ReferenceFxFixingBatch? FxFixings = null);
+    ReferenceFxFixingBatch? FxFixings = null,
+    DeclarativeRateFixingBatch? RateFixings = null);
 
 /// <summary>
 /// Runs a definition against operator-supplied sample responses through the same
@@ -105,9 +108,12 @@ public static class DeclarativeConnectorPreview
         if (string.IsNullOrWhiteSpace(request.Definition))
             problems.Add(new("definition", "required", "Supply the connector definition JSON."));
         var previewsFixings = request.Currencies is { Count: > 0 };
-        if (previewsFixings && (request.From is null || request.To is null))
-            problems.Add(new("from", "required", "Supply both window dates to preview exchange-rate fixings."));
-        if (string.IsNullOrWhiteSpace(request.Symbol) && !previewsFixings)
+        var previewsRates = !string.IsNullOrWhiteSpace(request.RateSeries);
+        if (previewsFixings && previewsRates)
+            problems.Add(new("rateSeries", "ambiguous-preview", "Preview currencies or a rate series, not both."));
+        if ((previewsFixings || previewsRates) && (request.From is null || request.To is null))
+            problems.Add(new("from", "required", "Supply both window dates to preview fixings."));
+        if (string.IsNullOrWhiteSpace(request.Symbol) && !previewsFixings && !previewsRates)
             problems.Add(new("symbol", "required", "Supply the symbol to preview."));
         if (request.From is { } f && request.To is { } t && f > t)
             problems.Add(new("from", "invalid-range", "from must not be after to."));
@@ -130,7 +136,10 @@ public static class DeclarativeConnectorPreview
 
         var descriptor = report.Instances[0];
         var spec = descriptor.Spec;
-        if (previewsFixings ? spec.FxFixings is null : spec.HistoricalBars is null)
+        if (previewsRates && spec.RateFixings is null)
+            return new(false, [new("rateSeries", "capability-not-declared", "The definition declares no rateFixings.")],
+                spec.ConnectorId, spec.Revision);
+        if (!previewsRates && (previewsFixings ? spec.FxFixings is null : spec.HistoricalBars is null))
             return new(false, [previewsFixings
                 ? new("currencies", "capability-not-declared", "The definition declares no fxFixings. Preview it with a symbol.")
                 : new("symbol", "capability-not-declared", "The definition declares no historicalBars. Preview its fixings with currencies.")],
@@ -140,6 +149,23 @@ public static class DeclarativeConnectorPreview
             return new(false, failure?.Diagnostics ?? [], spec.ConnectorId, spec.Revision);
 
         string? error = null;
+        if (previewsRates)
+        {
+            DeclarativeRateFixingBatch? rates = null;
+            try
+            {
+                rates = await provider.GetRateFixingsAsync(request.RateSeries!, request.From!.Value, request.To!.Value, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                error = ex is ArgumentException ? ex.Message : Redact(ex.Message);
+            }
+
+            return new(true, [], spec.ConnectorId, spec.Revision, null, rates?.Observations.FirstOrDefault()?.Currency,
+                rates is null ? "rejected" : rates.Observations.Count == 0 ? "empty" : "complete", error, transport.Lines,
+                UnusedSamplePages: Math.Max(0, pages.Count - transport.Served), RateFixings: rates);
+        }
+
         if (previewsFixings)
         {
             ReferenceFxFixingBatch? batch = null;

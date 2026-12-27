@@ -50,6 +50,9 @@ BREAKING_CONTRACT_SHAPE_PATTERNS = (
 
 GIT_EXECUTABLE = shutil.which("git") or shutil.which("git.cmd") or "git"
 DEFAULT_MATRIX_DOC = "docs/reference/contract-compatibility-matrix.md"
+# One file per change. Notes appended to the matrix all landed on the same line, so any two open
+# pull requests with a note conflicted there. An entry in the matrix itself still counts.
+MIGRATION_NOTES_DIR = "docs/reference/contract-migration-notes/"
 
 GOVERNANCE_DTO_PATH_HINTS = ("workstation", "fundstructure", "governance", "accounting", "reporting")
 INSTRUMENT_FIELD_HINTS = (
@@ -104,10 +107,21 @@ def migration_note_in_pr_body(pr_body: str) -> bool:
     return bool(re.search(r"migration notes", pr_body, re.IGNORECASE))
 
 
+def migration_note_paths(matrix_doc_path: str) -> list[str]:
+    """Where a migration note may be added. A custom matrix does not use the shared note files."""
+    return [matrix_doc_path, MIGRATION_NOTES_DIR] if matrix_doc_path == DEFAULT_MATRIX_DOC else [matrix_doc_path]
+
+
+def migration_notes_updated(changed_files: list[str], matrix_doc_path: str) -> bool:
+    return any(changed == path or (path.endswith("/") and changed.startswith(path) and changed != f"{path}README.md")
+               for path in migration_note_paths(matrix_doc_path) for changed in changed_files)
+
+
 def migration_note_in_matrix(diff_range: str, matrix_doc_path: str) -> bool:
     """Checks if a new migration note entry was added in the diff."""
     try:
-        patch = run_git(["diff", "--unified=0", diff_range, "--", matrix_doc_path])
+        patch = run_git(["diff", "--unified=0", diff_range, "--", *migration_note_paths(matrix_doc_path),
+                         f":(exclude){MIGRATION_NOTES_DIR}README.md"])
         return bool(re.search(r"^\+\s*-\s+\d{4}-\d{2}-\d{2}:", patch, re.MULTILINE))
     except Exception:
         return False
@@ -250,16 +264,17 @@ def main() -> int:
     print("Potential breaking contract change detected by removal heuristics.")
 
     matrix_doc = Path(args.matrix_doc)
-    matrix_updated = args.matrix_doc in changed_files
+    matrix_updated = migration_notes_updated(changed_files, args.matrix_doc)
+    where = " or in a new file under ".join(f"`{path}`" for path in migration_note_paths(args.matrix_doc))
     has_matrix_migration_note = migration_note_in_matrix(diff_range, args.matrix_doc)
     pr_body = load_pr_body(args.pr_body_file)
     has_pr_migration_note = migration_note_in_pr_body(pr_body)
 
     failures: list[str] = []
     if not matrix_updated:
-        failures.append(f"- Update `{args.matrix_doc}` with compatibility and migration notes for this break.")
+        failures.append(f"- Add compatibility and migration notes for this break to {where}.")
     if not has_matrix_migration_note:
-        failures.append(f"- Add an entry under `## Migration Notes` in `{args.matrix_doc}` using `- YYYY-MM-DD:` format.")
+        failures.append(f"- Add an entry in `- YYYY-MM-DD:` format to {where}.")
     if args.pr_body_file and not has_pr_migration_note:
         failures.append("- Include migration notes in the PR body and check the contract migration-notes checklist item.")
 

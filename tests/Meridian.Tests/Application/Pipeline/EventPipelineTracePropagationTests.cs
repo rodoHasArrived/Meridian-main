@@ -185,6 +185,7 @@ public sealed class EventPipelineTracePropagationTests
         private readonly List<string?> _eventParentSpanIds = new();
         private readonly SemaphoreSlim _received = new(0);
         private readonly Task? _firstAppendGate;
+        private int _recorded;
 
         public TraceCapturingSink(Task? firstAppendGate = null)
         {
@@ -208,8 +209,10 @@ public sealed class EventPipelineTracePropagationTests
             _operationNames.Add(Activity.Current?.OperationName);
             _eventTraceIds.Add(evt.TraceId);
             _eventParentSpanIds.Add(evt.ParentSpanId);
+            // Published last, so a waiting test never reads an event that is only partly recorded.
+            var recorded = Interlocked.Increment(ref _recorded);
             _received.Release();
-            if (_traceIds.Count == 1 && _firstAppendGate is not null)
+            if (recorded == 1 && _firstAppendGate is not null)
                 await _firstAppendGate.WaitAsync(ct);
         }
 
@@ -224,7 +227,7 @@ public sealed class EventPipelineTracePropagationTests
         public async Task WaitForEventsAsync(int expectedCount)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (_traceIds.Count < expectedCount)
+            while (Volatile.Read(ref _recorded) < expectedCount)
             {
                 await _received.WaitAsync(timeout.Token);
             }

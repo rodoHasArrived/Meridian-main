@@ -33,7 +33,10 @@ public sealed record StatementReconciliationIntakeReceipt(
     StatementAccountingScope AccountingScope,
     Guid OperationsWorkflowId,
     int PublishedCaseCount,
-    IReadOnlyList<string> EvidenceReferences);
+    IReadOnlyList<string> EvidenceReferences)
+{
+    public StatementCloseHandoffDto? CloseHandoff { get; init; }
+}
 
 /// <summary>
 /// Resolves accounting scope and publishes retained statement intake to governed reconciliation workflows.
@@ -171,6 +174,10 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
     public async Task<StatementAccountingScope> ResolveAccountingScopeAsync(
         StatementReconciliationIntakeScopeRequest request,
         CancellationToken ct = default)
+        => (await ResolveSubjectAsync(request, ct).ConfigureAwait(false)).Scope;
+
+    private async Task<(StatementAccountingScope Scope, Guid? EntityId)> ResolveSubjectAsync(
+        StatementReconciliationIntakeScopeRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         EnsureConfigured();
@@ -186,6 +193,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
 
         var account = await _accounts!.GetAccountAsync(fundAccountId, ct).ConfigureAwait(false);
         if (account is null
+            || account.AccountId != fundAccountId
             || !account.IsActive
             || !account.FundId.HasValue
             || account.FundId.Value == Guid.Empty
@@ -280,11 +288,13 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 "The requested statement as-of date does not match the exact ledger-period end.");
         }
 
-        return new StatementAccountingScope(
-            fundProfileId,
-            book.LedgerBookId,
-            period.PeriodId,
-            period.EndDate);
+        // Legacy reconciliation can proceed without entity membership. Only offer a close
+        // handoff for the same active subject that the command center can independently prove.
+        var now = DateTimeOffset.UtcNow;
+        var eligible = account.EffectiveFrom <= now && (account.EffectiveTo is null || account.EffectiveTo > now)
+            && book.FundProfileId == fundProfileId && CloseReadinessSubjectSource.BelongsToBook(book, account);
+        return (new StatementAccountingScope(fundProfileId, book.LedgerBookId, period.PeriodId, period.EndDate),
+            eligible ? account.EntityId : null);
     }
 
     public async Task<StatementReconciliationIntakeReceipt> PublishAsync(
@@ -314,7 +324,7 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 $"Statement run '{import.RunId}' does not expose its canonical fund-account scope.");
         }
 
-        var authorizedScope = await ResolveAccountingScopeAsync(
+        var (authorizedScope, entityId) = await ResolveSubjectAsync(
                 new StatementReconciliationIntakeScopeRequest(
                     tenantId,
                     companyId,
@@ -347,6 +357,15 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
                 evidence,
                 ct)
             .ConfigureAwait(false);
+
+        if (operationsWorkflow.FundAccountId != fundAccountId || operationsWorkflow.WorkflowId == Guid.Empty
+            || operationsWorkflow.LedgerBookId != accountingScope.LedgerBookId
+            || !Guid.TryParse(operationsWorkflow.PeriodId, out var workflowPeriod)
+            || workflowPeriod != accountingScope.AccountingPeriodId)
+        {
+            throw Failure("OPERATIONS_WORKFLOW_SCOPE_MISMATCH",
+                "The retained Operations workflow does not match this statement account, book and period.");
+        }
 
         var sourceBreaks = (await _reconciliation!
                 .ListOpenStatementBreaksAsync(queueScope, ct)
@@ -414,7 +433,12 @@ public sealed partial class StatementReconciliationIntakeAuthority : IStatementR
             accountingScope,
             operationsWorkflow.WorkflowId,
             retainedItems.Length,
-            evidence.Select(static item => item.EvidenceId).ToArray());
+            evidence.Select(static item => item.EvidenceId).ToArray())
+        {
+            CloseHandoff = entityId is { } entity && entity != Guid.Empty
+                ? new(fundAccountId, entity, operationsWorkflow.Version)
+                : null
+        };
     }
 
     private async Task<OperationsContinuityWorkflowDto> EnsureOperationsWorkflowAsync(

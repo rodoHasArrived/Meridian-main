@@ -1,7 +1,9 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Execution.Events;
 using Meridian.Execution.Serialization;
@@ -262,6 +264,57 @@ public sealed partial class PaperFinancingPostingTests
         postedInverse.Lines.Sum(line => line.Debit).Should().Be(Charge().Amount);
         postedInverse.Lines.Single(line => line.Account == LedgerAccounts.Cash).Debit.Should().Be(Charge().Amount);
         SerializedJournal((await store.GetByPeriodAsync(period.PeriodId)).Single().Entry).Should().Be(before);
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task ReplayOutsideARequest_ActsForTheTenantThatOwnsTheBook()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        await new PostgresFundProfileTenancyRegistry(database.Options).BindAsync("financing-fund", "financing-tenant");
+        var book = await database.JournalStore.SaveLedgerBookAsync(new(Guid.NewGuid(), "financing-fund", Guid.NewGuid(),
+            FundStructureNodeKindDto.Account, "Financing book", "USD", Charge().OccurredAt, Charge().OccurredAt,
+            AccountingPolicyId: Scope.AccountingPolicyId, AccountingPolicyVersion: Scope.AccountingPolicyVersion));
+        var period = await database.JournalStore.SavePeriodAsync(new(Guid.NewGuid(), book.LedgerBookId, 2026, 11, "November",
+            new(2026, 11, 1), new(2026, 11, 30), "Open", Charge().OccurredAt, null, 0), 0);
+        var scope = Scope with
+        {
+            AggregateId = book.LedgerBookId,
+            LedgerBookId = book.LedgerBookId,
+            PeriodId = period.PeriodId,
+            ExpectedPeriodVersion = period.Version
+        };
+        // The default tenant setting refuses a caller that names no tenant.
+        var strict = new PostgresLedgerJournalStore(database.Options, new RetainedAuthorityFundScopeTenantAccessor(),
+            TenantScopeEnforcementOptions.FailClosed, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities);
+        using var governed = new DurableLedgerPostingTarget(strict);
+        var root = TempRoot();
+        PaperFinancingPostingService Open(Func<CancellationToken, Task<string?>>? ownerTenant) => new(root, scope,
+            new GovernedTradeFillLedgerPostingTarget(governed, strict), strict.GetPeriodAsync, strict.GetLedgerBookAsync, ownerTenant);
+
+        await using (var first = Open(ct => strict.ResolveOwnerTenantAsync(book.LedgerBookId, ct)))
+            (await first.PostAsync(Charge())).Should().BeTrue();
+        await using (var unnamed = Open(null))
+            await unnamed.Invoking(value => value.LoadAndRecoverAsync(Charge().SessionId)).Should().ThrowAsync<UnauthorizedAccessException>();
+        await using (var restarted = Open(ct => strict.ResolveOwnerTenantAsync(book.LedgerBookId, ct)))
+            (await restarted.LoadAndRecoverAsync(Charge().SessionId)).Should().Equal(Charge());
+
+        (await database.JournalStore.GetByPeriodAsync(period.PeriodId)).Should().ContainSingle("a replay must not charge twice");
+        FundScopeTenantAuthority.CurrentTenantId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task UnknownOwner_RefusesANewChargeBeforeAcceptingIt()
+    {
+        var target = new RetainedTarget();
+        await using var service = new PaperFinancingPostingService(TempRoot(), Scope, target, target.ReadPeriodAsync, target.ReadBookAsync,
+            static _ => throw new UnauthorizedAccessException("The ledger book has no confirmed owner."));
+
+        (await service.Invoking(value => value.PostAsync(Charge())).Should().ThrowAsync<PaperFinancingAdmissionException>())
+            .WithInnerException<UnauthorizedAccessException>();
+
+        (await service.LoadSourcesAsync(Charge().SessionId)).Should().BeEmpty();
+        target.Records.Should().BeEmpty();
     }
 
     private static PaperFinancingPostingService ReplayWithoutAdmission(string root, RetainedTarget target) =>

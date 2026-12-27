@@ -50,7 +50,10 @@ public sealed record ReconciliationNormalizedInputs(
     ReconciliationPortfolioInput? Portfolio,
     ReconciliationLedgerInput? Ledger,
     IReadOnlyList<ReconciliationCashMovementInput> InternalCashMovements,
-    IReadOnlyList<ReconciliationExternalStatementInput> ExternalStatementRows);
+    IReadOnlyList<ReconciliationExternalStatementInput> ExternalStatementRows)
+{
+    public decimal AmountTolerance { get; init; }
+}
 
 /// <summary>Projects a strategy run's ledger snapshot into normalized reconciliation input.</summary>
 public interface IStrategyLedgerReconciliationSourceAdapter

@@ -242,7 +242,6 @@ public sealed class ProviderFeatureRegistrationTests : IDisposable
         services.AddLogging();
         services.AddHttpClient();
         services.AddSingleton<IMarketEventPublisher, TestMarketEventPublisher>();
-        services.AddSingleton<IReconnectionMetrics, NullReconnectionMetrics>();
 
         var options = CompositionOptions.WebDashboard with { ConfigPath = configPath };
         new ConfigurationFeatureRegistration().Register(services, options);

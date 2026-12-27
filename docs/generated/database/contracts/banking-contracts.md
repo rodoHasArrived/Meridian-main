@@ -5,7 +5,6 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `banking`.
-Catalogued objects: 23.
 
 ```mermaid
 classDiagram
@@ -39,10 +38,6 @@ classDiagram
         +int EntitiesProcessed
         +IReadOnlyList~Guid~ ProcessedEntityIds
         +int TransactionsSeeded
-    }
-    class Meridian_Contracts_Banking_CompanyPendingPayments["CompanyPendingPayments"] {
-        +bool HasUnattributed
-        +IReadOnlyList~PendingPaymentDto~ Payments
     }
     class Meridian_Contracts_Banking_ExternalFacilityKind["ExternalFacilityKind"] {
     }
@@ -106,6 +101,7 @@ classDiagram
         +string? ExternalRef
         +Guid? LedgerBookId
         +string? Notes
+        +string? RequestKey
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }
@@ -166,7 +162,6 @@ classDiagram
         +string Reason
         +string? RemediatedBy
     }
-    Meridian_Contracts_Banking_CompanyPendingPayments --> Meridian_Contracts_Banking_PendingPaymentDto
     Meridian_Contracts_Banking_ExternalLiabilityFacilityDto --> Meridian_Contracts_Banking_ExternalLiabilityObservationDto
     Meridian_Contracts_Banking_ExternalLiabilityListDto --> Meridian_Contracts_Banking_ExternalLiabilityFacilityDto
     Meridian_Contracts_Banking_ExternalLiabilityObservationDto --> Meridian_Contracts_Banking_ExternalFacilityKind

@@ -165,7 +165,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             new DailyValuationPositionService(
                 sp.GetService<IPositionSnapshotStore>(),
                 sp.GetService<ICanonicalSymbolRegistry>(),
-                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
+                sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                sp.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton<FileAutomatedJournalScheduleStore>(sp =>
             new FileAutomatedJournalScheduleStore(
                 Path.Combine(ResolveAccountingDataDirectory(sp), "monthly-automated-journal-schedules.json")));
@@ -289,6 +290,7 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IAutomatedJournalScheduleStatusSource>(),
                 sp.GetService<IRecurringJournalQueueSource>()));
         services.TryAddSingleton<ICloseReadinessSubjectSource, CloseReadinessSubjectSource>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFinancialCloseContributor, LedgerPeriodCloseControl>());
         services.TryAddSingleton<IWorkstationTenantContextAccessor, DesktopWorkstationTenantContextAccessor>();
         services.TryAddSingleton<IOperationsReportPackAuthority, OperationsReportPackAuthority>();
         services.TryAddSingleton<IClosePublicationReadinessGuard>(sp => new ClosePublicationReadinessGuard(
@@ -307,7 +309,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<ILedgerBookService>(),
                 sp.GetService<IAccountingCloseManagementService>(),
                 sp.GetService<ICloseReadinessSubjectSource>(),
-                coverage: sp.GetService<Meridian.FinancialOperations.Reconciliation.ISourceCoverageReader>()));
+                coverage: sp.GetService<Meridian.FinancialOperations.Reconciliation.ISourceCoverageReader>(),
+                financialChecks: sp.GetServices<IFinancialCloseContributor>()));
         services.TryAddSingleton<IAccountingPolicyService, AccountingPolicyService>();
         services.TryAddSingleton<IAccountingBasisProjectionService, AccountingBasisProjectionService>();
         services.TryAddSingleton<IAccountingJournalDraftService, AccountingJournalDraftService>();
