@@ -345,6 +345,26 @@ describe("StrategyDesignerScreen", () => {
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
 
+  it("keeps edits when a replacement equity draft is cancelled", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyDesignerTemplates).mockResolvedValue([{
+      templateId: "equity-price-filter", name: template.name, description: template.description,
+      category: "Equity", sourcePrototype: "Designer", tags: [], document: template
+    }]);
+    render(<MemoryRouter><StrategyDesignerScreen /><ConfirmationHost /></MemoryRouter>);
+    await user.click(screen.getByText("Templates and backtest proof"));
+    const create = await screen.findByRole("button", { name: "New equity price filter draft" });
+    await user.click(create);
+    fireEvent.change(screen.getByLabelText("Share quantity"), { target: { value: "77" } });
+    await user.click(create);
+    const dialog = await screen.findByRole("dialog", { name: "Discard unsaved changes to this draft?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Share quantity")).toHaveValue("77");
+    await user.click(create);
+    await user.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.getByLabelText("Share quantity")).not.toHaveValue("77"));
+  });
+
   it("asks before another draft link replaces unsaved edits, and keeps the open draft on Cancel", async () => {
     const user = userEvent.setup();
     vi.mocked(getStrategyDesignerDraft).mockImplementation(async (documentId) => ({ ...template, documentId, revision: "revision-1" }));
