@@ -59,6 +59,32 @@ are not forced to partition commitment; source-reported recallable distributions
 Distributions and remaining NAV stay separate. Lifecycle values do not enter consolidated totals
 until explicit reconciliation and representation mapping prevents duplicate counting.
 
+## What a corporate-action proposal could affect
+
+Choose **Accept canonical fact** in the corporate-action queue. Before you confirm, the window lists
+what the proposal could affect. Reading it changes nothing, and accepting changes no lot and no
+journal. You need corporate-action and ledger report access to see the list.
+
+| Shown | Meaning |
+| --- | --- |
+| Replaces / Proposed | For a correction, a short summary of the accepted action beside the new one |
+| Changed terms | For a correction, each term that differs, such as the pay date. The screen says so if the event's detailed terms also differ but are not shown |
+| Lots | Long and short lots open at the end of the day before the ex-date. If the correction moves the ex-date, both days are listed; a lot held on both has two rows and counts once |
+| Cost on that date | The lot's cost at the end of the day shown, before any later change such as a return of capital. **Unknown** if the retained history cannot prove it |
+| Recorded link | The journal names this action: an automated dividend entry, the entry posted by a case, or a reversal or adjustment of either |
+| No recorded link: check | The journal touches the same security, or only the same ticker. A person must decide whether it belongs |
+
+For a correction, journals are searched by accounting date from the earliest ex-date in the chain. Only
+a journal posted by a corporate-action case can be older. A new action lists lots only.
+
+**The list is a starting point, not proof.** A lot saved with no security is never listed. If its ticker
+matches the security, or it has no ticker, its book is named and the list is marked **Incomplete**; a lot
+under any other ticker cannot be found. Manual and imported entries do not record the corporate
+action, and an entry with no security on any line cannot be found. Only books your company owns and
+you can read are searched. **Incomplete** means something could not be read or matched, and the message names it.
+**Unknown** never means zero or none. The preview is taken when the window opens, so do not keep it as
+approval evidence. If it cannot be read, you can still accept: the server checks are unchanged.
+
 ## Election-deadline evidence
 
 Record deadlines on an existing legitimate corporate-action case. Terms-resolution or election

@@ -273,6 +273,15 @@ public static class ProductionServiceRegistrationPolicy
             return true;
         }
 
+        // A legacy implementation can have an innocuous name and still inherit
+        // throwing defaults. Check capabilities even for explicitly permitted names.
+        foreach (var role in implementationType.GetInterfaces())
+        {
+            if (role.GetCustomAttribute<RequiresProductionCapabilityAttribute>() is { } requirement
+                && !requirement.Capability.IsAssignableFrom(implementationType))
+                return true;
+        }
+
         return HasProhibitedNamePrefix(implementationType.Name)
                && !HasProductionSafeOptOut(implementationType);
     }

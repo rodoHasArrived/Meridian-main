@@ -142,7 +142,7 @@ public static class FundUnitCapitalJournals
     /// </summary>
     public static decimal? PostedCash(IEnumerable<LedgerEntry> lines)
     {
-        var cash = lines.Where(static line => LedgerCashFlowAttribution.IsCashAccount(line.Account)).ToArray();
+        var cash = lines.Where(static line => LedgerCashAccounts.IsCash(line.Account)).ToArray();
         return cash.Length == 0 ? null : cash.Sum(static line => line.Debit - line.Credit);
     }
 

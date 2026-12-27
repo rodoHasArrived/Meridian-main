@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_098__ledger_audit_checks.sql",
+      "reason": "Authorized by the repository owner on 2026-12-25 as V_ledger_096; renumbered before merging, with the same statements, because V_ledger_097 merged first. The lexical TRUNCATE match declares only a BEFORE TRUNCATE rejection trigger protecting the new, append-only ledger audit check results. The migration executes no TRUNCATE command and removes no table, column, row or retained fact. Emptying the table would erase a failed check and unblock posting. PostgreSQL regression coverage (LedgerEventAuditPostgresTests.CheckResults_CannotBeRewritten) attempts update, delete and truncate and verifies refusal. Preserve this rejection trigger and the UPDATE/DELETE protection.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

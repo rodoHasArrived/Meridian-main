@@ -1,7 +1,9 @@
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { BrokerageLinkFlow } from "@/screens/portfolio-screen.brokerage-link";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
+import { BrokerageSyncNow } from "@/screens/portfolio-screen.brokerage-sync-run";
 import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
 import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
@@ -113,6 +115,8 @@ interface PortfolioScreenProps {
   brokeragePortfolio?: BrokerageHouseholdPortfolio | null;
   multiAssetCoverage?: MultiAssetCoverageSummary | null;
   refreshStatus?: RequestLifecycleStatus | null;
+  /** Reloads the household after a broker sync. */
+  onBrokerageSynced?: () => void | Promise<unknown>;
 }
 
 export const PORTFOLIO_FRESHNESS_BUDGET_MS = 5 * 60_000;
@@ -461,7 +465,8 @@ function PortfolioScreenContent({
   brokerageConnection,
   brokeragePortfolio,
   multiAssetCoverage,
-  refreshStatus
+  refreshStatus,
+  onBrokerageSynced
 }: PortfolioScreenProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -496,8 +501,17 @@ function PortfolioScreenContent({
     ? linkedSnapshot : null;
   const household = positionProvider ? activeLinkedSnapshot?.portfolio : brokeragePortfolio;
 
+  const [linkedSnapshotVersion, setLinkedSnapshotVersion] = useState(0);
+  const handleBrokerageSynced = useCallback(() => {
+    setLinkedSnapshotVersion((version) => version + 1);
+    return onBrokerageSynced?.();
+  }, [onBrokerageSynced]);
+
+  // Only another provider or account clears the page. A sync reloads the same one in place, so its
+  // result stays on screen while the new snapshot loads.
+  useEffect(() => setLinkedSnapshot(null), [positionProvider, linkedAccount]);
+
   useEffect(() => {
-    setLinkedSnapshot(null);
     if (!positionProvider || !linkedAccount) return;
     const controller = new AbortController();
     void getBrokerageHouseholdPortfolio(positionProvider, {
@@ -514,7 +528,7 @@ function PortfolioScreenContent({
       }
     });
     return () => controller.abort();
-  }, [positionProvider, linkedAccount]);
+  }, [positionProvider, linkedAccount, linkedSnapshotVersion]);
 
   // On the brokerage route the household is narrowed to the scope's fund (or entity) when the
   // organization graph places its accounts; accounts it does not place are counted, never hidden
@@ -1180,6 +1194,8 @@ function PortfolioScreenContent({
 
           <BrokerDiscovery />
 
+          <BrokerageLinkFlow onSynced={handleBrokerageSynced} />
+
           {brokerageFundScope?.note ? (
             <p
               role="status"
@@ -1216,7 +1232,11 @@ function PortfolioScreenContent({
             ))}
           </div>
 
-          {brokerageAccount && brokerageInspector === "account" ? <BrokerageAccountReview account={brokerageAccount} /> : null}
+          {brokerageAccount && brokerageInspector === "account" ? <>
+            <BrokerageSyncNow key={brokerageAccount.fundAccountId} fundAccountId={brokerageAccount.fundAccountId}
+              accountLabel={brokerageAccount.displayName} environment={brokerageAccount.environment} onSynced={handleBrokerageSynced} />
+            <BrokerageAccountReview account={brokerageAccount} />
+          </> : null}
 
           {requestedBrokerageAccount && requestedBrokerageAccount !== "all" && scopedBrokeragePortfolio
             && !scopedBrokeragePortfolio.accounts.some((account) => account.fundAccountId === requestedBrokerageAccount) ? (

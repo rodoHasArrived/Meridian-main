@@ -10,8 +10,10 @@ public interface IDepreciationScheduleCalculator
     /// <see cref="DepreciationMethod.UnitsOfProduction"/> is usage-driven and requires
     /// <paramref name="projectedUnitsPerPeriod"/> (projected or actual units for each period); it
     /// cannot be projected forward from the asset record alone.
+    /// <paramref name="chargeDecimals"/> is the precision each period charge is rounded to.
     /// </summary>
     IReadOnlyList<DepreciationPeriod> BuildSchedule(
         FixedAssetRecord asset,
-        IReadOnlyList<long>? projectedUnitsPerPeriod = null);
+        IReadOnlyList<long>? projectedUnitsPerPeriod = null,
+        int chargeDecimals = 2);
 }

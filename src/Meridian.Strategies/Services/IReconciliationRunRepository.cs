@@ -1,10 +1,17 @@
+using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Strategies.Services;
 
 /// <summary>Retains reconciliation run details and coordinates observation continuity against run history.</summary>
+[RequiresProductionCapability(typeof(IDurableReconciliationRunRepository))]
 public interface IReconciliationRunRepository
 {
+    /// <summary>
+    /// Upserts within one host data partition. The reconciliation ID belongs to one strategy run
+    /// and bank entity. Retrying the same observation preserves its position among tied timestamps.
+    /// No method on this interface provides a cross-tenant lookup or a journal transaction.
+    /// </summary>
     Task SaveAsync(ReconciliationRunDetail detail, CancellationToken ct = default);
 
     /// <summary>
@@ -38,4 +45,18 @@ public interface IReconciliationRunRepository
     Task<ReconciliationRunDetail?> GetLatestForRunAsync(string runId, CancellationToken ct = default);
 
     Task<IReadOnlyList<ReconciliationRunSummary>> GetHistoryForRunAsync(string runId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Production history survives reopening. A durable implementation must supply the two
+/// atomic operations instead of inheriting compatibility defaults. Verify behavior using
+/// the run repository contract and restart tests before registering an implementation.
+/// </summary>
+public interface IDurableReconciliationRunRepository : IReconciliationRunRepository
+{
+    abstract Task<ReconciliationRunDetail> IReconciliationRunRepository.SaveWithFirstObservationContinuityAsync(
+        ReconciliationRunDetail detail, CancellationToken ct);
+
+    abstract Task<TResult> IReconciliationRunRepository.ExecuteWithLatestForRunLeaseAsync<TResult>(
+        string runId, Func<ReconciliationRunDetail?, CancellationToken, Task<TResult>> callback, CancellationToken ct);
 }

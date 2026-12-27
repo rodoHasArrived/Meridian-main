@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { buildAppShellViewState, type AppShellWorkspacePayload } from "@/app-shell.view-model";
 import { buildWorkspaceAttentionCounts } from "@/lib/daily-control-tower";
+import { TodayPaymentAmount } from "@/components/meridian/today-queue-parts";
 import { DailyControlTowerScreen } from "@/screens/daily-control-tower-screen";
 import { renderWithRouter } from "@/test/render";
 import type { DataWorkspaceResponse, TradingWorkspaceResponse } from "@/types";
@@ -175,6 +176,24 @@ it("lists the same case once across casework, run summary and inbox, with review
   expect(within(row).getByRole("link")).toHaveAttribute("href", "/accounting/reconciliation?reconciliationRun=run-42&reconciliationBreak=run-42%3Acash");
   expect(screen.getByText("Case updated 2026-01-01 00:00 UTC")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
+});
+
+it("opens each payment another operator started in one click, with no entity ID to type", async () => {
+  const payment = (id: string, entityId: string, amount: OperatorTriageItem["amount"]): OperatorTriageItem => ({
+    ...inboxBlocker, workItemId: `payment-approval-${id.repeat(32)}`, kind: "PaymentApproval", tone: "Warning", workspace: "Accounting",
+    label: `Payment ${id}`, detail: "Started by maker.", targetRoute: `/accounting/approvals?entityId=${entityId}`, amount
+  });
+  const entities = ["9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24", "5a3c8e1f-9d2b-4f66-8e4c-3b7d8f0a2c15"];
+  vi.mocked(getOperatorTriageInbox).mockResolvedValue({ ...inboxResponse, items: [
+    payment("a", entities[0], { value: 2500, valueExact: "2500", currency: "USD" }), payment("b", entities[1], null)
+  ] });
+  renderScreen();
+  for (const [index, name] of ["Payment a", "Payment b"].entries()) {
+    const row = await screen.findByRole("row", { name });
+    expect(within(row).getByRole("link", { name: `Open ${name} in its workspace` })).toHaveAttribute("href", `/accounting/approvals?entityId=${entities[index]}`);
+  }
+  const amounts = renderWithRouter(<><TodayPaymentAmount amount={{ value: "2500", currency: "USD" }} /><TodayPaymentAmount amount={null} /></>);
+  expect(amounts.container).toHaveTextContent("2,500.00 USDAmount not known");
 });
 
 describe("DailyControlTowerScreen new since you last looked", () => {

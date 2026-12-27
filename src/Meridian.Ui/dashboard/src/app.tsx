@@ -1,3 +1,4 @@
+import { CloseReturnLink } from "@/components/meridian/close-return-link";
 import { PersonalContext, usePersonalWorkstation } from "@/components/meridian/personal-workstation";
 import { PersonalDrawer } from "@/components/meridian/personal-drawer";
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
@@ -1285,6 +1286,7 @@ function AppShell({
           />
 
           <div className="workbench-scroll">
+            {shell.canRenderRoutes && <CloseReturnLink />}
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             <PageReadinessNotice page={pathname} enabled={!usingDevelopmentFixtures} />
@@ -1330,6 +1332,7 @@ function AppShell({
                         brokeragePortfolio={brokeragePortfolio}
                         multiAssetCoverage={portfolioMultiAssetCoverage}
                         refreshStatus={portfolioRefreshStatus}
+                        onBrokerageSynced={refreshPortfolio}
                       />
                     )} />
                   ))}

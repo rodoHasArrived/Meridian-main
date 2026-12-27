@@ -11,6 +11,7 @@ using Meridian.FinancialOperations.Reconciliation.CashTransfers;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity.Auth;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.Storage.FundAccounts;
 using Meridian.Strategies.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,7 +75,7 @@ public sealed partial class WorkstationEndpointsTests
                 new BrokerageActivityEventDto("wd-9", "CSW", BrokerageActivityCategory.Cash, BrokerageActivitySubtype.CashWithdrawal,
                     new DateTimeOffset(2026, 6, 29, 14, 0, 0, TimeSpan.Zero), "USD", -250_000m));
 
-            var accounts = Substitute.For<IAccountQueryService>();
+            var accounts = SubstituteAccountQueries();
             accounts.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>([bank, broker, foreignBroker]));
             accounts.GetBankStatementLinesAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
@@ -119,6 +120,7 @@ public sealed partial class WorkstationEndpointsTests
             payload.Accounts.Select(account => account.FundAccountId).Should().BeEquivalentTo([bank.AccountId, broker.AccountId],
                 "another tenant's account is not part of the caller's trace");
             await accounts.DidNotReceive().GetBankStatementLinesAsync(foreignBroker.AccountId, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+            await accounts.DidNotReceive().GetBankStatementEvidenceAsync(foreignBroker.AccountId, Arg.Any<BankStatementEvidenceScope>(), Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -293,7 +295,7 @@ public sealed partial class WorkstationEndpointsTests
     private static Action<IServiceCollection> WireEvidenceServices(
         string root, IReadOnlyList<BankStatementLineDto> rows, params AccountSummaryDto[] accounts)
     {
-        var query = Substitute.For<IAccountQueryService>();
+        var query = SubstituteAccountQueries();
         query.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>(accounts));
         // Match the stores' transaction-date filtering so a prematurely bounded read loses the correction.
@@ -329,7 +331,7 @@ public sealed partial class WorkstationEndpointsTests
                 new BrokerageActivityEventDto("dep-1", "CSD", BrokerageActivityCategory.Cash, BrokerageActivitySubtype.CashDeposit,
                     new DateTimeOffset(2026, 6, 26, 14, 0, 0, TimeSpan.Zero), "USD", 250_000m));
 
-            var accounts = Substitute.For<IAccountQueryService>();
+            var accounts = SubstituteAccountQueries();
             accounts.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>([broker]));
             accounts.GetBankStatementLinesAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
@@ -478,7 +480,7 @@ public sealed partial class WorkstationEndpointsTests
             new BrokerageActivityEventDto("dep-1", "CSD", BrokerageActivityCategory.Cash, BrokerageActivitySubtype.CashDeposit,
                 new DateTimeOffset(2026, 6, 16, 14, 0, 0, TimeSpan.Zero), "USD", 75_000m));
 
-        var accounts = Substitute.For<IAccountQueryService>();
+        var accounts = SubstituteAccountQueries();
         accounts.ListAccountsAsync(Arg.Any<AccountTypeDto?>(), Arg.Any<bool?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<AccountSummaryDto>>([bank, broker]));
         accounts.GetBankStatementLinesAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
@@ -538,5 +540,18 @@ public sealed partial class WorkstationEndpointsTests
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(artifact, options));
+    }
+
+    // The bounded evidence read of a store that keeps the whole history: it answers from the lines the test stubs.
+    private static IAccountQueryService SubstituteAccountQueries()
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetBankStatementEvidenceAsync(Arg.Any<Guid>(), Arg.Any<BankStatementEvidenceScope>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var lines = await accounts.GetBankStatementLinesAsync(call.ArgAt<Guid>(0), null, null, call.ArgAt<CancellationToken>(2));
+                return new BankStatementEvidence(lines, lines.Count);
+            });
+        return accounts;
     }
 }

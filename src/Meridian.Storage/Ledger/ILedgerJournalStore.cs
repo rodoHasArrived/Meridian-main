@@ -14,6 +14,12 @@ namespace Meridian.Storage.Ledger;
 /// </summary>
 public interface ILedgerJournalStore
 {
+    /// <summary>
+    /// True when the store itself stamps <see cref="LedgerJournalEntryRecord.CreatedAt"/> as each journal
+    /// is recorded and never changes it. Reads that ask what was recorded by a past day require this.
+    /// </summary>
+    bool StampsRecordingTime => false;
+
     Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);
 
     // SEC-005 slice 4c-ii: fund-scoped reads are scoped to the caller's tenant via the stamped
@@ -63,6 +69,27 @@ public interface ILedgerJournalStore
     Task<IReadOnlyList<Guid>> ListLedgerBookIdsHoldingSecurityAsync(Guid securityId, CancellationToken ct = default)
         => Task.FromException<IReadOnlyList<Guid>>(
             new NotSupportedException("This ledger journal store does not support security-scoped book discovery."));
+
+    /// <summary>
+    /// Which of <paramref name="ledgerBookIds"/> hold lots with no Security Master identity, and the
+    /// account ticker those lots carry. Security-scoped reads cannot see such lots. A lot is included when it was
+    /// acquired on or before <paramref name="acquiredOnOrBefore"/> and is open, or was last changed on
+    /// or after <paramref name="openOnOrAfter"/>, because it may have been open on that date.
+    /// </summary>
+    Task<IReadOnlyList<LedgerUnidentifiedLotGroup>> ListUnidentifiedTaxLotGroupsAsync(
+        IReadOnlyList<Guid> ledgerBookIds, DateOnly openOnOrAfter, DateOnly acquiredOnOrBefore, CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<LedgerUnidentifiedLotGroup>>(
+            new NotSupportedException("This ledger journal store does not support unidentified tax-lot discovery."));
+
+    /// <summary>
+    /// The retained state, basis included, that each lot had at the end of <paramref name="effectiveDate"/>.
+    /// <see cref="ListOpenTaxLotsByAssetScopeAsync"/> restates quantity only and keeps today's basis. A lot
+    /// is absent when its retained history cannot prove that state. The result is evidence, never a writable lot.
+    /// </summary>
+    Task<IReadOnlyList<LedgerTaxLotRecord>> ListTaxLotStatesAsOfAsync(
+        Guid ledgerBookId, IReadOnlyList<Guid> taxLotRecordIds, DateOnly effectiveDate, CancellationToken ct = default)
+        => Task.FromException<IReadOnlyList<LedgerTaxLotRecord>>(
+            new NotSupportedException("This ledger journal store does not support historical tax-lot state reads."));
 
     Task<LedgerAccountTaxLotPolicyRecord> SaveTaxLotPolicyAsync(
         LedgerAccountTaxLotPolicyRecord policy,
@@ -350,6 +377,12 @@ public sealed record LedgerJournalEntryQuery(
     Guid? SourceJournalEntryId = null)
 {
     public string? JournalEntryIdPrefix { get; init; }
+
+    /// <summary>Journals with a line on one of these financial accounts. With an account name, the same line must match both.</summary>
+    public IReadOnlyCollection<string>? FinancialAccountIds { get; init; }
+
+    /// <summary>Journals posted under one of these rules.</summary>
+    public IReadOnlyCollection<string>? RuleIds { get; init; }
 }
 
 public sealed record LedgerJournalEntryRecord(
@@ -483,6 +516,9 @@ public sealed record LedgerTaxLotRecord(
     public bool HasFaceValueTerms
         => OriginalFace.HasValue && BookedFactor.HasValue && ParBasis.HasValue;
 }
+
+/// <summary>One ticker, or none, carried by lots in a book that have no Security Master identity.</summary>
+public sealed record LedgerUnidentifiedLotGroup(Guid LedgerBookId, string? Symbol, Guid? AccountSecurityId);
 
 public enum AtomicTaxLotMutationKind
 {

@@ -89,7 +89,15 @@ public sealed record PrivateCapitalPostingAuthorityDto(
     DateOnly EffectiveDate,
     string? FundingReceiptId = null,
     string? BankLineId = null,
-    string? BankTransactionHash = null);
+    string? BankTransactionHash = null)
+{
+    /// <summary>
+    /// The bank account whose statement line funds the call, when the retained bank evidence names one.
+    /// Absent for reviewed-document evidence, which keeps the fund-level cash account.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? CashFinancialAccountId { get; init; }
+}
 
 /// <summary>Immutable economic receipt written atomically with its journal.</summary>
 public sealed record PrivateCapitalPostingReceiptDto(

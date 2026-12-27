@@ -93,6 +93,17 @@ public sealed class StrategyRunAssumptionDiffTests
     }
 
     [Fact]
+    public void DifferentSlippageScaling_IsReportedAndAnUnstatedMultiplierReadsAsTheDefault()
+    {
+        var unstated = Assumptions(DefaultRequest.ToRealismDescriptor());
+
+        StrategyRunComparisonService.BuildAssumptionChanges(unstated, unstated with { SlippageVolatilityMultiplier = 50m })
+            .Should().BeEmpty();
+        StrategyRunComparisonService.BuildAssumptionChanges(unstated, unstated with { SlippageVolatilityMultiplier = 0m })!
+            .Single().Should().Be(new ExecutionAssumptionChange("slippageVolatilityMultiplier", "Slippage volatility multiplier", "50", "0"));
+    }
+
+    [Fact]
     public void DifferentBrokerFeeSchedules_AreReportedAsAssumptionChanges()
     {
         var common = Assumptions(DefaultRequest.ToRealismDescriptor()) with

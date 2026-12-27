@@ -431,6 +431,17 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             throw new KeyNotFoundException("The payment was not found.");
         }
 
+        // A company's payment without a ledger book was never checked against the book of record, so
+        // sending it could pay again what a shadow book's incumbent system already pays.
+        if (!PaymentCompanyScope.IsUnattributed(payment) && payment.LedgerBookId is null)
+        {
+            return Blocked(
+                "This payment names no ledger book, so it cannot be sent as a bank transfer. " +
+                "Initiate a new payment with a ledger book, have it approved, and request the transfer for that payment.",
+                request,
+                environment);
+        }
+
         if (payment.EntityId != request.EntityId)
         {
             return Blocked("Approved Meridian payment evidence does not belong to the requested entity.", request, environment);

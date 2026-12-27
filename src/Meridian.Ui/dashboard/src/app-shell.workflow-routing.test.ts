@@ -19,6 +19,24 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(item)).toBe("Open Trading approvals");
   });
 
+  it("opens a pending payment on the approvals page with its own entity, whatever scope is remembered", () => {
+    const entityId = "9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24";
+    const item = workItem({ workItemId: "payment-approval-1", kind: "PaymentApproval", workspace: "Accounting",
+      targetRoute: `/accounting/approvals?entityId=${entityId}`, targetPageTag: "AccountingShell" });
+    const route = routeForOperatorWorkItem(item);
+    expect(route).toBe(`/accounting/approvals?entityId=${entityId}`);
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Review payment");
+
+    const target = new URL(route, "http://workstation.test");
+    const carried = carryOperatingScopeIntoSearch(target.pathname, target.search, { entityId: "entity-a", fundId: "fund-a" });
+    expect(new URLSearchParams(carried).get("entityId")).toBe(entityId);
+
+    const unlisted = workItem({ kind: "PaymentApproval", targetRoute: "/accounting/approvals" });
+    expect(routeForOperatorWorkItem(unlisted)).toBe("/accounting/approvals");
+    expect(actionLabelForOperatorWorkItem(unlisted)).toBe("Open payment approvals");
+    expect(routeForOperatorWorkItem(workItem({ kind: "PaymentApproval" }))).toBe("/accounting/approvals");
+  });
+
   it("retains record context and uses the source account instead of conflicting target or remembered scope", () => {
     const route = routeForOperatorWorkItem(workItem({
       fundAccountId: "account-b",
@@ -77,6 +95,12 @@ describe("operator attention routes", () => {
     const unnamed = workItem({ kind: "StrategyRunReview", runId: null, targetRoute: "/api/workstation/run-reviews/queue" });
     expect(routeForOperatorWorkItem(unnamed)).toBe("/strategy/promotions#run-review-queue");
     expect(actionLabelForOperatorWorkItem(unnamed)).toBe("Open review queue");
+  });
+
+  it("opens a failed restore check in diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workspace: "Settings", targetRoute: "/settings/diagnostics", targetPageTag: "Diagnostics" });
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
   });
 
   it("requires the brokerage gap target to match its retained account", () => {

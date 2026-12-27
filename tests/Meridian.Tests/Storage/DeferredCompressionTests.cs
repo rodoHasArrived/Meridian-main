@@ -98,7 +98,8 @@ public sealed class DeferredCompressionTests : IDisposable
         var policy = new JsonlStoragePolicy(options);
         var batching = new JsonlBatchOptions { BatchSize = 100_000, FlushInterval = TimeSpan.FromHours(1) };
         var day = new DateOnly(2026, 11, 2);
-        HistoricalBar Bar(int sequence) => new("SPY", day, 1m, 2m, 0.5m, 1.5m, 10, "TEST", sequence);
+        // Each bar has its own values: the bar writer skips a repeat of the values it stored last.
+        HistoricalBar Bar(int sequence) => new("SPY", day, 1m, 2m, 0.5m, 1.5m, sequence, "TEST", sequence);
         MarketEvent Event(int sequence) => MarketEvent.HistoricalBar(Bar(sequence).ToTimestampUtc(), "SPY", Bar(sequence), "TEST", sequence);
         await using (var first = new JsonlStorageSink(options, policy, batching))
         await using (var second = new JsonlStorageSink(options, policy, batching))

@@ -11,6 +11,25 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Follow the [extension guide](../../docs/development/modularity-extensions.md) to generate a review-only strategy or register a test reconciliation contributor.
+
+The [reconciliation persistence contract](../../docs/architecture/modularity-persistence.md)
+covers identity, retry order, durable composition and recovery after an interrupted write.
+
+Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
+
+Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
+description. Supply a stable ID, opaque version and owner. The registry rejects conflicting
+revisions and captures supported modes and validation inputs. `Browse` follows display
+order. A retained run always uses `GetExact`. See the
+[registration guide](../../docs/architecture/modularity-registration.md).
+
+Designer rules use the composed SDK's price and ratio units. The same closed plan
+evaluates session and position fields in visual and formula cells. SDK replay commits
+orders to subsequent observations. The paper rehearsal keeps its single-equity,
+fixed-share boundary. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 The workstation checks `StrategyRunStore.UsesHistory` before attesting complete backtest
 coverage. A different journal instance or data root cannot authorize automatic disposition.
 Retain the operational history and its independent strategy checkpoint together.
@@ -144,7 +163,10 @@ an activation begins, at each day close and when it ends: cumulative fills, trad
 largest fall and refused orders. `StrategyRunMonitoringService` reads them beside the parent backtest and
 the loss tolerance of the cited deployment draft, and `StrategyRunReviewQueueService` lists the open runs
 whose findings no later review has answered. An observation is monitoring evidence: a failed write is
-logged and never fails the run, and no order check, promotion or ledger reads one. Details and limits:
+logged and never fails the run, and no order check, promotion or ledger reads one. When the cited draft
+asks for it (`lossToleranceAction: pause`; the default is `warn`), `StrategyLossTolerancePauseWorker`
+pauses a run that passed its tolerance through `StrategyLifecycleManager`, leaves its orders and positions
+alone, and never resumes it. Details and limits:
 [strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#monitoring-a-run-while-it-runs).
 
 The journal is evidence about the run. It grants no authority over a governed accounting book.

@@ -132,7 +132,8 @@ public sealed class XeroFixtureAccountingProvider : IAccountingSystemProvider
             [
                 fixtureWarning,
                 "Meridian remains the source of all ledger truth; external posting/export is disabled for the import-first evidence lane."
-            ]);
+            ])
+        { ReviewWarnings = [] };
 
         return new AccountingSystemImportDetailDto(summary, chart, journal, trialBalance);
     }
@@ -266,7 +267,8 @@ public sealed class NetSuiteFixtureAccountingProvider : IAccountingSystemProvide
             [
                 fixtureWarning,
                 "Meridian remains the source of all ledger truth; external posting/export is disabled for the import-first evidence lane."
-            ]);
+            ])
+        { ReviewWarnings = [] };
 
         return new AccountingSystemImportDetailDto(summary, chart, journal, trialBalance);
     }

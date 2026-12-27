@@ -70,6 +70,37 @@ public sealed record StrategyDefinition
 
     /// <summary>Trades that may be open at once across all rules.</summary>
     public int MaxOpenTrades { get; set; } = 1;
+
+    // The members below are written only when used, so a definition without them keeps the
+    // revision, research identity and evidence it had before they existed.
+
+    /// <summary>Named sets of instruments that series, cross-sections and selections range over.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InstrumentGroup>? Groups { get; set; }
+
+    /// <summary>Reusable expressions, called like functions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExpressionComponent>? Components { get; set; }
+
+    /// <summary>Rules that rank a group and hold its best members.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SelectionRule>? Selections { get; set; }
+
+    /// <summary>Meaning and allowed range of parameters, by parameter name.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, ParameterSpecification>? ParameterSpecifications { get; set; }
+
+    /// <summary>Relations the parameters must satisfy together.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ParameterConstraint>? ParameterConstraints { get; set; }
+
+    /// <summary>
+    /// When true, mixing financial units (comparing a price with a share count, sizing a trade
+    /// with a ratio) is an error instead of a warning, and a plain number that scales a value is
+    /// taken to carry no unit of its own.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrictUnits { get; set; }
 }
 
 /// <summary>One tradable instrument and the per-instrument constants expressions may read.</summary>
@@ -100,6 +131,14 @@ public sealed record SeriesDefinition
     /// <summary>Immutable economic research input instead of an expression. Missing evidence stays missing.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FredEconomicSeriesBinding? EconomicInput { get; set; }
+
+    /// <summary>
+    /// Group to calculate the series for. The expression reads the instrument as <c>member</c>,
+    /// and each result is read as <c>Alias.name</c>, or <c>member.name</c> in another
+    /// per-member expression.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ForEach { get; set; }
 }
 
 /// <summary>A base position, as a fraction of portfolio value when it is first bought.</summary>
@@ -165,10 +204,18 @@ public sealed record TradeRule
     public IReadOnlyList<TradeLeg> Legs { get; set; } = [];
 
     /// <summary>
-    /// Conditions that close the trade, checked in order. They may read <c>holding_days</c> and
-    /// <c>trade_return</c>.
+    /// Conditions that close the trade, checked in order. They may read <c>holding_days</c>,
+    /// <c>trade_return</c>, <c>peak_trade_return</c> and <c>trade_giveback</c>.
     /// </summary>
     public IReadOnlyList<ExitCondition> Exits { get; set; } = [];
+
+    /// <summary>Additions to an open trade; each happens at most once per trade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ScaleInStage>? ScaleIns { get; set; }
+
+    /// <summary>Partial closes of an open trade; each happens at most once per trade.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ScaleOutStage>? ScaleOuts { get; set; }
 
     /// <summary>
     /// Trading days an entry order may work before its unfilled remainder is cancelled; zero

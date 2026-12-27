@@ -866,7 +866,7 @@ public static class SetupAssistantPlanner
 
     /// <summary>
     /// Paper trading is judged by the answer of the host's own order gate, not by the gateway's
-    /// name: by default the gate refuses every paper order, and a host routed to a broker does not
+    /// name: the gate refuses every paper order until they are switched on, and a host routed to a broker does not
     /// simulate orders at all, however well that connection tests.
     /// </summary>
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePaperOrderRouting(SetupAssistantEvidence evidence)

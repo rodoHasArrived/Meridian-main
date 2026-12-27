@@ -27,6 +27,7 @@ public class LedgerPostingAuditBenchmarks
 
     private LedgerJournalStoreOptions _options = null!;
     private PostgresLedgerJournalStore _store = null!;
+    private PostgresLedgerJournalStore _newestLinkStore = null!;
     private Guid _bookId;
     private Guid _periodId;
 
@@ -48,6 +49,14 @@ public class LedgerPostingAuditBenchmarks
         await new LedgerMigrationRunner(_options).EnsureMigratedAsync();
         _store = new PostgresLedgerJournalStore(_options,
             postingAuthorities: static () => [new SyntheticAuthority("entity-lifecycle"), new SyntheticAuthority("intercompany")]);
+        _newestLinkStore = new PostgresLedgerJournalStore(
+            new LedgerJournalStoreOptions
+            {
+                ConnectionString = connectionString,
+                SchemaName = _options.SchemaName,
+                PostingAuditCheck = LedgerPostingAuditCheck.NewestLink
+            },
+            postingAuthorities: static () => [new SyntheticAuthority("entity-lifecycle"), new SyntheticAuthority("intercompany")]);
 
         _bookId = Guid.NewGuid();
         await _store.SaveLedgerBookAsync(new LedgerBookRecord(_bookId, "bench-fund", Guid.NewGuid(),
@@ -68,24 +77,32 @@ public class LedgerPostingAuditBenchmarks
     [Benchmark]
     public Task PostJournal() => _store.AppendAsync(CreateWrite());
 
+    /// <summary>
+    /// One journal with 400 lines, such as a fee or income allocation across investors. Uses the short
+    /// audit check of a deployment with scheduled full checks, so the lines are what takes the time.
+    /// </summary>
+    [Benchmark]
+    public Task PostLongJournal() => _newestLinkStore.AppendAsync(CreateWrite(lines: 400));
+
     [Benchmark]
     public Task<LedgerEventAuditVerification> VerifyAudit() => _store.VerifyLedgerEventAuditAsync();
 
-    private LedgerJournalEntryWrite CreateWrite()
+    private LedgerJournalEntryWrite CreateWrite(int lines = 4)
     {
         var id = Guid.NewGuid();
         var fill = Guid.NewGuid();
         var tags = Enumerable.Range(1, 12).ToDictionary(static i => $"source.tag{i:00}", i => $"{fill:N}-{i:00}", StringComparer.OrdinalIgnoreCase);
         LedgerEntry Leg(string account, LedgerAccountType type, decimal debit, decimal credit) =>
             new(Guid.NewGuid(), id, PostedAt, new LedgerAccount(account, type), debit, credit, "Synthetic fill");
+        LedgerEntry[] legs = Enumerable.Range(0, lines / 4).SelectMany(_ => new[]
+        {
+            Leg("Investments", LedgerAccountType.Asset, 1_234.56m, 0m),
+            Leg("Cash", LedgerAccountType.Asset, 0m, 1_234.56m),
+            Leg("Commissions", LedgerAccountType.Expense, 1.25m, 0m),
+            Leg("Commissions payable", LedgerAccountType.Liability, 0m, 1.25m)
+        }).ToArray();
         return new LedgerJournalEntryWrite(
-            new JournalEntry(id, PostedAt, "Synthetic fill",
-            [
-                Leg("Investments", LedgerAccountType.Asset, 1_234.56m, 0m),
-                Leg("Cash", LedgerAccountType.Asset, 0m, 1_234.56m),
-                Leg("Commissions", LedgerAccountType.Expense, 1.25m, 0m),
-                Leg("Commissions payable", LedgerAccountType.Liability, 0m, 1.25m)
-            ],
+            new JournalEntry(id, PostedAt, "Synthetic fill", legs,
             new JournalEntryMetadata(ActivityType: "trade-fill", FillId: fill, OrderId: Guid.NewGuid(),
                 StrategyId: "benchmark", EffectiveDate: DateOnly.FromDateTime(PostedAt.UtcDateTime),
                 IdempotencyKey: $"bench:{id:N}", Tags: tags)),

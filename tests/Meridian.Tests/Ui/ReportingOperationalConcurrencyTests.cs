@@ -1264,6 +1264,40 @@ public sealed class ReportingOperationalConcurrencyTests
     }
 
     [Fact]
+    public async Task DueScheduleUsesTheExecutionClockAndDoesNotRerunAfterRestart()
+    {
+        var due = BuildSchedule("fixed-clock", "operator-a") with
+        {
+            CronExpression = "0 8 * * *",
+            TimeZoneId = "UTC",
+            State = ReportingScheduleStateDto.Active,
+            DueAtUtc = FixedNow
+        };
+        var store = new SharedAtomicScheduleStore([due]);
+        var clock = new ScheduleClock(FixedNow);
+        var first = CreateRunnableScheduleService(store, new CountingRenderer(), clock: clock);
+        (await first.RunDueForWorkerAsync(FixedNow.AddTicks(-1), CancellationToken.None))
+            .Result.Runs.Should().BeEmpty();
+        var batch = await first.RunDueForWorkerAsync(FixedNow, CancellationToken.None);
+        batch.Result.Runs.Should().ContainSingle();
+        var retained = store.Load().Single();
+        retained.LastRunAtUtc.Should().Be(FixedNow);
+        retained.DueAtUtc.Should().BeAfter(FixedNow);
+        retained.RunCount.Should().Be(due.RunCount + 1);
+
+        var renderer = new CountingRenderer();
+        var restarted = CreateRunnableScheduleService(store, renderer, clock: clock);
+        (await restarted.RunDueForWorkerAsync(FixedNow, CancellationToken.None)).Result.Runs.Should().BeEmpty();
+        renderer.RenderCount.Should().Be(0);
+        store.Load().Single().Should().BeEquivalentTo(retained);
+    }
+
+    private sealed class ScheduleClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
     public async Task Scenario_ScheduleWithTimeZone_AdvancesInLocalTimeAcrossDaylightSaving()
     {
         // 08:00 New York is 13:00 UTC in winter and 12:00 UTC once daylight time starts
@@ -1600,7 +1634,8 @@ public sealed class ReportingOperationalConcurrencyTests
     private static ReportingScheduleService CreateRunnableScheduleService(
         IReportingScheduleStore store,
         IReportingSectionRenderer renderer,
-        IReportingSchedulePeriodResolver? periodResolver = null)
+        IReportingSchedulePeriodResolver? periodResolver = null,
+        TimeProvider? clock = null)
     {
         var catalog = new DefaultReportingTemplateCatalog();
         return new ReportingScheduleService(
@@ -1616,7 +1651,8 @@ public sealed class ReportingOperationalConcurrencyTests
                 options: new ReportingRunReadinessOptions(
                     AllowLegacyUnscopedDrafts: true)))
         {
-            PeriodResolver = periodResolver
+            PeriodResolver = periodResolver,
+            Clock = clock ?? TimeProvider.System
         };
     }
 

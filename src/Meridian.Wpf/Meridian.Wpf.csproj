@@ -107,7 +107,7 @@
     Shared desktop UI services library provides:
     - All platform-agnostic services (ApiClientService, BackfillService, etc.)
     - Contracts types (AppConfigDto, SymbolConfig, etc.) compiled from source
-    - Shared collections (BoundedObservableCollection, CircularBuffer)
+    - Shared collections (BoundedObservableCollection)
     - Shared contract interfaces (IConfigService, IStatusService)
     - DesktopJsonOptions and HttpClientConfiguration
 
