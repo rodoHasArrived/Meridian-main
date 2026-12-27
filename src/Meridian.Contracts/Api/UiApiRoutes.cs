@@ -527,6 +527,7 @@ public static class UiApiRoutes
     public const string SecurityMasterCorporateActionSourceProposal = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}";
     public const string SecurityMasterCorporateActionSourceProposalAccept = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/accept";
     public const string SecurityMasterCorporateActionSourceProposalReject = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/reject";
+    public const string SecurityMasterCorporateActionSourceProposalImpact = "/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/impact";
     public const string SecurityMasterCorporateActionCases = "/api/security-master/corporate-actions/cases";
     public const string SecurityMasterCorporateActionCase = "/api/security-master/corporate-actions/cases/{caseId:guid}";
     public const string SecurityMasterCorporateActionCaseEvidence = "/api/security-master/corporate-actions/cases/{caseId:guid}/evidence";
@@ -1154,6 +1155,7 @@ public static class UiApiRoutes
 
     /// <summary>The signed-in operator's last visit to a workstation surface, for "since last visit" markers (C3).</summary>
     public const string WorkstationOperatorSurfaceVisit = "/api/workstation/operator/visits/{surface}";
+    public const string WorkstationOperatorBooksBrief = "/api/workstation/operator/books-brief"; // Breaks and corrections since a visit the caller holds
     public const string WorkstationEvidenceSubjects = "/api/workstation/evidence/subjects";
     public const string WorkstationEvidenceSubjectPacket = "/api/workstation/evidence/subjects/{subjectKind}/{subjectId}/packet";
     public const string WorkstationAmountPassport = "/api/workstation/evidence/subjects/{subjectKind}/{subjectId}/amount-passport";
@@ -1594,6 +1596,10 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderBarVersions = "/api/workstation/strategy/builder/bar-versions";
     public const string WorkstationStrategyBuilderSweep = "/api/workstation/strategy/builder/sweep";
     public const string WorkstationStrategyBuilderWalkForward = "/api/workstation/strategy/builder/walk-forward";
+    public const string WorkstationStrategyBuilderStudyRuns = "/api/workstation/strategy/builder/study-runs";
+    public const string WorkstationStrategyBuilderStudyRunById = "/api/workstation/strategy/builder/study-runs/{runId}";
+    public const string WorkstationStrategyBuilderStudyRunResult = "/api/workstation/strategy/builder/study-runs/{runId}/result";
+    public const string WorkstationStrategyBuilderStudyRunCancel = "/api/workstation/strategy/builder/study-runs/{runId}/cancel";
     public const string WorkstationStrategyBuilderCostSensitivity = "/api/workstation/strategy/builder/cost-sensitivity";
     public const string WorkstationStrategyBuilderProviderSensitivity = "/api/workstation/strategy/builder/provider-sensitivity";
     public const string WorkstationStrategyBuilderDecisiveDays = "/api/workstation/strategy/builder/provider-sensitivity/days";

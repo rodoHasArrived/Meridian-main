@@ -185,6 +185,8 @@ export interface ReconciliationBreakQueueItem {
   assignmentOperators?: string[] | null;
   team?: string | null;
   followUpDueDate?: string | null;
+  /** When the queue first stored the case. Missing means unknown. */
+  recordedAt?: string | null;
   priority?: ReconciliationCasePriority;
   slaPolicyId?: string | null;
   slaDueAt?: string | null;

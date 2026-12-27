@@ -521,6 +521,10 @@ definition model) to the workstation:
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
     [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
+    `StrategyBuilderStudyRunService` runs the same study in the background (`/study-runs`) and
+    `StrategyBuilderStudyRunStore` keeps its state and result. `AddMeridianStrategyBuilderStudyRuns`
+    starts the worker; only the workstation host calls it. See
+    [running a walk-forward study in the background](../../docs/engineering/strategy-builder-research-evidence.md#running-a-walk-forward-study-in-the-background).
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
   - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that

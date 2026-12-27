@@ -108,6 +108,23 @@ approves or posts; the reviewer still prepares the reviewed successor instructio
 /api/security-master/corporate-actions/cases/{caseId}/lot-plan-proposal`. Focused coverage:
 `CorporateActionLotPlanProposerTests`.
 
+`CorporateActionImpactPreviewService` lists the lots and posted journals a source proposal could affect
+before it is accepted. It is read-only and calculates no money effect. It finds the replaced action
+through `CorporateActionSourceAncestry`, the same walk acceptance uses. Lots come from the retained lot
+history on the day before each ex-date, for books that have held the security. Quantity comes from the
+as-of lot read; cost comes from `ListTaxLotStatesAsOfAsync`, because the as-of read keeps today's basis,
+and is null when that history cannot prove it. Lots with no security identity are not listed; their book
+is reported when the ticker matches or is missing. Journals come from every
+book the caller's company owns and the caller may read: `RecordedLink` rows name the action through a
+`DividendJournalKeys` key, a case's posted journal, or the journal they reverse; other rows only share
+the security or ticker. `IsReadComplete` means every read succeeded and no such
+lot was found, not that the list is exhaustive. A
+failed book is named and never blanks the others. The lot read takes the ledger's shared book lock, so
+it can wait briefly behind a posting. Exposed as `GET
+/api/security-master/corporate-actions/source-proposals/{proposalId}/impact`, which needs
+`ViewCorporateActions` and `ViewLedgerReports`. Focused coverage:
+`CorporateActionImpactPreviewServiceTests` and `CorporateActionImpactPreviewPostgresTests`.
+
 Cross-source backfill reconciliation resolves a complete, bounded exchange-session calendar before
 judging provider agreement. Missing leading, interior or trailing sessions block closure even when
 every provider omits the same date. Results retain the calendar identity, range and expected sessions;

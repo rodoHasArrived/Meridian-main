@@ -476,53 +476,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_CorporateActionField["CorporateActionField"] {
     }
-    class Meridian_Contracts_SecurityMaster_CorporateActionIdempotencyConflictException["CorporateActionIdempotencyConflictException"] {
-        +string IdempotencyKey
-        +Guid ResourceId
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLedgerPostingKind["CorporateActionLedgerPostingKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLifecycleStates["CorporateActionLifecycleStates"] {
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto["CorporateActionLotPlanLineDto"] {
-        +Guid BookPositionId
-        +string FunctionalCurrency
-        +IReadOnlyList~string~ Issues
-        +decimal OpenFunctionalCostBasis
-        +decimal OpenQuantity
-        +string PredecessorLotId
-        +Guid PredecessorTaxLotRecordId
-        +long PredecessorVersion
-        +IReadOnlyList~CorporateActionLotPlanSuccessorDto~ Successors
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto["CorporateActionLotPlanProposalDto"] {
-        +string ActionType
-        +Guid CaseId
-        +Guid CorporateActionId
-        +DateOnly ExDate
-        +DateOnly HoldingsAsOf
-        +Guid LedgerBookId
-        +IReadOnlyList~CorporateActionLotPlanLineDto~ Lines
-        +decimal? Ratio
-        +IReadOnlyList~string~ ReviewNotes
-        +int SchemaVersion
-        +Guid SecurityId
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto["CorporateActionLotPlanProposalResultDto"] {
-        +Guid CaseId
-        +string Outcome
-        +CorporateActionLotPlanProposalDto? Plan
-        +string? PlanHashSha256
-        +string? Reason
-    }
-    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto["CorporateActionLotPlanSuccessorDto"] {
-        +decimal? BasisAllocationPercent
-        +decimal? FunctionalCostBasis
-        +string ProposedLotId
-        +decimal? Quantity
-        +string Role
-        +Guid SecurityId
-    }
     Meridian_Contracts_SecurityMaster_CorporateActionAccountingApprovalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingApprovalDto
     Meridian_Contracts_SecurityMaster_CorporateActionAccountingApprovalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseTransitionDto
     Meridian_Contracts_SecurityMaster_CorporateActionAccountingPostingResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionCaseAccountingPostingDto
@@ -568,6 +521,3 @@ classDiagram
     Meridian_Contracts_SecurityMaster_CorporateActionEventTypeNormalizationResult --> Meridian_Contracts_SecurityMaster_CorporateActionEventTypeCount
     Meridian_Contracts_SecurityMaster_CorporateActionEventTypeNormalizationResult --> Meridian_Contracts_SecurityMaster_CorporateActionEventTypeRename
     Meridian_Contracts_SecurityMaster_CorporateActionEvidenceMutationResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionEvidenceDto
-    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto
-    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto
-    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto

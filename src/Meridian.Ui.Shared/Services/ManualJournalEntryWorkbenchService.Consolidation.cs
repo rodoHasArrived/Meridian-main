@@ -7,7 +7,7 @@ public sealed partial class ManualJournalEntryWorkbenchService
 {
     private readonly IConsolidationDraftGuard? _consolidationGuard;
 
-    private static bool IsConsolidationDraft(ManualJournalEntryDraftDto draft)
+    internal static bool IsConsolidationDraft(ManualJournalEntryDraftDto draft)
         => draft.RequiresConsolidationEvidence || draft.ConsolidationEvidenceJson is not null ||
            draft.ConsolidationEvidenceDigest is not null ||
            draft.TreasuryContext?.IdempotencyKey?.Trim().StartsWith("consolidation:", StringComparison.OrdinalIgnoreCase) == true;

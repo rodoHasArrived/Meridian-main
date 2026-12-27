@@ -214,6 +214,7 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
 | `GET`/`POST …/research/evidence/{evidenceId}/strategy-run` (`StrategyBuilderPublication`) | "Strategy history" on a recorded backtest (`strategy-builder-history.tsx`) | Not ported. The run it adds appears in the desktop run browser like any other. Show the server's facts, refusal and promotion note as given. |
 | `POST …/builder/provider-sensitivity/days` (`StrategyBuilderDecisiveDaysResponse`): which disputed days changed the result (2026-12-25) | "Which days mattered?" in the source comparison (`strategy-builder-decisive-days.tsx`) | Not ported; the desktop has no source comparison. Show a null effect as unknown, and never call a source right. |
+| `GET`/`POST …/builder/study-runs` with `/{runId}`, `/{runId}/result` and `/{runId}/cancel` (`StrategyBuilderStudyRunList`): walk-forward studies that keep running when the page is left (2026-12-25) | "Background walk-forward studies" above the study tabs (`strategy-builder-study-runs.tsx`) | Not ported; the desktop has no Strategy Builder page. Show null progress as unknown and an interrupted study without a finish time. |
 
 ## Market-data lifecycle delta — 2026-12-14
 

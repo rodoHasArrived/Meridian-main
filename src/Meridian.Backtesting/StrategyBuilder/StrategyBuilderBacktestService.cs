@@ -21,6 +21,7 @@ public sealed class StrategyBuilderBacktestService(
     Func<(string TenantId, string CompanyId)?>? economicScope = null)
 {
     private readonly StrategyBuilderReferenceService _references = references ?? new StrategyBuilderReferenceService(null);
+    private readonly AsyncLocal<(string TenantId, string CompanyId)?> _workerScope = new();
 
     /// <summary>Longest window a single request may cover.</summary>
     public const int MaxYears = 40;
@@ -685,6 +686,34 @@ public sealed class StrategyBuilderBacktestService(
             tradingDays);
     }
 
+    /// <summary>
+    /// Makes backtests started by the calling flow read retained inputs as the given tenant and
+    /// company, until disposed. For the background study worker, which has no request to take a
+    /// scope from; the scope must be the one saved from the authenticated submission.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A scope is already in use, or the host is acting for another one.</exception>
+    internal IDisposable UseScope(string tenantId, string companyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        if (_workerScope.Value is not null)
+            throw new InvalidOperationException("A background scope is already in use and cannot be nested.");
+        if (!CanUseScope(tenantId, companyId))
+            throw new InvalidOperationException("The host is acting for a different tenant or company.");
+        _workerScope.Value = (tenantId, companyId);
+        return new WorkerScope(_workerScope);
+    }
+
+    /// <summary>False when the host itself is signed in as, or answering, a different tenant or company.</summary>
+    internal bool CanUseScope(string tenantId, string companyId) =>
+        economicScope?.Invoke() is not { } host
+        || (string.Equals(host.TenantId, tenantId, StringComparison.Ordinal) && string.Equals(host.CompanyId, companyId, StringComparison.Ordinal));
+
+    private sealed class WorkerScope(AsyncLocal<(string TenantId, string CompanyId)?> scope) : IDisposable
+    {
+        public void Dispose() => scope.Value = null;
+    }
+
     private async Task<IReadOnlyDictionary<string, RetainedFredEconomicDataset>> LoadEconomicDatasetsAsync(
         StrategyDefinition definition, CancellationToken ct)
     {
@@ -693,7 +722,7 @@ public sealed class StrategyBuilderBacktestService(
             .Select(series => series.EconomicInput!).ToArray();
         if (bindings.Length == 0)
             return datasets;
-        if (economicStore is null || economicScope?.Invoke() is not { } scope
+        if (economicStore is null || (_workerScope.Value ?? economicScope?.Invoke()) is not { } scope
             || string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
             throw new InvalidOperationException("Retained economic research requires an authenticated tenant/company scope.");
         if (bindings.Select(binding => binding.ReceiptSha256).Distinct(StringComparer.Ordinal).Count() > 16)

@@ -369,6 +369,10 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
   );
 }
 
+export function securityMasterCorporateActionSourceProposalImpactEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalImpact.replace("{proposalId:guid}", encodeURIComponent(proposalId));
+}
+
 export * from "./workstation-endpoints.security-master-review";
 export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
