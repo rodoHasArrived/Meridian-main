@@ -1,6 +1,7 @@
 // Security Master search, corporate action, trading parameter, and conflict endpoints.
 // Re-exported through @/lib/api.
 import type { BulkResolveSecurityMasterConflictsRequest, BulkResolveSecurityMasterConflictsResult, CorporateAction, InstrumentPassport, StatementRunException, StatementRunSummary, ResolveConflictRequest, OperatorOverridesDto, OperatorOverridesPatchRequest, SecurityIdentityDrillIn, SecurityMasterConflict, SecurityMasterEntry, SecurityMasterTrustSnapshot, TradingParameters } from "@/types";
+import { securityLifecycleEndpoint } from "@/lib/workstation-endpoints";
 import { RECONCILIATION_API_ENDPOINTS, SECURITY_MASTER_API_ENDPOINTS, reconciliationRunEndpoint, reconciliationStatementExceptionsEndpoint, reconciliationStatementRunEndpoint, reconciliationStatementRunsEndpoint, securityMasterAliasUpsertEndpoint, securityMasterAmendEndpoint, securityMasterConflictsEndpoint, securityMasterConflictResolveEndpoint, securityMasterCorporateActionsEndpoint, securityMasterEntryEndpoint, securityMasterOperatorOverridesEndpoint, securityMasterTradingParametersEndpoint, workstationSecurityMasterEconomicDefinitionEndpoint, workstationSecurityMasterEntryEndpoint, workstationSecurityMasterHistoryEndpoint, workstationSecurityMasterIdentityEndpoint, workstationSecurityMasterInstrumentPassportEndpoint, workstationSecurityMasterSearchEndpoint, workstationSecurityMasterTrustSnapshotEndpoint } from "@/lib/workstation-endpoints";
 import { getDevelopmentSearchFallback, getJson, patchJson, postJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
@@ -119,3 +120,16 @@ export const getStatementRuns = getReconciliationStatementRuns;
 export const getStatementRun = getReconciliationStatementRun;
 
 export const getStatementRunExceptions = getReconciliationStatementExceptions;
+
+export type LifecycleDraft = {
+  securityId: string; expectedVersion: number; reason: string; fundProfileId?: string | null;
+  conflictId?: string; otherSecurityId?: string; otherVersion?: number;
+} & (
+  | { action: "Merge"; survivorSecurityId: string; survivorVersion: number }
+  | { action: "EndIdentifier"; identifierKind: string; identifierValue: string; provider: string | null }
+  | { action: "Retire" | "Restore" }
+);
+
+export function proposeSecurityLifecycle(request: LifecycleDraft) {
+  return postJson<{ securityId: string; revisionId: string; state: string }>(securityLifecycleEndpoint(request.securityId), request);
+}

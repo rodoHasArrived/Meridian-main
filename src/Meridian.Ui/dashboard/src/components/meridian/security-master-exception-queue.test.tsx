@@ -158,3 +158,27 @@ describe("SecurityMasterExceptionQueuePanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("You don't have permission to run the Security Master quality scan.");
   });
 });
+
+it("reports delivery age and closes only the selected restatement prompt with a reason", async () => {
+  const user = userEvent.setup();
+  const review = vi.fn().mockResolvedValue(undefined);
+  const delivery = vi.fn().mockResolvedValue({ unprocessed: 8, pendingPublication: 2, undecided: 5, oldestUndecidedAgeSeconds: 90000 });
+  const prompt = item("change-1", "Review version 2", false, "security-1");
+  prompt.row.category = "TermRestatement";
+  prompt.row.ruleCode = "SM_RESTATEMENT_REQUIRED";
+  const load = vi.fn().mockResolvedValueOnce([breached, prompt]).mockResolvedValue([breached]);
+  render(<SecurityMasterExceptionQueuePanel load={load} review={review} delivery={delivery} defaultAssignee="reviewer" />);
+  await user.click(await screen.findByRole("radio", { name: "Select Conflicting coupon" }));
+  expect(screen.queryByText("Record review and close")).toBeNull();
+  expect(delivery).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Check change delivery" }));
+  expect(await screen.findByText(/8 undelivered/)).toHaveTextContent("5 awaiting a decision");
+  expect(screen.getByText(/oldest/)).toHaveClass("text-danger");
+  await user.click(screen.getByRole("radio", { name: "Select Review version 2" }));
+  expect(screen.getByRole("button", { name: "Record review and close" })).toBeDisabled();
+  await user.type(screen.getByLabelText("Review outcome for Review version 2"), "  Reviewed case 42  ");
+  await user.click(screen.getByRole("button", { name: "Record review and close" }));
+  await waitFor(() => expect(review).toHaveBeenCalledWith("change-1", "Reviewed case 42"));
+  expect(await screen.findByText(/Review recorded/)).toBeInTheDocument();
+  expect(screen.queryByText("Record review and close")).toBeNull();
+});

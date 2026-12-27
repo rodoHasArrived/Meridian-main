@@ -86,6 +86,14 @@ export function securityMasterExceptionCasesSyncEndpoint(): string {
   return UI_API_ROUTES.SecurityMasterExceptionCasesSync;
 }
 
+export function securityMasterChangeBacklogEndpoint(): string {
+  return UI_API_ROUTES.SecurityMasterChangeBacklog;
+}
+
+export function securityMasterRestatementReviewEndpoint(caseId: string): string {
+  return UI_API_ROUTES.SecurityMasterRestatementReview.replace("{caseId:guid}", encodeURIComponent(caseId));
+}
+
 export function securityMasterExceptionCaseAssignEndpoint(caseId: string): string {
   return UI_API_ROUTES.SecurityMasterExceptionCaseAssign.replace("{caseId:guid}", encodeURIComponent(caseId));
 }

@@ -14,6 +14,9 @@ import {
   getSignedInUsername,
   listSecurityMasterExceptionCases,
   runSecurityMasterQualityScan,
+  readSecurityChangeBacklog,
+  reviewSecurityMasterRestatement,
+  type SecurityChangeBacklog,
   syncSecurityMasterExceptionCases,
   type SecurityMasterExceptionCaseQueueItem,
   type SecurityMasterExceptionCaseStatus,
@@ -34,6 +37,8 @@ export interface SecurityMasterExceptionQueuePanelProps extends SecurityMasterQu
   /** Runs the quality scan over every active security. */
   scan?: () => Promise<SecurityMasterQualityScanSummary>;
   assign?: (caseId: string, assignee: string) => Promise<unknown>;
+  review?: (caseId: string, reason: string) => Promise<void>;
+  delivery?: () => Promise<SecurityChangeBacklog>;
   onOpenSecurity?: (securityId: string) => void;
   /** Pre-fills the assignee. When omitted, the signed-in operator's username is loaded instead. */
   defaultAssignee?: string;
@@ -55,11 +60,15 @@ export function SecurityMasterExceptionQueuePanel({
   sync,
   scan,
   assign,
+  review = reviewSecurityMasterRestatement,
+  delivery = readSecurityChangeBacklog,
   onOpenSecurity,
   defaultAssignee,
   loadSignedInUser,
   onOutstandingChange
 }: SecurityMasterExceptionQueuePanelProps) {
+  const [reason, setReason] = useState("");
+  const [backlog, setBacklog] = useState<SecurityChangeBacklog | null>(null);
   const [filter, setFilter] = useState<SecurityMasterExceptionCaseStatus>("Open");
   const [state, setState] = useState<PanelState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
@@ -168,6 +177,37 @@ export function SecurityMasterExceptionQueuePanel({
     }
   }, [assign, assignee, selected]);
 
+  async function checkDelivery() {
+    setBusy(true);
+    setActionError(null);
+    setBacklog(null);
+    try {
+      setBacklog(await delivery());
+    } catch (error) {
+      setActionError(describeReviewQueueFailure(error, "check Security Master change delivery"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recordReview() {
+    if (busy || !selected || selected.row.status !== "Open" || !reason.trim()) return;
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      await review(selected.row.caseId, reason.trim());
+      setNotice("Review recorded. The accounting period and its postings are unchanged.");
+      setReason("");
+      setSelectedCaseId(null);
+    } catch (error) {
+      setActionError(describeReviewQueueFailure(error, "record this restatement review"));
+    } finally {
+      setBusy(false);
+      setReloadCount(count => count + 1);
+    }
+  }
+
   const noun = filter.toLowerCase();
 
   return (
@@ -191,6 +231,7 @@ export function SecurityMasterExceptionQueuePanel({
               setNotice(null);
               setActionError(null);
               setSelectedCaseId(null);
+              setReason("");
               setFilter(value as SecurityMasterExceptionCaseStatus);
             }}
             aria-label="Exception case status"
@@ -213,6 +254,9 @@ export function SecurityMasterExceptionQueuePanel({
           >
             Sync cases
           </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void checkDelivery()}>
+            Check change delivery
+          </Button>
           <div className="space-y-1">
             <Label htmlFor="sm-exception-assignee">Assign selected case to</Label>
             <Input id="sm-exception-assignee" value={assignee} onChange={(event) => setAssignee(event.target.value)} />
@@ -221,6 +265,25 @@ export function SecurityMasterExceptionQueuePanel({
             Assign
           </Button>
         </div>
+        {backlog && <p role="status" className="text-sm tabular-nums">
+          {backlog.unprocessed} undelivered · {backlog.pendingPublication} awaiting publication · {backlog.undecided} awaiting a decision
+          {backlog.undecided > 0 && (typeof backlog.oldestUndecidedAgeSeconds === "number" && Number.isFinite(backlog.oldestUndecidedAgeSeconds)
+            ? <span className={backlog.oldestUndecidedAgeSeconds >= 86400 ? "text-danger" : undefined}> · oldest {formatRevisionAge(backlog.oldestUndecidedAgeSeconds / 3600)}</span>
+            : " · oldest age unavailable")}
+        </p>}
+        {selected?.row.status === "Open" && selected.row.category === "TermRestatement"
+          && selected.row.ruleCode === "SM_RESTATEMENT_REQUIRED" && (
+          <div className="space-y-2">
+            <Label htmlFor="sm-restatement-review">Review outcome for {selected.row.title}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input id="sm-restatement-review" className="min-w-48 flex-1" value={reason} disabled={busy}
+                onChange={event => setReason(event.target.value)} placeholder="Impact assessment or reference to the accounting review" />
+              <Button size="sm" disabled={busy || !reason.trim()} disabledReason="Record the outcome first."
+                onClick={() => void recordReview()}>Record review and close</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">This closes only the prompt. Any change to a closed period requires a separate accounting approval.</p>
+          </div>
+        )}
         {notice && (
           <p role="status" className="text-sm text-muted-foreground">
             {notice}
@@ -261,7 +324,8 @@ export function SecurityMasterExceptionQueuePanel({
                       name="sm-exception-case"
                       aria-label={`Select ${item.row.title}`}
                       checked={selectedCaseId === item.row.caseId}
-                      onChange={() => setSelectedCaseId(item.row.caseId)}
+                      disabled={busy}
+                      onChange={() => { setSelectedCaseId(item.row.caseId); setReason(""); }}
                     />
                   )
                 },
@@ -272,6 +336,7 @@ export function SecurityMasterExceptionQueuePanel({
                     <>
                       <div>{item.row.title}</div>
                       <div className="text-xs text-muted-foreground">{item.row.detail}</div>
+                      {item.row.closedReason && <div className="text-xs break-words">{item.row.closedReason}</div>}
                     </>
                   )
                 },

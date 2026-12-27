@@ -14,6 +14,8 @@ export { getSignedInUsername } from "@/lib/api/auth.api";
 import {
   SECURITY_MASTER_API_ENDPOINTS,
   securityMasterExceptionCaseAssignEndpoint,
+  securityMasterChangeBacklogEndpoint,
+  securityMasterRestatementReviewEndpoint,
   securityMasterExceptionCasesEndpoint,
   securityMasterExceptionCasesSyncEndpoint,
   securityMasterHeldAmendmentDiscardEndpoint,
@@ -62,6 +64,26 @@ export interface SecurityMasterExceptionCaseQueueItem {
   row: SecurityMasterExceptionCase;
   slaBreached: boolean;
   ageHours: number;
+}
+
+export interface SecurityChangeBacklog {
+  unprocessed: number;
+  undecided: number;
+  pendingPublication: number;
+  oldestUndecidedAgeSeconds?: number | null;
+}
+
+export async function readSecurityChangeBacklog(): Promise<SecurityChangeBacklog> {
+  const data = await apiGetJson<SecurityChangeBacklog>(securityMasterChangeBacklogEndpoint());
+  if (![data?.unprocessed, data?.undecided, data?.pendingPublication].every(value => Number.isSafeInteger(value) && value >= 0)
+    || data.undecided + data.pendingPublication > data.unprocessed) {
+    throw new Error("The delivery counts could not be verified.");
+  }
+  return data;
+}
+
+export async function reviewSecurityMasterRestatement(caseId: string, reason: string): Promise<void> {
+  await apiPostJson<unknown>(securityMasterRestatementReviewEndpoint(caseId), { reason: reason.trim() });
 }
 
 export interface SecurityMasterExceptionSyncResult {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SecurityIdentityRepair } from "./security-identity-repair";
 import { SecurityMasterBulkReview } from "./security-master-bulk-review";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -111,6 +112,9 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
                       <span className="font-mono text-xs">{conflict.detectedLabel}</span>
                     </div>
                   </div>
+                  {conflict.isOpen && conflict.conflictKind === "IdentifierAmbiguity" && (
+                    <SecurityIdentityRepair key={conflict.conflictId + securityMaster.reviewKey} conflict={conflict} fundProfileId={securityMaster.repairFundProfileId} />
+                  )}
                   {conflict.actions.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {conflict.actions.map((action) => (

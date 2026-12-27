@@ -56,11 +56,11 @@ export function SecurityMasterBulkReview({ review }: { review: BulkReview }) {
               </li>
             ))}
           </ul>
-          <Button type="button" variant="outline" size="sm" disabled={!!review.disabledReason}
+          {review.eligible.length > 0 && <Button type="button" variant="outline" size="sm" disabled={!!review.disabledReason}
             disabledReason={review.disabledReason}
             onClick={() => { setNote(""); setOutcome(IDLE_DECISION_REVIEW); setOpened(review); }}>
             Review eligible conflicts
-          </Button>
+          </Button>}
         </section>
       )}
       {opened && (

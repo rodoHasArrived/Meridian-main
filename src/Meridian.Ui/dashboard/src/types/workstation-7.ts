@@ -188,6 +188,9 @@ export interface OperatorOverridesPatchRequest {
 
 export interface SecurityMasterConflict {
   conflictId: string;
+  pendingRevisionId?: string | null;
+  contestedIdentifier?: string | null;
+  contestedProvider?: string | null;
   securityId: string;
   conflictKind: string;
   fieldPath: string;
