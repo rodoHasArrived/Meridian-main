@@ -49,7 +49,10 @@ public enum FundLedgerValuationCheckStatus
 }
 
 /// <summary>One valuation date's struck net assets, summed over the classes dealt at it, against the ledger now.</summary>
-/// <param name="StruckNetAssets">Net assets before dealing that the classes' strikes on this date were priced on.</param>
+/// <param name="StruckNetAssets">
+/// Net assets before dealing that the classes' strikes on this date were priced on. When a class dealt more
+/// than once on the valuation, each dealing is taken back to before the first and the one furthest from the ledger is given.
+/// </param>
 /// <param name="LedgerNetAssets">Ledger net assets before dealing at the close of the valuation date, as the ledger reads now.</param>
 /// <param name="Variance">Ledger less struck; positive when the ledger now holds more.</param>
 public sealed record FundLedgerValuationCheckRow(

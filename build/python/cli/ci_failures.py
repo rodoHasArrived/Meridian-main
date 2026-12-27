@@ -133,12 +133,13 @@ def relative_path(path: str, repo_root: Path | None = None) -> str:
     return value.replace("\\", "/")
 
 
-def short_message(text: str, environ: dict[str, str] | None = None) -> str:
+def short_message(text: str, environ: dict[str, str] | None = None, max_lines: int = MAX_MESSAGE_LINES) -> str:
     lines = [line.rstrip() for line in redact(text, environ).splitlines() if line.strip()]
-    clipped = "\n".join(lines[:MAX_MESSAGE_LINES])
-    if len(clipped) > MAX_MESSAGE_CHARS:
-        clipped = clipped[:MAX_MESSAGE_CHARS].rstrip() + " ..."
-    elif len(lines) > MAX_MESSAGE_LINES:
+    clipped = "\n".join(lines[:max_lines])
+    max_chars = MAX_MESSAGE_CHARS * max_lines // MAX_MESSAGE_LINES
+    if len(clipped) > max_chars:
+        clipped = clipped[:max_chars].rstrip() + " ..."
+    elif len(lines) > max_lines:
         clipped += " ..."
     return _RUNNER_ROOT.sub("", clipped)
 
@@ -152,7 +153,8 @@ def _tag(element: ET.Element) -> str:
 # ---------------------------------------------------------------------------
 
 
-def parse_trx(data: bytes, source: str, *, environ: dict[str, str] | None = None) -> list[dict]:
+def parse_trx(data: bytes, source: str, *, environ: dict[str, str] | None = None,
+              max_lines: int = MAX_MESSAGE_LINES) -> list[dict]:
     """Failed results from one TRX file, with the owning test project taken from the test assembly."""
     try:
         root = ET.fromstring(data)
@@ -185,7 +187,7 @@ def parse_trx(data: bytes, source: str, *, environ: dict[str, str] | None = None
             "method": redact(method_name, environ),
             # Parameterised display names can carry argument values; publish only the redacted form.
             "testName": redact(test_name, environ),
-            "message": short_message(message or stack, environ),
+            "message": short_message(message or stack, environ, max_lines),
             "location": _stack_location(stack, class_name),
             "source": source,
         })

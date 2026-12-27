@@ -24,6 +24,19 @@ if bad:
     sys.exit(1)
 '''
 
+CATALOG = '''import sys
+assert sys.argv[1:] == ["--dry-run", "--source-only"], sys.argv
+print("Required: Render index: python3 build/scripts/render.py")
+'''
+
+RENDER = '''import pathlib, sys
+names = sorted(p.stem for p in pathlib.Path("src").rglob("*.cs"))
+if "Unrenderable" in names:
+    print("Render FAILED: cannot render Unrenderable")
+    sys.exit(1)
+pathlib.Path("docs/index.md").write_text("\\n".join(names) + "\\n")
+'''
+
 
 def git_supports_merge_tree() -> bool:
     if not shutil.which("git"):
@@ -155,6 +168,77 @@ class MergePreviewTests(unittest.TestCase):
         report = merge_preview.preview(self.repo, "main", generated=({"src/Ledger/Notes.cs"}, ()))
         self.assertEqual((report["conflicts"], report["generatedConflicts"]), ([], ["src/Ledger/Notes.cs"]))
         self.assertEqual(report["checksRun"], 1)
+
+    def with_generator(self) -> None:
+        """A reviewed index rendered from the source files, current on both sides."""
+        self.git("switch", "-q", "main")
+        self.write("build/scripts/run-maintained-generation.py", CATALOG)
+        self.write("build/scripts/render.py", RENDER)
+        self.write("docs/index.md", "Notes\nPosting\nScope\n")
+        self.commit("generator")
+        self.git("switch", "-q", "-C", "claude/task")
+
+    def test_generated_file_made_stale_only_by_the_combination(self):
+        self.with_generator()
+        self.write("build/scripts/render.py", RENDER.replace("p.stem", "p.stem.upper()"))
+        self.write("docs/index.md", "NOTES\nPOSTING\nSCOPE\n")
+        self.commit("render in capitals, regenerated")
+        # The base adds a source whose line merges cleanly into the index in its old form.
+        self.git("switch", "-q", "main")
+        self.write("src/Ledger/Zero.cs", "// zero\n")
+        self.commit("source only")
+        self.git("switch", "-q", "claude/task")
+        report, checks = self.checks()
+        item = report["mergePreview"]["checks"][0]
+        self.assertEqual((item["name"], item["lines"]), (merge_preview.STALE_FILES, ["- docs/index.md"]))
+        self.assertEqual(item["origin"], "base")  # main itself was not regenerated
+
+        self.git("switch", "-q", "main")
+        self.write("docs/index.md", "Notes\nPosting\nScope\nZero\n")
+        self.commit("regenerated on main")
+        self.git("switch", "-q", "claude/task")
+        report = merge_preview.preview(self.repo, "main", generated=({"docs/index.md"}, ()))
+        self.assertEqual(report["generatedConflicts"], ["docs/index.md"])
+        self.assertEqual(report["generatorsRun"], 0)
+
+    def test_clean_merge_of_a_new_source_and_a_new_renderer_is_blocked(self):
+        self.with_generator()
+        self.write("build/scripts/render.py", RENDER.replace('"*.cs"', '"*.c*"'))
+        self.commit("also render other extensions; nothing to render yet")
+        self.on_main("src/Ledger/Extra.cc", "// not rendered by main\n")
+        report, checks = self.checks()
+        item = report["mergePreview"]["checks"][0]
+        self.assertEqual((item["origin"], item["lines"]), ("combination", ["- docs/index.md"]))
+        self.assertEqual(checks[0]["status"], "blocked")
+        self.assertIn("regen --fix", checks[0]["remedy"])
+
+    def test_generator_that_fails_on_the_merge_is_reported(self):
+        self.with_generator()
+        self.write("src/Ledger/Unrenderable.cs", "// x\n")
+        self.commit("break the renderer")
+        self.on_main("src/Ledger/Notes.cs", "// main\n")
+        item = self.checks()[0]["mergePreview"]["checks"][0]
+        self.assertEqual((item["name"], item["origin"]), ("Render index", "branch"))
+        self.assertIn("cannot render Unrenderable", item["lines"][0])
+
+    def test_unlistable_generators_are_not_reported_as_current(self):
+        self.with_generator()
+        self.write("build/scripts/run-maintained-generation.py", "raise SystemExit('missing module yaml')\n")
+        self.commit("break the catalog")
+        self.on_main("src/Ledger/Notes.cs", "// main\n")
+        checks = self.checks()[1]
+        self.assertEqual((checks[0]["id"], checks[0]["status"]), ("merge-preview", "attention"))
+        self.assertIn("catalog could not be listed", checks[0]["detail"])
+
+    def test_current_generated_files_pass_and_are_counted(self):
+        self.with_generator()
+        self.write("src/Ledger/Posting.cs", "// branch\n")
+        self.commit("edit")
+        self.on_main("src/Ledger/Notes.cs", "// main\n")
+        report, checks = self.checks()
+        self.assertEqual((checks[0]["status"], report["mergePreview"]["generatorsRun"]), ("pass", 1))
+        self.assertIn("1 generators leave its reviewed files unchanged", checks[0]["detail"])
+        self.assertEqual((self.repo / "docs/index.md").read_text(), "Notes\nPosting\nScope\n")
 
     def test_checkout_index_refs_and_uncommitted_work_are_unchanged(self):
         """Fixture I: unrelated work, including staged and untracked files, survives a preview."""

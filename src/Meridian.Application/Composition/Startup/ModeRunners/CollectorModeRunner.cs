@@ -64,6 +64,12 @@ public sealed class CollectorModeRunner
         var storageOpt = hostStartup.StorageOptions;
         var pipeline = hostStartup.Pipeline;
 
+        // In desktop mode the API host has its own, idle pipeline. Health, readiness and /metrics
+        // must describe this one while it runs.
+        using var livePipeline = LivePipelineRegistry.Process.Publish(new LivePipelineSource(
+            pipeline.GetStatistics,
+            hostStartup.GetRequiredService<ProviderLatencyService>().GetSummary));
+
         await pipeline.RecoverAsync(ct);
         _log.Information("WAL enabled for pipeline durability");
 

@@ -48,6 +48,21 @@ public sealed class DefaultConfigPathResolverTests : IDisposable
         resolved.Should().Be(Path.Combine(startDirectory, "appsettings.json"));
     }
 
+    [Fact]
+    public void EnumerateCandidates_ListsConfigDirectoryThenDirectory_FromNearestToRoot()
+    {
+        var root = CreateTempDirectory();
+
+        var candidates = DefaultConfigPathResolver.EnumerateCandidates(Path.Combine(root, "bin")).ToArray();
+
+        candidates.Take(4).Should().Equal(
+            Path.Combine(root, "bin", "config", "appsettings.json"),
+            Path.Combine(root, "bin", "appsettings.json"),
+            Path.Combine(root, "config", "appsettings.json"),
+            Path.Combine(root, "appsettings.json"));
+        candidates[^1].Should().Be(Path.Combine(Path.GetPathRoot(root)!, "appsettings.json"));
+    }
+
     public void Dispose()
     {
         foreach (var path in _tempDirectories.Where(Directory.Exists))

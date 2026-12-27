@@ -38,6 +38,12 @@ public static class FriendlyErrorFormatter
             Suggestion: "Set the required environment variables (e.g., ALPACA_KEY_ID, ALPACA_SECRET_KEY) or configure them in appsettings.json",
             DocsLink: "docs/guides/credentials.md"
         ),
+        ["CONFIG_LOST"] = new ErrorInfo(
+            Code: "Meridian-CFG-005",
+            Title: "Configuration file is missing from an existing installation",
+            Suggestion: "Restore the configuration file named above from a backup, then start Meridian again",
+            DocsLink: "docs/start/README.md"
+        ),
 
         // Connection errors
         ["CONN_TIMEOUT"] = new ErrorInfo(
@@ -293,6 +299,10 @@ public static class FriendlyErrorFormatter
     {
         var message = ex.Message.ToLowerInvariant();
         var typeName = ex.GetType().Name.ToLowerInvariant();
+
+        // The message names a path, so classify by type before looking for words in it.
+        if (typeName == "lostconfigurationexception")
+            return "CONFIG_LOST";
 
         // Connection errors
         if (typeName.Contains("timeout") || message.Contains("timeout"))

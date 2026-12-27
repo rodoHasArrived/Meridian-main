@@ -108,7 +108,7 @@ batch history are in [External Financial Engine Interoperability](../integration
 | --- | --- |
 | Catalog id | `quantconnect.lean.us-equity-market-hours` (`EmbeddedReferenceData`) |
 | Upstream file | `Data/market-hours/market-hours.json` in https://github.com/QuantConnect/Lean at commit `3b9b8e2c5f1e832f69b6e2c4f804ab95ad291268`, SHA-256 `736c1a73c7c442fd37ff64ed5469cd63fd917e884c2ea8870711313cec9192f9` |
-| Licence | Apache-2.0 (repository `LICENSE`). Whether it was meant to cover redistribution of this data file is an open review item. |
+| Licence | Apache-2.0 (repository `LICENSE`). The product owner accepted on 2026-12-24 that it covers this data file. |
 | What is carried | The `equity` / `usa` / `*` entry with its calendar and schedule, in [`lean-us-equity-market-hours.json`](../../src/Meridian.Platform/Scheduling/ReferenceData/lean-us-equity-market-hours.json). Values are unchanged; other markets are left out. |
 | Runtime dependencies | None. Meridian's own reader, `LeanUsEquityHours`, uses `System.Text.Json`. |
 | Use | Comparison only, through `ExchangeHoursCheck`. `TradingCalendar` stays authoritative and is never changed by it. |

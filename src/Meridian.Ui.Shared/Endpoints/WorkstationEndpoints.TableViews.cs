@@ -205,7 +205,8 @@ public static partial class WorkstationEndpoints
             "broker-account-changes");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
-            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
+            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
+            "source-agreement-saved");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
@@ -266,6 +267,12 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewReporting, UserPermission.ManageReporting],
             "reporting-export-profiles", "reporting-private-capital-events", "reporting-capital-subledgers",
             "reporting-released-artifacts", "reporting-run-audit", "reporting-series-revisions", "reporting-access-grants", "reporting-delivery-history");
+        // Mirrors the scoped reporting read endpoints for retained movements, traces, previews and reviews.
+        Add([UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance],
+            "financial-movement-journals", "financial-movement-inputs", "financial-dependency-links",
+            "financial-related-lines", "financial-correction-effects", "financial-correction-postings",
+            "financial-impact-history");
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "data-provider-health", "provider-evidence-age-data", "data-backfill-queue", "data-remediation-queue", "data-export-packages");
         Add([UserPermission.ViewCorporateActions],
@@ -275,7 +282,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewHistoricalData],
             "data-query-results");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster],
-            "data-upload-preview", "data-workbook-preview");
+            "data-upload-preview", "data-workbook-preview",
+            // Mirrors ManageFinancialStatementBatches, including inspection of retained source rows.
+            "statement-batch-controls", "statement-batch-rows", "statement-batch-segments");
         Add([UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill],
             "data-ingestion-operations", "backfill-coverage-evidence");
         Add([UserPermission.ManageCredentials],

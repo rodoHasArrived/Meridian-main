@@ -7,8 +7,8 @@
 `Meridian CI / integration-gate` runs Meridian's PostgreSQL-backed suites (Meridian, Direct
 Lending, Demo and the acceptance rehearsal). Reproducing it by hand means reading
 `.github/workflows/meridian-ci.yml` and `.github/actions/service-backed-integrations/action.yml`,
-starting PostgreSQL, exporting eight `MERIDIAN_*_CONNECTION_STRING` variables, creating three extra
-databases, building four test projects, running six test processes with the right filters and
+starting PostgreSQL, exporting eight `MERIDIAN_*_CONNECTION_STRING` variables, creating two extra
+databases, building four test projects, running five test processes with the right filters and
 databases, and validating the TRX files: about twenty commands. `buildctl.py integration-env`
 does it in two or three, against a server that can only be on this machine.
 

@@ -1,0 +1,22 @@
+# =============================================================================
+# Alertmanager configuration for Meridian
+# =============================================================================
+# This default groups alerts but notifies nobody, because a delivery address belongs to the
+# deployment. Copy the file, add a receiver such as the one below, point `route.receiver` at it, and
+# set ALERTMANAGER_CONFIG_FILE to the copy. Keep the copy out of the repository when it holds secrets.
+#
+#   receivers:
+#     - name: operator
+#       webhook_configs:
+#         - url: 'https://example.invalid/meridian-alerts'
+# =============================================================================
+
+route:
+  receiver: unconfigured
+  group_by: ['alertname']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: unconfigured

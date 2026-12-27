@@ -81,7 +81,17 @@ public sealed partial class PostgresFinancialSyncStoreTests
             await client.Received(1).SyncTransactionsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", null, Arg.Any<CancellationToken>());
             await client.Received(1).GetBalancesForItemAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", item, Arg.Any<CancellationToken>());
             await AssertPostedAsync(request, 2, 74.90m);
-            (await store.GetBalanceHistoryAsync(account.AccountId, null, null)).Should().ContainSingle();
+            var stored = (await store.GetBalanceHistoryAsync(account.AccountId, null, null)).Should().ContainSingle().Subject;
+            // New commands that read the same bank answer keep the stored balance, with or without transactions.
+            client.SyncTransactionsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", "c1", Arg.Any<CancellationToken>()).Returns(Page("c1"));
+            foreach (var transactions in new[] { true, false })
+            {
+                var again = await ingestion.SyncItemAsync(command with { CommandId = Guid.NewGuid(), SyncTransactions = transactions });
+                again.BalanceSnapshotsRecorded.Should().Be(1);
+                again.StreamOutcomes!["balances"].Should().Be(FinancialSyncStatus.Completed);
+            }
+            (await store.GetBalanceHistoryAsync(account.AccountId, null, null)).Should().ContainSingle()
+                .Which.SnapshotId.Should().Be(stored.SnapshotId);
             context.Request.Method = "GET";
             var monitor = new FinancialSyncMonitorService(scopes, repository, store,
                 (sync, recovery, ct) => ingestion.SyncGovernedAsync(sync, false, recovery, ct));

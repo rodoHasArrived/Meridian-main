@@ -108,6 +108,10 @@ public sealed record RecurringOccurrenceRecord(
     /// <summary>Write-once daily economic obligations owned by this claim, independent of definition versions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? EconomicObligationKeys { get; init; }
+
+    /// <summary>The fee a crystallizing performance fee run found already booked, when it therefore needed no journal.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SettledPerformanceFee? SettledPerformanceFee { get; init; }
 }
 
 /// <summary>A definition change cannot silently reinterpret a retained approval draft.</summary>
@@ -162,6 +166,11 @@ public interface IRecurringJournalSession : IAsyncDisposable
     Task<RecurringOccurrenceRecord> SetOutcomeAsync(string key, RecurringOccurrenceState state,
         string? reason, string? periodId, string? lockOwner, string? reopenPath,
         DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Completes a crystallizing performance fee run as needing no journal, and retains the fee it settled.</summary>
+    Task<RecurringOccurrenceRecord> SettleCrystallizationAsync(string key, SettledPerformanceFee fee,
+        string? reason, string? periodId, DateTimeOffset now, CancellationToken ct = default)
+        => Task.FromException<RecurringOccurrenceRecord>(new InvalidOperationException("This recurring registry cannot retain a settled performance fee."));
 
     /// <summary>How the schedule was ended early, or null while it runs to its own last date.</summary>
     RecurringDefinitionActivation? GetStop(string scheduleId) => null;

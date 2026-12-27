@@ -13,7 +13,7 @@
   "warmupCount": 3,
   "iterationCount": 8,
   "iterationTimeMs": 250,
-  "buildTimeoutSeconds": 300,
+  "buildTimeoutSeconds": 600,
   "generatedBuildTimeoutSeconds": 600,
   "benchmarkTimeoutSeconds": 1200,
   "buildProperties": {

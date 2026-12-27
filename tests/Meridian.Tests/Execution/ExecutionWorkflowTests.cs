@@ -130,6 +130,53 @@ public sealed class ExecutionWorkflowTests
         (await recovered.NotificationsAsync(Account, "live")).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task RepeatedScans_NotifyOncePerFill_AndPickUpLaterEntriesAndStaleOrders()
+    {
+        await using var journal = new ExecutionJournal(Root());
+        var clock = new SteppingClock(At);
+        var alerts = new ExecutionAlertService(journal, clock);
+        static double Minutes(DateTimeOffset from, DateTimeOffset to) => (to - from).TotalMinutes;
+        ExecutionJournalEntry Fill(string order, decimal quantity) => new(1, $"report:{order}:{quantity}", "paper", Account, order, "Report", At,
+            Report: new ExecutionReport
+            {
+                OrderId = order,
+                Symbol = "SPY",
+                Side = OrderSide.Buy,
+                OrderQuantity = 10m,
+                FilledQuantity = quantity,
+                FillPrice = 100m,
+                OrderStatus = OrderStatus.PartiallyFilled,
+                ReportType = ExecutionReportType.PartialFill,
+                Timestamp = At
+            });
+
+        await journal.AppendAsync(Fill("a", 1m));
+        for (var i = 0; i < 3; i++)
+            await alerts.ScanAsync(Account, "paper", Minutes);
+        (await alerts.NotificationsAsync(Account, "paper")).Should().ContainSingle();
+
+        await journal.AppendAsync(Fill("b", 2m));
+        await alerts.ScanAsync(Account, "paper", Minutes);
+        (await alerts.NotificationsAsync(Account, "paper")).Should().HaveCount(2);
+
+        // Nothing new is in the journal; only time has passed.
+        await alerts.ScanAsync(Account, "paper", Minutes);
+        clock.Now = At.AddMinutes(60);
+        await alerts.ScanAsync(Account, "paper", Minutes);
+        (await alerts.NotificationsAsync(Account, "paper")).Count(static item => item.Title == "Working order needs review").Should().Be(2);
+
+        // A fresh process reads the journal again and must not repeat anything.
+        await new ExecutionAlertService(journal, clock).ScanAsync(Account, "paper", Minutes);
+        (await alerts.NotificationsAsync(Account, "paper")).Should().HaveCount(4);
+    }
+
+    private sealed class SteppingClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     [Theory]
     [InlineData("https://169.254.169.254/latest/meta-data")]
     [InlineData("https://10.0.0.5/hook")]

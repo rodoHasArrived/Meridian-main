@@ -33,6 +33,39 @@ public sealed class ConfigServiceTests : IDisposable
         catch { }
     }
 
+    // ── New installation ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task SaveConfigAsync_CreatingTheFile_AcceptsPaperOrders_ButAnExistingFileIsNotSwitchedOn()
+    {
+        var service = new ConfigService(() => _configPath);
+        var draft = new AppConfigDto();
+        await service.SaveConfigAsync(draft);
+        await service.SaveConfigAsync(draft);
+        (await File.ReadAllTextAsync(_configPath)).Should().Contain("\"PaperOrderFlowEnabled\": true");
+
+        await File.WriteAllTextAsync(_configPath, "{ \"DataRoot\": \"data\" }");
+        await service.SaveConfigAsync((await service.LoadConfigAsync())!);
+        (await File.ReadAllTextAsync(_configPath)).Should().NotContain("PaperOrderFlowEnabled");
+    }
+
+    [Fact]
+    public async Task SaveConfigAsync_FirstSaveThatFails_CanBeRetriedWithTheSameDraft()
+    {
+        var service = new ConfigService(() => _configPath);
+        var draft = new AppConfigDto();
+        // A directory at the target path makes the final replace fail after validation.
+        Directory.CreateDirectory(_configPath);
+        var first = () => service.SaveConfigAsync(draft);
+        await first.Should().ThrowAsync<Exception>();
+        draft.AdditionalSections.Should().BeNullOrEmpty("nothing was saved");
+        Directory.Delete(_configPath);
+
+        await service.SaveConfigAsync(draft);
+
+        (await File.ReadAllTextAsync(_configPath)).Should().Contain("\"PaperOrderFlowEnabled\": true");
+    }
+
     // ── Singleton ────────────────────────────────────────────────────
 
     [Fact]

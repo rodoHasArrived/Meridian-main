@@ -47,6 +47,7 @@ public sealed partial class FundLedgerViewModel
         return $"{proposal.Category} · {proposal.AccountingDate:yyyy-MM-dd} · Suggested bank journal\n" +
             $"{proposal.CashSide} {proposal.Amount} {proposal.Currency} · {proposal.CashAccountPath}\n" +
             $"{offset} {proposal.Amount} {proposal.Currency} · Eligible accounts {string.Join(", ", proposal.OffsetAccountPaths)}\n" +
+            (proposal.Counterpart is { } other ? $"Other side: {other.AccountName} · bank transaction {other.ExternalTransactionId}\n" : "") +
             "The statement and bank agree. No journal has been created.";
     }
 }

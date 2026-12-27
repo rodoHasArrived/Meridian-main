@@ -267,6 +267,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             service = Restart();
             (await service.GetStatusAsync(id)).LastSuccessfulSyncAt.Should().BeNull();
             (await service.GetReportedAccountStateAsync(id)).Should().BeNull();
+            (await service.GetBalanceOriginAsync(id))!.Link!.LinkId.Should().Be(link.LinkId, "the retained balance is still the paper link's");
             (await service.GetActivityAsync(id)).Should().BeNull();
             (await service.GetFillHistoryAsync(id)).Should().BeEmpty();
             (await service.GetCashTransactionHistoryAsync(id)).Should().BeEmpty();

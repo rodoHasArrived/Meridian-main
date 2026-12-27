@@ -76,7 +76,10 @@ public sealed record LedgerEconomicEventCoverageEventDto(
     /// </summary>
     public IReadOnlyList<Guid> ReversedBookIds { get; init; } = [];
 
-    /// <summary>The event's accounting date: the UTC date of its earliest original posting in any book.</summary>
+    /// <summary>
+    /// The event's accounting date: the earliest date an original posting in any book was placed in a period
+    /// by. That is the posting's UTC date, or the exchange trade date of an automatic fill.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? AccountingDate { get; init; }
 
@@ -111,7 +114,7 @@ public sealed record LedgerEconomicEventCoverageDto(
     IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-economic-event-coverage-v5";
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v6";
 
     public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
     public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];

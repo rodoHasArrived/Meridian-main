@@ -108,7 +108,14 @@ public sealed record TrialBalanceFileRequestDto(
     IReadOnlyDictionary<string, string>? ColumnMap = null,
     string? SourceSystem = null,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null)
+{
+    /// <summary>
+    /// The bytes of an Excel workbook (.xlsx), sent instead of <see cref="Content"/>, which stays empty.
+    /// The first visible worksheet is read; a formula is refused, never evaluated.
+    /// </summary>
+    public string? WorkbookBase64 { get; init; }
+}
 
 public sealed record TrialBalanceFileAcceptRequestDto(
     TrialBalanceFileRequestDto File,

@@ -2,9 +2,9 @@
 
 # `fund_structure` schema
 
-- Relations: 24
-- Functions/procedures: 6
-- Triggers: 20
+- Relations: 26
+- Functions/procedures: 7
+- Triggers: 24
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -57,6 +57,15 @@ erDiagram
         text content_hash
         text previous_hash
         jsonb payload
+    }
+    fund_structure_entity_master_link_proposal {
+        text tenant_id PK
+        uuid proposal_id PK
+        bigint version PK
+        uuid entity_id FK
+        text status
+        jsonb payload
+        timestamp_with_time_zone recorded_at
     }
     fund_structure_fund {
         uuid fund_id PK
@@ -206,6 +215,14 @@ erDiagram
         timestamp_with_time_zone updated_at
         text tenant_id
     }
+    fund_structure_legal_entity_master_link {
+        text tenant_id PK
+        uuid entity_id PK,FK
+        bigint version PK
+        uuid master_entity_id
+        jsonb payload
+        timestamp_with_time_zone recorded_at
+    }
     fund_structure_organization {
         uuid organization_id PK
         text code
@@ -270,6 +287,8 @@ erDiagram
     fund_structure_intercompany_agreement_snapshot ||--o{ fund_structure_intercompany_agreement : "intercompany_agreement_snapshot_pointer"
     fund_structure_legal_entity ||--o{ fund_structure_entity_lifecycle_legacy_baseline : "entity_lifecycle_legacy_baseline_entity_id_fkey"
     fund_structure_legal_entity ||--o{ fund_structure_entity_lifecycle_revision : "entity_lifecycle_revision_entity_id_fkey"
+    fund_structure_legal_entity ||--o{ fund_structure_entity_master_link_proposal : "entity_master_link_proposal_entity_id_fkey"
+    fund_structure_legal_entity ||--o{ fund_structure_legal_entity_master_link : "legal_entity_master_link_entity_id_fkey"
 ```
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
@@ -278,6 +297,7 @@ erDiagram
 | `client` | table | 13 | `client_id` | 0 | 2 | - |
 | `entity_lifecycle_legacy_baseline` | table | 3 | `entity_id` | 1 | 1 | - |
 | `entity_lifecycle_revision` | table | 8 | `tenant_id`, `entity_id`, `revision` | 1 | 1 | - |
+| `entity_master_link_proposal` | table | 7 | `tenant_id`, `proposal_id`, `version` | 1 | 2 | - |
 | `fund` | table | 16 | `fund_id` | 0 | 2 | - |
 | `fund_structure_assignment` | table | 9 | `assignment_id` | 0 | 3 | - |
 | `fund_structure_legacy_import_receipt` | table | 3 | `source_hash` | 0 | 1 | - |
@@ -294,6 +314,7 @@ erDiagram
 | `intercompany_rate_fixings` | table | 7 | `tenant_id`, `fixing_id`, `version` | 0 | 3 | - |
 | `investment_portfolio` | table | 17 | `investment_portfolio_id` | 0 | 2 | - |
 | `legal_entity` | table | 17 | `entity_id` | 0 | 2 | - |
+| `legal_entity_master_link` | table | 6 | `tenant_id`, `entity_id`, `version` | 1 | 2 | - |
 | `organization` | table | 11 | `organization_id` | 0 | 2 | - |
 | `ownership_link` | table | 11 | `ownership_link_id` | 0 | 4 | - |
 | `sleeve` | table | 13 | `sleeve_id` | 0 | 2 | - |

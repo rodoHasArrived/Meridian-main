@@ -1055,7 +1055,7 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W10 · 8 | `W10-RECON-003` | `in_progress` | `DEC-DEPTH-SLATE-001` | Unified tolerance model and what-if replay workbench |
 | W10 · 9 | `W10-RECON-004` | `planned` | `DEC-DEPTH-SLATE-001` | Operator-taught match rules with promotion gate |
 | W10 · 10 | `W10-PERF-001` | `in_progress` | `DEC-DEPTH-SLATE-001` | Portfolio and investor return measurement |
-| W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
+| W10 · 11 | `W10-CONSOL-001` | `in_progress` | `DEC-CONSOL-MAJORITY-001`, `DEC-DEPTH-SLATE-001`, `DEC-W13-STATUS-001` | Intercompany elimination on consolidated ledger views |
 | W10 · unranked | `W10-LOT-002` | `in_progress` | `DEC-W10-BOND-REGISTER-001` | Security-identified open-lot convergence |
 | W10 · unranked | `W10-DEBT-001` | `planned` | — | God-file burn-down against the file-size ratchet |
 | W10 · unranked | `W10-BOND-001` | `in_progress` | `DEC-W10-BOND-REGISTER-001`, `DEC-VALUE-PROPOSITION-001` | Bond analytics, declared-schedule migration and contractual cash-flow projection |
@@ -1077,16 +1077,19 @@ does not adopt ranks, accept an entire row, or reprioritize the adopted work:
 | W12 · unranked | `W12-FINRPT-001` | `planned` | `DEC-FUND-OPERATIONS-DIRECTION-001` | Ledger-backed financial statement control pack |
 | W12 · unranked | `W12-CREDIT-001` | `in_progress` | `DEC-FUND-OPERATIONS-DIRECTION-001` | DirectLoan operations and evidence reconciliation |
 | W12 · unranked | `W12-ICAGREE-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001` | Intercompany accounting profiles and legacy attribution |
-| W12 · unranked | `W12-ENTITY-001` | `accepted` | — | Effective entity lifecycle and audited book-control migration |
+| W12 · unranked | `W12-ENTITY-001` | `accepted` | `DEC-ENTITY-MASTER-001` | Effective entity lifecycle and audited book-control migration |
 | W12 · unranked | `W12-ICPAIR-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-CONFIRM-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | W12 · unranked | `W12-ICINCOME-001` | `accepted` | — | Policy-governed intercompany revenue and expense elimination |
-| W12 · unranked | `W12-ICACCRUAL-001` | `ready_for_acceptance` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001`, `DEC-IC-COMPOUND-001`, `DEC-IC-SCHEDULE-001` | Governed intercompany loan-interest accrual from structured terms |
-| W12 · unranked | `W12-ICCONFIRM-001` | `accepted` | `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002`, `DEC-IC-CONFIRM-003` | Reciprocal intercompany balance confirmation, advisory |
+| W12 · unranked | `W12-ICACCRUAL-001` | `accepted` | `DEC-IC-ACCRUAL-001`, `DEC-IC-FLOAT-001`, `DEC-IC-FEE-001`, `DEC-IC-COMPOUND-001`, `DEC-IC-SCHEDULE-001` | Governed intercompany loan-interest accrual from structured terms |
+| W12 · unranked | `W12-ICCONFIRM-001` | `accepted` | `DEC-IC-CONFIRM-001`, `DEC-IC-CONFIRM-002`, `DEC-IC-CONFIRM-003`, `DEC-IC-SETTLE-001` | Reciprocal intercompany balance confirmation, advisory |
 | W12 · unranked | `W12-ICAMEND-001` | `in_progress` | `DEC-IC-AMEND-001` | Intercompany amendment and renewal workflow from obligation findings |
-| W12 · unranked | `W12-ICFLOAT-001` | `ready_for_acceptance` | `DEC-IC-FLOAT-001` | Floating-rate intercompany loan interest from reviewed fixings |
-| W12 · unranked | `W12-ICFEE-001` | `ready_for_acceptance` | `DEC-IC-FEE-001` | Governed fixed intercompany management fees from declared terms |
-| W12 · unranked | `W12-ICCOMPOUND-001` | `ready_for_acceptance` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
-| W12 · unranked | `W12-ICSCHEDULE-001` | `ready_for_acceptance` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
+| W12 · unranked | `W12-ICFLOAT-001` | `accepted` | `DEC-IC-FLOAT-001`, `DEC-IC-FLOAT-002` | Floating-rate intercompany loan interest from reviewed fixings |
+| W12 · unranked | `W12-ICFEE-001` | `accepted` | `DEC-IC-FEE-001` | Governed fixed intercompany management fees from declared terms |
+| W12 · unranked | `W12-ICCOMPOUND-001` | `accepted` | `DEC-IC-COMPOUND-001` | Periodic compounding of governed intercompany interest on posted accruals |
+| W12 · unranked | `W12-ICSCHEDULE-001` | `accepted` | `DEC-IC-SCHEDULE-001` | Opt-in, reviewed intercompany accrual schedules |
+| W12 · unranked | `W12-ICBOUND-001` | `in_progress` | `DEC-IC-FLOAT-002` | Index floors and caps on floating intercompany loan interest |
+| W12 · unranked | `W12-ICSETTLE-001` | `in_progress` | `DEC-IC-SETTLE-001` | Governed intercompany settlement and netting from confirmed balances |
+| W12 · unranked | `W12-ENTMASTER-001` | `in_progress` | `DEC-ENTITY-MASTER-001` | Entity master adoption for OTC counterparties and fund-structure legal entities |
 | W12 · unranked | `W12-EXTGL-001` | `in_progress` | — | Governed external GL posting (QuickBooks Online) |
 | W12 · unranked | `W12-INTEROP-001` | `in_progress` | — | File-based financial interoperability for ledgers, holdings, statements and reference data |
 | W12 · unranked | `W12-RULES-001` | `in_progress` | — | Governed accounting rules with retained revisions and explainable policy selection |
@@ -2051,7 +2054,7 @@ the gap is stated rather than filled with a guess; the readiness tracker
 | Area | Requirement | Current state |
 | --- | --- | --- |
 | Supported deployment | One supported envelope at a time. v1 is a single-operator, single-company, single-node local workstation on Windows 11 x64 and .NET 10, installed through the desktop installer. It runs one Meridian host under an unelevated per-user lifecycle supervisor, with a dedicated local PostgreSQL where a domain requires it. Every other posture (remote `ProductionApi`, containers, systemd, multi-node, shared multi-tenant) must fail closed with a diagnostic naming the prohibited bindings. | Defined in ADR-019 (Proposed); typed posture validation exists in source. Sign-off is `PRD-000`. |
-| Recovery | Recovery point objective 3,600 seconds and recovery time objective 7,200 seconds, both proven by an evaluated drill receipt, not by archive durations. Backups are encrypted and authenticated, cover PostgreSQL and the full data root as one unit, and restore fail-closed into a clean target with overwritten data quarantined. | Automation exists; no receipt is yet `proven` on a release commit (`PRD-015`). |
+| Recovery | Recovery point objective 3,600 seconds and recovery time objective 7,200 seconds, both proven by an evaluated drill receipt, not by archive durations. Backups are encrypted and authenticated, cover PostgreSQL and the full data root as one unit, and restore fail-closed into a clean target with overwritten data quarantined. Before go-live, PostgreSQL's write-ahead log is archived off-host continuously, so losing the database server loses at most about five minutes of committed database work. | Automation exists, including a nightly check that restores a backup and compares it with its source; no receipt is yet `proven` on a release commit (`PRD-015`), and continuous archiving is not yet set up (`PRD-021`). |
 | Durability | Governed writes use the write-ahead log, atomic file writes, or a single database transaction. A canonical write and its audit or attribution record commit together or not at all. Append-only logs reject update, delete, and truncate. | In source across storage, ledger, and Security Master. Cleanups must never bypass these paths. |
 | Retention and legal hold | Every document, evidence item, audit event, and manifest carries a retention class (Section 6.16). Disposal honors the class, and a legal hold overrides disposal everywhere the held item appears. | Retention classes exist; **durations per class are not yet set** and must be defined, with owner approval, before a production release. |
 | Secrets | Secrets live only in credential references, encrypted at rest, scoped to tenant, connection, account, and environment, and never written to files, logs, manifests, or API responses. Non-Windows key protection uses an OS keyring or KMS. | Reopened for implementation (`PRD-002`). |

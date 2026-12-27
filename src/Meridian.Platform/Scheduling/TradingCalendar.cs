@@ -1,3 +1,4 @@
+using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Services;
 
 namespace Meridian.Platform.Scheduling;
@@ -12,9 +13,15 @@ namespace Meridian.Platform.Scheduling;
 /// <remarks>
 /// Recurring holidays come from rules; one-off closures and early closes are listed by date. Trading
 /// days match two independent sources, LEAN's exchange-hours database (1998 onward) and
-/// exchange_calendars XNYS (1981 onward); early closes match from 1993, except 1999-12-31, on which
-/// the sources disagree and Meridian keeps the regular close. Earlier years follow the modern rules
-/// and are approximate. <see cref="ExchangeHoursCheck"/> repeats the LEAN comparison.
+/// exchange_calendars XNYS (1981 onward); early closes match from 1993, except 1999-12-31, which LEAN
+/// lists as a full day. Earlier years follow the modern rules and are approximate.
+/// <see cref="ExchangeHoursCheck"/> repeats the LEAN comparison.
+/// <para>
+/// From <see cref="UsEquityTradeDate.FirstOvernightDate"/> the exchanges also trade overnight and
+/// after an early close. Overnight trading is reported by <see cref="GetStatusAt"/> and
+/// <see cref="GetOvernightSession"/> but is not one of the day sessions operational scheduling uses:
+/// maintenance runs overnight, and most feeds carry no overnight data.
+/// </para>
 /// </remarks>
 public sealed class TradingCalendar : IOperationalTradingCalendar
 {
@@ -56,6 +63,17 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
     public static readonly TimeOnly AfterHoursClose = new(20, 0);
 
     /// <summary>
+    /// After-hours end on an early-close day (5:00 PM ET).
+    /// </summary>
+    public static readonly TimeOnly HalfDayAfterHoursClose = new(17, 0);
+
+    /// <summary>
+    /// Overnight session start, on the evening before its trading day (9:00 PM ET). It ends at
+    /// <see cref="PreMarketOpen"/>.
+    /// </summary>
+    public static readonly TimeOnly OvernightOpen = new(21, 0);
+
+    /// <summary>
     /// The first year the exchange closed for Martin Luther King Jr. Day.
     /// </summary>
     private const int FirstMartinLutherKingYear = 1998;
@@ -82,8 +100,11 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
         [new(2025, 1, 9)] = "National Day of Mourning for President Carter",
     };
 
-    /// <summary>1:00 PM closes that no recurring rule produces: Fridays after a Thursday Christmas.</summary>
-    private static readonly DateOnly[] UnscheduledHalfDays = [new(1997, 12, 26), new(2003, 12, 26)];
+    /// <summary>
+    /// 1:00 PM closes that no recurring rule produces: two Fridays after a Thursday Christmas, and the
+    /// last trading day before the year 2000.
+    /// </summary>
+    private static readonly DateOnly[] UnscheduledHalfDays = [new(1997, 12, 26), new(1999, 12, 31), new(2003, 12, 26)];
 
     /// <summary>
     /// Creates a new trading calendar with US market holidays.
@@ -115,6 +136,19 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
         var easternTime = TimeZoneInfo.ConvertTime(utcTime, _easternTimeZone);
         var date = DateOnly.FromDateTime(easternTime.DateTime);
         var time = TimeOnly.FromDateTime(easternTime.DateTime);
+
+        if (OvernightTradingDay(date, time) is { } overnightDay)
+        {
+            return new MarketStatus(
+                State: MarketState.Overnight,
+                Reason: "Overnight session",
+                CurrentSessionStart: CombineDateTime(overnightDay.AddDays(-1), OvernightOpen, _easternTimeZone),
+                CurrentSessionEnd: CombineDateTime(overnightDay, PreMarketOpen, _easternTimeZone),
+                NextSessionStart: CombineDateTime(overnightDay, PreMarketOpen, _easternTimeZone),
+                IsHalfDay: IsHalfDay(overnightDay),
+                EasternTime: easternTime
+            );
+        }
 
         // Check if it's a weekend
         if (easternTime.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
@@ -188,9 +222,9 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
         }
 
         // After regular close
-        if (isHalfDay)
+        var afterHoursClose = AfterHoursCloseOn(date);
+        if (afterHoursClose is null)
         {
-            // No after-hours on half days
             return new MarketStatus(
                 State: MarketState.Closed,
                 Reason: "Half-day close",
@@ -202,30 +236,61 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
             );
         }
 
-        if (time >= closeTime && time < AfterHoursClose)
+        if (time < afterHoursClose)
         {
             return new MarketStatus(
                 State: MarketState.AfterHours,
                 Reason: "After-hours session",
-                CurrentSessionStart: CombineDateTime(date, RegularMarketClose, _easternTimeZone),
-                CurrentSessionEnd: CombineDateTime(date, AfterHoursClose, _easternTimeZone),
+                CurrentSessionStart: CombineDateTime(date, closeTime, _easternTimeZone),
+                CurrentSessionEnd: CombineDateTime(date, afterHoursClose.Value, _easternTimeZone),
                 NextSessionStart: GetNextTradingDayOpen(date),
-                IsHalfDay: false,
+                IsHalfDay: isHalfDay,
                 EasternTime: easternTime
             );
         }
 
-        // After 8 PM ET
+        // After the last day session
         return new MarketStatus(
             State: MarketState.Closed,
             Reason: "After market hours",
             CurrentSessionStart: null,
             CurrentSessionEnd: null,
             NextSessionStart: GetNextTradingDayOpen(date),
-            IsHalfDay: false,
+            IsHalfDay: isHalfDay,
             EasternTime: easternTime
         );
     }
+
+    /// <summary>
+    /// The overnight session that belongs to a trading day: 9:00 PM the evening before to 4:00 AM.
+    /// Null when the day has none. The evening before a closure has no session, and Sunday evening
+    /// belongs to Monday.
+    /// </summary>
+    public TradingSession? GetOvernightSession(DateOnly tradingDay) =>
+        HasOvernightSession(tradingDay)
+            ? new(
+                Exchange: "US",
+                Market: "US",
+                SessionType: "overnight",
+                OpenTime: CombineDateTime(tradingDay.AddDays(-1), OvernightOpen, _easternTimeZone),
+                CloseTime: CombineDateTime(tradingDay, PreMarketOpen, _easternTimeZone))
+            : null;
+
+    private bool HasOvernightSession(DateOnly tradingDay) =>
+        tradingDay >= UsEquityTradeDate.FirstOvernightDate && IsTradingDay(tradingDay);
+
+    /// <summary>The trading day whose overnight session contains an Eastern time, or null.</summary>
+    private DateOnly? OvernightTradingDay(DateOnly date, TimeOnly time)
+    {
+        var tradingDay = time >= OvernightOpen ? date.AddDays(1) : date;
+        return (time >= OvernightOpen || time < PreMarketOpen) && HasOvernightSession(tradingDay) ? tradingDay : null;
+    }
+
+    /// <summary>When after-hours trading ends on a trading day, or null when it has none.</summary>
+    private TimeOnly? AfterHoursCloseOn(DateOnly tradingDay) =>
+        !IsHalfDay(tradingDay) ? AfterHoursClose
+        : tradingDay >= UsEquityTradeDate.FirstOvernightDate ? HalfDayAfterHoursClose
+        : null;
 
     /// <summary>
     /// Checks if a specific date is a trading day.
@@ -333,7 +398,7 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
     public TimeSpan? GetTimeUntilClose()
     {
         var status = GetCurrentStatus();
-        if (status.State is MarketState.Open or MarketState.PreMarket or MarketState.AfterHours)
+        if (status.IsAnySessionActive)
         {
             if (status.CurrentSessionEnd.HasValue)
                 return status.CurrentSessionEnd.Value - DateTimeOffset.UtcNow;
@@ -397,14 +462,14 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
                 CloseTime: CombineDateTime(date, regularClose, _easternTimeZone))
         };
 
-        if (!IsHalfDay(date))
+        if (AfterHoursCloseOn(date) is { } afterHoursClose)
         {
             sessions.Add(new(
                 Exchange: "NYSE",
                 Market: market,
                 SessionType: "after-hours",
-                OpenTime: CombineDateTime(date, RegularMarketClose, _easternTimeZone),
-                CloseTime: CombineDateTime(date, AfterHoursClose, _easternTimeZone)));
+                OpenTime: CombineDateTime(date, regularClose, _easternTimeZone),
+                CloseTime: CombineDateTime(date, afterHoursClose, _easternTimeZone)));
         }
 
         return sessions;
@@ -452,6 +517,8 @@ public sealed class TradingCalendar : IOperationalTradingCalendar
     private DateTimeOffset GetNextTradingDayOpen(DateOnly currentDate)
     {
         var nextTradingDay = GetNextTradingDay(currentDate);
+        if (GetOvernightSession(nextTradingDay) is { } overnight)
+            return overnight.OpenTime;
         return CombineDateTime(nextTradingDay, PreMarketOpen, _easternTimeZone);
     }
 
@@ -714,9 +781,15 @@ public readonly record struct MarketStatus(
     public bool IsRegularTradingHours => State == MarketState.Open;
 
     /// <summary>
-    /// Returns true if any trading session is active (pre-market, regular, or after-hours).
+    /// Returns true if any trading session is active (overnight, pre-market, regular, or after-hours).
     /// </summary>
-    public bool IsAnySessionActive => State is MarketState.PreMarket or MarketState.Open or MarketState.AfterHours;
+    public bool IsAnySessionActive => IsDaySessionActive || State == MarketState.Overnight;
+
+    /// <summary>
+    /// Returns true if a day session is active (pre-market, regular, or after-hours). Use this to
+    /// decide whether market data should be arriving: most feeds are silent overnight.
+    /// </summary>
+    public bool IsDaySessionActive => State is MarketState.PreMarket or MarketState.Open or MarketState.AfterHours;
 
     /// <summary>
     /// Returns the time remaining in the current session, or null if no session is active.
@@ -745,8 +818,11 @@ public enum MarketState : byte
     /// <summary>Regular trading session (9:30 AM - 4:00 PM ET).</summary>
     Open,
 
-    /// <summary>After-hours session (4:00 PM - 8:00 PM ET).</summary>
-    AfterHours
+    /// <summary>After-hours session (4:00 PM - 8:00 PM ET, or 1:00 PM - 5:00 PM ET after an early close).</summary>
+    AfterHours,
+
+    /// <summary>Overnight session (9:00 PM the evening before - 4:00 AM ET).</summary>
+    Overnight
 }
 
 /// <summary>

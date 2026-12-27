@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Integrity;
+using Meridian.DataIntegration.Reconciliation;
 using Meridian.Domain.Reconciliation;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -34,6 +35,12 @@ public sealed class StatementCanonicalEvidenceReader(string dataRoot)
         var artifact = await JsonSerializer.DeserializeAsync(stream,
             StatementCanonicalEvidenceJsonContext.Default.StatementCanonicalEvidenceArtifact, ct).ConfigureAwait(false);
         if (artifact is null || (artifact.FundAccountId != null && !string.Equals(artifact.FundAccountId, import.FundAccountId, StringComparison.OrdinalIgnoreCase))
+            // The sidecar records the upstream mapping. The retained import also binds the
+            // canonical parser revision and profile, so verify the complete proof on replay.
+            || (artifact.ExecutedMappingFingerprint is { } upstream
+                && (string.IsNullOrWhiteSpace(import.MappingProfileId)
+                    || !string.Equals(StatementExecutedMappingEvidence.ForCanonicalSource(import.MappingProfileId, upstream),
+                        import.ExecutedMappingFingerprint, StringComparison.OrdinalIgnoreCase)))
             || !string.Equals(import.CanonicalArtifactHash,
             Sha256Digest.ComputeUtf8(StatementImportService.RenderCanonicalArtifact(artifact.Records, artifact.SelectedStatement?.Selector)), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Statement evidence differs from the retained canonical artifact.");

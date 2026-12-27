@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OwnedProviderCredentialPanel } from "./settings-owned-provider-credentials";
@@ -18,7 +18,8 @@ const ownership = vi.hoisted(() => ({
   createOwnedProviderConnection: vi.fn(), bindProviderRuntimeCredential: vi.fn(), previewProviderCredentialMigration: vi.fn(), migrateProviderCredential: vi.fn(),
   rollbackProviderCredential: vi.fn(), getProviderRuntimeCredentialStatus: vi.fn(), applyProviderRuntimeCredential: vi.fn(), finalizeProviderCredentialMigration: vi.fn(),
   getProviderConnectionCapabilities: vi.fn(), getProviderConnectionEntitlements: vi.fn(), getBrokerReportedAccountStates: vi.fn(),
-  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn()
+  getProviderInstitutionRelationships: vi.fn(), setProviderConnectionInstitution: vi.fn(),
+  bindProviderConnectionCapabilities: vi.fn(), unbindProviderConnectionCapability: vi.fn(), discoverProviderConnectionAccounts: vi.fn(), setProviderConnectionAccounts: vi.fn(), lookUpProviderAccount: vi.fn()
 }));
 vi.mock("@/lib/api/provider-ownership.api", () => ownership);
 const session = { displayName: "Operator", role: "Admin", environment: "paper", activeWorkspace: "settings", commandCount: 0 } as SessionInfo;
@@ -46,6 +47,7 @@ beforeEach(() => {
   api.putProviderCredentials.mockResolvedValue({ providerId: "alpaca", credentialState: "Configured" });
   api.verifyProviderConnection.mockResolvedValue({ providerId: "alpaca", success: true });
   api.deleteProviderCredentials.mockResolvedValue({ providerId: "alpaca", credentialState: "Missing" });
+  ownership.getProviderConnectionCapabilities.mockResolvedValue([]);
 });
 
 describe("owned provider credential editor", () => {
@@ -55,6 +57,15 @@ describe("owned provider credential editor", () => {
     expect(screen.getByLabelText("Alpaca owned connection")).toHaveValue("paper-b");
     expect(api.getProviderConnections).toHaveBeenCalledWith(expect.objectContaining({ connectionId: "paper-b" }));
     expect(api.verifyProviderConnection).not.toHaveBeenCalled();
+  });
+
+  it("says a saved connection is not routed as soon as it is selected", async () => {
+    ownership.getProviderConnectionCapabilities.mockResolvedValue([{ connectionId: "paper-a", displayName: "paper-a", capabilities: [],
+      routing: { state: "NotRouted", summary: "No binding routes anything to it." } }]);
+    render(<OwnedProviderCredentialPanel row={row} session={session} />);
+    expect(ownership.getProviderConnectionCapabilities).not.toHaveBeenCalled();
+    await select();
+    expect(await screen.findByText("Saved, not routed")).toBeInTheDocument();
   });
 
   it.each(["", "removed", "PAPER-B"])("never substitutes a connection for an unavailable route target %j", async id => {
@@ -159,7 +170,7 @@ describe("owned provider credential editor", () => {
     render(<OwnedProviderCredentialPanel row={row} session={session} />);
     await screen.findByText(/No owned connection is available/);
     expect(screen.getByRole("button", { name: "Save Alpaca credentials" })).toBeDisabled();
-    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(within(screen.getByLabelText("Alpaca owned connection")).getAllByRole("option")).toHaveLength(1);
     expect(api.getProviderConnections).not.toHaveBeenCalled();
     expect(api.putProviderCredentials).not.toHaveBeenCalled();
   });

@@ -1,3 +1,4 @@
+import { StatementFetchProgress } from "./statement-fetch-progress";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { ArrowRight, Play, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -247,7 +248,13 @@ export function StatementFetchPanel({ accounts, connectors, profiles, services }
                   onChange={(event) => viewModel.updateDraft("cadenceHours", event.target.value)}
                 />
               </FetchField>
-              <div className="flex items-end pb-2">
+              <div className="flex flex-col justify-end gap-2 pb-2">
+                <Checkbox
+                  id="statement-fetch-roll-forward"
+                  checked={viewModel.draft.rollForward}
+                  onCheckedChange={(checked) => viewModel.updateDraft("rollForward", checked)}
+                  label="Move to the next period automatically"
+                />
                 <Checkbox
                   id="statement-fetch-enabled"
                   checked={viewModel.draft.enabled}
@@ -370,6 +377,7 @@ function StatementFetchSchedulesTable({
 {id:"field-3",label:"Last result",exportValue:schedule=>schedule.lastRunStatus,render:schedule=><>
                       <div>{schedule.lastRunStatus ?? "Not run"}</div>
                       <div className="font-mono text-xs text-muted-foreground">{formatTimestamp(schedule.lastRunAtUtc)}</div>
+                      <StatementFetchProgress key={schedule.progress?.version} schedule={schedule} refresh={viewModel.refreshSchedules} />
                     </>},
 {id:"field-4",label:"Next due",exportValue:schedule=>schedule.nextDueAtUtc,render:schedule=><>{formatTimestamp(schedule.nextDueAtUtc)}</>},
 {id:"field-5",label:"Actions",render:schedule=><>

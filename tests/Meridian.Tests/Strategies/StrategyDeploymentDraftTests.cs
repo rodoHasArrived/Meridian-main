@@ -102,6 +102,50 @@ public sealed class StrategyDeploymentDraftTests : IDisposable
         equal.Readiness.Should().Be(Tokens.ReadinessCitable);
     }
 
+    [Theory]
+    [InlineData(null, 25_000, null)]
+    [InlineData(" ", 25_000, null)]
+    [InlineData("Warn", 25_000, Tokens.LossToleranceActionWarn)]
+    [InlineData(" pause ", 25_000, Tokens.LossToleranceActionPause)]
+    [InlineData("warn", null, Tokens.LossToleranceActionWarn)]
+    public async Task ChoiceForAPassedTolerance_IsRetained_AndARevisionStatesItAgain(string? requested, int? tolerance, string? retained)
+    {
+        await RecordAsync(Backtest());
+
+        var draft = await CreateAsync(Request(lossTolerance: tolerance) with { LossToleranceAction = requested });
+        draft.Current.LossToleranceAction.Should().Be(retained);
+        draft.Findings.Should().NotContain(finding => finding.Code == Tokens.FindingPauseCannotAct);
+
+        var revised = (await _service.ReviseAsync(draft.DraftId, new ReviseStrategyDeploymentDraftRequest(
+            1, "Pause instead.", draft.Current.Name, 250_000m, LossTolerance: 25_000m, LossToleranceAction: "pause"), Scope, Operator)).Draft!;
+        revised.Current.LossToleranceAction.Should().Be(Tokens.LossToleranceActionPause);
+        revised.Revisions[^1].LossToleranceAction.Should().Be(retained, "the earlier wording stays as it was approved or read");
+    }
+
+    [Theory]
+    [InlineData("liquidate", 25_000)]
+    [InlineData("pause", null)]
+    public async Task ChoiceThatIsUnknown_OrHasNoToleranceToActOn_IsRefused(string action, int? tolerance)
+    {
+        await RecordAsync(Backtest());
+
+        var result = await _service.CreateAsync(Request(lossTolerance: tolerance) with { LossToleranceAction = action }, Scope, Operator);
+
+        result.Outcome.Should().Be(StrategyDeploymentDraftOutcome.Invalid);
+        result.Errors.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task PauseForAPaperRunOnAFundAccount_SaysBeforehandThatItCannotAct()
+    {
+        await RecordAsync(Backtest() with { FundAccountId = Account });
+
+        var draft = await CreateAsync(Request(fundAccountId: Account) with { LossToleranceAction = "pause" });
+
+        draft.Findings.Should().ContainSingle(finding => finding.Code == Tokens.FindingPauseCannotAct)
+            .Which.Severity.Should().Be(Tokens.SeverityReview);
+    }
+
     [Fact]
     public async Task CapitalAboveTheSourceRun_IsForReview_NotBlocking_AndNoToleranceIsNotReadAsZero()
     {

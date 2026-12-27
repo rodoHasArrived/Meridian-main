@@ -24,7 +24,7 @@ namespace Meridian.Strategies.Live;
 /// delivery-or-accounted execution-report subscription into <c>OnOrderFill</c>, closing the
 /// trading loop without allowing one slow run to block every other run.
 /// </summary>
-public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IAsyncDisposable
+public sealed partial class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivitySource, IStrategyIdleRunCloser, IAsyncDisposable
 {
     private const string ActorId = "live-trading-engine";
 
@@ -44,6 +44,7 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     private readonly DesignerPaperExecution? _designerPaper;
     private readonly Meridian.Storage.Ledger.ILedgerJournalLogFactory? _ledgerJournals;
     private readonly IStrategyRunObservationStore? _observations;
+    private readonly StrategyRunObservationSignal? _observationSignal;
     private readonly StrategyArtifactRegistry? _artifacts;
     private readonly StrategyLiveAuthorizationService? _liveAuthorizations;
     private readonly Func<PaperFillPricing?>? _paperFillPricing;
@@ -54,6 +55,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
     // the host placeholder. Registering the shared host instance a second time is safe:
     // AggregatePortfolioService deduplicates by instance.
     private readonly Meridian.Execution.Services.PortfolioRegistry? _portfolioRegistry;
+    private readonly IStrategyDecisionAgreementSource? _decisionAgreement;
+    private readonly StrategyRunBudgetRegistry? _runBudgets;
     private readonly Lock _pumpLock = new();
     private readonly object _disposeSync = new();
     private Task? _reportPumpTask;
@@ -81,7 +84,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         DesignerPaperExecution? designerPaper = null,
         Meridian.Storage.Ledger.ILedgerJournalLogFactory? ledgerJournals = null,
         Func<PaperFillPricing?>? paperFillPricing = null,
-        IStrategyRunObservationStore? observations = null)
+        IStrategyRunObservationStore? observations = null,
+        StrategyRunObservationSignal? observationSignal = null,
+        IStrategyDecisionAgreementSource? decisionAgreement = null,
+        StrategyRunBudgetRegistry? runBudgets = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _feed = feed ?? throw new ArgumentNullException(nameof(feed));
@@ -101,9 +107,12 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         _designerPaper = designerPaper;
         _ledgerJournals = ledgerJournals;
         _observations = observations;
+        _observationSignal = observationSignal;
         _artifacts = artifacts;
         _liveAuthorizations = liveAuthorizations;
         _paperFillPricing = paperFillPricing;
+        _decisionAgreement = decisionAgreement;
+        _runBudgets = runBudgets;
     }
 
     /// <summary>Run ids owned by this engine, including restored paused runs.</summary>
@@ -294,11 +303,23 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             // its own session). Any other run, on its first activation, trades against its own
             // book: the shared portfolio's value now, moved only by its own fills and charges. A
             // run that has been active before (recovered after a host restart, or restored paused)
-            // may already hold positions. Its journal retains the fills it was told about, but not
+            // may already hold positions, and so may one whose retained history cannot rule it out.
+            // Its latest event is not enough to tell: a deferred or interrupted restart replaces
+            // the event that said the run was active. Its journal retains the fills it was told about, but not
             // any the broker made while the host was down, so it cannot rebuild the book; a new book
             // would show it holding nothing it bought and it could buy again. It keeps the shared
             // portfolio view, and its metrics book starts at this activation.
-            var firstActivation = !restorePaused && run.LastLifecycleEvent is
+            StrategyRunActivationHistory activationHistory;
+            try
+            {
+                activationHistory = await _repository.GetActivationHistoryAsync(run, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Could not read the activation history of run {RunId}.", run.RunId);
+                return await DeferAsync(run, "Whether this run was active before could not be verified.", ct).ConfigureAwait(false);
+            }
+            var firstActivation = !restorePaused && activationHistory == StrategyRunActivationHistory.NeverActive && run.LastLifecycleEvent is
                 StrategyRunLifecycleEventType.Started or
                 StrategyRunLifecycleEventType.StartRequested or
                 StrategyRunLifecycleEventType.StartFailed or
@@ -309,7 +330,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 _orderGateway.BrokerName);
             var context = new LiveStrategyExecutionContext(_orderGateway, _feedAdapter, runPortfolioState, universe,
                 BacktestDefaults.DefaultBrokerageAccountId, accountingFinancialAccountId,
-                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook);
+                accountingStrategyRunId: accountingFinancialAccountId is null ? null : run.RunId, runBook)
+            {
+                DecisionAgreement = _decisionAgreement
+            };
+            if (!firstActivation && paperOrders is null &&
+                await FindUnrecoverableHoldingsAsync(run, context, ct).ConfigureAwait(false) is { } holdingsBlock)
+                return await DeferAsync(run, holdingsBlock, ct).ConfigureAwait(false);
             if (restorePaused)
             {
                 strategy = new RestoredPausedLiveStrategy(strategy, context);
@@ -319,6 +346,10 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
             // that was active before without a record, leaves it unrecorded.
             if (run.RunType == RunType.Paper)
                 run = run.WithPaperFillPricing(_paperFillPricing?.Invoke());
+
+            if (run.Budget is not null && _runBudgets is null)
+                return await DeferAsync(run, "This host cannot enforce the run's budget.", ct).ConfigureAwait(false);
+            var budget = run.Budget is { } approved ? new StrategyRunBudgetTracker(approved) : null;
 
             var session = new LiveStrategyRunSession(
                 run,
@@ -332,9 +363,11 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 useSynchronousFillFallback: _orderManager is not OrderManagementSystem,
                 fillReportQueueCapacity: fillQueueCapacity,
                 paperOrders: paperOrders,
-                ledgerJournals: _ledgerJournals);
+                ledgerJournals: _ledgerJournals,
+                mayHaveBeenActive: activationHistory != StrategyRunActivationHistory.NeverActive,
+                budget: budget);
 
-            session.SetObservationStore(_observations);
+            session.SetObservationStore(_observations, _observationSignal);
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);
@@ -357,6 +390,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     return RunLaunchResult.Deferred("The live trading engine is shutting down.");
                 }
 
+                if (_endedIdleRuns.Contains(run.RunId))
+                {
+                    activeRun.CompleteReportAdmission();
+                    session.CompleteExecutionReportAdmission();
+                    return RunLaunchResult.Deferred("Run has already ended.");
+                }
+
                 if (!_activeRuns.TryAdd(run.RunId, activeRun))
                 {
                     activeRun.CompleteReportAdmission();
@@ -372,6 +412,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                     session.CompleteExecutionReportAdmission();
                     return RunLaunchResult.Deferred("This strategy already has an active run.");
                 }
+
+                if (budget is not null)
+                    _runBudgets!.Track(run.RunId, budget);
             }
 
             try
@@ -1128,12 +1171,60 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
         }
     }
 
+    /// <summary>
+    /// Says why a run that was active before cannot continue on the in-process paper portfolio: its
+    /// journal retains open holdings that portfolio does not show, so the strategy would see none
+    /// and could buy them again. That portfolio is Meridian's own and, unless the host restores it
+    /// from a posted book, starts empty with each host. A broker's portfolio is not checked: it is
+    /// observed again after a restart, may not have been yet, and order routing waits for it.
+    /// </summary>
+    private async Task<string?> FindUnrecoverableHoldingsAsync(
+        StrategyRunEntry run, LiveStrategyExecutionContext context, CancellationToken ct)
+    {
+        if (_ledgerJournals is null || _portfolioState is not PaperTradingPortfolio)
+            return null;
+
+        try
+        {
+            var retained = await LiveRunJournal.ReadOpenQuantitiesAsync(_ledgerJournals, run.RunId, ct).ConfigureAwait(false);
+            if (retained is null)
+                return "This run may have been active before, and no journal retains everything it bought since it started. The paper " +
+                       "portfolio starts empty with each host, so starting the run could buy its holdings again. Promote a new run.";
+            if (retained.Count == 0)
+                return null;
+
+            var visible = context.Positions;
+            var missing = retained
+                .Where(pair => !visible.TryGetValue(pair.Key, out var held) ||
+                    Math.Sign(held.ExactQuantity) != Math.Sign(pair.Value) ||
+                    Math.Abs(held.ExactQuantity) < Math.Abs(pair.Value))
+                .OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(static pair => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pair.Key} {pair.Value:G29}"))
+                .ToArray();
+            return missing.Length == 0
+                ? null
+                : $"This run was active before and its journal still holds {string.Join(", ", missing)}, which the paper portfolio " +
+                  "does not show. Starting it could buy those holdings again. Restore the paper portfolio, or promote a new run.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not compare the retained holdings of run {RunId} with the paper portfolio.", run.RunId);
+            return "This run was active before, and what it holds could not be verified from its journal and the paper portfolio.";
+        }
+    }
+
     private async Task<RunLaunchResult> DeferAsync(StrategyRunEntry run, string reason, CancellationToken ct)
     {
         // Normalised here rather than trusted from the caller: the catalog path passes
         // `failureReason ?? "..."`, which substitutes for null but not for a whitespace reason, and a
         // blank one would make the lifecycle transition below throw and cost the run its visible state.
         reason = string.IsNullOrWhiteSpace(reason) ? "No live strategy implementation available." : reason.Trim();
+        lock (_disposeSync)
+        {
+            // This attempt read the run before it was ended. Recording it would reopen the run.
+            if (_endedIdleRuns.Contains(run.RunId))
+                return RunLaunchResult.Deferred("Run has already ended.");
+        }
 
         _logger.LogWarning(
             "Run {RunId} (strategy {StrategyId}) was not activated: {Reason}",
@@ -1164,6 +1255,9 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IStrategyRunActivi
                 run.RunId,
                 reason);
         }
+
+        if (run.Budget is { } unused)
+            _runBudgets?.TrackIdle(run.RunId, unused);
 
         await RecordAuditAsync(run, "LiveRunActivationDeferred", "Deferred", reason, ct).ConfigureAwait(false);
         return RunLaunchResult.Deferred(reason);

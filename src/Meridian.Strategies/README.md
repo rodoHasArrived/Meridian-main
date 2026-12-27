@@ -11,6 +11,20 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
+
+Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
+description. Supply a stable ID, opaque version and owner. The registry rejects conflicting
+revisions and captures supported modes and validation inputs. `Browse` follows display
+order. A retained run always uses `GetExact`. See the
+[registration guide](../../docs/architecture/modularity-registration.md).
+
+Designer rules use the composed SDK's price and ratio units. The same closed plan
+evaluates session and position fields in visual and formula cells. SDK replay commits
+orders to subsequent observations. The paper rehearsal keeps its single-equity,
+fixed-share boundary. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 The workstation checks `StrategyRunStore.UsesHistory` before attesting complete backtest
 coverage. A different journal instance or data root cannot authorize automatic disposition.
 Retain the operational history and its independent strategy checkpoint together.
@@ -94,6 +108,33 @@ its journal (below) may lack fills made while the host was down, so it does not 
 and a new book would show the run holding nothing it bought and it could buy again. Its metrics book
 starts at that activation. Order routing, pre-trade risk and the OMS still use the shared portfolio.
 
+Whether a run has been active before comes from `IStrategyRepository.GetActivationHistoryAsync`, not
+from its latest lifecycle event: a deferred or interrupted restart replaces that event.
+`StrategyRunStore` reads every event it retained for the run, so this also covers live runs and runs
+deferred before deferrals kept any evidence. `LastActivationId` is not used for this: a host that stops
+during warmup sets it before the run was ever active.
+
+| Retained history | Next activation |
+|---|---|
+| Never active, deferred any number of times | Starts normally with its own book |
+| Active at least once | Recovers with the shared-portfolio view and records `Recovered` |
+| Cannot tell (for example, the history starts at a deferral or start request) | Treated as if it may hold positions: shared-portfolio view, recorded as `Recovered`; a journal that opens empty is marked as starting at a recovery |
+
+The in-process paper portfolio starts empty with each host unless canonical trade-fill accounting
+restores it. So before a paper run that may have been active continues there, deferred or not, the
+engine compares the journal's open holdings with what the strategy would see. If a holding is
+missing or smaller, or the journal is absent, unreadable or starts after the run was already active,
+it defers the run with the reason instead of letting it buy the holding again. The run stays open
+and is tried again at the next host start. Runs that share the portfolio are netted in it, so an
+opposite holding of another run can also cause a deferral. A host without a journal store compares
+nothing, and a Designer paper run restores its own session.
+
+A broker's portfolio is not compared. It reads as empty until the broker is first observed, which
+can be after the run starts, so comparing would defer every live run with a holding at every host
+start. Readiness checks block orders until then, but an order the strategy decided on the empty view
+can still be routed if the first observation arrives before its first market event. Focused proof:
+`LiveTradingEngineTests.DeferredRecovery`.
+
 Every live or paper run also keeps a double-entry `LiveRunJournal`: its opening capital, then one
 entry per fill, posted by the same `SecurityTradePostingProjector` rules and FIFO lot relief as
 backtests and the paper book. When `ILedgerJournalLogFactory` is registered, each entry is stored in
@@ -117,7 +158,10 @@ an activation begins, at each day close and when it ends: cumulative fills, trad
 largest fall and refused orders. `StrategyRunMonitoringService` reads them beside the parent backtest and
 the loss tolerance of the cited deployment draft, and `StrategyRunReviewQueueService` lists the open runs
 whose findings no later review has answered. An observation is monitoring evidence: a failed write is
-logged and never fails the run, and no order check, promotion or ledger reads one. Details and limits:
+logged and never fails the run, and no order check, promotion or ledger reads one. When the cited draft
+asks for it (`lossToleranceAction: pause`; the default is `warn`), `StrategyLossTolerancePauseWorker`
+pauses a run that passed its tolerance through `StrategyLifecycleManager`, leaves its orders and positions
+alone, and never resumes it. Details and limits:
 [strategy lifecycle assessment](../../docs/engineering/strategy-lifecycle-assessment.md#monitoring-a-run-while-it-runs).
 
 The journal is evidence about the run. It grants no authority over a governed accounting book.
@@ -277,6 +321,17 @@ append-only, so the promotion file is not re-read for every order. The active li
 binds the exact executable artifact, account, expiry, and exposure limits. Dispatch checks the
 grant and its withdrawal state. Scoped Designer paper review retains the saved version and
 backtest input hashes with a dedicated paper session.
+
+An approval may also set a `StrategyRunBudget` for the new paper or live run. It is retained on the
+promotion and on the run, and is part of the run's input hash, so a changed budget is refused at launch.
+`LiveRunJournal` feeds the run's fills to its `StrategyRunBudgetTracker`, on restart as well, and
+`StrategyRunBudgetRegistry` lets the risk gate read the usage. A host without the registry defers a budgeted
+run instead of trading it without the limit. Designer paper runs cannot have a budget. The limits are
+described under [strategy run budgets](../Meridian.Risk/README.md#strategy-run-budgets).
+
+A decision made on a trade or quote also keeps whether other providers agreed with that price: disputed
+(with the largest difference), within tolerance, or not compared. The price itself is judged against each
+other provider's latest one, because the live comparison may not have reached it yet. It never blocks an order.
 
 Reviewed Designer paper runs observe that prepared session's defensive native portfolio, not
 the host's aggregate paper book. Each metrics observation retains one atomic account receipt;

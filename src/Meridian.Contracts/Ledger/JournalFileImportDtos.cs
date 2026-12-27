@@ -180,6 +180,15 @@ public sealed record JournalFileImportPreviewDto(
 {
     public const string ContractVersion = "journal-file-preview.v1";
 
+    /// <summary>True when this exact profile revision is retained on the server.</summary>
+    public bool ProfileRetained { get; init; }
+
+    /// <summary>How the file was read, such as which worksheet of a workbook.</summary>
+    public IReadOnlyList<string> SourceNotes { get; init; } = [];
+
+    /// <summary>New journals that were already imported, unchanged, under another source namespace.</summary>
+    public IReadOnlyList<JournalFileImportPossibleDuplicateDto> PossibleDuplicates { get; init; } = [];
+
     public int NewCount => Journals.Count(journal => journal.Disposition == JournalFileJournalDispositionDto.New);
 
     public int DuplicateCount => Journals.Count(journal => journal.Disposition == JournalFileJournalDispositionDto.Duplicate);
@@ -210,4 +219,8 @@ public sealed record JournalFileImportReceiptDto(
     IReadOnlyList<string> UnappliedCorrections,
     IReadOnlyList<string> RejectedJournals,
     IReadOnlyList<string> NotSelected,
-    IReadOnlyList<JournalFileImportCurrencyTotalDto> CurrencyTotals);
+    IReadOnlyList<JournalFileImportCurrencyTotalDto> CurrencyTotals)
+{
+    /// <summary>True when this receipt can be read again from the server; see <see cref="JournalFileImportReceiptRecordDto"/>.</summary>
+    public bool Retained { get; init; }
+}

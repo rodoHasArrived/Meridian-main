@@ -59,7 +59,7 @@ public sealed partial class JsonlReplayer
 
                     if (records.Count == maxBars)
                         return (null, true);
-                    records.Add(record with { FileIndex = fileIndex });
+                    records.Add(new ReplayRecord(SortKey(item, fileIndex, record.LineNumber), item));
                 }
             }
         }
@@ -68,7 +68,7 @@ public sealed partial class JsonlReplayer
             ReplayIoAdmissions.Release();
         }
 
-        records.Sort(CompareRecords);
+        records.Sort(static (left, right) => left.Key.CompareTo(right.Key));
         var capture = new DailyBarCapture(
             records.Select(static record => record.Event).ToArray(),
             excluded.Select(static pair => (pair.Key.Symbol, pair.Key.Granularity, pair.Key.Date, pair.Value)).ToArray());

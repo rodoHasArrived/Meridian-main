@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Operations;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Plaid;
 using Meridian.Ui.Shared.Services;
@@ -249,7 +250,16 @@ public static class PlaidEndpoints
             }
 
             var attributed = request with { RequestedBy = ResolveActor(context) };
-            var result = await service.CreateSandboxTransferAsync(attributed, context.RequestAborted).ConfigureAwait(false);
+            PlaidTransferResult result;
+            try
+            {
+                result = await service.CreateSandboxTransferAsync(attributed, ResolveTransferCaller(context), context.RequestAborted).ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+
             return Results.Json(result, jsonOptions, statusCode: result.Status switch
             {
                 PlaidTransferStatusDto.Created => StatusCodes.Status201Created,
@@ -261,8 +271,98 @@ public static class PlaidEndpoints
         .WithName("CreatePlaidSandboxTransfer").RequirePermission(UserPermission.ManageDirectLending)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidTransferResult>(StatusCodes.Status201Created)
+        .Produces(StatusCodes.Status404NotFound)
         .Produces<PlaidTransferResult>(StatusCodes.Status409Conflict)
         .Produces<PlaidTransferResult>(StatusCodes.Status502BadGateway);
+
+        // Following a transfer needs the same authority as requesting one.
+        group.MapGet(UiApiRoutes.PlaidTransfer, (
+            Guid pendingPaymentId,
+            Guid entityId,
+            HttpContext context,
+            IPlaidTransferService service) =>
+            RespondWithTransferAsync(context, jsonOptions, () => service.GetTransferAsync(
+                pendingPaymentId, entityId, ResolveTransferCaller(context), context.RequestAborted)))
+        .WithName("GetPlaidTransfer").RequirePermission(UserPermission.ManageDirectLending)
+        .Produces<PlaidTransferLifecycleDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound);
+
+        group.MapPost(UiApiRoutes.PlaidTransferStatusRead, (
+            Guid pendingPaymentId,
+            Guid entityId,
+            HttpContext context,
+            IPlaidTransferService service) =>
+            RespondWithTransferAsync(context, jsonOptions, () => service.RefreshTransferAsync(
+                pendingPaymentId, entityId, ResolveTransferCaller(context), context.RequestAborted)))
+        .WithName("ReadPlaidTransferStatus").RequirePermission(UserPermission.ManageDirectLending)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidTransferLifecycleDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status502BadGateway);
+
+        group.MapPost(UiApiRoutes.PlaidTransferResolution, (
+            Guid pendingPaymentId,
+            Guid entityId,
+            PlaidTransferResolutionRequest request,
+            HttpContext context,
+            IPlaidTransferService service) =>
+            RespondWithTransferAsync(context, jsonOptions, () => service.ResolveTransferAsync(
+                pendingPaymentId,
+                entityId,
+                request with
+                {
+                    ResolvedBy = ResolveActor(context),
+                    ActionOrigin = EndpointAuthorization.ResolveTrustedActionOrigin(context, request.ActionOrigin)
+                },
+                ResolveTransferCaller(context),
+                context.RequestAborted)))
+        .WithName("ResolvePlaidTransfer").RequirePermission(UserPermission.ManageDirectLending)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidTransferLifecycleDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> RespondWithTransferAsync(
+        HttpContext context,
+        JsonSerializerOptions jsonOptions,
+        Func<Task<PlaidTransferLifecycleDto?>> action)
+    {
+        if (!EndpointAuthorization.HasPermission(context, UserPermission.ManageDirectLending) || !EndpointAuthorization.TryResolveActor(context, out _))
+            return EndpointHelpers.Forbidden();
+
+        try
+        {
+            var transfer = await action().ConfigureAwait(false);
+            return transfer is null ? Results.NotFound() : Results.Json(transfer, jsonOptions);
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (HumanOperatorRequiredException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status403Forbidden);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or JsonException or HttpRequestException
+            || (ex is OperationCanceledException && !context.RequestAborted.IsCancellationRequested))
+        {
+            return Results.Problem("Plaid could not report this transfer's status. Nothing was changed; try the read again.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
     }
 
     private static bool HasPlaidReadAccess(HttpContext context)
@@ -283,6 +383,12 @@ public static class PlaidEndpoints
         => EndpointAuthorization.TryResolveActor(context, out var actor)
             ? actor
             : throw new InvalidOperationException("An authenticated Plaid operator is required.");
+
+    private static PlaidTransferCaller ResolveTransferCaller(HttpContext context)
+    {
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        return new PlaidTransferCaller(tenant.TenantId, tenant.CompanyId);
+    }
 
     private static string? GetString(JsonElement body, string propertyName)
         => body.ValueKind == JsonValueKind.Object &&

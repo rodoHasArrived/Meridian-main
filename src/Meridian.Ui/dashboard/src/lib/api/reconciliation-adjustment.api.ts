@@ -13,6 +13,8 @@ interface PrepareAdjustment {
   reason: string;
   /** Required for a bank case: the server refuses the save if its current proposal differs. */
   proposalFingerprint?: string;
+  /** The open item a deposit settles. The server derives it again and refuses the save if it changed. */
+  settlementId?: string;
 }
 
 export function prepareReconciliationAdjustment(request: PrepareAdjustment) {

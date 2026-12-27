@@ -20,7 +20,7 @@ public sealed class ExchangeCalendarCliTests : IDisposable
         evidence.RootElement.GetProperty("status").GetString().Should().Be("Agrees");
         evidence.RootElement.GetProperty("comparedFrom").GetString().Should().Be("1998-01-01");
         evidence.RootElement.GetProperty("differences").EnumerateArray()
-            .Should().OnlyContain(item => item.GetProperty("kind").GetString() == "ExtendedHours");
+            .Should().OnlyContain(item => item.GetProperty("kind").GetString() == "ReferenceError");
     }
 
     [Theory]
@@ -29,6 +29,11 @@ public sealed class ExchangeCalendarCliTests : IDisposable
     [InlineData("--from")]
     [InlineData("--from", "2026-02-01", "--to", "2026-01-01")]
     [InlineData("--lean-market-hours", "/does/not/exist.json")]
+    [InlineData("--lean-market-hours")]
+    [InlineData("--lean-market-hours", "")]
+    [InlineData("--lean-market-hours", "--from", "2026-01-01")]
+    [InlineData("--output")]
+    [InlineData("--output", "--from", "2026-01-01")]
     public async Task CalendarCheck_NothingCheckedIsNeverSuccess(params string[] options)
     {
         (await ExternalEngineCli.RunAsync(["--calendar-check", .. options])).Should().Be(2);

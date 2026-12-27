@@ -8,6 +8,8 @@ namespace Meridian.Application.DirectLending;
 /// </summary>
 public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQueryService
 {
+    private const int MaximumRebuildAttempts = 3;
+
     private readonly IDirectLendingStateStore _stateStore;
     private readonly IDirectLendingOperationsStore _operationsStore;
     private readonly DirectLendingEventRebuilder _rebuilder;
@@ -58,15 +60,36 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
 
     public async Task<LoanAggregateSnapshotDto?> RebuildStateFromHistoryAsync(Guid loanId, CancellationToken ct = default)
     {
-        var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var rebuilt = _rebuilder.Rebuild(loanId, history);
-        if (rebuilt is null)
-        {
-            return null;
-        }
+        var rebuilt = await RebuildAndSaveAsync(loanId, ct).ConfigureAwait(false);
+        return rebuilt is null
+            ? null
+            : new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+    }
 
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
-        return new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+    // The history read and the save are separate transactions. When another command commits between
+    // them the store refuses the older state, so read the longer history and rebuild from that.
+    private async Task<PersistedDirectLendingState?> RebuildAndSaveAsync(Guid loanId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
+            var rebuilt = _rebuilder.Rebuild(loanId, history);
+            if (rebuilt is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
+                return rebuilt;
+            }
+            catch (DirectLendingCommandException exception)
+                when (exception.Error.Code == DirectLendingErrorCode.ConcurrencyConflict && attempt < MaximumRebuildAttempts)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     public Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default)
@@ -215,15 +238,7 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
             return stored;
         }
 
-        var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var rebuilt = _rebuilder.Rebuild(loanId, history);
-        if (rebuilt is null)
-        {
-            return null;
-        }
-
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
-        return rebuilt;
+        return await RebuildAndSaveAsync(loanId, ct).ConfigureAwait(false);
     }
 
     public async Task<LoanPortfolioSummaryDto> GetPortfolioSummaryAsync(CancellationToken ct = default)

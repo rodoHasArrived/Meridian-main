@@ -6,10 +6,24 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Ui/dashboard
+
+The Accounting screen keeps conflict review and chart account setup in their
+existing views. `SecurityMasterBulkReview` shows the server's decisions and
+`AccountingChartEditor` owns the configuration form. See the [scope and recovery
+guide](../../../docs/architecture/modularity-presentation.md).
+
+Strategy Designer uses the shared multiline input for rule source. A submitted order
+shows its recorded time in the selected display time zone, including milliseconds.
+Missing or invalid times are labeled unavailable. Editing the starting cash still
+withdraws proof for the previous request.
+
+The hosted Strategy Designer validates the trend rotation draft before saving.
+Changing starting cash clears the prior run evidence. The order list shows
+submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
 Portfolio → Run attribution evidence can compare a selected run's historical month with its
 prior month. The date is local to the selected run and resets when the run changes. The service
@@ -33,6 +47,12 @@ and reopen earlier investigations. Read-only users see retained reviews. Account
 shortcuts stay within the accounting queue. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 Trading → Positions offers [decision studies](../../../docs/reference/decision-studies.md#connected-workstations) for the selected account. Changing inputs clears the result and any outstanding confirmation in the browser.
+
+**Import statement → Period batches** supports scoped source inspection, duplicate review,
+exact decimal control inputs and publication into reconciliation. The scheduled fetch view
+shows retained retry progress. See the [operator procedure](../../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+Run `node scripts/e2e-financial-batches.mjs` with `MERIDIAN_CHROMIUM_PATH` set to a local
+Chromium executable for the synthetic HTTP-edge browser exercise.
 
 The [reconciliation workflow](../../../docs/operators/reconciliation-operations.md#work-an-open-break)
 uses scoped case commands for assignment, review and sign-off. The Match page records settlement
@@ -155,6 +175,11 @@ The browser provides read-only investigation views alongside existing records an
   applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
   Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
   book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Live Quotes takes the selected symbol's quote, trades and order book from one frame of the quote
+  stream. It polls every two seconds when a frame carries no detail for that symbol, and when no frame
+  has arrived for five seconds: heartbeats alone do not vouch for a price. Pop-out
+  panes receive quotes alone and keep polling. `live-quotes-screen.market.ts` builds each market panel
+  separately, and `reuseUnchanged` keeps unchanged data identical so memoized panels are not redrawn.
 - Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
   drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
   analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
@@ -572,6 +597,10 @@ roles and proposed lines, then creates the source-book draft bound to that previ
 Structured management-fee terms declare **Fixed fee covers** (`fixedFeeBasis`: each schedule period,
 or per annum with a declared day count); without it, and for percentage fees, nothing is calculated.
 Nothing posts; each side reviews its own books and the counterpart is proposed only after posting.
+
+The journal workbench's **Review statement activity** panel provides scoped classification,
+rule simulation, draft preparation and retained decision history. Period close links carry
+the same account and ledger period into [statement accounting](../../../docs/operators/statement-accounting.md).
 
 Accounting's journal workbench exposes **Accrual schedules** with reviewed fixed amounts, cadence,
 dates, accounts, source evidence, authoritative period preview, occurrence generation and the
@@ -1055,9 +1084,16 @@ and the loss study share `hooks/use-addressed-study.ts`, which runs, cancels and
 address. The browser parses text and does no pricing. See the
 [operator guide](../../../docs/operators/holdings-scenario.md).
 
-Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of three studies at
-a time: the loss study, the period replay and the scenario. The `riskStudy` query key, or a link to a
+Portfolio → **What could these holdings lose?** (`portfolio-risk-studies.tsx`) shows one of four studies at
+a time: the loss study, the period replay, the scenario and trades side by side. The `riskStudy` query key, or a link to a
 study's section, says which. Hidden studies keep their inputs and send no request.
+
+`portfolio-kept-studies.tsx` keeps a result and lists, reopens, compares and deletes kept ones, and clears when
+the account changes. `portfolio-kept-scenarios.tsx` and `portfolio-kept-replays.tsx` give it their routes and
+wording (`/api/portfolio/scenario/records`, `/api/portfolio/period-replay/records`). `portfolio-choices.tsx` posts to
+`POST /api/portfolio/scenario/choices`; its rows live as one JSON value in the `choicesInputs` query key,
+and an address that cannot be read whole is ignored. See the
+[operator guide](../../../docs/operators/holdings-choices.md).
 
 The period replay (`portfolio-period-replay.tsx`) posts to `POST /api/portfolio/period-replay`. Inputs live
 in the `replay*` query keys. The loss study's worst days link to it, and it links to the scenario with
@@ -1489,6 +1525,9 @@ payloads are unchanged; the narrowing is client-side. Current screens (`FUND_SCO
   on both endpoints. The server subtracts all net cash activity, including unclassified cash.
   Late postings can change this figure. It does not certify investment return or settlement.
   See [brokerage sync](../../../docs/operators/brokerage-account-sync.md#review-the-selected-account).
+  **Link a broker account** lists every broker and fund account the operator manages, whatever the
+  scope, and sends the link once. **Sync now** syncs the retained link of the selected account.
+  See [link and sync in the browser](../../../docs/operators/brokerage-account-sync.md#link-and-sync-in-the-browser).
 - Accounting > Close calendar (`/accounting/close-calendar`): the close-workflow queue and its counts.
 - Accounting > Close (`/accounting/close`): the workflow list and
   its count, keyed by each workflow's fund account. The selected workflow, its detail and its close
@@ -1758,6 +1797,8 @@ Changing scope discards previous rows and ignores late responses. Focused covera
 `RecurringJournalQueue.test.tsx` and `recurring-journals.api.test.ts`.
 
 The stable test runner retains eight files per batch, two Vitest workers and process recycling.
+`DASHBOARD_VITEST_PARALLEL_BATCHES=2` runs two batches at once (default 1), which needs about four
+free CPU threads.
 Fresh JSON test evidence is written under `artifacts/test-results/browser/` at repository root.
 Missing results, zero passing discovery or missing selected files fail the run. Counts, skips,
 durations and stable test identity digests support the manual CI concurrency benchmark.
@@ -4151,9 +4192,14 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 `/api/workstation/strategy/builder/*` routes through `STRATEGY_BUILDER_API_ENDPOINTS` and
 `src/lib/api/strategy-builder.api.ts`; the wire types are in `src/types/strategy-builder.types.ts`.
 
-- **Editor.** One section per part of the model (basics, instruments, parameters, series, base
-  allocations, trade rules, rebalances, halts). Every control is addressed by the path the validator
+- **Editor.** One section per part of the model (basics, instruments, groups, parameters, components,
+  series, base allocations, trade rules, rebalances, selections, halts). Every control is addressed by the path the validator
   reports (`rules[0].exits[1].when`), so edits and findings share one addressing scheme.
+- **Composition.** Groups, components, selections, trade stages and parameter rules
+  (`strategy-builder-composition*`) are optional parts of the definition. They are left out until
+  used and removed with their last row, so opening and saving an older definition does not change its
+  revision. `strategy-builder-composition.test.tsx` reads a definition the engine wrote and fails if
+  the form would lose any of it.
 - **Validation.** Each change is checked after a 400 ms pause; only the newest response is applied.
   A finding renders beside the field its path addresses, or on the nearest enclosing row or list
   when that field does not exist; findings with no location are listed in the summary. A result for

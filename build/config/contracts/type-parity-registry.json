@@ -201,6 +201,12 @@
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
+      "csharp_record": "MarketDetailSnapshot",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
+      "typescript_interface": "MarketDetailSnapshot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
       "csharp_record": "SessionStatsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
       "typescript_interface": "SessionStatsDto"
@@ -728,6 +734,18 @@
       "typescript_interface": "ProviderSetupResult"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckStatusDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckStatusDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckResultDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckResultDto"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/AuditChainIntegrity.cs",
       "csharp_record": "AccountingAuditIntegrityReportDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
@@ -790,7 +808,10 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementPositionToleranceRuleDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementPositionToleranceRule"
+      "typescript_interface": "StatementPositionToleranceRule",
+      "ignore_members": [
+        "basisPointMarketValueTolerance"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
@@ -802,19 +823,31 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceRulesDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceRules"
+      "typescript_interface": "StatementToleranceRules",
+      "ignore_members": [
+        "candidateDateWindowDays",
+        "absorbedVarianceCap"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileVersionDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfileVersion"
+      "typescript_interface": "StatementToleranceProfileVersion",
+      "ignore_members": [
+        "approvedBy",
+        "approvedAtUtc",
+        "effectiveFrom"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfile"
+      "typescript_interface": "StatementToleranceProfile",
+      "ignore_members": [
+        "pending"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",

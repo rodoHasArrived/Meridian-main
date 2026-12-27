@@ -1,0 +1,328 @@
+classDiagram
+    %% direct-lending-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_DirectLending_JournalEntryDto["JournalEntryDto"] {
+        +DateOnly AccountingDate
+        +string Description
+        +DateOnly EffectiveDate
+        +string EntryType
+        +Guid JournalEntryId
+        +string LedgerBasis
+        +IReadOnlyList~JournalLineDto~ Lines
+        +Guid? LoanId
+        +DateTimeOffset? PostedAt
+        +DateTimeOffset RecordedAt
+        +Guid SourceEventId
+        +JournalEntryStatus Status
+    }
+    class Meridian_Contracts_DirectLending_JournalEntryStatus["JournalEntryStatus"] {
+    }
+    class Meridian_Contracts_DirectLending_JournalLineDto["JournalLineDto"] {
+        +string AccountCode
+        +decimal CreditAmount
+        +CurrencyCode Currency
+        +decimal DebitAmount
+        +string? DimensionsJson
+        +Guid JournalLineId
+        +int LineNumber
+    }
+    class Meridian_Contracts_DirectLending_LoanAggregateSnapshotDto["LoanAggregateSnapshotDto"] {
+        +long AggregateVersion
+        +LoanContractDetailDto Contract
+        +Guid LoanId
+        +LoanServicingStateDto Servicing
+    }
+    class Meridian_Contracts_DirectLending_LoanContractDetailDto["LoanContractDetailDto"] {
+        +DateOnly? ActivationDate
+        +BorrowerInfoDto Borrower
+        +DateOnly? CloseDate
+        +DirectLendingTermsDto CurrentTerms
+        +int CurrentTermsVersion
+        +DateOnly EffectiveDate
+        +string FacilityName
+        +Guid LoanId
+        +LoanStatus Status
+        +IReadOnlyList~LoanTermsVersionDto~ TermsVersions
+    }
+    class Meridian_Contracts_DirectLending_LoanEventLineageDto["LoanEventLineageDto"] {
+        +long AggregateVersion
+        +Guid? CausationId
+        +Guid? CommandId
+        +Guid? CorrelationId
+        +DateOnly? EffectiveDate
+        +Guid EventId
+        +int EventSchemaVersion
+        +string EventType
+        +string PayloadJson
+        +DateTimeOffset RecordedAt
+        +bool ReplayFlag
+        +string? SourceSystem
+    }
+    class Meridian_Contracts_DirectLending_LoanMaturityBucketDto["LoanMaturityBucketDto"] {
+        +CurrencyCode Currency
+        +IReadOnlyList~Guid~ LoanIds
+        +string? PrincipalOutstanding
+        +int? Quarter
+        +int? Year
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationAgendaDto["LoanObligationAgendaDto"] {
+        +DateOnly AsOf
+        +string AttributionMethod
+        +int DueSoonDays
+        +DateTimeOffset GeneratedAt
+        +int HorizonDays
+        +IReadOnlyList~LoanObligationAgendaItemDto~ Items
+        +IReadOnlyList~LoanObligationAgendaLoanDto~ Loans
+        +string Status
+        +string StatusDetail
+        +IReadOnlyList~LoanObligationAgendaTotalDto~ Totals
+        +IReadOnlyList~string~ Warnings
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationAgendaItemDto["LoanObligationAgendaItemDto"] {
+        +string Attention
+        +decimal AttributedAmount
+        +string Component
+        +string Currency
+        +int? DaysLate
+        +int DaysPastDue
+        +DateOnly DueDate
+        +decimal ExpectedAmount
+        +string? FacilityName
+        +int FlowSequenceNumber
+        +string FlowType
+        +string FulfillmentStatus
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationAgendaLoanDto["LoanObligationAgendaLoanDto"] {
+        +LoanObligationProjectionBasisDto? Basis
+        +string? FacilityName
+        +Guid LoanId
+        +string LoanStatus
+        +int ObligationCount
+        +int PastDueCount
+        +int PossibleDuplicateReceiptCount
+        +LoanObligationReconciliationContextDto? Reconciliation
+        +int RetiredObligationCount
+        +string StatusDetail
+        +int UnattributedReceiptCount
+        +string ViewStatus
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationAgendaTotalDto["LoanObligationAgendaTotalDto"] {
+        +decimal AttributedAmount
+        +string Component
+        +string Currency
+        +decimal ExcessAmount
+        +decimal ExpectedAmount
+        +int LoanCount
+        +int ObligationCount
+        +decimal OutstandingAmount
+        +decimal PastDueOutstandingAmount
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationComponentTotalDto["LoanObligationComponentTotalDto"] {
+        +decimal AttributedAmount
+        +string Component
+        +string Currency
+        +decimal ExcessAmount
+        +decimal ExpectedAmount
+        +int ObligationCount
+        +decimal OutstandingAmount
+        +decimal PastDueOutstandingAmount
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationDto["LoanObligationDto"] {
+        +DateOnly? AccrualEndDate
+        +DateOnly? AccrualStartDate
+        +decimal? AnnualRate
+        +decimal AttributedAmount
+        +string Component
+        +string Currency
+        +int? DaysLate
+        +int DaysPastDue
+        +DateOnly DueDate
+        +decimal ExpectedAmount
+        +int FlowSequenceNumber
+        +string FlowType
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto["LoanObligationFulfillmentDto"] {
+        +DateOnly AsOf
+        +string AttributionMethod
+        +LoanObligationProjectionBasisDto? Basis
+        +string? FacilityName
+        +DateTimeOffset GeneratedAt
+        +int HorizonDays
+        +Guid LoanId
+        +IReadOnlyList~LoanObligationDto~ Obligations
+        +LoanObligationProjectionBasisDto? PriorBasis
+        +LoanObligationReconciliationContextDto? Reconciliation
+        +IReadOnlyList~LoanObligationRetiredDto~ RetiredObligations
+        +string Status
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationProjectionBasisDto["LoanObligationProjectionBasisDto"] {
+        +string EngineVersion
+        +DateTimeOffset GeneratedAt
+        +int LoanTermsVersion
+        +DateOnly ProjectionAsOf
+        +Guid ProjectionRunId
+        +string TermsHash
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationReceiptSliceDto["LoanObligationReceiptSliceDto"] {
+        +decimal Amount
+        +Guid CashTransactionId
+        +string? ExternalRef
+        +Guid? PaymentAllocationId
+        +DateOnly SettlementDate
+        +string Source
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationReconciliationContextDto["LoanObligationReconciliationContextDto"] {
+        +DateOnly? AsOfDate
+        +int MatchedCount
+        +int OpenExceptionCount
+        +Guid? ProjectionRunId
+        +Guid ReconciliationRunId
+        +DateTimeOffset RequestedAt
+        +string Status
+        +int UnmatchedCount
+        +bool UsesCurrentProjection
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationRetiredDto["LoanObligationRetiredDto"] {
+        +string Currency
+        +DateOnly DueDate
+        +decimal ExpectedAmount
+        +string FlowType
+        +Guid ProjectedCashFlowId
+        +Guid ProjectionRunId
+    }
+    class Meridian_Contracts_DirectLending_LoanObligationUnattributedReceiptDto["LoanObligationUnattributedReceiptDto"] {
+        +decimal Amount
+        +Guid CashTransactionId
+        +string? Component
+        +string Currency
+        +string Detail
+        +string? ExternalRef
+        +Guid? PaymentAllocationId
+        +string Reason
+        +DateOnly SettlementDate
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewDto["LoanPaymentPreviewDto"] {
+        +decimal Amount
+        +decimal AvailableToDrawAfter
+        +OutstandingBalancesDto BalancesAfter
+        +OutstandingBalancesDto BalancesBefore
+        +CurrencyCode Currency
+        +DateOnly EffectiveDate
+        +string? ExternalRef
+        +Guid LoanId
+        +MixedPaymentResolutionDto Resolution
+        +long ServicingRevision
+        +IReadOnlyList~LoanPaymentPreviewWarningDto~ Warnings
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningCodes["LoanPaymentPreviewWarningCodes"] {
+    }
+    class Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningDto["LoanPaymentPreviewWarningDto"] {
+        +string Code
+        +string Message
+    }
+    class Meridian_Contracts_DirectLending_LoanPortfolioCurrencyTotalsDto["LoanPortfolioCurrencyTotalsDto"] {
+        +CurrencyCode Currency
+        +decimal? TotalAvailableToDraw
+        +decimal? TotalCollateralValue
+        +decimal? TotalCommitment
+        +decimal? TotalInterestAccruedUnpaid
+        +decimal? TotalPenaltyAccruedUnpaid
+        +decimal? TotalPrincipalOutstanding
+    }
+    class Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto["LoanPortfolioSummaryDto"] {
+        +int ActiveLoans
+        +IReadOnlyList~LoanPortfolioCurrencyTotalsDto~? CurrencyTotals
+        +int DefaultedLoans
+        +IReadOnlyList~LoanSummaryDto~ Loans
+        +IReadOnlyList~LoanMaturityBucketDto~? MaturityBuckets
+        +int NonPerformingLoans
+        +decimal? TotalAvailableToDraw
+        +decimal? TotalCollateralValue
+        +decimal? TotalCommitment
+        +CurrencyCode? TotalCurrency
+        +decimal? TotalInterestAccruedUnpaid
+        +int TotalLoans
+    }
+    class Meridian_Contracts_DirectLending_LoanServicingSchedulePreviewDto["LoanServicingSchedulePreviewDto"] {
+        +DateOnly From
+        +Guid LoanId
+        +IReadOnlyList~DateOnly~ PikCapitalizationDates
+        +decimal PikInterestAccruedUnpaid
+        +IReadOnlyList~ScheduledRateResetPreviewDto~ RateResets
+        +DateOnly To
+    }
+    class Meridian_Contracts_DirectLending_LoanServicingStateDto["LoanServicingStateDto"] {
+        +IReadOnlyList~DailyAccrualEntryDto~ AccrualEntries
+        +decimal AvailableToDraw
+        +OutstandingBalancesDto Balances
+        +IReadOnlyList~CollateralDto~? Collateral
+        +decimal CurrentCommitment
+        +RateResetDto? CurrentRateReset
+        +IReadOnlyList~DrawdownLotDto~ DrawdownLots
+        +bool IsPikToggled
+        +DateOnly? LastAccrualDate
+        +DateOnly? LastPaymentDate
+        +DateOnly? LastPikCapitalizationDate
+        +Guid LoanId
+    }
+    class Meridian_Contracts_DirectLending_LoanStatus["LoanStatus"] {
+    }
+    class Meridian_Contracts_DirectLending_LoanSummaryDto["LoanSummaryDto"] {
+        +decimal AvailableToDraw
+        +CurrencyCode BaseCurrency
+        +Guid BorrowerId
+        +string BorrowerName
+        +decimal CommitmentAmount
+        +string FacilityName
+        +decimal InterestAccruedUnpaid
+        +DateOnly? LastAccrualDate
+        +DateOnly? LastPaymentDate
+        +Guid LoanId
+        +DateOnly MaturityDate
+        +DateOnly OriginationDate
+    }
+    class Meridian_Contracts_DirectLending_LoanTermsVersionDto["LoanTermsVersionDto"] {
+        +string? AmendmentReason
+        +DateTimeOffset RecordedAt
+        +string SourceAction
+        +DirectLendingTermsDto Terms
+        +string TermsHash
+        +int VersionNumber
+    }
+    class Meridian_Contracts_DirectLending_LookbackDayKind["LookbackDayKind"] {
+    }
+    class Meridian_Contracts_DirectLending_MixedPaymentResolutionDto["MixedPaymentResolutionDto"] {
+        +PaymentBreakdownDto Breakdown
+        +ExcessPaymentApplication? ExcessRuleApplied
+        +string? ExcessRuleNote
+        +decimal ExcessToPrepaidInterest
+        +decimal ExcessToPrincipal
+        +decimal PrepaymentPenaltyCharged
+        +string ResolutionBasis
+        +string? RuleVersion
+        +decimal UnappliedAmount
+    }
+    Meridian_Contracts_DirectLending_JournalEntryDto --> Meridian_Contracts_DirectLending_JournalEntryStatus
+    Meridian_Contracts_DirectLending_JournalEntryDto --> Meridian_Contracts_DirectLending_JournalLineDto
+    Meridian_Contracts_DirectLending_LoanAggregateSnapshotDto --> Meridian_Contracts_DirectLending_LoanContractDetailDto
+    Meridian_Contracts_DirectLending_LoanAggregateSnapshotDto --> Meridian_Contracts_DirectLending_LoanServicingStateDto
+    Meridian_Contracts_DirectLending_LoanContractDetailDto --> Meridian_Contracts_DirectLending_LoanStatus
+    Meridian_Contracts_DirectLending_LoanContractDetailDto --> Meridian_Contracts_DirectLending_LoanTermsVersionDto
+    Meridian_Contracts_DirectLending_LoanObligationAgendaDto --> Meridian_Contracts_DirectLending_LoanObligationAgendaItemDto
+    Meridian_Contracts_DirectLending_LoanObligationAgendaDto --> Meridian_Contracts_DirectLending_LoanObligationAgendaLoanDto
+    Meridian_Contracts_DirectLending_LoanObligationAgendaDto --> Meridian_Contracts_DirectLending_LoanObligationAgendaTotalDto
+    Meridian_Contracts_DirectLending_LoanObligationAgendaLoanDto --> Meridian_Contracts_DirectLending_LoanObligationProjectionBasisDto
+    Meridian_Contracts_DirectLending_LoanObligationAgendaLoanDto --> Meridian_Contracts_DirectLending_LoanObligationReconciliationContextDto
+    Meridian_Contracts_DirectLending_LoanObligationDto --> Meridian_Contracts_DirectLending_LoanObligationReceiptSliceDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationComponentTotalDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationProjectionBasisDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationReconciliationContextDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationRetiredDto
+    Meridian_Contracts_DirectLending_LoanObligationFulfillmentDto --> Meridian_Contracts_DirectLending_LoanObligationUnattributedReceiptDto
+    Meridian_Contracts_DirectLending_LoanPaymentPreviewDto --> Meridian_Contracts_DirectLending_LoanPaymentPreviewWarningDto
+    Meridian_Contracts_DirectLending_LoanPaymentPreviewDto --> Meridian_Contracts_DirectLending_MixedPaymentResolutionDto
+    Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanMaturityBucketDto
+    Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanPortfolioCurrencyTotalsDto
+    Meridian_Contracts_DirectLending_LoanPortfolioSummaryDto --> Meridian_Contracts_DirectLending_LoanSummaryDto
+    Meridian_Contracts_DirectLending_LoanServicingStateDto --> Meridian_Contracts_DirectLending_LoanStatus
+    Meridian_Contracts_DirectLending_LoanSummaryDto --> Meridian_Contracts_DirectLending_LoanStatus

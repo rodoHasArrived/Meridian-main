@@ -16,7 +16,26 @@ public static class IntercompanyAccrualRules
     /// observed the declared lag before the period start, plus the declared spread. v1 windows stay v1.
     /// </summary>
     public const string FloatingRuleVersion = "intercompany-accrual-v2";
-    public static bool IsSupported(string? ruleVersion) => ruleVersion is RuleVersion or FloatingRuleVersion or CompoundingRuleVersion;
+    /// <summary>
+    /// v2 with a declared index floor or cap: each period's approved fixing is held inside
+    /// <c>[IndexFloor, IndexCap]</c> before the spread is added. v2 windows without a floor or cap stay v2.
+    /// </summary>
+    public const string BoundedFloatingRuleVersion = "intercompany-accrual-v4";
+    public static bool IsSupported(string? ruleVersion) => ruleVersion is RuleVersion or FloatingRuleVersion or CompoundingRuleVersion
+        or BoundedFloatingRuleVersion;
+    /// <summary>Rules whose slices each carry an approved fixing.</summary>
+    public static bool IsFloating(string? ruleVersion) => ruleVersion is FloatingRuleVersion or BoundedFloatingRuleVersion;
+
+    /// <summary>The index rate a pinned fixing contributes after its declared floor and cap.</summary>
+    public static decimal BoundedIndexRate(decimal indexRate, decimal? floor, decimal? cap)
+    {
+        var rate = floor is { } low && indexRate < low ? low : indexRate;
+        return cap is { } high && rate > high ? high : rate;
+    }
+
+    /// <summary>The annual rate a pinned floating slice earns: bounded index plus spread.</summary>
+    public static decimal AnnualRate(IntercompanyAccrualFixingPinDto pin)
+        => BoundedIndexRate(pin.IndexRate, pin.IndexFloor, pin.IndexCap) + pin.SpreadBps / 10_000m;
     public const string StatusReady = "Ready";
     public const string StatusUnavailable = "Unavailable";
     /// <summary>A single request never spans more than one year of daily authority resolution.</summary>
@@ -50,11 +69,25 @@ public sealed record IntercompanyAccrualComputationInput(DateOnly AccrualFrom, D
 /// <summary>One posted accrual's half-open window.</summary>
 public sealed record IntercompanyAccrualWindowDto(DateOnly From, DateOnly To);
 
-/// <summary>The approved fixing that set one floating slice's rate: <c>AnnualRate = IndexRate + SpreadBps / 10,000</c>.</summary>
+/// <summary>
+/// The approved fixing that set one floating slice's rate: <c>AnnualRate = IndexRate + SpreadBps / 10,000</c>, with
+/// <c>IndexRate</c> first held inside a declared floor and cap under rule v4.
+/// </summary>
 public sealed record IntercompanyAccrualFixingPinDto(Guid FixingId, string IndexReference, DateOnly FixingDate,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal IndexRate,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal SpreadBps,
-    int FixingLagBusinessDays, string ValueDigest);
+    int FixingLagBusinessDays, string ValueDigest)
+{
+    /// <summary>Rule v4 only: the declared index floor applied to <see cref="IndexRate"/>. Absent under v2.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
+    public decimal? IndexFloor { get; init; }
+
+    /// <summary>Rule v4 only: the declared index cap applied to <see cref="IndexRate"/>. Absent under v2.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)]
+    public decimal? IndexCap { get; init; }
+}
 
 /// <summary>One homogeneous slice: one legal revision, one profile revision, one schedule period, one principal.</summary>
 public sealed record IntercompanyAccrualSliceDto(int Sequence, DateOnly From, DateOnly To,

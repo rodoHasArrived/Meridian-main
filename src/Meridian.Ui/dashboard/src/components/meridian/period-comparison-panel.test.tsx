@@ -275,13 +275,15 @@ describe("NAV review", () => {
       booksService={async () => []} trendService={async () => history}
       headlineService={async () => ({ source: "AccountBalanceSnapshot", interpretationVersion: 1,
         fundProfileId: "fund-alpha", asOf: history.generatedAt, currency: "USD", amount: 0, unavailableReason: null,
-        observations: [{ asOfDate: "2026-11-16", accountId: "cash", snapshotId: "snapshot-45", source: "Custodian" }] })} />);
+        observations: [{ asOfDate: "2026-11-16", accountId: "cash", snapshotId: "snapshot-45", source: "Custodian" }],
+        notes: ["1 paper or test account(s) are left out of the totals: PAPER."] })} />);
     const panel = await screen.findByRole("region", { name: "NAV comparison" });
     const chart = screen.getByRole("region", { name: "NAV trend" });
     expect(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel).toHaveTextContent("retained strategy-run journals");
     expect(panel).toHaveTextContent("Current period partial");
     expect(screen.getByRole("region", { name: "Observed account cash and securities" })).toHaveTextContent("0.00 USD");
+    expect(screen.getByText("1 paper or test account(s) are left out of the totals: PAPER.")).toBeVisible();
     await user.click(screen.getByText("Account snapshot sources"));
     expect(screen.getByText(/Custodian · Account cash · Snapshot snapshot-45/)).toBeVisible();
     const select = await screen.findByRole("combobox", { name: "Baseline date from NAV history" });

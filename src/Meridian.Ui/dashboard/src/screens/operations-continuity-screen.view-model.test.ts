@@ -2013,7 +2013,7 @@ describe("Operations Continuity view model", () => {
       closePackage: null
     };
 
-    const vm = buildOperationsContinuityScreenViewModel({
+    const selectedWorkflow = {
       workflows: [summary],
       selectedWorkflowId: workflowId,
       detail: closeReadyDetail,
@@ -2025,7 +2025,13 @@ describe("Operations Continuity view model", () => {
       detailError: null,
       refresh: vi.fn(),
       selectWorkflow: vi.fn()
-    });
+    };
+    for (const pin of [{ expectedWorkflowVersion: "3" }, { expectedAsOfDate: "2000-01-01" }]) {
+      const stale = buildOperationsContinuityScreenViewModel({ ...selectedWorkflow, ...pin });
+      expect(stale.commandSpine.rows[4].canCloseWorkflow).toBe(false);
+      expect(stale.sharedReadiness).toBeNull();
+    }
+    const vm = buildOperationsContinuityScreenViewModel(selectedWorkflow);
 
     expect(vm.commandSpine.rows[4]).toMatchObject({
       id: "produce-evidence",

@@ -107,7 +107,7 @@
     Shared desktop UI services library provides:
     - All platform-agnostic services (ApiClientService, BackfillService, etc.)
     - Contracts types (AppConfigDto, SymbolConfig, etc.) compiled from source
-    - Shared collections (BoundedObservableCollection, CircularBuffer)
+    - Shared collections (BoundedObservableCollection)
     - Shared contract interfaces (IConfigService, IStatusService)
     - DesktopJsonOptions and HttpClientConfiguration
 
@@ -117,6 +117,7 @@
   <ItemGroup Condition="'$(IsWindows)' == 'true'">
     <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
     <ProjectReference Include="..\Meridian.Ui.Services\Meridian.Ui.Services.csproj" />
     <ProjectReference Include="..\Meridian.Ui.Shared\Meridian.Ui.Shared.csproj" />
     <ProjectReference Include="..\Meridian.Identity\Meridian.Identity.csproj" />

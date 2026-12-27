@@ -132,6 +132,7 @@ function AccountHeadline({ fundProfileId, load }: { fundProfileId: string; load:
             </TechnicalDetails>
           </>
           : <p role="status">{headline?.unavailableReason ?? "Account headline evidence is unavailable."}</p>}
+      {headline?.notes?.map((note) => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
     </section>
   );
 }

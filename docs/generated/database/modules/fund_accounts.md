@@ -26,6 +26,8 @@ erDiagram
         text source
         timestamp_with_time_zone recorded_at
         text external_reference
+        timestamp_with_time_zone provider_balance_at
+        timestamp_with_time_zone fetched_at
     }
     fund_accounts_account_definition {
         uuid account_id PK
@@ -506,7 +508,7 @@ erDiagram
 
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
-| `account_balance_snapshot` | table | 14 | `snapshot_id` | 1 | 2 | - |
+| `account_balance_snapshot` | table | 16 | `snapshot_id` | 1 | 2 | - |
 | `account_definition` | table | 23 | `account_id` | 0 | 6 | - |
 | `account_margin_snapshot` | table | 32 | `margin_snapshot_id` | 1 | 3 | - |
 | `account_reconciliation_breaks` | table | 13 | `result_id` | 2 | 3 | - |
@@ -515,7 +517,7 @@ erDiagram
 | `bank_statement_batch` | table | 11 | `batch_id` | 1 | 1 | - |
 | `bank_statement_import` | table | 24 | `run_id` | 1 | 3 | Scoped source bytes, immutable normalized rows and row dispositions, with recovery state for a bank statement delivery. |
 | `bank_statement_import_event` | table | 6 | `run_id`, `version` | 1 | 1 | Append-only evidence for each staging, recovery, failure, conflict and successful publication transition. |
-| `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 3 | - |
+| `bank_statement_line` | table | 12 | `statement_line_id` | 2 | 4 | - |
 | `bank_statement_publication` | table | 10 | `receipt_id` | 4 | 5 | Immutable link to one complete statement revision. The bank batch, its cash lines and reconciliation impacts commit together. |
 | `custodian_position_line` | table | 13 | `position_line_id` | 2 | 2 | - |
 | `custodian_statement_batch` | table | 11 | `batch_id` | 1 | 2 | - |

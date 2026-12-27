@@ -16,8 +16,8 @@ public static class ArrangementAmortizedCostPreview
 
     public const string Methodology =
         "The carrying amount starts at the principal less deferred fees collected on the start date. One yield, stated on the loan's own day count, "
-        + "discounts every later principal, interest and deferred exit payment back to that amount. Each period's effective interest is the opening carrying amount times that yield times the period's year fraction, "
-        + "rounded to the currency's minor unit; the last period absorbs rounding. Amortization is effective interest less contractual interest. Fees elected as incurred stay outside the yield. "
+        + "discounts every later principal, interest and deferred exit payment back to that amount. The carrying amount after each payment is the later payments discounted at that yield, "
+        + "rounded to the currency's minor unit, so rounding does not build up. A loan at par with one coupon and no deferred fee stays at its contractual principal. Each period's effective interest is the closing carrying amount plus cash received less the opening carrying amount. Amortization is effective interest less contractual interest. Fees elected as incurred stay outside the yield. "
         + "Entries are illustrative for a lender. Policy approval, impairment, classification, modification accounting and accruals between payment dates are not determined.";
 
     private static readonly string[] AlwaysUnresolved =
@@ -111,15 +111,22 @@ public static class ArrangementAmortizedCostPreview
         var lends = d.Perspective == ArrangementPerspective.Lender;
         Entry(d.StartDate, "Loan advanced", (LedgerAccountRole.LoanPrincipal, principal), (LedgerAccountRole.Cash, -initial), (null, initial - principal));
         Entry(d.StartDate, "Fee recognized as incurred", (LedgerAccountRole.Cash, Fees(d.StartDate, false)), (LedgerAccountRole.LoanFeeIncome, -Fees(d.StartDate, false)));
+        // Discounted back from the last payment at full precision, and rounded once per payment date. Rolling a rounded
+        // balance forward would compound its rounding at the yield, by whole currency units on a long high-rate loan.
+        var exact = new decimal[movements.Count];
+        for (var i = movements.Count - 1; i > 0; i--)
+            exact[i - 1] = (exact[i] + movements[i].Interest + movements[i].Repaid + movements[i].DeferredFee) / (1m + yield * movements[i].Period.YearFraction);
+        // At par with one coupon the yield is that coupon and there is nothing to amortize. Discounting its rounded
+        // coupons would show stray minor units of amortization, so it stays at contractual principal.
+        var par = initial == principal && d.RateRevisions is not { Count: > 0 } && movements.All(m => m.DeferredFee == 0m);
         decimal carrying = initial, contractual = principal, incurred = Fees(d.StartDate, false);
-        foreach (var m in movements)
+        foreach (var (index, m) in movements.Index())
         {
-            var last = m.Period == periods[^1];
             var cash = m.Interest + m.Repaid + m.DeferredFee;
-            var income = last ? cash - carrying : Money(carrying * yield * m.Period.YearFraction);
-            var contractualInterest = m.Interest + m.Capitalized;
-            var closing = carrying + income - cash;
             contractual += m.Capitalized - m.Repaid;
+            var closing = par ? contractual : Money(exact[index]);
+            var income = closing + cash - carrying;
+            var contractualInterest = m.Interest + m.Capitalized;
             rows.Add(new(m.Period.Start, m.Period.End, carrying, income, contractualInterest, income - contractualInterest, cash, closing, contractual, contractual - closing));
             Entry(m.Period.End, "Interest received", (LedgerAccountRole.Cash, m.Interest), (LedgerAccountRole.LoanInterestIncome, -m.Interest));
             Entry(m.Period.End, "Interest capitalized", (LedgerAccountRole.LoanPrincipal, m.Capitalized), (LedgerAccountRole.LoanPikInterestIncome, -m.Capitalized));
@@ -130,11 +137,13 @@ public static class ArrangementAmortizedCostPreview
             carrying = closing;
             incurred += m.IncurredFee;
         }
-        // The last period's income is what closes the balance; it may differ from the formula only by rounding.
-        var final = rows[^1];
-        if (Math.Abs(final.EffectiveInterest - final.OpeningCarryingAmount * yield * periods[^1].YearFraction) > (periods.Count + 1) * Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(d.Currency) || entries.Any(e => !e.Balances))
+        // Rounding the two balances moves a period's income by at most half a unit each, the opening half also earning
+        // yield. Half a unit more covers the yield search. The allowance does not grow with the number of periods.
+        var unit = Meridian.Core.Currency.CurrencyMinorUnits.OneMinorUnit(d.Currency);
+        if (!par && rows.Zip(periods).Any(x => Math.Abs(x.First.EffectiveInterest - x.First.OpeningCarryingAmount * yield * x.Second.YearFraction) > unit * (1.5m + yield * x.Second.YearFraction / 2m))
+            || entries.Any(e => !e.Balances))
         {
-            Refuse("ScheduleDoesNotReconcile", "definition", "The amortized-cost schedule does not close to zero within rounding, so it is not shown.", ArrangementDiagnosticSeverity.Error);
+            Refuse("ScheduleDoesNotReconcile", "definition", "The amortized-cost schedule does not follow its yield within rounding, so it is not shown.", ArrangementDiagnosticSeverity.Error);
             return Refused();
         }
         List<string> unresolved = [.. AlwaysUnresolved];

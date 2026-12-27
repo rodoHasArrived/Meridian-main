@@ -8,6 +8,7 @@
             "src/Meridian/Meridian.csproj",
             "src/Meridian.Application/Meridian.Application.csproj",
             "src/Meridian.Contracts/Meridian.Contracts.csproj",
+            "src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj",
             "src/Meridian.Core/Meridian.Core.csproj",
             "src/Meridian.Domain/Meridian.Domain.csproj",
             "src/Meridian.Storage/Meridian.Storage.csproj",

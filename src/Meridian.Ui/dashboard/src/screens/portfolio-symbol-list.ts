@@ -1,3 +1,5 @@
+import { formatNumber } from "@/lib/format";
+
 /** One `SYMBOL number` pair typed into a portfolio study. */
 export interface SymbolNumber {
   symbol: string;
@@ -26,6 +28,11 @@ export function parseSymbolNumbers(
     else found.push({ symbol, value });
   }
   return found;
+}
+
+/** A number as someone would type it, never as `1e-7`, which the parsers above refuse. */
+export function typedNumber(value: number): string {
+  return formatNumber(value, { maximumFractionDigits: 20, useGrouping: false });
 }
 
 /** Trades are a symbol and a quantity; a minus sign sells. */

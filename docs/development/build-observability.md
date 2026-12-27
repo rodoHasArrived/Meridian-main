@@ -48,6 +48,38 @@ the normal restore assets even when the test runner uses isolated outputs. Run
 `dotnet restore Meridian.sln /p:EnableWindowsTargeting=true` before those checks on a fresh checkout;
 an isolated build's assets alone do not satisfy that source-graph prerequisite.
 
+## What `build` and `test` print
+
+A first focused run compiles about two dozen projects. Streamed, one test printed 6,151 lines, most of
+them file copies and warnings that were already there. `buildctl build` and `buildctl test` print
+what needs action and keep everything else in a log:
+
+```text
+$ python build/python/cli/buildctl.py test --project tests/Meridian.Backtesting.Tests/Meridian.Backtesting.Tests.csproj --profile session:dx --filter ...
+restore: running (full output: .ai/build-logs/<run>.restore.log)
+restore: ok in 2.4 s
+build: running (full output: .ai/build-logs/<run>.build.log)
+  src/Meridian.Backtesting/CorporateActionAdjustmentService.cs(545): error CS0103: The name 'Undefined' does not exist in the current context
+build: FAILED (exit 1) in 13.9 s - 22 project(s), 1 error(s)
+```
+
+- **Shown:** each distinct compiler, analyzer, restore or MSBuild error once, as it appears; warnings in files
+  you changed (working tree, or since the merge base with `origin/main`), with a count of the rest;
+  each failed test with its message and location; pass/fail/skip totals; and a progress line every
+  20 seconds of silence. If a step fails and no error is recognised, the last lines of its log are shown.
+  A crashed test host is reported wherever it is in the log.
+- **Kept:** the full output of every step, under the git-ignored `.ai/build-logs/<run>.<step>.log`,
+  named in the output and in the run receipt. The newest 60 logs stay. Excerpts on screen have
+  credential-shaped text removed; the log is dotnet's raw output, so review it before sharing it.
+- **Raw output:** `--verbosity <level>` or `BUILD_VERBOSITY` streams dotnet's own output as before and
+  writes no log. A `--logger console...` you pass is streamed too. With Make, use `make build V=0|2|3`.
+- **Pipes:** `buildctl ... | head` ends without a traceback, and a run whose reader stops early still
+  finishes and records its real result. A character the console encoding lacks is printed as an escape.
+
+Projects compile one at a time, and no compiler server or build node outlives the command. On a 4-core
+Linux container, compiling 4 at once took 183 s instead of 215 s for a first `Meridian.Backtesting.Tests`
+build and 498 s instead of 539 s for `Meridian.Tests` (one run each), and saved nothing after a one-file edit.
+
 ## Focused recommendation coverage
 
 `recommend-validation` reads changed repository paths and emits commands; it does not run them.
@@ -80,8 +112,8 @@ These paths/behaviors follow `build/python/cli/buildctl.py` and the current work
 
 | Operation | Evidence produced |
 | --- | --- |
-| `build --isolation-key <key>` | Build stdout/stderr and isolated `artifacts/bin/<key>/`, `artifacts/obj/<key>/` outputs |
-| `test` | `.ai/validation-runs/` JSON receipts plus the result/log paths printed for that run |
+| `build --isolation-key <key>` | `.ai/build-logs/<run>.<step>.log` and isolated `artifacts/bin/<key>/`, `artifacts/obj/<key>/` outputs |
+| `test` | `.ai/validation-runs/` JSON receipts plus the result paths printed for that run and `.ai/build-logs/<run>.<step>.log` |
 | `environment` | Profile-specific prerequisite checks, dependency/fixture input fingerprint, and optional JSON report; `--restore` explicitly installs dependencies |
 | `validation-metrics` | Read-only feedback/queue/execution and observed task-attempt summaries from local test receipts, with optional JSON output |
 | `collect-debug` | `debug-bundle/debug-info.json`, containing tool/platform/checkout metadata |

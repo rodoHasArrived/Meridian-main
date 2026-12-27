@@ -68,6 +68,19 @@ public sealed record BrokerageCapabilities
     /// <summary>Supports extended/after-hours trading.</summary>
     public bool SupportsExtendedHours { get; init; }
 
+    /// <summary>
+    /// Sends extended-hours orders to the overnight session (9:00 PM - 4:00 AM ET). Declared apart
+    /// from <see cref="SupportsExtendedHours"/> because some brokers need separate instructions for it.
+    /// </summary>
+    public bool SupportsOvernightTrading { get; init; }
+
+    /// <summary>
+    /// Trades extended-hours orders in the late session after an early close (1:00 PM - 5:00 PM ET).
+    /// Declared apart from <see cref="SupportsExtendedHours"/> because the exchanges running that
+    /// session does not mean the broker does.
+    /// </summary>
+    public bool SupportsEarlyCloseLateSession { get; init; }
+
     /// <summary>Supported asset classes (e.g., "equity", "option", "crypto", "futures").</summary>
     public IReadOnlyList<string> SupportedAssetClasses { get; init; } = ["equity"];
 

@@ -48,6 +48,8 @@ DEFAULT_MAX_FILES = 6
 DEFAULT_BROAD_FILES = 150
 MAX_SOURCE_BYTES = 2 * 1024 * 1024
 UNCATALOGUED = "uncatalogued"
+# The shared contracts compile into two assemblies.
+CONTRACT_PROJECTS = frozenset({"Meridian.Contracts", "Meridian.Contracts.Workflows"})
 POLICY = ("Impact: source files outside the change that name a type it declares or removed, grouped by "
           "subsystem. A text heuristic: reflection, DI by convention, serialized property names and "
           "string routes are not seen. Advice for review scope, not proof of safety.")
@@ -245,8 +247,9 @@ def link_patterns(root: Path) -> list[tuple[re.Pattern, str]]:
 def compile_overrides(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
     """({file: project directory that compiles it via a linked Compile Include}, {files removed from their
     directory's project}, warnings). Meridian.Storage.Accounting compiles src/Meridian.Storage/Ledger/** and
-    other folders that Meridian.Storage removes, so directory ownership alone names the wrong project."""
-    expand = _first_ring()._expand
+    other folders that Meridian.Storage removes, so directory ownership alone names the wrong project.
+    Meridian.Contracts and Meridian.Contracts.Workflows share an imported @(Item) list for the same purpose."""
+    ring = _first_ring()
     linked: dict[str, str] = {}
     removed: set[str] = set()
     warnings: list[str] = []
@@ -259,15 +262,29 @@ def compile_overrides(root: Path) -> tuple[dict[str, str], set[str], list[str]]:
             tree = ET.parse(project)
         except (ET.ParseError, OSError):
             continue
+        relative = project.relative_to(root).as_posix()
+        items: dict[str, set[str]] | None = None
+
+        def expand(spec: str) -> set[str]:
+            nonlocal items
+            reference = ring._ITEM_REFERENCE.match(spec.strip())
+            if reference is None:
+                return ring._expand(root, project.parent, spec, warnings, relative)
+            if items is None:
+                items = ring.manifest_items(root, project, src, warnings)
+            if reference.group(1) not in items:
+                warnings.append(f"{relative} references @({reference.group(1)}) with no definition found; "
+                                "compile ownership it implies is not evaluated.")
+            return items.get(reference.group(1), set())
+
         for element in tree.iter():
             if element.tag.split("}")[-1] != "Compile":
                 continue
-            relative = project.relative_to(root).as_posix()
             if element.get("Remove"):
-                removed |= expand(root, project.parent, element.get("Remove"), warnings, relative)
+                removed |= expand(element.get("Remove"))
             include = element.get("Include")
-            if include and (include.startswith("..") or include.startswith("$(")):
-                for file in expand(root, project.parent, include, warnings, relative):
+            if include and include.startswith(("..", "$(", "@(")):
+                for file in expand(include):
                     if not file.startswith(directory + "/"):
                         linked[file] = directory
     return linked, removed, warnings
@@ -394,6 +411,51 @@ def _git(root: Path, *arguments: str) -> subprocess.CompletedProcess:
                           errors="replace", check=False)
 
 
+def _reference(root: Path, base: str | None) -> str | None:
+    """Commit the change is compared with: the merge base with BASE, else HEAD; None without a commit."""
+    reference = "HEAD"
+    if base is not None:
+        merge_base = _git(root, "merge-base", "HEAD", base)
+        if merge_base.returncode != 0:
+            raise ImpactError(f"cannot resolve base {base!r}: {merge_base.stderr.strip()}")
+        reference = merge_base.stdout.strip()
+    return reference if _git(root, "rev-parse", "--verify", "-q", f"{reference}^{{commit}}").returncode == 0 else None
+
+
+def listed_patterns(root: Path, reference: str) -> list[tuple[re.Pattern, str]]:
+    """Like `link_patterns`, for files linked through an imported @(Item) list as it was at REFERENCE.
+
+    A listed file is taken off its list when it is deleted, so today's list no longer names its owner."""
+    patterns: list[tuple[re.Pattern, str]] = []
+    item_reference = _first_ring()._ITEM_REFERENCE
+    for project in sorted([*(root / "src").glob("*/*.csproj"), *(root / "src").glob("*/*.fsproj")]):
+        try:
+            elements = [(element.tag.split("}")[-1], element) for element in ET.parse(project).iter()]
+        except (ET.ParseError, OSError):
+            continue
+        wanted = {match.group(1) for tag, element in elements if tag == "Compile"
+                  if (match := item_reference.match((element.get("Include") or "").strip()))}
+        for tag, element in elements if wanted else ():
+            if tag != "Import":
+                continue
+            target = (project.parent / (element.get("Project") or "").replace("\\", "/")).resolve()
+            if not target.is_relative_to(root.resolve()):
+                continue
+            listing = target.relative_to(root.resolve())
+            shown = _git(root, "show", f"{reference}:{listing.as_posix()}")
+            try:
+                entries = ET.fromstring(shown.stdout).iter() if shown.returncode == 0 else ()
+            except ET.ParseError:
+                continue
+            for entry in entries:
+                include = (entry.get("Include") or "").replace("\\", "/")
+                include = include.removeprefix("$(MSBuildThisFileDirectory)")
+                if entry.tag.split("}")[-1] in wanted and include and "$(" not in include and not include.startswith(".."):
+                    patterns.append((_glob_regex(f"{listing.parent.as_posix()}/{include}"),
+                                     project.parent.relative_to(root).as_posix()))
+    return patterns
+
+
 def removed_types(root: Path, paths: list[str], base: str | None) -> dict[str, list[str]]:
     """{changed src/ source: types its diff stops declaring} (the diff parser is shared with `pr-overlap`).
 
@@ -402,13 +464,8 @@ def removed_types(root: Path, paths: list[str], base: str | None) -> dict[str, l
     sources = [path for path in paths if PurePosixPath(path).suffix in SOURCE_SUFFIXES and path.startswith("src/")]
     if not sources:
         return {}
-    reference = "HEAD"
-    if base is not None:
-        merge_base = _git(root, "merge-base", "HEAD", base)
-        if merge_base.returncode != 0:
-            raise ImpactError(f"cannot resolve base {base!r}: {merge_base.stderr.strip()}")
-        reference = merge_base.stdout.strip()
-    if _git(root, "rev-parse", "--verify", "-q", f"{reference}^{{commit}}").returncode != 0:
+    reference = _reference(root, base)
+    if reference is None:
         return {}
     removed: dict[str, list[str]] = {}
     overlap = _overlap()
@@ -455,6 +512,9 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
     graph = project_graph(root)
     ownership = Ownership(root, projects, graph)
     removed_by_file = removed_types(root, paths, base)
+    if any(path.startswith("src/") and not (root / path).exists() for path in paths):
+        reference = _reference(root, base)
+        ownership.patterns = link_patterns(root) + (listed_patterns(root, reference) if reference else [])
 
     changed: list[dict] = []
     names: set[str] = {name for found in removed_by_file.values() for name in found}
@@ -570,8 +630,8 @@ def analyse(root: Path, paths: list[str], *, base: str | None = None, max_files:
         where = "owns the change" if lane["owning"] else f"{lane['consumerFiles']} consumer file(s)"
         hints.append(f"Level 2 row \"{lane['financial']}\": {lane['title']} ({where}).")
     consumer_subsystems = {lane["subsystem"] for lane in lanes if lane["consumerFiles"]} - {UNCATALOGUED}
-    if any(item["project"] == "Meridian.Contracts" for item in changed) and consumer_subsystems:
-        hints.append(f"Level 2 row \"shared domain contracts\": Meridian.Contracts consumed by "
+    if any(item["project"] in CONTRACT_PROJECTS for item in changed) and consumer_subsystems:
+        hints.append(f"Level 2 row \"shared domain contracts\": contracts consumed by "
                      f"{len(consumer_subsystems)} subsystem(s).")
     if gone and any(any(t["consumers"].values()) for t in types if t["removed"]):
         hints.append("Rule 13: the change removes names still used here; merge current main, rerun "

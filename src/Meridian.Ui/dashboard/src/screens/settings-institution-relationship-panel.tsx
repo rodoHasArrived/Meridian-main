@@ -15,7 +15,8 @@ import type {
   ProviderInstitutionConnection,
   ProviderInstitutionRelationship
 } from "@/types/provider-ownership.types";
-import { capabilityLabel, runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel } from "@/lib/provider-capability-label";
+import { runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
 
 export interface InstitutionRelationshipPanelProps {
   displayName: string;
@@ -41,7 +42,9 @@ const outcomeLabel: Record<ProviderInstitutionBackupOutcome, string> = {
   PrimaryDoesNotOfferCapability: "Not used: the primary does not offer this",
   BackupDisabled: "Not used: the backup is disabled",
   BackupDoesNotOfferCapability: "Not used: the backup does not offer this",
-  BackupNotProductionReady: "Not used: the backup is not production ready"
+  BackupNotProductionReady: "Not used: the backup is not production ready",
+  PrimaryAccountUnavailable: "Not used: the primary cannot serve this account",
+  BackupAccountUnavailable: "Not used: the backup cannot serve this account"
 };
 
 /** Display names by connection key. */

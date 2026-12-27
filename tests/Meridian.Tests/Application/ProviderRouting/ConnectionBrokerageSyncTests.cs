@@ -4,6 +4,7 @@ using System.Text;
 using FluentAssertions;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.UI;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
@@ -12,6 +13,8 @@ using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.ProviderSdk;
+using Meridian.Strategies.Services;
+using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -203,6 +206,53 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
 
         accounts.Select(account => (account.ConnectionId, account.AccountId))
             .Should().BeEquivalentTo([("fund-1", "PA-1"), ("fund-2", "PA-2")]);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("fund-1", false)]
+    [InlineData(null, true)]
+    public async Task Discovery_ForAConnectionThatNamesItsAccountByUuid_ReturnsTheNameASyncAccepts(string? selected, bool listsSeveral)
+    {
+        var connection = Alpaca("fund-1", "uuid-PA-1");
+        if (listsSeveral)
+            connection = connection with { Accounts = [new("uuid-PA-1"), new("uuid-PA-2")] };
+        await using var host = await HostAsync(selected, connection);
+        await SaveKeysAsync(host, "fund-1", "uuid-PA-1", 100m);
+        // The broker lists the account by its number and gives the UUID only as another name for it.
+        _broker.Accounts[selected is null ? "key-fund-1" : HostKey] = ("PA-1", 100m);
+
+        var row = (await Sync(host).DiscoverAccountsAsync(Allow, includeUnlinkedAccounts: true, tenantId: Tenant))
+            .Should().ContainSingle().Which;
+
+        row.ConnectionId.Should().Be("fund-1");
+        row.AccountId.Should().Be("PA-1");
+        row.ConfiguredAccountId.Should().Be("uuid-PA-1");
+        row.AccountIds.Should().BeEquivalentTo("PA-1", "uuid-PA-1");
+        (await SyncAsync(host, await LinkAsync(host, "fund-1", row.AccountId))).Health.Should().Be(WorkstationBrokerageSyncHealth.Failed);
+        (await SyncAsync(host, await LinkAsync(host, "fund-1", row.ConfiguredAccountId!))).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discovery_WhereASyncAcceptsEitherName_ReturnsBoth(bool connectionListsBoth)
+    {
+        await using var host = connectionListsBoth
+            ? await HostAsync(null, Alpaca("fund-1", "PA-1") with { Accounts = [new("PA-1"), new("uuid-PA-1")] })
+            : await HostAsync(null);
+        if (connectionListsBoth)
+            await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        else
+            _broker.Accounts[HostKey] = ("PA-1", 100m);
+
+        var row = (await Sync(host).DiscoverAccountsAsync(Allow, includeUnlinkedAccounts: true, tenantId: Tenant))
+            .Should().ContainSingle().Which;
+
+        row.ConfiguredAccountId.Should().Be(connectionListsBoth ? "PA-1" : null);
+        row.AccountIds.Should().BeEquivalentTo("PA-1", "uuid-PA-1");
+        foreach (var name in row.AccountIds!)
+            (await SyncAsync(host, await LinkAsync(host, row.ConnectionId, name))).Health.Should().Be(WorkstationBrokerageSyncHealth.Healthy);
     }
 
     [Fact]
@@ -524,7 +574,189 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
             health.Status.Should().Contain(kind);
     }
 
+    [Theory]
+    [InlineData("own-keys", ProviderConnectionAccountDiscoveryStatus.Found)]
+    [InlineData("no-saved-keys", ProviderConnectionAccountDiscoveryStatus.NotReadable)]
+    [InlineData("another-accounts-keys", ProviderConnectionAccountDiscoveryStatus.DifferentLogin)]
+    public async Task FindingAConnectionsAccounts_UsesOnlyItsOwnSavedKeys(string keys, ProviderConnectionAccountDiscoveryStatus expected)
+    {
+        await using var host = await HostAsync("fund-1", Alpaca("fund-1", "PA-1"), Alpaca("fund-2", "PA-2"));
+        _broker.Accounts[HostKey] = ("PA-2", 1m); // Host keys that would work must still not be used.
+        if (keys != "no-saved-keys")
+            await SaveKeysAsync(host, "fund-2", "PA-2", 200m);
+        if (keys == "another-accounts-keys")
+            _broker.Accounts["key-fund-2"] = ("PA-7", 700m);
+
+        var found = (await Sync(host).DiscoverConnectionAccountsAsync("fund-2", Tenant))!;
+
+        found.Status.Should().Be(expected);
+        found.Accounts.Should().ContainSingle().Which.ExternalAccountId.Should().Be("PA-2", "another login's account is never offered");
+        _broker.Requests.Should().NotContain(request => request.Key == HostKey);
+    }
+
     // ---- Helpers ----
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fund-1")]
+    public async Task ScheduledThreeWayRefresh_ReadsAnOwnedConnection_AsItsOwner(string? selected)
+    {
+        await using var host = await HostAsync(selected, Alpaca("fund-1", "PA-1"));
+        _broker.Accounts[HostKey] = ("PA-1", 100m);
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, Tenant, log);
+
+        (await Sync(host).GetStatusAsync(account)).LastSuccessfulSyncAt.Should().NotBeNull();
+        _broker.Requests.Should().NotBeEmpty();
+        log.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ScheduledThreeWayRefresh_SyncsUnderTheRetainedOwner_NotTheSchedulesSpelling()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, Tenant, log, scheduledTenant: " TENANT-A ", scheduledCompany: "COMPANY");
+
+        log.Entries.Should().BeEmpty();
+        // The household view compares this stamp exactly, so another spelling would hide the account.
+        var stamp = (await Sync(host).GetActivityAsync(account))!.AmountPassportSnapshot!.Scope;
+        stamp.TenantId.Should().Be(Tenant);
+        stamp.CompanyId.Should().Be("company");
+    }
+
+    [Fact]
+    public async Task ScheduledThreeWayRefresh_ThatIsRefused_SaysSoWithoutTheBrokerAccountNumber()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var log = new RecordingLogger<ThreeWayReconciliationScheduleRunner>();
+
+        await RefreshOnScheduleAsync(host, account, "tenant-b", log);
+
+        _broker.Requests.Should().BeEmpty();
+        log.Entries.Should().ContainSingle().Which.Message.Should().Contain("Failed").And.NotContain("PA-1");
+    }
+
+    [Fact]
+    public async Task DailyComparison_RefreshesAnOldBrokerReportOnce_AndLeavesAFreshOneAlone()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        var target = new ProviderLedgerDailyReconciliationTarget(Tenant, "company", Guid.NewGuid().ToString(), account);
+
+        (await RefreshDailyAsync(host, target)).Should().BeTrue();
+        var requests = _broker.Requests.Count;
+        requests.Should().BePositive();
+        (await RefreshDailyAsync(host, target)).Should().BeTrue();
+
+        _broker.Requests.Should().HaveCount(requests);
+    }
+
+    [Fact]
+    public async Task DailyComparison_FailedRefreshIsReportedAsNotRefreshed_AndAnUnlinkedAccountNeedsNone()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        _broker.Accounts.Clear();
+        var log = new RecordingLogger<ProviderLedgerDailyReconciliationWorker>();
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account), log)).Should().BeFalse();
+        log.Entries.Should().ContainSingle().Which.Message.Should().NotContain("PA-1");
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), Guid.NewGuid()))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DailyComparison_ReadsAgainARecentReportThatHasNoPortfolio()
+    {
+        await using var host = await HostAsync(null, Alpaca("fund-1", "PA-1"));
+        await SaveKeysAsync(host, "fund-1", "PA-1", 100m);
+        var account = await LinkAsync(host, "fund-1", "PA-1");
+        _broker.OnPositions = () => throw new HttpRequestException("Synthetic portfolio failure.");
+        var first = await SyncAsync(host, account);
+        first.PortfolioReceived.Should().BeFalse();
+        first.LastSuccessfulSyncAt.Should().NotBeNull("the activity read succeeded");
+        first.IsStale.Should().BeFalse();
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account)))
+            .Should().BeFalse("this broker reports a portfolio, so its activity alone is not a refresh");
+        _broker.OnPositions = null;
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account))).Should().BeTrue();
+
+        (await Sync(host).GetActivityAsync(account))!.Balance!.Equity.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task DailyComparison_TakesTheActivityOfABrokerThatNeverReportsAPortfolioAsRefreshed()
+    {
+        await using var host = await HostAsync(null);
+        var feed = new ActivityOnlyFeed { Fails = true };
+        var sync = new BrokeragePortfolioSyncService(host.GetRequiredService<BrokeragePortfolioSyncOptions>(), [], [], [feed], host,
+            NullLogger<BrokeragePortfolioSyncService>.Instance);
+        var account = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(account,
+            AccountTypeDto.Brokerage, "OPS-1", "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        (await sync.LinkAccountAsync(account, new(feed.ProviderId, "DC-1"), tenantId: Tenant)).Should().NotBeNull();
+        Task<bool> RefreshAsync() => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(sync,
+            new(Tenant, "company", Guid.NewGuid().ToString(), account), Tenant, "company", null, CancellationToken.None);
+
+        (await RefreshAsync()).Should().BeFalse("the activity read failed");
+        feed.Fails = false;
+        (await RefreshAsync()).Should().BeTrue();
+        (await sync.GetStatusAsync(account)).PortfolioReceived.Should().BeFalse();
+        (await RefreshAsync()).Should().BeTrue();
+
+        feed.Reads.Should().Be(2, "the second good attempt finds a report that is still new enough");
+    }
+
+    [Fact]
+    public async Task DailyComparison_DoesNotSyncAnAccountAgainstAGuessedBrokerAccount()
+    {
+        await using var host = await HostAsync(null);
+        // Even a guess the host's own login would answer is not a link anyone made.
+        _broker.Accounts[HostKey] = ("OPS-1", 100m);
+        var account = Guid.NewGuid();
+        await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(account,
+            AccountTypeDto.Brokerage, "OPS-1", "Synthetic account", "USD", DateTimeOffset.UtcNow.AddDays(-10), "tests"));
+        (await Sync(host).GetStatusAsync(account)).IsLinked.Should().BeTrue("status infers a broker account from the account code");
+
+        (await RefreshDailyAsync(host, new(Tenant, "company", Guid.NewGuid().ToString(), account))).Should().BeTrue();
+
+        _broker.Requests.Should().BeEmpty();
+        (await Sync(host).GetStatusAsync(account)).LastAttemptedSyncAt.Should().BeNull();
+    }
+
+    private static Task<bool> RefreshDailyAsync(IServiceProvider host, ProviderLedgerDailyReconciliationTarget target,
+        Microsoft.Extensions.Logging.ILogger? log = null)
+        => ProviderLedgerDailyReconciliationWorker.RefreshBrokerAsync(Sync(host), target, target.TenantId, target.CompanyId, log, CancellationToken.None);
+
+    private async Task RefreshOnScheduleAsync(IServiceProvider host, Guid account, string tenant,
+        RecordingLogger<ThreeWayReconciliationScheduleRunner> log, string? scheduledTenant = null, string scheduledCompany = "company")
+    {
+        var scope = new ThreeWayReconciliationScopeDto(tenant, "company", "fund", Guid.NewGuid(), account, Guid.NewGuid(), Guid.NewGuid(), "USD");
+        var reader = NSubstitute.Substitute.For<IThreeWayReconciliationSourceReader>();
+        NSubstitute.SubstituteExtensions.ReturnsForAnyArgs(reader.AuthorizeAsync(default, default!, default, default), scope);
+        var options = new ThreeWayReconciliationOptions
+        {
+            RootDirectory = Path.Combine(_root, "three-way"),
+            BrokerRefreshInterval = TimeSpan.FromMinutes(15),
+            DailyRunAfterUtc = new(23, 59),
+            Schedules = [new(scheduledTenant ?? tenant, scheduledCompany, account, scope.LedgerBookId, scope.AccountingPeriodId, true)]
+        };
+        var runs = new ThreeWayReconciliationService(reader, new FileThreeWayReconciliationEvidenceStore(options),
+            new FileReconciliationBreakQueueRepository(options.RootDirectory, NullLogger<FileReconciliationBreakQueueRepository>.Instance), options, TimeProvider.System);
+        await new ThreeWayReconciliationScheduleRunner(reader, runs, options, log, Sync(host))
+            .RunDueAsync(new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero));
+    }
 
     private static Task<ProviderConnectionHealthSnapshot> HealthAsync(IServiceProvider host, string connectionId)
         => host.GetRequiredService<IProviderConnectionHealthSource>().GetConnectionHealthAsync(connectionId, "alpaca").AsTask();
@@ -546,7 +778,7 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     private static Task<WorkstationBrokerageSyncStatusDto> SyncAsync(IServiceProvider host, Guid account)
         => Sync(host).RunSyncAsync(account, passportTenantId: Tenant);
 
-    private static async Task<Guid> LinkAsync(IServiceProvider host, string connectionId, string externalAccountId)
+    private static async Task<Guid> LinkAsync(IServiceProvider host, string? connectionId, string externalAccountId)
     {
         var id = Guid.NewGuid();
         await host.GetRequiredService<IFundAccountService>().CreateAccountAsync(new CreateAccountRequest(id,
@@ -606,6 +838,23 @@ public sealed class ConnectionBrokerageSyncTests : IDisposable
     private static ProviderConnectionConfig Alpaca(string id, string account)
         => new(id, "alpaca", id, ConnectionType: ProviderConnectionType.Brokerage, ConnectionMode: ProviderConnectionMode.Paper,
             ExternalAccountId: account, TenantId: Tenant, CredentialEnvironment: "paper");
+
+    /// <summary>Reports orders and fills but no portfolio, as a FIX drop copy does.</summary>
+    private sealed class ActivityOnlyFeed : IBrokerageActivitySync
+    {
+        public string ProviderId => "fix-drop-copy";
+        public bool Fails { get; set; }
+        public int Reads { get; private set; }
+
+        public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
+            string externalAccountId, DateTimeOffset? since = null, CancellationToken ct = default)
+        {
+            Reads++;
+            return Fails
+                ? throw new HttpRequestException("Synthetic activity failure.")
+                : Task.FromResult(new BrokerageActivitySnapshotDto(ProviderId, externalAccountId, DateTimeOffset.UtcNow, [], [], []));
+        }
+    }
 
     /// <summary>Answers for the account the API key belongs to; an unknown key is refused.</summary>
     private sealed class BrokerStub : HttpMessageHandler, IHttpClientFactory

@@ -1,4 +1,5 @@
 using Meridian.Contracts.Ledger;
+using Meridian.Ledger;
 
 namespace Meridian.Storage.Ledger;
 
@@ -8,6 +9,8 @@ namespace Meridian.Storage.Ledger;
 /// dated inside the period.
 /// </summary>
 /// <remarks>
+/// Postings are selected and dated by <see cref="JournalAccountingDate"/>, the date that placed them in a
+/// period, so an automatic fill is checked in the period of its trade date.
 /// Only the closing book's gaps block its close, and only when another book of the entity still has an
 /// effective posting for the event: another book's missing postings are that book's close question, so
 /// period isolation between books holds, and a book's own posting that it fully reversed is a
@@ -68,20 +71,22 @@ public static class LedgerPeriodRequiredEventGate
             return;
 
         var requirements = await LedgerEconomicEventCoverageService.LoadRequirementsAsync(store, books, ct).ConfigureAwait(false);
-        var cutoff = new DateTimeOffset(period.EndDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+        // The store filters by when a journal occurred, so read far enough to include an evening fill whose
+        // trade date is the last day, then keep only what belongs to this period or an earlier one.
+        var latest = JournalAccountingDate.LatestOccurrence(period.EndDate);
         var population = new List<(LedgerBookRecord, IReadOnlyList<LedgerJournalEntryRecord>)>(books.Length);
         foreach (var candidate in books)
         {
             var periods = await store.ListPeriodsAsync(ledgerBookId: candidate.LedgerBookId, ct: ct).ConfigureAwait(false);
             var owned = periods.Where(p => p.LedgerBookId == candidate.LedgerBookId).Select(static p => p.PeriodId).ToHashSet();
-            var records = await store.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: candidate.LedgerBookId, OccurredTo: cutoff), ct)
+            var records = await store.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: candidate.LedgerBookId, OccurredTo: latest), ct)
                 .ConfigureAwait(false);
             if (records.Any(record => !owned.Contains(record.PeriodId)))
                 throw new InvalidDataException("The retained journal population includes a posting outside the requested ledger book.");
-            population.Add((candidate, records.Where(record => record.Entry.Timestamp <= cutoff).ToArray()));
+            population.Add((candidate, records.Where(record => JournalAccountingDate.For(record.Entry) <= period.EndDate).ToArray()));
         }
 
-        var coverage = LedgerEconomicEventCoverage.Evaluate(book.FundProfileId, book.FundStructureNodeId, population, [], cutoff,
+        var coverage = LedgerEconomicEventCoverage.Evaluate(book.FundProfileId, book.FundStructureNodeId, population, [], latest,
             policyRequirements: requirements);
         var gaps = coverage.Events
             .Where(item => item.Status == LedgerEconomicEventCoverageStatusDto.Incomplete

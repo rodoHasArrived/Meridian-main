@@ -109,8 +109,28 @@ export interface SecurityMasterOpenLotReadModel {
  * has more fields; the dashboard surfaces only the passport version (the governed-write concurrency
  * token) and the asset class / currency the editor header needs.
  */
+export interface BulkResolveSecurityMasterConflictsRequest {
+  conflictIds: string[];
+  resolvedBy: string;
+  reason?: string | null;
+  fundProfileId?: string | null;
+}
+
+export interface BulkResolveSecurityMasterConflictsResult {
+  requested: number;
+  eligible: number;
+  resolved: number;
+  skipped: number;
+  resolvedConflictIds: string[];
+  skippedReasons: Record<string, string>;
+}
+
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
+  security?: { securityId: string };
+  identity?: { securityId: string };
+  instrumentPassport?: import("./workstation-8").InstrumentPassport | null;
+  downstreamImpact?: { isScoped: boolean; fundProfileId?: string | null; summary?: string } | null;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
@@ -190,12 +210,10 @@ export interface ResolveConflictRequest {
 
 export type ProviderKind =
   | "polygon"
-  | "databento"
   | "alpaca"
-  | "interactivebrokers"
   | "plaid"
   | "yahoo"
-  | "custom";
+  | "synthetic";
 
 export interface ProviderKindMeta {
   kind: ProviderKind;
@@ -355,6 +373,8 @@ export interface ProviderRoutingBinding {
   failoverConnectionIds: string[];
   safetyModeOverride: string | null;
   notes: string | null;
+  /** The one external account of the connection this binding is for. Absent or null means the whole connection. */
+  externalAccountId?: string | null;
 }
 
 export interface ProviderRoutingTrustSnapshot {
@@ -1087,65 +1107,6 @@ export interface ProviderIntegrationActivationResult {
   manifestReference?: ProviderIntegrationManifestReference | null;
 }
 
-export interface ProviderRoutingProposedConfig {
-  bindings?: { bindingId: string; priority?: number; enabled?: boolean }[];
-  backfillProviders?: { providerId: string; priority?: number; enabled?: boolean }[];
-}
-
-export interface ProviderRoutePreviewRequest {
-  capability: string;
-  workspace?: string | null;
-  fundProfileId?: string | null;
-  entityId?: string | null;
-  sleeveId?: string | null;
-  vehicleId?: string | null;
-  accountId?: string | null;
-  securityId?: string | null;
-  symbol?: string | null;
-  market?: string | null;
-  assetClass?: string | null;
-  requireProductionReady?: boolean;
-  proposedConfig?: ProviderRoutingProposedConfig | null;
-  previewBackfill?: boolean;
-  granularity?: string;
-  from?: string | null;
-  to?: string | null;
-}
-
-export interface ProviderRoutePreviewCandidate {
-  connectionId: string;
-  providerFamilyId: string;
-  isHealthy: boolean;
-  scopeRank: number;
-  priority: number;
-  reasonCodes: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  compositeScore: number;
-  healthScore: number;
-  latencyScore: number;
-  dataQualityScore: number;
-  coverageScore: number;
-  policyGateScore: number;
-}
-
-export interface ProviderRoutePreviewResponse {
-  capability: string;
-  isRoutable: boolean;
-  selectedConnectionId: string | null;
-  selectedProviderFamilyId: string | null;
-  safetyMode: string;
-  requiresManualApproval: boolean;
-  reasonCodes: string[];
-  skippedCandidates: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  candidates: ProviderRoutePreviewCandidate[];
-  rankedAlternatives?: ProviderRoutePreviewCandidate[] | null;
-  warnings?: string[] | null;
-  isProposed?: boolean;
-}
-
 // --- Backfill mutation types ---
 
 export interface BackfillTriggerRequest {
@@ -1844,6 +1805,10 @@ export interface ReconciliationCalibrationSummary {
   missingCalibrationMetadataCount: number;
   breakCountTrend?: number | null;
   autoMatchRate?: number | null;
+  /** False when no retained statement run carried match evidence, so `autoMatchRate` was not measured. */
+  autoMatchRateMeasured?: boolean;
+  /** The statement runs and items `autoMatchRate` was measured over. */
+  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null; unavailableRunCount?: number } | null;
   t0ClosureRate?: number | null;
   breakCountAlertThreshold?: number | null;
   autoMatchRateAlertThreshold?: number | null;
@@ -1928,6 +1893,8 @@ export interface InstrumentPassportIdentifierSummary {
 }
 
 export interface InstrumentPassportUsage {
+  isScoped?: boolean;
+  fundProfileId?: string | null;
   summary: string;
 }
 

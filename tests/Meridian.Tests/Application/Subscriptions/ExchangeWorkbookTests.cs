@@ -7,6 +7,7 @@ using Meridian.Application.Subscriptions.HoldingsMigration;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Application.UI;
 using Meridian.Core.Config;
+using Meridian.FinancialOperations.FileExchange;
 
 namespace Meridian.Tests.Application.Subscriptions;
 

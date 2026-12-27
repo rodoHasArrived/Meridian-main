@@ -21,7 +21,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
 - **Repository maintainability reviews:** [2026-12-07 cancellation reported as a result, SHA-256 and helper consolidation, and documentation corrections](repository-quality-review-2026-12-07.md), [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md), and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
-- **Data layer review (2026-12-24):** [Database, type, storage and data-access findings, proposed type standard and PR roadmap](data-layer-review.md) *(dated; read-only phase, awaiting owner approval)*
+- **Data layer review (2026-12-24):** [Database, type, storage and data-access findings, proposed type standard and PR roadmap](data-layer-review.md) *(dated; includes the state of each fix)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
 - **Security Master architecture review:** [Archived review and October dispositions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28), with the [remediation working plan](plans/security-master-review-remediation-plan.md). The [2026-08-13 audit](security-master-architecture-audit-2026-08-13.md) remains historical evidence. Dated December reviews, oldest first: [2026-12-08](security-master-review-2026-12-08.md), [2026-12-10](security-master-review-2026-12-10.md), [2026-12-11](security-master-review-2026-12-11.md) and [2026-12-13](plans/security-master-review-2026-12-13.md) *(dated reviews; the remediation plan and roadmap registries remain authoritative)*.
@@ -35,6 +35,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - [Intercompany close: elimination draft, balance schedule and consolidation measurements (2026-12-23)](intercompany-close-performance-2026-12-23.md)
 - **Runtime workload review (2026-12-10):** [Tax-lot basis adjustment measurements, financial regressions and 23 optimization opportunities](runtime-performance-tax-lot-review-2026-12-10.md)
 - **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
+- **Runtime performance review (2026-12-25):** [Curve valuation measurements and financial regressions](runtime-curve-performance-2026-12-25.md), with [23 current optimization opportunities and A–U coverage](runtime-performance-opportunities-2026-12-25.md).
 - **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
 - **Open-source acquisition and numerical integrity (2026-12-10):** [77 scoped candidates, 53 ranked opportunities, independent passes and the Math.NET admission batch](open-source-acquisition-2026-12-10/README.md) *(dated source assessment; validation evidence and limitations are recorded separately)*
 - **Open-source acquisition and exact financial interchange (2026-12-11):** [75 components, 56 ranked opportunities, passes A–T and the Apache Arrow decimal batch](open-source-acquisition-2026-12-11/README.md) *(refreshed source evidence; implementation, measured costs and outstanding acceptance are distinguished)*
@@ -63,6 +64,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
 - [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
+- [Strategy composition](strategy-composition.md) *(groups, ranking and selection, reusable components, staged trades, parameter rules and unit checks in Strategy Builder definitions)*
 - [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*
 - [Open-source acquisition: FIX drop copy](open-source-financial-technology-assessment-2026-12-08-fix-drop-copy.md) *(QuickFIX/n read-only drop copy, carried-forward 78-row register and 52 ranked opportunities)*
@@ -436,8 +438,8 @@ for evidence paths and local working-tree details.
 
 The [machine-readable migration reservation register](../../database/migration-reservations.json)
 owns pending ordinal claims; the [blueprint table](blueprints/README.md#ledger-migration-ordinals)
-is generated from it and existing SQL filenames. `new-migration` advances past the highest on-disk
-ordinal and skips reservations and retired ordinals. An explicit `--ordinal N` also refuses occupied,
+is generated from it and existing SQL filenames. `new-migration` advances past the highest
+ordinal on disk, on current `main` and in open pull requests, and skips reservations and retired ordinals. An explicit `--ordinal N` also refuses occupied,
 reserved, or retired numbers (Security Master `061` and `063` are retired and never reused).
 Release a pending claim before scaffolding its implementation, and run
 `python build/scripts/schema-control.py generate-migration-docs` after editing reservations.

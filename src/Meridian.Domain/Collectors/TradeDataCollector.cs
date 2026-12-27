@@ -15,6 +15,7 @@ namespace Meridian.Domain.Collectors;
 public sealed partial class TradeDataCollector
 {
     private readonly IMarketEventPublisher _publisher;
+    private readonly IQuoteUpdateNotifier _updates;
     private readonly IQuoteStateStore? _quotes;
     private readonly SessionStatsCollector? _sessionStats;
 
@@ -70,11 +71,13 @@ public sealed partial class TradeDataCollector
     public TradeDataCollector(
         IMarketEventPublisher publisher,
         IQuoteStateStore? quotes = null,
-        SessionStatsCollector? sessionStats = null)
+        SessionStatsCollector? sessionStats = null,
+        IQuoteUpdateNotifier? updates = null)
     {
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _quotes = quotes;
         _sessionStats = sessionStats;
+        _updates = updates ?? NullQuoteUpdateNotifier.Instance;
     }
 
     /// <summary>
@@ -178,8 +181,26 @@ public sealed partial class TradeDataCollector
 
         var symbolId = new SymbolId(symbol);
         var view = _active.GetOrAdd(symbolId, static _ => new());
+        bool admitted;
         lock (view)
-            return AdmitTrade(update, source, symbolId, view);
+            admitted = AdmitTrade(update, source, symbolId, view);
+        if (admitted)
+            NotifyTradeChanged(symbol);
+        return admitted;
+    }
+
+    // Fan-out signal for out-of-band consumers (UI market stream). A faulty notifier must
+    // never surface on the ingestion path.
+    private void NotifyTradeChanged(string symbol)
+    {
+        try
+        {
+            _updates.NotifyTradeChanged(symbol);
+        }
+        catch (Exception)
+        {
+            // Best effort: ingestion must never fail on a UI-streaming concern.
+        }
     }
 
     private bool AdmitTrade(MarketTradeUpdate update, string source, SymbolId symbolId, ActiveView view)
@@ -272,6 +293,7 @@ public sealed partial class TradeDataCollector
             RawConditions: update.RawConditions)
         {
             ExactSize = update.ExactSize,
+            ArrivalId = update.ArrivalId,
             Origin = update.Origin
         };
 
@@ -298,7 +320,7 @@ public sealed partial class TradeDataCollector
         var stats = state.RegisterTradeAndBuildStats(trade, trade.Timestamp, symbol, trade.SequenceNumber, trade.StreamId, trade.Venue);
         _recentTrades.GetOrAdd(symbolId, _ => new RecentTradeRing(MaxRecentTrades)).Add(trade);
         _sessionStats?.OnTrade(symbol, trade.Price, trade.Quantity, trade.Timestamp, tradeDate);
-        PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue ? trade.NativeIdentity() : null);
+        PublishOrderFlow(stats, source, trade.Origin is not null || trade.ExactSize.HasValue || trade.ArrivalId is not null ? trade.NativeIdentity() : null);
     }
 
     private void PublishOrderFlow(OrderFlowStatistics stats, string source, string? causeId)

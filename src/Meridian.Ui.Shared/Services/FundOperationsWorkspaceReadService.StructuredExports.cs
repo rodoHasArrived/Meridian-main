@@ -119,7 +119,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         new("label", "string", "Human-readable consolidation label."),
         new("scope", "string", "Consolidation scope: Company, Fund, or Entity."),
         new("currency", "string", "Reporting currency."),
-        new("isReady", "boolean", "Whether the row has source-backed records."),
+        new("isReady", "boolean", "Whether the account figures are source-backed. False for a row with strategy runs only."),
         new("fundCount", "integer", "Distinct fund count represented by the row."),
         new("entityCount", "integer", "Distinct legal/entity count represented by the row."),
         new("accountCount", "integer", "Contributing account source count."),
@@ -133,7 +133,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         new("shadowNavVariance", "decimal", "Shadow NAV variance against aggregate net exposure."),
         new("sourceCount", "integer", "Contributing account plus run source count."),
         new("readinessSummary", "string", "Source-backed readiness description."),
-        new("versionStamp", "string", "Deterministic export/consolidation version marker.")
+        new("versionStamp", "string", "Deterministic export/consolidation version marker."),
+        .. CrossFundStrategyRunColumns.All
     ];
 
     private static readonly StructuredReportingExportColumnDto[] InvestmentTopNContributionAnalyticsColumns =
@@ -233,7 +234,8 @@ public sealed partial class FundOperationsWorkspaceReadService
             .FirstOrDefault(static row => row.Scope == CrossFundReportingConsolidationScopeDto.Company)
             ?.SourceCount
             ?? crossFundConsolidations.Sum(static row => row.SourceCount);
-        var crossFundReady = crossFundConsolidations.Any(static row => row.IsReady);
+        // Rows with runs only are worth exporting for their run columns; each says itself that it is not ready.
+        var crossFundReady = crossFundConsolidations.Any(static row => row.IsReady || row.StrategyRuns is not null);
         var analyticsReady = analyticsRows.Any(static row =>
             !string.Equals(row.AnalyticsId, "analytics:blocked", StringComparison.OrdinalIgnoreCase)
             && row.SourceCount > 0);
@@ -582,7 +584,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             .Select(row =>
             {
                 ct.ThrowIfCancellationRequested();
-                return BuildStructuredRow(
+                return BuildStructuredRow([
                     ("consolidationId", row.ConsolidationId),
                     ("label", row.Label),
                     ("scope", row.Scope.ToString()),
@@ -601,7 +603,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                     ("shadowNavVariance", FormatStructuredDecimal(row.ShadowNavVariance)),
                     ("sourceCount", row.SourceCount.ToString(CultureInfo.InvariantCulture)),
                     ("readinessSummary", row.ReadinessSummary),
-                    ("versionStamp", row.VersionStamp));
+                    ("versionStamp", row.VersionStamp),
+                    .. CrossFundStrategyRunColumns.ValuesOf(row)]);
             })
             .ToArray();
     }

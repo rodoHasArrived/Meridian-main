@@ -807,7 +807,7 @@ LEAN is one source, so each disputed date was also checked against `exchange_cal
 | Martin Luther King Jr. Day, every year before 1998 | Closed | Not covered | Open | Open |
 | 1985-09-27, 1994-04-27 | Open | Not covered | Closed | Closed |
 | 1996-07-05 (and not 1996-07-03), 1997-12-26 | Wrong day, full day | Not covered | 13:00 close | 13:00 close |
-| 1999-12-31 | Full day | Full day | 13:00 close | **Unresolved**; full day kept |
+| 1999-12-31 | Full day | Full day | 13:00 close | 13:00 close; LEAN is wrong (finding 1) |
 
 After the change Meridian's trading days equal LEAN's for 1998-01-01 to 2028-12-25 and
 `exchange_calendars`' for 1981 to 2026 (4,299 sessions through 1997 and 7,294 from 1998). Early closes
@@ -817,9 +817,9 @@ before 1993 still follow the modern rules and are known to be approximate.
 
 | Part | What |
 |---|---|
-| Calendar | `TradingCalendar` lists one-off closures with their reasons, opens on Martin Luther King Jr. Day before 1998, and places the pre-2013 early close on July 5 when July 4 is a Thursday. The rules stay Meridian's own. |
+| Calendar | `TradingCalendar` lists one-off closures with their reasons, opens on Martin Luther King Jr. Day before 1998, places the pre-2013 early close on July 5 when July 4 is a Thursday, and adds the sessions that began in December 2026. The rules stay Meridian's own. |
 | LEAN data reuse | `lean-us-equity-market-hours.json` is LEAN's US equity entry with its calendar and schedule, selected by `tools/interop/extract_lean_market_hours.py` and otherwise unchanged. `LeanUsEquityHours` reads it. The reader is Meridian code: LEAN's own reader is about 1,400 lines over Newtonsoft.Json and NodaTime, for features US equities do not use. |
-| Check | `ExchangeHoursCheck` compares trading days, early closes and session hours. It reports what the reference does not cover as not checked, and never changes the calendar. |
+| Check | `ExchangeHoursCheck` compares trading days, early closes and session hours, including overnight. It reports what the reference does not cover as not checked, and never changes the calendar. |
 | Operator workflow | `--calendar-check` on the host CLI; `referenceCheck` on `GET /api/calendar/holidays`; a line under the holiday list on the WPF Trading Hours page. |
 | Session identity | Backfill receipts now name `us-equity-sessions-v2`. Receipts written under v1 keep their name and the sessions they were measured against. |
 
@@ -841,19 +841,35 @@ checked: unusable arguments or file, or dates outside the reference. LEAN's olde
 US equity calendar against QuantConnect LEAN 3b9b8e2c5f1e832f69b6e2c4f804ab95ad291268
   compared 1998-01-01 to 2028-12-25, 7792 trading days; early closes from 1999-01-01
   trading days, early closes and regular hours agree
-  ExtendedHours 2026-12-07 to 2028-12-22 (512 days): overnight on full days: LEAN 21:00 (evening before)-04:00 ET, Meridian none.
-  ExtendedHours 2026-12-24 to 2028-11-24 (4 days): overnight on early-close days: LEAN 21:00 (evening before)-04:00 ET, Meridian none.
-  ExtendedHours 2026-12-24 to 2028-11-24 (4 days): after-hours on early-close days: LEAN 13:00-17:00 ET, Meridian none.
+  ReferenceError 1999-12-31: LEAN lists a full session, but the exchange closed at 13:00 ET (CBOE Regulatory Circular RG99-233, December 21, 1999).
 ```
+
+### Overnight and early-close late sessions
+
+From 2026-12-07 US exchanges trade overnight, 21:00 to 04:00 Eastern, for the following trading day,
+and from 13:00 to 17:00 after an early close. The product owner decided on 2026-12-24 that Meridian
+offers both. An operator uses them with the existing extended-hours order intent.
+
+| Area | Behaviour |
+|---|---|
+| Calendar | `GetStatusAt` reports `Overnight`, and `AfterHours` until 17:00 on an early-close day. There is no overnight session on the evening before a closure; Sunday evening belongs to Monday. |
+| Order admission | Extended-hours limit orders, Day or good-til-cancelled, pass in both sessions. Regular-only orders stay blocked. |
+| Broker eligibility | `BrokerageCapabilities.SupportsOvernightTrading` is declared separately and checked at preview, admission and dispatch. A broker that does not declare it is refused before anything is sent. `SupportsEarlyCloseLateSession` works the same way for 13:00 to 17:00 on an early-close day. Without it the order is refused with the reason, and the browser order terms and the WPF Trading Hours page show the same declaration. |
+| Alpaca | Declared. Alpaca documents that the same `extended_hours` limit order reaches the overnight session. It also restricts some assets (`overnight_tradable`), which Meridian does not check: Alpaca rejects those orders. The early-close late session is **not** declared, by owner decision: Alpaca's calendar API lists a 17:00 session close on those days, but its 24/5 help page says after-hours trading does not run then. It stays blocked until Alpaca confirms it. |
+| Interactive Brokers | Not declared. IBKR needs `includeOvernight` or the `OVERNIGHT` exchange, which Meridian does not send. The early-close late session is declared, because `OutsideRth` lets a limit order fill in any session IBKR runs outside regular hours. IBKR's hours for a particular early-close day were not checked with a live order. |
+| Maintenance and feed health | Unchanged at night. Overnight is not one of the day sessions that defer maintenance or expect data, because most feeds carry none then. |
+
+This work also found that the Interactive Brokers adapter ignored the extended-hours intent. It set
+`OutsideRth` only from order metadata, so an order the operator marked for extended hours waited for
+the regular session. The adapter now sets it from the intent, and an amendment keeps the order's choice.
 
 ### Findings
 
-1. **LEAN records an overnight US equity session from 2026-12-07.** It runs 21:00 to 04:00 Eastern and
-   belongs to the following trading date. LEAN also adds a 13:00–17:00 late session on early-close
-   days. Meridian models neither, so `EquityOrderSessionPolicy` blocks an extended-hours order in those
-   hours. That is the safe direction, and `ExchangeTradeDate` already gives a fill after 20:00 the next
-   session's date. Offering those sessions is a product decision that also depends on each broker
-   (#55); the check reports them without failing.
+1. **LEAN is wrong on 1999-12-31.** It lists a full day. CBOE Regulatory Circular
+   [RG99-233](https://res-certification.cboe.com/resources/regulation/circulars/regulatory/RG99-233.pdf)
+   has index futures stopping at 12:05 Central, "five minutes after the close of the stock market",
+   which is 13:00 Eastern. `exchange_calendars` and the Associated Press market report of 1999-12-30
+   agree. The check records it as a known reference error for that date and difference only.
 2. **LEAN has gaps too.** It lists no early closes for 1998, a year that had two. The check starts
    comparing early closes in 1999 instead of reporting Meridian's correct dates as errors.
 3. **Futures use the equity calendar.** `PaperFuturesSettlementService` settles on US equity trading
@@ -976,7 +992,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 2 | Cross-engine reconciliation with attribution | Meridian-authored | Backtesting | Native | M / low | MIT | Manual diffing | 82 | ✓ |
 | 3 | NautilusTrader isolated backtest worker | `nautilus_trader` 1.231.0 public API | Scenario contract | Isolated process | M / medium (version pins) | LGPL, unmodified | None | 78 | ✓ |
 | 4 | Reproducibility manifests for engine runs | Meridian-authored | Research evidence | Native | S / low | MIT | Logs | 76 | ✓ |
-| 5 | Exchange hours / holidays reference data | LEAN `Data/market-hours/market-hours.json` | `TradingCalendar`, `ExchangeHoursCheck` | Embedded reference data | M / medium | Apache-2.0 repository; confirm dataset redistribution (§13) | Manual calendars | 74 | ✓ US equities (batch 7); other markets are #56 |
+| 5 | Exchange hours / holidays reference data | LEAN `Data/market-hours/market-hours.json` | `TradingCalendar`, `ExchangeHoursCheck` | Embedded reference data | M / medium | Apache-2.0 | Manual calendars | 74 | ✓ US equities (batch 7); other markets are #56 |
 | 6 | Symbol properties (tick, lot, multiplier) seed data | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master trading parameters | Data import | M / medium | Verify dataset redistribution rights | Provider lookups | 72 | R |
 | 7 | Fee schedule selection in backtest presets (`BacktestCommissionKind.BrokerSchedule` + schedule id) | Uses #1 | `CostAndFillSettings`, preset store, UI | Native wiring | M / low | — | CLI only | 71 | ✓ (batch 6; editor picker is #52) |
 | 8 | Volume-share and market-impact slippage ports | LEAN `Common/Orders/Slippage/{VolumeShare,MarketImpact}SlippageModel.cs` | `IFillModel` | Source port | S / low | Apache-2.0 | Existing `MarketImpactFillModel` | 63 | R |
@@ -1025,7 +1041,8 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | 52 | Broker-schedule picker in the browser and WPF preset editors, fed by `/api/strategies/broker-fee-schedules` | Meridian-authored | `settings-cost-and-fill-presets`, `CostAndFillPresetsViewModel` | Native | S / low | — | API-created presets | 57 | R |
 | 53 | Instrument-class-aware commission seam (options, futures, crypto schedules in native runs) | Uses #1, #29, #30 | `ICommissionModel` (symbol, quantity, price only) | Native | M / medium | — | US equities only | 50 | R |
 | 54 | Re-run an earlier result under the current schedule version as a linked new experiment ("re-pin") | Meridian-authored | Run lineage, realism fingerprint | Native | S / low | — | Refusal message only | 44 | D |
-| 55 | Overnight (21:00–04:00) and early-close late (13:00–17:00) US equity sessions in the calendar and order session policy | LEAN `market-hours.json` schedule from 2026-12-07 | `TradingCalendar`, `EquityOrderSessionPolicy` | Native | M / medium | — | Keep blocking those hours | 58 | R (needs a product decision and per-broker eligibility) |
+| 55 | Overnight (21:00–04:00) and early-close late (13:00–17:00) US equity sessions in the calendar and order session policy | LEAN `market-hours.json` schedule from 2026-12-07 | `TradingCalendar`, `EquityOrderSessionPolicy` | Native | M / medium | — | Keep blocking those hours | 58 | ✓ (batch 7; Interactive Brokers overnight is #59) |
+| 59 | Send Interactive Brokers overnight orders (`includeOvernight` or the `OVERNIGHT` exchange) and declare the capability | — | `EnhancedIBConnectionManager`, `IBBrokerageGateway` | Native | S / low | — | Refuse overnight orders on IBKR | 50 | R (needs a TWS API version with the field) |
 | 56 | Futures sessions and settlement days for paper futures | LEAN `market-hours.json` `future-*` calendars, date overrides and `bankHolidays` | `IOperationalTradingCalendar` `market` argument, `PaperFuturesSettlementService` | Embedded reference data | M / medium | As #5 | US equity calendar | 60 | R (`bankHolidays` includes days futures do settle, such as Columbus Day, so it is not a settlement calendar) |
 | 57 | Compare governed futures multipliers and tick sizes with LEAN's symbol properties | LEAN `Data/symbol-properties/symbol-properties-database.csv` | Security Master, same check pattern as `ExchangeHoursCheck` | Embedded reference data | M / medium | As #5 | Provider lookups | 61 | R (part of #6; LEAN's `price_magnifier` must be applied to cents-quoted grains) |
 | 58 | Run `--calendar-check` against LEAN's current file on a schedule | LEAN `market-hours.json` master | CI or operator schedule | Native | S / low | Download only | Run by hand | 48 | R |
@@ -1044,7 +1061,7 @@ Effort: S < 1 week, M 1–3 weeks, L > 3 weeks. Status: **R** recommended, **D**
 | QuantConnect LEAN day time-in-force expiry (1 method plus the session-search rule, ported; batch 5) | `ae2f7e1d9e38` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanDayTimeInForceRule.cs`; catalogued as `quantconnect.lean.day-time-in-force`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | LEAN still has no `NOTICE` file at `ae2f7e1d9e38`; recheck on upgrade |
 | QuantConnect LEAN US-equity fee models (5 files, ported; batch 6) | `8d37eb82315f` | Apache-2.0 | Selective source port, modified | Yes (as modified source) | Upstream header retained with dated modification notice in `LeanUsEquityFeeSchedules.cs`; catalogued as `quantconnect.lean.us-equity-fee-models`; the existing `THIRD-PARTY-NOTICES.LEAN.txt` covers it | No `NOTICE` file at `8d37eb82315f`; recheck on upgrade |
 | QuantConnect LEAN indicators (14 indicator files plus EMA/SMA/Sum/ROC/TrueRange building blocks, ported; indicator batch) | `8d37eb82315f` | Apache-2.0 | Selective source port, modified | Yes (as modified source in `Meridian.QuantScript`) | Upstream header and dated modification notice in `LeanIndicatorExtensions.cs` and `MarketBreadth.cs`; catalogued as `quantconnect.lean.indicators`; `THIRD-PARTY-NOTICES.LEAN.txt` ships with `Meridian.Backtesting`, which every QuantScript output includes | No `NOTICE` file at `8d37eb82315f` |
-| QuantConnect LEAN US equity exchange hours (1 entry, 1 calendar, 1 schedule; batch 7) | `3b9b8e2c5f1e` | Apache-2.0 | Embedded reference data, values unchanged | Yes (`Meridian.Platform`) | Source, commit and file digest in `LeanUsEquityHours`; catalogued as `quantconnect.lean.us-equity-market-hours`; `THIRD-PARTY-NOTICES.LEAN.txt` now ships with `Meridian.Platform` too | Confirm that the repository licence covers redistributing this data file; no `NOTICE` file at this commit |
+| QuantConnect LEAN US equity exchange hours (1 entry, 1 calendar, 1 schedule; batch 7) | `3b9b8e2c5f1e` | Apache-2.0 | Embedded reference data, values unchanged | Yes (`Meridian.Platform`) | Source, commit and file digest in `LeanUsEquityHours`; catalogued as `quantconnect.lean.us-equity-market-hours`; `THIRD-PARTY-NOTICES.LEAN.txt` now ships with `Meridian.Platform` too | None: the product owner accepted on 2026-12-24 that the repository licence covers this data file. No `NOTICE` file at this commit |
 | LEAN indicator test vectors (8 `Tests/TestData` files, two truncated) | `8d37eb82315f` | Apache-2.0 (LEAN repository) | Test fixtures only | No (test project only) | README in `LeanVectors/` names commit, license and truncation | They contain historical SPY and large-cap prices as LEAN publishes them; reviewer to confirm test-only use of those price rows is acceptable |
 
 Process separation does not by itself settle LGPL questions; it is chosen here because Meridian
@@ -1169,9 +1186,9 @@ NautilusTrader, so CI covers the unavailable path and all fake-runner tests only
 
 ## 13. Independent review requirements
 
-- Batch 7: confirm that LEAN's Apache-2.0 licence covers redistributing its exchange-hours data; review
-  the corrected closures and early closes in §5g and settle 1999-12-31; decide whether Meridian should
-  offer the overnight and early-close late sessions (#55).
+- Batch 7: review the corrected closures and early closes in §5g, and the overnight order path before live
+  use. Settled by the product owner on 2026-12-24: LEAN's Apache-2.0 licence is accepted as covering its
+  exchange-hours data, and Meridian offers the overnight and early-close late sessions.
 - Licensing review of the Apache-2.0 port notice and of any future packaging that would include
   NautilusTrader (LGPL).
 - Indicator batch: confirm the LEAN test vectors (historical SPY and large-cap prices) may be kept

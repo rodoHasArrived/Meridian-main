@@ -106,9 +106,15 @@ public sealed record AppConfig(
 /// Per-call timeout, in seconds, for periodic sink flushes, preventing a hung sink from stalling
 /// the pipeline indefinitely.
 /// </param>
+/// <param name="CheckpointIntervalMilliseconds">
+/// How long stored events may wait before their data files and identities are flushed to disk together.
+/// Until then the write-ahead log, which is on disk before an event is stored, is the durable copy and
+/// startup recovery replays it. Default 1000; 0 flushes every batch.
+/// </param>
 public sealed record PipelineRuntimeConfig(
     int? FinalFlushTimeoutSeconds = null,
-    int? SinkFlushTimeoutSeconds = null
+    int? SinkFlushTimeoutSeconds = null,
+    int? CheckpointIntervalMilliseconds = null
 );
 
 /// <summary>

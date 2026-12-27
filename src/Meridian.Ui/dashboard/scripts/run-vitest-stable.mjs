@@ -17,6 +17,13 @@ const requestedBatchSize = Number.parseInt(process.env.DASHBOARD_VITEST_BATCH_SI
 const batchSize = Number.isFinite(requestedBatchSize) && requestedBatchSize > 0
   ? requestedBatchSize
   : defaultBatchSize;
+// Batches that may run at once, each still its own Vitest process with two workers. One is the
+// default everywhere: raising the hosted value needs the paired benchmark in
+// docs/engineering/ci-cd-optimization.md ("Benchmark promotion criteria").
+const requestedParallelBatches = Number.parseInt(process.env.DASHBOARD_VITEST_PARALLEL_BATCHES ?? "", 10);
+const parallelBatches = Number.isFinite(requestedParallelBatches) && requestedParallelBatches > 0
+  ? requestedParallelBatches
+  : 1;
 
 const { passthroughArgs, shard } = parseRunnerArgs(args);
 const outputRoot = path.resolve(process.env.MERIDIAN_BROWSER_RESULTS_DIR ?? path.join(root, "../../../artifacts/test-results/browser"));
@@ -28,7 +35,7 @@ const started = performance.now();
 let exitCode = 0;
 
 if (hasExplicitFileFilter(args)) {
-  exitCode = await runBatch(["run", ...args], []);
+  exitCode = await runBatch(0, ["run", ...args], []);
 } else {
   const allFiles = await findTestFiles(sourceRoot);
   const selectedFiles = shard ? applyShard(allFiles, shard.index, shard.total) : allFiles;
@@ -38,11 +45,17 @@ if (hasExplicitFileFilter(args)) {
   }
   const batches = chunk(selectedFiles, batchSize);
   console.log(`[dashboard-test-runner] Running ${selectedFiles.length} test files in ${batches.length} batch(es).`);
-  for (const batch of batches) {
-    const files = batch.map((file) => toPosixPath(path.relative(root, file)));
-    exitCode = await runBatch(["run", ...passthroughArgs, ...files], files);
-    if (exitCode) break;
-  }
+  let next = 0;
+  // A failure stops new batches from starting; batches already running finish and are reported.
+  const runNext = async () => {
+    while (!exitCode && next < batches.length) {
+      const index = next++;
+      const files = batches[index].map((file) => toPosixPath(path.relative(root, file)));
+      const code = await runBatch(index, ["run", ...passthroughArgs, ...files], files);
+      exitCode ||= code;
+    }
+  };
+  await Promise.all(Array.from({ length: parallelBatches }, runNext));
 }
 
 const counts = { passed: 0, failed: 0, skipped: 0, other: 0 };
@@ -54,7 +67,7 @@ const identities = results.flatMap(result => result.evidence?.identities ?? []);
 const failedTestTotal = results.reduce((total, result) => total + (result.failedTestTotal ?? 0), 0);
 const failedTestList = results.flatMap(result => result.failedTests ?? []).slice(0, FAILED_TEST_LIMIT);
 const summary = { counts, testIdentityDigest: identities.length ? identityDigest(identities) : null,
-  testSeconds: (performance.now() - started) / 1000, exitCode, batchSize, workers: 2,
+  testSeconds: (performance.now() - started) / 1000, exitCode, batchSize, workers: 2, parallelBatches,
   shard: shard ?? null,
   commitSha: process.env.GITHUB_SHA, runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT,
   cacheHit: process.env.MERIDIAN_DEPENDENCY_CACHE_HIT ?? "not reported", queueSeconds: null, results,
@@ -76,8 +89,8 @@ if (process.env.GITHUB_ACTIONS === "true") {
 }
 process.exit(exitCode);
 
-async function runBatch(vitestArgs, files) {
-  const report = path.join(reportDirectory, `batch-${results.length + 1}.json`);
+async function runBatch(index, vitestArgs, files) {
+  const report = path.join(reportDirectory, `batch-${index + 1}.json`);
   const batchStart = performance.now();
   const code = await runVitest([...vitestArgs, "--reporter=default", "--reporter=json", `--outputFile=${report}`]);
   const result = { files, report, seconds: (performance.now() - batchStart) / 1000, exitCode: code };
@@ -92,7 +105,8 @@ async function runBatch(vitestArgs, files) {
     const { failures, total } = failedTests(parsed, root);
     if (total) Object.assign(result, { failedTests: failures, failedTestTotal: total });
   }
-  results.push(result);
+  // Batch order, not completion order. Indexes are handed out in sequence, so no gap remains.
+  results[index] = result;
   return result.exitCode;
 }
 
@@ -175,11 +189,17 @@ function runVitest(vitestArgs) {
         NODE_OPTIONS: appendNodeOption(process.env.NODE_OPTIONS, "--max-old-space-size=4096")
       },
       shell: false,
-      stdio: "inherit",
+      stdio: parallelBatches > 1 ? ["inherit", "pipe", "pipe"] : "inherit",
       windowsHide: true
     });
+    // Overlapping batches print whole, one after another, instead of mixing lines.
+    const output = [];
+    child.stdout?.on("data", (chunk) => output.push(chunk));
+    child.stderr?.on("data", (chunk) => output.push(chunk));
 
-    child.on("exit", (code, signal) => {
+    // "close" follows "exit" once piped output has been read.
+    child.on("close", (code, signal) => {
+      process.stdout.write(Buffer.concat(output));
       if (signal) {
         console.error(`[dashboard-test-runner] Vitest exited from signal ${signal}.`);
         resolve(1);

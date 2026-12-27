@@ -52,6 +52,8 @@ public static class CalendarEndpoints
                     regularClose = TradingCalendar.RegularMarketClose.ToString("HH:mm"),
                     halfDayClose = TradingCalendar.HalfDayClose.ToString("HH:mm"),
                     afterHoursClose = TradingCalendar.AfterHoursClose.ToString("HH:mm"),
+                    halfDayAfterHoursClose = TradingCalendar.HalfDayAfterHoursClose.ToString("HH:mm"),
+                    overnightOpen = TradingCalendar.OvernightOpen.ToString("HH:mm"),
                     timezone = "America/New_York"
                 }
             }, jsonOptions);

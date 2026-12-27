@@ -91,13 +91,16 @@ It merges `HEAD` with `--base` in memory, exports the result to a temporary dire
 | --- | --- |
 | `merge-preview` | `blocked` for files that conflict; `attention` when only generated files do (merge, then `regen --fix`) |
 | `merge-check` | One of the `scripts/ci.sh` source checks fails on the merged tree. It is rerun on the base and on `HEAD`, so the message says whether the base already fails (`attention`), this branch fails alone, or only the combination does (`blocked`). When the base already fails, only findings it does not have are blamed on the branch |
+| `merge-check`: "Reviewed generated files" | The merged sources no longer match a committed generated file, for example because one side changed a sample setting and the other its renderer. The fix is to merge and run `regen --fix` |
 | `merge-names` | One side removes a type or package and the other adds a use of it. Git sees no conflict, but the merged code may not compile |
 
 The checks are read from `scripts/ci.sh`: every `build/scripts/ci/check-*.py` step that needs only the
-source tree. A run takes about 15 seconds, or about 30 when a check fails. It tests commits, not
+source tree. Generated files are checked by running the generators that `run-maintained-generation.py`
+marks `source_only` on a second temporary copy. A run takes about 30 seconds, or about a minute when something fails. It tests commits, not
 uncommitted changes, needs Git 2.38 or newer, and leaves the checkout, index, refs and configuration
-alone. It compiles nothing, runs no tests and does not predict stale generated files, so a clean
-preview does not replace a build or the hosted gates.
+alone. It compiles nothing and runs no tests, and it does not run the generators that need npm, Docker
+or Git history (WPF diagrams, the workflow overview, the docs automation profile and its health
+dashboard, source hashes). A clean preview does not replace a build or the hosted gates.
 
 ## Check overlap with other open pull requests
 
@@ -119,6 +122,8 @@ request (AGENTS.md rules 10 and 13; CLAUDE.md rules 11 and 13):
   from `Directory.Packages.props`. It then lists open pull requests whose *added* lines name a
   removed type, or reference a removed package from a project or props file. When GitHub omits a
   file's diff (very large or binary), the file is listed so you can inspect that branch yourself.
+- **Migration numbers.** A migration this branch adds whose number the base or an open pull request
+  also uses under another file name. Git merges both without a conflict.
 
 The branch's changes are the commits since the merge base with `--base` plus uncommitted and
 untracked working-tree files (`--committed-only` ignores the working tree). Pull-request data comes
@@ -131,6 +136,37 @@ found, and a clean result does not replace rule 13's requirement to merge curren
 green run immediately before merging. Exit codes: 0 report produced, 1 with `--fail-on-overlap`
 when anything overlaps, 2 invalid arguments, unreadable input, or a failed GitHub request. Nothing
 is written except explicit `--save-pulls`/`--output` files, which may not be tracked files.
+
+## See the whole landing queue
+
+```bash
+git fetch origin main
+python build/python/cli/buildctl.py landing              # every open pull request
+python build/python/cli/buildctl.py landing --pr 1234    # one of them, with the files it shares with others
+```
+
+`landing` merges every open pull request in memory with `main` and with the others that change the
+same hand-written files. With about 55 open pull requests it takes about 20 seconds. Conflicts between two
+pull requests are listed for hand-written files only. It lists:
+
+| Group | What to do |
+| --- | --- |
+| Merges cleanly now | Sorted so that the ones conflicting with the fewest others come first |
+| Conflicts only in generated files, or in text the recovery command can merge | Merge `main`, run `resolve-generated-merge-conflicts.py --apply`, then `regen --fix` |
+| Conflicts in database manifests | Merge `main`, then take and promote a new [schema snapshot](../../tools/schema_control/README.md#commands) |
+| Needs a decision | Two people changed the same lines, or a reviewed source hash needs a new review; the files are named |
+| Stacked | Based on another open pull request, which lands first |
+| Targets another branch | Its base branch has no open pull request; the results are still against `main` |
+| Could not be merged here | The head or the shared history is missing, for example in a shallow clone. Reported as not checked, also for migration numbers |
+
+It also lists migration numbers claimed by two pull requests, migrations that must land in number
+order, and the next free number of each set. Only Security Master enforces the order: its runner
+refuses to start when a script is numbered below one the database has already applied.
+
+A clean merge says nothing about compilation, tests or review. Every merge can change the list, so
+run it again after each one. The command makes GitHub `GET` requests and fetches Git objects. It
+creates no refs, changes no files and runs nothing from a pull request. Exit codes: 0 report produced,
+2 invalid input or GitHub unavailable.
 
 ## Current pre-commit checks
 
@@ -231,7 +267,8 @@ The installer also enables `.githooks/post-merge`. After a successful merge, inc
 fast-forward, it runs `python build/python/cli/buildctl.py regen --fix`. Install Python docs
 requirements and both root/dashboard npm dependencies first. It regenerates local CI outputs
 and reviewed snapshots without staging or committing anything. A failed hook prints the rerun
-command; it cannot undo a merge that has already completed. Resolve source conflicts before
+command; it cannot undo a merge that has already completed. If you edit files while it runs, it
+stops and keeps your edits; rerun `regen --fix` when you are done. Resolve source conflicts before
 running regeneration manually. Hooks apply to this clone, not GitHub's merge service.
 
 See [generated output ownership](../engineering/generated-output-delivery.md) for which files

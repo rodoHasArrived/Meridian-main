@@ -172,6 +172,10 @@ public static class MarketDataTracing
     /// </summary>
     public static Activity? StartProcessActivity(string eventType, string symbol)
     {
+        // Runs per event: without a listener, do not build the span name.
+        if (!Source.HasListeners())
+            return null;
+
         var activity = Source.StartActivity(
             $"ProcessMarketEvent.{eventType}",
             ActivityKind.Internal);
@@ -189,6 +193,10 @@ public static class MarketDataTracing
     /// </summary>
     public static Activity? StartProcessActivity(string eventType, string symbol, ActivityContext parentContext)
     {
+        // Runs per event: without a listener, do not build the span name.
+        if (!Source.HasListeners())
+            return null;
+
         var activity = parentContext.TraceId == default
             ? StartProcessActivity(eventType, symbol)
             : Source.StartActivity(
@@ -208,6 +216,10 @@ public static class MarketDataTracing
     /// </summary>
     public static Activity? StartStorageActivity(string storageType, string symbol)
     {
+        // Runs per event: without a listener, do not build the span name.
+        if (!Source.HasListeners())
+            return null;
+
         var activity = Source.StartActivity(
             $"StoreMarketEvent.{storageType}",
             ActivityKind.Producer);
@@ -224,6 +236,10 @@ public static class MarketDataTracing
     /// </summary>
     public static Activity? StartStorageActivity(string storageType, string symbol, ActivityContext parentContext)
     {
+        // Runs per event: without a listener, do not build the span name.
+        if (!Source.HasListeners())
+            return null;
+
         var activity = parentContext.TraceId == default
             ? StartStorageActivity(storageType, symbol)
             : Source.StartActivity(

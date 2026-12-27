@@ -1,5 +1,7 @@
 import { useLocation, useSearchParams } from "react-router-dom";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { PortfolioChoicesPanel } from "@/screens/portfolio-choices";
+import { CHOICES_QUERY_KEYS, PORTFOLIO_CHOICES_SECTION_ID } from "@/screens/portfolio-choices.form";
 import { PortfolioLossStudyPanel } from "@/screens/portfolio-loss-study";
 import { LOSS_STUDY_QUERY_KEYS, PORTFOLIO_LOSS_STUDY_SECTION_ID } from "@/screens/portfolio-loss-study.form";
 import { PortfolioPeriodReplayPanel } from "@/screens/portfolio-period-replay";
@@ -11,11 +13,12 @@ import { PORTFOLIO_SCENARIO_SECTION_ID, SCENARIO_QUERY_KEYS } from "@/screens/po
 const STUDIES = [
   { id: PORTFOLIO_LOSS_STUDY_SECTION_ID, label: "Worst single days", keys: LOSS_STUDY_QUERY_KEYS, Panel: PortfolioLossStudyPanel },
   { id: PORTFOLIO_PERIOD_REPLAY_SECTION_ID, label: "A past period", keys: PERIOD_REPLAY_QUERY_KEYS, Panel: PortfolioPeriodReplayPanel },
-  { id: PORTFOLIO_SCENARIO_SECTION_ID, label: "Moves I choose", keys: SCENARIO_QUERY_KEYS, Panel: PortfolioScenarioPanel }
+  { id: PORTFOLIO_SCENARIO_SECTION_ID, label: "Moves I choose", keys: SCENARIO_QUERY_KEYS, Panel: PortfolioScenarioPanel },
+  { id: PORTFOLIO_CHOICES_SECTION_ID, label: "Trades side by side", keys: CHOICES_QUERY_KEYS, Panel: PortfolioChoicesPanel }
 ] as const;
 
 /**
- * The three read-only studies of what the current holdings could lose, one at a time. A link to a
+ * The studies of what the current holdings could lose, one at a time. None creates an order. A link to a
  * study's section opens it; otherwise the address says which was last on screen. The others stay
  * mounted, so switching keeps their inputs and results, but ask the host for nothing while hidden.
  */

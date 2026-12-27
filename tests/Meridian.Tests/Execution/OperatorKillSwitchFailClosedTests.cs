@@ -147,6 +147,30 @@ public sealed class OperatorKillSwitchFailClosedTests : IDisposable
         controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task StaleReset_LeavesTheFailedNewerHaltDurable()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        var before = controls.GetSnapshot().CircuitBreaker;
+        Directory.CreateDirectory(Path.Combine(root, "controls.json"));
+        var halt = await controls.OpenCircuitBreakerFailClosedAsync("manual halt", "ops");
+        halt.MarkerWritten.Should().BeTrue();
+
+        var stale = await controls.CloseCircuitBreakerIfCurrentAsync(
+            before.IsOpen, before.ChangedAt, "resume", "ops");
+
+        stale.Should().BeNull();
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+
+        Directory.Delete(Path.Combine(root, "controls.json"));
+        var current = halt.Snapshot.CircuitBreaker;
+        (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "resume", "ops"))
+            .Should().NotBeNull();
+        controls.HasPendingTripMarker.Should().BeFalse();
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
+    }
+
     private static ExecutionOperatorControlService Create(string root) =>
         new(new ExecutionOperatorControlOptions(root), NullLogger<ExecutionOperatorControlService>.Instance);
 

@@ -90,18 +90,21 @@ Snapshot date: 2026-12-23
 | W12-CAPITAL-001 | Governed investor capital and allocation lifecycle | in_progress | green | medium | Accounting and Ledger |
 | W12-CREDIT-001 | DirectLoan operations and evidence reconciliation | in_progress | green | medium | Accounting and Ledger |
 | W12-ENTITY-001 | Effective entity lifecycle and audited book-control migration | accepted | green | high | Accounting and Ledger |
+| W12-ENTMASTER-001 | Entity master adoption for OTC counterparties and fund-structure legal entities | in_progress | green | medium | Accounting and Ledger |
 | W12-EXTGL-001 | Governed external GL posting (QuickBooks Online) | in_progress | yellow | medium | Accounting and Ledger |
 | W12-FINRPT-001 | Ledger-backed financial statement control pack | planned | green | medium | Accounting and Ledger |
-| W12-ICACCRUAL-001 | Governed intercompany loan-interest accrual from structured terms | ready_for_acceptance | green | high | Accounting and Ledger |
+| W12-ICACCRUAL-001 | Governed intercompany loan-interest accrual from structured terms | accepted | green | high | Accounting and Ledger |
 | W12-ICAGREE-001 | Intercompany accounting profiles and legacy attribution | accepted | green | high | Accounting and Ledger |
 | W12-ICAMEND-001 | Intercompany amendment and renewal workflow from obligation findings | in_progress | green | medium | Accounting and Ledger |
-| W12-ICCOMPOUND-001 | Periodic compounding of governed intercompany interest on posted accruals | ready_for_acceptance | green | medium | Accounting and Ledger |
+| W12-ICBOUND-001 | Index floors and caps on floating intercompany loan interest | in_progress | green | medium | Accounting and Ledger |
+| W12-ICCOMPOUND-001 | Periodic compounding of governed intercompany interest on posted accruals | accepted | green | medium | Accounting and Ledger |
 | W12-ICCONFIRM-001 | Reciprocal intercompany balance confirmation, advisory | accepted | green | high | Accounting and Ledger |
-| W12-ICFEE-001 | Governed fixed intercompany management fees from declared terms | ready_for_acceptance | green | high | Accounting and Ledger |
-| W12-ICFLOAT-001 | Floating-rate intercompany loan interest from reviewed fixings | ready_for_acceptance | green | high | Accounting and Ledger |
+| W12-ICFEE-001 | Governed fixed intercompany management fees from declared terms | accepted | green | high | Accounting and Ledger |
+| W12-ICFLOAT-001 | Floating-rate intercompany loan interest from reviewed fixings | accepted | green | high | Accounting and Ledger |
 | W12-ICINCOME-001 | Policy-governed intercompany revenue and expense elimination | accepted | green | medium | Accounting and Ledger |
 | W12-ICPAIR-001 | Durable reviewed counterpart proposals and aged intercompany breaks | accepted | green | high | Accounting and Ledger |
-| W12-ICSCHEDULE-001 | Opt-in, reviewed intercompany accrual schedules | ready_for_acceptance | green | medium | Accounting and Ledger |
+| W12-ICSCHEDULE-001 | Opt-in, reviewed intercompany accrual schedules | accepted | green | medium | Accounting and Ledger |
+| W12-ICSETTLE-001 | Governed intercompany settlement and netting from confirmed balances | in_progress | green | high | Accounting and Ledger |
 | W12-INTEROP-001 | File-based financial interoperability for ledgers, holdings, statements and reference data | in_progress | green | medium | Accounting and Ledger |
 | W12-RULES-001 | Governed accounting rules with retained revisions and explainable policy selection | in_progress | green | medium | Accounting and Ledger |
 | W12-YEND-001 | Fiscal year-end close and opening-balance roll-forward | in_progress | green | medium | Accounting and Ledger |

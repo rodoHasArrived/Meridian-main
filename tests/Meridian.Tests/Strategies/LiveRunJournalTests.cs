@@ -68,6 +68,37 @@ public sealed class LiveRunJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenQuantities_AreTheRetainedNetHoldings_WithoutFlatSymbols()
+    {
+        (await LiveRunJournal.ReadOpenQuantitiesAsync(Journals(), RunId)).Should().BeNull("no journal exists yet");
+        await using (var journal = await OpenAsync())
+        {
+            journal.PostOpeningCapital(10_000m, Start);
+            Post(journal, Fill(ExecutionSdk.OrderSide.Buy, 10m, 100m, 1));
+            Post(journal, Fill(ExecutionSdk.OrderSide.Sell, 14m, 101m, 2)); // reverses to short 4
+            Post(journal, Fill(ExecutionSdk.OrderSide.Buy, 2.5m, 50m, 3, symbol: "MSFT"));
+            Post(journal, Fill(ExecutionSdk.OrderSide.Buy, 5m, 20m, 4, symbol: "KO"));
+            Post(journal, Fill(ExecutionSdk.OrderSide.Sell, 5m, 21m, 5, symbol: "KO"));
+            await journal.FlushAsync();
+        }
+
+        (await LiveRunJournal.ReadOpenQuantitiesAsync(Journals(), RunId)).Should().BeEquivalentTo(
+            new Dictionary<string, decimal> { ["AAPL"] = -4m, ["MSFT"] = 2.5m });
+    }
+
+    [Fact]
+    public async Task OpenQuantities_AreUnknown_WhenTheJournalStartsAtARecovery()
+    {
+        await using (var journal = await OpenAsync(recovered: true))
+        {
+            journal.PostOpeningCapital(10_000m, Start);
+            await journal.FlushAsync();
+        }
+
+        (await LiveRunJournal.ReadOpenQuantitiesAsync(Journals(), RunId)).Should().BeNull("earlier holdings are not in it");
+    }
+
+    [Fact]
     public async Task SameFillIdWithDifferentEconomics_IsRefusedWithoutPosting()
     {
         await using var journal = await OpenAsync();

@@ -165,11 +165,17 @@ public static class IntercompanyAccrualEvidenceGuard
             || evidence.Computation.Slices.Any(slice => slice.CompoundedInterest is not null)
                 != (evidence.RuleVersion == IntercompanyAccrualRules.CompoundingRuleVersion))
             return "Accrual provenance states compounding that differs from its retained interest facts.";
-        // v1 never carries a fixing; under v2 every pinned slice's rate is exactly its fixing plus the declared spread.
+        // v1 never carries a fixing; under v2 every pinned slice's rate is exactly its fixing plus the declared spread,
+        // and under v4 its fixing held inside the pinned floor and cap plus the spread. v2 pins never carry a bound.
+        var bounded = evidence.RuleVersion == IntercompanyAccrualRules.BoundedFloatingRuleVersion;
         if (evidence.Computation.Slices.Any(slice => slice.Fixing is { } pin
-                ? evidence.RuleVersion != IntercompanyAccrualRules.FloatingRuleVersion || slice.AnnualRate != pin.IndexRate + pin.SpreadBps / 10_000m
+                ? !IntercompanyAccrualRules.IsFloating(evidence.RuleVersion)
+                    || (!bounded && (pin.IndexFloor is not null || pin.IndexCap is not null))
+                    || (pin.IndexFloor is { } floor && pin.IndexCap is { } cap && floor > cap)
+                    || slice.AnnualRate != IntercompanyAccrualRules.AnnualRate(pin)
                 : false)
-            || (evidence.RuleVersion == IntercompanyAccrualRules.FloatingRuleVersion && evidence.Computation.Slices.All(slice => slice.Fixing is null)))
+            || (IntercompanyAccrualRules.IsFloating(evidence.RuleVersion) && evidence.Computation.Slices.All(slice => slice.Fixing is null))
+            || (bounded && !evidence.Computation.Slices.Any(slice => slice.Fixing is { IndexFloor: not null } or { IndexCap: not null })))
             return "Accrual provenance states a floating rate that differs from its pinned fixing.";
         // A reversal or rebook of a posted accrual is a different journal; its inverse is proved by the
         // correction workflow against the immutable original, not by restating the original computation.

@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
@@ -575,6 +577,30 @@ def run_script_with_args(name: str, root: Path, extra_args: Sequence[str] | None
     )
 
 
+# Scripts that, with the arguments configured above, only read the tree and report. Neighbours in a
+# profile run at the same time; a script that writes keeps its place, so every check still sees
+# exactly the files it saw in a serial run.
+READ_ONLY_SCRIPTS = frozenset({
+    "check-public-type-reference", "check-endpoint-reference", "check-route-authorization-reference",
+    "check-configuration-reference", "validate-docs-structure", "check-docfx-navigation", "check-cli-flag-docs",
+    "check-config-reference-coverage", "check-migration-doc-references", "check-api-reference-routes",
+    "check-doc-path-references", "check-doc-route-citations", "validate-agent-definitions",
+    "validate-adapter-readiness", "check-adapter-readiness-matrix",
+})
+PARALLEL_CHECKS = min(4, os.cpu_count() or 1)
+
+
+def script_groups(selected: Sequence[str]) -> List[List[str]]:
+    """Split the selection, in order, into runs of read-only neighbours and single other scripts."""
+    groups: List[List[str]] = []
+    for name in selected:
+        if name in READ_ONLY_SCRIPTS and groups and groups[-1][-1] in READ_ONLY_SCRIPTS:
+            groups[-1].append(name)
+        else:
+            groups.append([name])
+    return groups
+
+
 def run_script(name: str, root: Path) -> ScriptResult:
     return run_script_with_args(name, root, extra_args=None)
 
@@ -717,7 +743,14 @@ def main() -> int:  # noqa: C901
             )
             print(f"[dry-run] {' '.join(issue_cmd)}")
     else:
+        finished: Dict[str, ScriptResult] = {}
+        leaders = {group[0]: group for group in script_groups(selected) if len(group) > 1}
         for name in selected:
+            if name in leaders:
+                group = leaders[name]
+                print(f"Running {len(group)} read-only checks, up to {PARALLEL_CHECKS} at a time...")
+                with ThreadPoolExecutor(PARALLEL_CHECKS) as pool:
+                    finished.update(zip(group, pool.map(lambda item: run_script_with_args(item, root, extra_args=[]), group)))
             extra_args: List[str] = []
             if name == "scan-todos" and args.auto_create_todos:
                 extra_args.extend(["--json-output", TODO_SCAN_JSON_PATH])
@@ -728,7 +761,7 @@ def main() -> int:  # noqa: C901
                 # so this partial report makes no success claim for the child.
                 write_run_summaries(args, root, selected, results, in_progress=True)
             print(f"Running {name}...")
-            result = run_script_with_args(name, root, extra_args=extra_args)
+            result = finished.pop(name, None) or run_script_with_args(name, root, extra_args=extra_args)
             results.append(result)
             print(f" -> {result.status} ({result.duration_seconds:.3f}s)")
 

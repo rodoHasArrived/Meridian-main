@@ -18,7 +18,7 @@ namespace Meridian.Tests.Ui;
 /// Saves a reviewed bank proposal as a linked draft through the real queue and journal workbench,
 /// then follows it through approval and posting to the population the next comparison reads.
 /// </summary>
-public sealed class BankJournalDraftTests : IDisposable
+public sealed partial class BankJournalDraftTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"meridian-bank-draft-{Guid.NewGuid():N}");
 
@@ -307,23 +307,27 @@ public sealed class BankJournalDraftTests : IDisposable
             (await queue.CreateIfMissingAsync(scope, h.Item)).Should().BeTrue();
             var posted = new List<LedgerJournalEntryRecord>();
             var journals = JournalStore(h, posted);
+            h.UseQueue(queue, journals);
             var drafts = new InMemoryManualJournalEntryDraftStore();
             var accounts = Substitute.For<IAccountQueryService>();
-            accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(new AccountSummaryDto(h.Bank.AccountId,
-                AccountTypeDto.Bank, null, null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
+            accounts.GetAccountAsync(h.Bank.AccountId, Arg.Any<CancellationToken>()).Returns(_ => new AccountSummaryDto(h.Bank.AccountId,
+                AccountTypeDto.Bank, h.Entities.GetValueOrDefault(h.Bank.AccountId), null, null, null, "bank", "Operating account", "USD", null, true, DateTimeOffset.UnixEpoch,
                 null, null, LedgerReference, null, null));
             var workbench = new ManualJournalEntryWorkbenchService(drafts, h.Configuration,
-                new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts);
+                new InMemoryAccountingActionAuditStore(), journalStore: journals, accountQueries: accounts,
+                bankTransactionSource: h.BankSource, privateCapitalStore: h.Capital);
             return new(h, scope, queue, drafts, workbench, new ReconciliationBreakAdjustmentService(queue, drafts,
-                workbench.SaveAutomatedDraftAsync, reviewBank: h.Service.ReviewProposalAsync), journals, posted);
+                workbench.SaveAutomatedDraftAsync, reviewBank: (item, ct) => h.Service.ReviewProposalAsync(item, ct),
+                prepareSettlement: (item, option, movement, actor, ct) => h.Service.PrepareSettlementAsync(item, option, movement, actor, ct)), journals, posted);
         }
 
-        public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string offset, string breakId = "case")
+        public async Task<PrepareReconciliationBreakAdjustmentRequest> RequestAsync(string? offset, string breakId = "case")
         {
             var item = (await Queue.GetByIdAsync(Scope, breakId))!;
             var review = await H.Service.ReviewAsync(item, default);
             review.BlockedReason.Should().BeNull();
             var proposal = review.Proposal!;
+            offset ??= proposal.OffsetAccountPaths.Single();
             var debitsCash = proposal.CashSide == AccountingTemplateLineSideDto.Debit;
             return new(item.BreakId, item.Version, proposal.AccountingDate, item.AccountingPeriodId!, proposal.Currency,
                 debitsCash ? proposal.CashAccountPath : offset, debitsCash ? offset : proposal.CashAccountPath,

@@ -30,6 +30,10 @@ export const entityOperationEndpoints = {
   confirmationSummary: (bookId: string, asOf: string) => `/api/ledger/intercompany/confirmations?${new URLSearchParams({ ledgerBookId: bookId, asOf })}`,
   confirmationActions: (confirmationId: string) => `/api/ledger/intercompany/confirmations/${encodeURIComponent(confirmationId)}/actions`,
   confirmationAdjustmentDrafts: (confirmationId: string) => `/api/ledger/intercompany/confirmations/${encodeURIComponent(confirmationId)}/adjustment-drafts`,
+  settlements: "/api/ledger/intercompany/settlements",
+  settlementList: (arrangementId: string) => `/api/ledger/intercompany/settlements?${new URLSearchParams({ accountingArrangementId: arrangementId })}`,
+  settlementActions: (instructionId: string) => `/api/ledger/intercompany/settlements/${encodeURIComponent(instructionId)}/actions`,
+  settlementDrafts: (instructionId: string) => `/api/ledger/intercompany/settlements/${encodeURIComponent(instructionId)}/drafts`,
   confirmationClosePolicies: "/api/ledger/intercompany/confirmation-close-policies",
   confirmationClosePolicyList: (bookId: string) => `/api/ledger/intercompany/confirmation-close-policies?${new URLSearchParams({ ledgerBookId: bookId })}`,
   confirmationClosePolicyDecisions: (policyId: string, bookId: string) =>

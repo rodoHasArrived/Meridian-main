@@ -61,11 +61,6 @@ public sealed partial class ReportingScheduleService
         }
     }
 
-    /// <summary>Where a period-close schedule goes next: the report date and when it is due.</summary>
-    private readonly record struct PeriodCloseAdvance(
-        DateOnly AsOfDate,
-        DateTimeOffset DueAtUtc,
-        DateOnly? UnresolvedAfter = null);
 
     /// <summary>
     /// Works out a period-close schedule's next report date, due instant and period selector.
@@ -87,7 +82,7 @@ public sealed partial class ReportingScheduleService
         // The cron expression carries the configured time of day. Using it, rather than the
         // previous due instant, keeps a run that was moved past a daylight-saving gap from
         // shifting every later run.
-        var localTime = ResolveConfiguredLocalTime(schedule.CronExpression)
+        var localTime = ReportingScheduleEvaluation.ResolveConfiguredLocalTime(schedule.CronExpression)
             ?? TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(schedule.DueAtUtc, timeZone).DateTime);
         var calendar = ReportingSchedulePeriodPlanner.Next(
             cadence, schedule.NextAsOfDate, schedule.DueAtUtc, timeZone, localTime);
@@ -181,7 +176,7 @@ public sealed partial class ReportingScheduleService
             return schedule;
         }
 
-        var localTime = ResolveConfiguredLocalTime(schedule.CronExpression)
+        var localTime = ReportingScheduleEvaluation.ResolveConfiguredLocalTime(schedule.CronExpression)
             ?? TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(schedule.DueAtUtc, timeZone).DateTime);
         var realigned = schedule with
         {
@@ -190,7 +185,7 @@ public sealed partial class ReportingScheduleService
                 period.EndDate, cadence.DueDaysAfterPeriodEnd, timeZone, localTime),
             RunParameters = parameters with { PeriodId = period.Selector, AsOfDate = period.EndDate },
             UnresolvedPeriodCloseAfter = null,
-            UpdatedAtUtc = NextRevisionTimestamp(schedule.UpdatedAtUtc, DateTimeOffset.UtcNow)
+            UpdatedAtUtc = ReportingScheduleEvaluation.NextRevisionTimestamp(schedule.UpdatedAtUtc, Clock.GetUtcNow())
         };
         lock (_gate)
         {
@@ -213,13 +208,6 @@ public sealed partial class ReportingScheduleService
 
         return realigned;
     }
-
-    private static TimeOnly? ResolveConfiguredLocalTime(string cronExpression) =>
-        CronExpressionParser.TryParse(cronExpression, out var cron)
-        && cron.Hours.Count == 1
-        && cron.Minutes.Count == 1
-            ? new TimeOnly(cron.Hours.Single(), cron.Minutes.Single())
-            : null;
 
     private void EnsureReportingDeploymentReady(
         string operation,
@@ -502,7 +490,7 @@ public sealed partial class ReportingScheduleService
                 lease = _store!.RenewExecutionLease(
                         schedule,
                         lease,
-                        DateTimeOffset.UtcNow,
+                        Clock.GetUtcNow(),
                         ExecutionLeaseDuration)
                     ?? throw new ReportingScheduleExecutionLeaseException(
                         schedule.TenantId ?? string.Empty,
@@ -519,91 +507,6 @@ public sealed partial class ReportingScheduleService
             leaseLost.TrySetResult(exception);
             linked.Cancel();
         }
-    }
-
-    private static ReportingScheduleRecordDto AdvanceSchedule(
-        ReportingScheduleRecordDto schedule,
-        ReportingOutputManifest manifest,
-        ReportingRunParametersDto resolvedParameters,
-        PeriodCloseAdvance? periodClose = null)
-    {
-        if (!ReportingScheduleTimeZones.TryResolve(schedule.TimeZoneId, out var timeZone))
-        {
-            throw new InvalidDataException(
-                $"Reporting schedule time zone '{schedule.TimeZoneId}' is not recognized.");
-        }
-
-        DateTimeOffset nextDue;
-        DateOnly nextAsOfDate;
-        if (periodClose is { } resolved)
-        {
-            // Period-close schedules advance by accounting period rather than by cron; the caller
-            // resolved the period (ResolvePeriodCloseAdvanceAsync). The cron expression is
-            // retained for its time of day and for display.
-            nextDue = resolved.DueAtUtc;
-            nextAsOfDate = resolved.AsOfDate;
-        }
-        else if (schedule.PeriodCadence is { } periodCadence)
-        {
-            var occurrence = ReportingSchedulePeriodPlanner.Next(
-                periodCadence,
-                schedule.NextAsOfDate,
-                schedule.DueAtUtc,
-                timeZone,
-                ResolveConfiguredLocalTime(schedule.CronExpression));
-            nextDue = occurrence.DueAtUtc;
-            nextAsOfDate = occurrence.PeriodEnd;
-        }
-        else
-        {
-            nextDue = ResolveNextDue(schedule.CronExpression, schedule.DueAtUtc, schedule.TimeZoneId);
-            // Count days on the schedule's local calendar. Two consecutive local days can share
-            // one UTC date (or sit two apart) across a daylight-saving change, so UTC dates
-            // would repeat or skip a report date.
-            var localDue = TimeZoneInfo.ConvertTime(schedule.DueAtUtc, timeZone).Date;
-            var localNextDue = TimeZoneInfo.ConvertTime(nextDue, timeZone).Date;
-            nextAsOfDate = schedule.NextAsOfDate.AddDays((localNextDue - localDue).Days);
-        }
-
-        var runAtUtc = DateTimeOffset.UtcNow;
-        return schedule with
-        {
-            DueAtUtc = nextDue,
-            NextAsOfDate = nextAsOfDate,
-            // The caller has already pointed a period-close schedule's parameters at the ledger
-            // period for the next as-of date; only the date moves here.
-            RunParameters = resolvedParameters with { AsOfDate = nextAsOfDate },
-            UnresolvedPeriodCloseAfter = periodClose?.UnresolvedAfter,
-            UpdatedAtUtc = NextRevisionTimestamp(schedule.UpdatedAtUtc, runAtUtc),
-            LastRunAtUtc = runAtUtc,
-            LastRunId = manifest.RunId,
-            RunCount = schedule.RunCount + 1
-        };
-    }
-
-    private static DateTimeOffset ResolveNextDue(
-        string cronExpression,
-        DateTimeOffset dueAtUtc,
-        string? timeZoneId)
-    {
-        if (!CronExpressionParser.TryParse(cronExpression, out var schedule))
-        {
-            throw new InvalidDataException(
-                $"Reporting schedule cron expression '{cronExpression}' is invalid.");
-        }
-
-        if (!ReportingScheduleTimeZones.TryResolve(timeZoneId, out var timeZone))
-        {
-            throw new InvalidDataException(
-                $"Reporting schedule time zone '{timeZoneId}' is not recognized.");
-        }
-
-        // The cron expression is evaluated in the schedule's time zone; the due instant is
-        // always retained in UTC.
-        return (schedule.GetNextOccurrenceOrNull(dueAtUtc.ToUniversalTime(), timeZone)
-            ?? throw new InvalidDataException(
-                $"Reporting schedule cron expression '{cronExpression}' has no future occurrence."))
-            .ToUniversalTime();
     }
 
     /// <summary>
@@ -646,7 +549,7 @@ public sealed partial class ReportingScheduleService
             // Deleting takes the same durable execution lease a run takes. The store grants it
             // only when no other host holds an unexpired lease on this revision, so a schedule
             // that is executing anywhere (not just on this host) cannot be deleted mid-run.
-            var lease = TryAcquireExecutionLease(identity, current, DateTimeOffset.UtcNow);
+            var lease = TryAcquireExecutionLease(identity, current, Clock.GetUtcNow());
             if (lease is null)
             {
                 RefreshSchedulesFromStore();

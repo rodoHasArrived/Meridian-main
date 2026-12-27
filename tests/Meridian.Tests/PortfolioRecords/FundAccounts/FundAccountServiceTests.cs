@@ -543,22 +543,22 @@ public sealed class FundAccountServiceTests
     }
 
     [Fact]
-    public async Task IngestBankStatement_PreservesAmountsDifferingBeyondEightDecimalPlaces()
+    public async Task IngestBankStatement_KeepsLinesDifferingOnlyInTheLastStoredDecimalPlace()
     {
         var svc = CreateService();
         var account = await svc.CreateAccountAsync(MakeBankRequest());
         var date = new DateOnly(2026, 10, 7);
         var batchId = Guid.NewGuid();
         var first = new BankStatementLineDto(Guid.NewGuid(), batchId, account.AccountId, date, date,
-            0.000000001m, "USD", "CREDIT", "Precision-sensitive payment", "precision-test", null);
-        var second = first with { LineId = Guid.NewGuid(), Amount = 0.000000002m };
+            0.000001m, "USD", "CREDIT", "Precision-sensitive payment", "precision-test", null);
+        var second = first with { LineId = Guid.NewGuid(), Amount = 0.000002m };
 
         await svc.IngestBankStatementAsync(new IngestBankStatementRequest(
             batchId, account.AccountId, date, "Bank", null, [first, second], "tests"));
 
         var stored = await svc.GetBankStatementLinesAsync(account.AccountId);
         Assert.Equal(2, stored.Count);
-        Assert.Equal(0.000000003m, stored.Sum(line => line.Amount));
+        Assert.Equal(0.000003m, stored.Sum(line => line.Amount));
     }
 
     [Theory]

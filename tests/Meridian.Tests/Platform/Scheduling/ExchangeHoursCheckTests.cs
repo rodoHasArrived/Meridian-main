@@ -22,7 +22,7 @@ public sealed class ExchangeHoursCheckTests
 
         var report = ExchangeHoursCheck.Compare(Calendar, reference, DateOnly.MinValue, DateOnly.MaxValue);
 
-        report.Differences.Where(item => item.Kind != ExchangeHoursDifferenceKind.ExtendedHours).Should().BeEmpty(
+        report.Differences.Should().OnlyContain(item => item.Kind == ExchangeHoursDifferenceKind.ReferenceError,
             "a closure Meridian does not know turns into a missing bar, and one it invents hides a session");
         report.Status.Should().Be(ExchangeHoursCheckStatus.Agrees);
         report.ReferenceVersion.Should().Be(LeanUsEquityHours.UpstreamCommit);
@@ -33,18 +33,43 @@ public sealed class ExchangeHoursCheckTests
     }
 
     [Fact]
-    public void ShippedReference_ReportsTheSessionsMeridianDoesNotModel()
+    public void ShippedReference_AgreesOnOvernightAndEarlyCloseLateSessions()
     {
-        var report = ExchangeHoursCheck.Compare(Calendar, LeanUsEquityHours.Pinned, new(2026, 1, 1), new(2026, 12, 31));
+        ExchangeHoursCheck.Compare(Calendar, LeanUsEquityHours.Pinned, new(2026, 1, 1), new(2028, 12, 25))
+            .Differences.Should().BeEmpty();
+        LeanUsEquityHours.Pinned.SegmentsOn(new DateOnly(2026, 12, 24)).Should().Contain(
+            new ExchangeHoursSegment("overnight", TimeSpan.FromHours(-3), TimeSpan.FromHours(4)));
+    }
 
-        report.Status.Should().Be(ExchangeHoursCheckStatus.Agrees, "extended trading does not change which days trade");
-        report.Differences.Should().OnlyContain(item => item.Kind == ExchangeHoursDifferenceKind.ExtendedHours);
-        var overnight = report.Differences.Single(item => item.Detail.StartsWith("overnight on full days", StringComparison.Ordinal));
-        overnight.From.Should().Be(new DateOnly(2026, 12, 7));
-        overnight.Days.Should().Be(17, "December 7 to 31 has 19 weekdays, less Christmas and the December 24 early close");
-        overnight.Detail.Should().Contain("21:00 (evening before)-04:00");
-        report.Differences.Should().Contain(item => item.From == new DateOnly(2026, 12, 24)
-            && item.Detail == "after-hours on early-close days: LEAN 13:00-17:00 ET, Meridian none.");
+    [Fact]
+    public void ExtendedHoursDifference_IsReportedWithoutMakingTheCalendarsDisagree()
+    {
+        var reference = Altered(root => Database(root)["schedules"]!["equity-usa"]![1]!["monday-friday"]![0]!["start"] = "-04:00:00");
+
+        var report = ExchangeHoursCheck.Compare(Calendar, reference, new(2026, 12, 1), new(2026, 12, 31));
+
+        report.Status.Should().Be(ExchangeHoursCheckStatus.Agrees, "overnight hours do not change which days trade");
+        report.Differences.Should().ContainSingle().Which.Should().Be(
+            new ExchangeHoursDifference(ExchangeHoursDifferenceKind.ExtendedHours, new(2026, 12, 7), new(2026, 12, 31), 17,
+                "overnight on full days: LEAN 20:00 (evening before)-04:00 ET, Meridian 21:00 (evening before)-04:00 ET."));
+    }
+
+    [Fact]
+    public void KnownLeanError_IsShownButOnlyExcusesThatDateAndDifference()
+    {
+        var known = ExchangeHoursCheck.Compare(Calendar, LeanUsEquityHours.Pinned, new(1999, 12, 1), new(1999, 12, 31));
+        known.Status.Should().Be(ExchangeHoursCheckStatus.Agrees);
+        var difference = known.Differences.Should().ContainSingle().Subject;
+        difference.Kind.Should().Be(ExchangeHoursDifferenceKind.ReferenceError);
+        difference.From.Should().Be(new DateOnly(1999, 12, 31));
+        difference.Detail.Should().Contain("RG99-233");
+
+        var corrected = Altered(root => Early(root).Add("19991231"));
+        ExchangeHoursCheck.Compare(Calendar, corrected, new(1999, 12, 1), new(1999, 12, 31)).Differences.Should().BeEmpty();
+
+        var closed = Altered(root => Closed(root).Add("19991231"));
+        ExchangeHoursCheck.Compare(Calendar, closed, new(1999, 12, 1), new(1999, 12, 31)).Status
+            .Should().Be(ExchangeHoursCheckStatus.Differs);
     }
 
     [Fact]
@@ -76,7 +101,7 @@ public sealed class ExchangeHoursCheckTests
     {
         var reference = Altered(root =>
         {
-            var early = Database(root)["calendars"]!["equity-usa"]!["days"]!["earlyclose"]!.AsArray();
+            var early = Early(root);
             Remove(early, "20271126");
             early.Add("20270706");
         });
@@ -175,6 +200,8 @@ public sealed class ExchangeHoursCheckTests
     private static JsonNode Database(JsonNode root) => root["2"]!;
 
     private static JsonArray Closed(JsonNode root) => Database(root)["calendars"]!["equity-usa"]!["days"]!["closed"]!.AsArray();
+
+    private static JsonArray Early(JsonNode root) => Database(root)["calendars"]!["equity-usa"]!["days"]!["earlyclose"]!.AsArray();
 
     private static void Remove(JsonArray dates, string date) =>
         dates.Remove(dates.Single(item => item!.GetValue<string>() == date)).Should().BeTrue();

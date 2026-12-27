@@ -230,23 +230,7 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                 return true;
             },
             shouldPersist: null,
-            ct).ConfigureAwait(false);
-
-        // Immediately after the snapshot commit and before the audit write: an audit
-        // failure or a cancelled request must not leave a superseded marker on disk, or
-        // the next restart would reopen the breaker an operator just durably closed.
-        //
-        // Marker removal is part of the close decision, not bookkeeping after it. A marker
-        // that survives will reopen the breaker on the next restart, so reporting a
-        // successful close while it is still there would promise a state the next start
-        // silently revokes.
-        if (!ClearPendingTripMarker())
-        {
-            throw new InvalidOperationException(
-                $"The circuit breaker decision was persisted, but the pending-trip marker at "
-                + $"'{_options.PendingTripPath}' could not be removed; a restart would reopen the breaker. "
-                + "Remove the marker before relying on this state.");
-        }
+            ct, clearTripMarker: true).ConfigureAwait(false);
 
         await RecordAuditAsync(
             isOpen ? "CircuitBreakerOpened" : "CircuitBreakerClosed",
@@ -287,6 +271,7 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
         var actor = NormalizeActor(changedBy);
         var normalizedReason = string.IsNullOrWhiteSpace(reason) ? null : reason;
         bool persisted;
+        bool markerWritten;
         string? error = null;
         ExecutionControlSnapshot snapshot;
 
@@ -329,27 +314,26 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                     actor);
             }
 
+            if (persisted)
+            {
+                // The snapshot is authoritative again; a stale marker would only reopen it, which is
+                // harmless, but keep the store as tidy as an ordinary open leaves it.
+                ClearPendingTripMarker();
+                markerWritten = false;
+            }
+            else
+            {
+                markerWritten = await TryRecordPendingCircuitBreakerTripAsync(
+                        normalizedReason ?? "Execution circuit breaker opened by an operator.",
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
             snapshot = GetSnapshot();
         }
         finally
         {
             _mutationGate.Release();
-        }
-
-        bool markerWritten;
-        if (persisted)
-        {
-            // The snapshot is authoritative again; a stale marker would only reopen it, which is
-            // harmless, but keep the store as tidy as an ordinary open leaves it.
-            ClearPendingTripMarker();
-            markerWritten = false;
-        }
-        else
-        {
-            markerWritten = await TryRecordPendingCircuitBreakerTripAsync(
-                    normalizedReason ?? "Execution circuit breaker opened by an operator.",
-                    CancellationToken.None)
-                .ConfigureAwait(false);
         }
 
         try
@@ -424,17 +408,10 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                 return true;
             },
             shouldPersist: static closed => closed,
-            ct).ConfigureAwait(false);
+            ct, clearTripMarker: true).ConfigureAwait(false);
 
         if (!closed)
             return null;
-
-        if (!ClearPendingTripMarker())
-        {
-            throw new InvalidOperationException(
-                $"The circuit breaker was closed, but the pending-trip marker at '{_options.PendingTripPath}' "
-                + "could not be removed; a restart would reopen the breaker. Remove the marker before relying on this state.");
-        }
 
         await RecordAuditAsync(
             "CircuitBreakerClosed",
@@ -1061,7 +1038,8 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
     private async Task<(T Result, ExecutionControlSnapshot Snapshot, bool Persisted)> MutateAndPersistAsync<T>(
         Func<T> mutation,
         Func<T, bool>? shouldPersist,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool clearTripMarker = false)
     {
         await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -1096,6 +1074,16 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                 }
 
                 throw;
+            }
+
+            // The snapshot is committed. Remove its superseded marker before a newer halt
+            // can acquire the gate and write a marker of its own. Never roll back a saved decision.
+            if (clearTripMarker && !ClearPendingTripMarker())
+            {
+                throw new InvalidOperationException(
+                    $"The circuit breaker decision was persisted, but the pending-trip marker at "
+                    + $"'{_options.PendingTripPath}' could not be removed; a restart would reopen the breaker. "
+                    + "Remove the marker before relying on this state.");
             }
 
             return (result, next, true);

@@ -1,4 +1,5 @@
 using Meridian.Storage.Archival;
+using Meridian.Storage.Reconciliation;
 using Meridian.Core.IO;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -119,10 +120,6 @@ public static class ReconciliationServiceRegistration
         services.TryAddSingleton<IStatementReconciliationValidationService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
         services.TryAddSingleton<IDataIntegrationIngestionService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
         services.TryAddSingleton<IReconciliationCaseIntakeService>(sp => sp.GetRequiredService<StatementReconciliationContextAdapter>());
-        // Default internal-book source: an empty book. Deployments wire reconciliation against
-        // their authoritative internal records by registering a real IInternalReconciliationBookSource
-        // before this call; TryAdd keeps that override in force.
-        services.TryAddSingleton<IInternalReconciliationBookSource, EmptyInternalReconciliationBookSource>();
         services.TryAddSingleton<IStatementRunWorkflowService, StatementRunWorkflowService>();
         services.TryAddSingleton<StatementReconciliationOrchestrator>();
     }
@@ -166,7 +163,8 @@ public static class ReconciliationServiceRegistration
             sp.GetRequiredService<IStatementRunWorkflowService>(),
             resolveDataRoot(sp),
             sp.GetRequiredService<StatementIngressLimits>(),
-            sp.GetService<IStatementPublicationSink>()));
+            sp.GetService<IStatementPublicationSink>(),
+            sp.GetService<IFinancialImportStore>()));
         services.TryAddSingleton<IStatementImportCommitService>(sp =>
             sp.GetRequiredService<StatementImportService>());
 

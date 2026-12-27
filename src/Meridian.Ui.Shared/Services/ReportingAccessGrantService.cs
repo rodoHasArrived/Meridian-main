@@ -148,7 +148,13 @@ public sealed class ReportingAccessGrantService
     public async Task<ReportingAccessGrantSecret> IssueIdempotentAsync(
         ReportingAccessGrantIssueRequest request,
         ReportingDerivedAccessGrantCredential credential,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        (await PrepareDeliveryGrantAsync(request, credential, ct).ConfigureAwait(false)).Secret;
+
+    internal async Task<(ReportingAccessGrantSecret Secret, ReportingAccessGrantRecord Grant)> PrepareDeliveryGrantAsync(
+        ReportingAccessGrantIssueRequest request,
+        ReportingDerivedAccessGrantCredential credential,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(credential);
@@ -193,28 +199,37 @@ public sealed class ReportingAccessGrantService
             UseCount: 0,
             AudienceKind: request.AudienceKind,
             ConsumedArtifactIds: []);
-        if (await _store.TryCreateAsync(candidate, ct).ConfigureAwait(false))
-        {
-            return new ReportingAccessGrantSecret(grantId, token, candidate.ExpiresAtUtc);
-        }
-
+        // A write may return after revocation or expiry. New grants and retries must
+        // both be active in the retained store at the time we issue the secret.
+        await _store.TryCreateAsync(candidate, ct).ConfigureAwait(false);
         var existing = await _store.GetAsync(grantId, ct).ConfigureAwait(false)
                        ?? throw new InvalidDataException(
-                           "The deterministic access-grant identifier collided without a retained record.");
+                           "The deterministic access grant has no retained record.");
         EnsureIdempotentGrantMatches(existing, candidate);
-        if (existing.RevokedAtUtc is not null
-            || existing.ExpiresAtUtc <= now
-            || existing.UseCount >= existing.MaxUses
-            || (existing.ConsumedArtifactIds is null
-                && existing.ArtifactIds.Count > 1
-                && existing.UseCount > 0))
+        if (!IsActiveForDelivery(existing))
         {
             throw new InvalidOperationException(
                 "The deterministic delivery access grant is no longer active and cannot be reused.");
         }
 
-        return new ReportingAccessGrantSecret(grantId, token, existing.ExpiresAtUtc);
+        return (new ReportingAccessGrantSecret(grantId, token, existing.ExpiresAtUtc), existing);
     }
+
+    internal async Task<bool> CanStillDeliverAsync(ReportingAccessGrantRecord issued, CancellationToken ct)
+    {
+        var current = await _store.GetAsync(issued.GrantId, ct).ConfigureAwait(false);
+        if (current is null || current.GrantId != issued.GrantId || current.ExpiresAtUtc != issued.ExpiresAtUtc)
+            return false;
+
+        EnsureIdempotentGrantMatches(current, issued);
+        return IsActiveForDelivery(current);
+    }
+
+    private bool IsActiveForDelivery(ReportingAccessGrantRecord grant) =>
+        grant.RevokedAtUtc is null
+        && grant.ExpiresAtUtc > _timeProvider.GetUtcNow()
+        && grant.UseCount < grant.MaxUses
+        && !(grant.ConsumedArtifactIds is null && grant.ArtifactIds.Count > 1 && grant.UseCount > 0);
 
     public async Task<ReportingAccessGrantValidationResult> ValidateAsync(
         ReportingAccessGrantValidationRequest request,

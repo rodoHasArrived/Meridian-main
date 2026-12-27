@@ -207,6 +207,13 @@ export interface StrategyRunPortfolioStudyRequest {
   sharedCash?: number | null;
 }
 
+export interface StrategyRunPortfolioWithout {
+  netChange: number;
+  maxDrawdownAmount: number;
+  peakCashDrawn: number | null;
+  datesOverSharedCash: number | null;
+}
+
 export interface StrategyRunPortfolioMember {
   runId: string;
   strategyId: string;
@@ -233,6 +240,8 @@ export interface StrategyRunPortfolioMember {
   riskShare: number | null;
   peakCashDrawn: number | null;
   peakCashDrawnDate: string | null;
+  /** The other runs added without this one; absent on older responses and when nothing was combined. */
+  without?: StrategyRunPortfolioWithout | null;
 }
 
 export interface StrategyRunPortfolioCombined {

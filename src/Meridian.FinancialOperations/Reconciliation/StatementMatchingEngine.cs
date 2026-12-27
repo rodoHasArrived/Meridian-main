@@ -7,6 +7,9 @@ namespace Meridian.FinancialOperations.Reconciliation;
 /// Meridian's internal portfolio, cash, and ledger views using deterministic staged rules.
 /// The F# <c>StatementMatching</c> kernel decides every match; this class supplies the rows and
 /// turns each decision into a result with its rule ids, evidence, and explanation.
+/// Settlement windows of a day or more, and the candidate trade-date window, are measured in
+/// business days on the supplied <see cref="IAccountingCalendar"/> (weekends only by default), so a
+/// Friday settlement and its Monday booking are one day apart, as in <see cref="ReconciliationMatchingEngine"/>.
 /// </summary>
 public sealed class StatementMatchingEngine
 {
@@ -31,6 +34,13 @@ public sealed class StatementMatchingEngine
     /// <summary>Quantity agrees, but no FX rate allowed the stated market value to be compared.</summary>
     internal const string PositionValueUnavailableBreakCode = "POSITION_MARKET_VALUE_UNAVAILABLE";
 
+    private readonly IAccountingCalendar? _calendar;
+
+    /// <param name="calendar">Business days for settlement and candidate windows; weekends only when omitted.</param>
+    /// <param name="calendarDayWindows">Measure every window in calendar days, as matcher revisions before v7 did.</param>
+    public StatementMatchingEngine(IAccountingCalendar? calendar = null, bool calendarDayWindows = false) =>
+        _calendar = calendarDayWindows ? null : calendar ?? BusinessDayAccountingCalendar.Default;
+
     public StatementMatchingResult Run(StatementMatchingRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -41,8 +51,9 @@ public sealed class StatementMatchingEngine
             + request.InternalPositions.Count + request.InternalCashBalances.Count + request.InternalLedgerTransactions.Count);
 
         MatchPositions(request, results);
-        MatchCash(request, results);
-        MatchTransactions(request, results);
+        Func<DateOnly, DateOnly, int>? businessDays = _calendar is null ? null : _calendar.CountBusinessDaysBetween;
+        MatchCash(request, businessDays, results);
+        MatchTransactions(request, businessDays, results);
 
         return new StatementMatchingResult(results);
     }
@@ -106,7 +117,7 @@ public sealed class StatementMatchingEngine
         }
     }
 
-    private static void MatchCash(StatementMatchingRequest request, List<StatementMatchResult> results)
+    private static void MatchCash(StatementMatchingRequest request, Func<DateOnly, DateOnly, int>? businessDays, List<StatementMatchResult> results)
     {
         var tolerance = request.ToleranceProfile;
         var rules = tolerance.Rules?.CashRules;
@@ -118,7 +129,8 @@ public sealed class StatementMatchingEngine
                 row.CashBalanceId, row.EvidenceReference, row.Account, row.Currency, row.AsOfDate,
                 row.Balance, isPeriodEnd: true)).ToArray(),
             tolerance.CashBalance,
-            rules?.Select(static rule => rule.Limits).ToArray());
+            rules?.Select(static rule => rule.Limits).ToArray(),
+            businessDays);
 
         foreach (var pair in outcome.Pairs)
         {
@@ -155,7 +167,7 @@ public sealed class StatementMatchingEngine
         }
     }
 
-    private static void MatchTransactions(StatementMatchingRequest request, List<StatementMatchResult> results)
+    private static void MatchTransactions(StatementMatchingRequest request, Func<DateOnly, DateOnly, int>? businessDays, List<StatementMatchResult> results)
     {
         var tolerance = request.ToleranceProfile;
         var rules = tolerance.Rules?.TransactionRules;
@@ -171,7 +183,8 @@ public sealed class StatementMatchingEngine
             new TransactionLimits(tolerance.TransactionQuantity, tolerance.TransactionNetAmount, tolerance.CandidateDateWindowDays),
             rules?.Select(static rule => rule.Limits).ToArray(),
             MaxTransactionSplitLegs,
-            ReconciliationMatchKernel.MaxSplitSearchCandidates);
+            ReconciliationMatchKernel.MaxSplitSearchCandidates,
+            businessDays);
 
         foreach (var decision in outcome.Decisions)
         {
@@ -350,7 +363,8 @@ public sealed record StatementMatchingToleranceProfile(
         profile.PositionRules.Select(static rule => Math.Abs(rule.MarketValueTolerance)).DefaultIfEmpty().Max(),
         profile.CashRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max(),
         0m,
-        profile.TransactionRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max())
+        profile.TransactionRules.Select(static rule => Math.Abs(rule.AbsoluteCashTolerance)).DefaultIfEmpty().Max(),
+        profile.CandidateDateWindowDays)
     {
         Rules = profile
     };

@@ -69,6 +69,13 @@ public static class PipelineDurabilityPaths
     public static string SinkBacklogDirectory(string dataRoot, PipelineWorkload workload)
         => Path.Combine(WalDirectory(dataRoot, workload), SinkBacklogDirectoryName);
 
+    /// <summary>
+    /// Where <paramref name="workload"/> records how far its data files were flushed and committed, so
+    /// startup recovery reads only what was written after that. Beside the WAL it is checked against.
+    /// </summary>
+    public static string SinkCheckpointPath(string dataRoot, PipelineWorkload workload)
+        => Path.Combine(WalDirectory(dataRoot, workload), "sink-checkpoint.json");
+
     /// <summary>The dedup ledger directory owned by <paramref name="workload"/>.</summary>
     public static string DedupDirectory(string dataRoot, PipelineWorkload workload)
         => Path.Combine(LegacyDedupDirectory(dataRoot), DirectoryName(workload));

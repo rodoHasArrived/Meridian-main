@@ -1,6 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition.Features;
 using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.CashFlow;
+using Meridian.Instruments;
+using Microsoft.Extensions.DependencyInjection;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,6 +25,147 @@ public sealed class SecurityMasterCashFlowValidTimeTests
     private static readonly DateOnly Maturity = new(2030, 1, 1);
     private static readonly DateTimeOffset IssueInstant = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset AsOf = IssueInstant;
+
+    [Fact]
+    public async Task RegisteredBondModule_PreservesPrincipalCouponRoundingAndSourceEvidence()
+    {
+        var services = new ServiceCollection();
+        InstrumentServiceRegistration.AddCashFlowEvidence(services);
+        using var host = services.BuildServiceProvider();
+        var registry = host.GetRequiredService<InstrumentProjectionRegistry>();
+        var id = Guid.NewGuid();
+        var latest = Definition(id, 7, couponRate: 5.123456785m);
+
+        var projection = await Project(id, latest, reader: null, instruments: registry);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.SourceKind.Should().Be(StructuredCashFlowSourceKind.CalculatedBullet);
+        projection.SourceLastUpdatedUtc.Should().Be(IssueInstant);
+        projection.SecurityId.Should().Be(id);
+        projection.AsOf.Should().Be(AsOf);
+        projection.Schedule.Select(row => row.PeriodDate).Should().Equal(
+            AsOf.AddYears(1), AsOf.AddYears(2), AsOf.AddYears(3), AsOf.AddYears(4));
+        projection.Schedule.Select(row => row.InterestAmount).Should().AllBeEquivalentTo(51_234.5679m);
+        projection.Schedule.Select(row => row.PrincipalAmount).Should().Equal(0m, 0m, 0m, 1_000_000m);
+    }
+
+    [Fact]
+    public void SyntheticInstrument_UsesOnlyDeclaredCalculatedTreatmentsAndCannotChangeEvidence()
+    {
+        var services = new ServiceCollection();
+        var synthetic = new SyntheticProjectionModule();
+        services.AddSingleton<IInstrumentProjectionModule>(synthetic);
+        InstrumentServiceRegistration.AddCashFlowEvidence(services);
+        using var host = services.BuildServiceProvider();
+        var registry = host.GetRequiredService<InstrumentProjectionRegistry>();
+        var terms = SecurityMasterValidTimeQuery.ToDetail(Definition(Guid.NewGuid(), 7, 5m))
+            with
+        { AssetClass = synthetic.AssetClass };
+        var request = new InstrumentProjectionInput(terms, StructuredCashFlowSourceKind.CalculatedBullet,
+            StructuredCashFlowScenario.Base, StructuredCashFlowStaleness.Fresh, IssueInstant, AsOf, null,
+            new Dictionary<string, SecurityForwardCurve>(), false);
+
+        var result = registry.Project(request);
+        result.Schedule.Should().ContainSingle().Which.PrincipalAmount.Should().Be(7m);
+        result.SourceLastUpdatedUtc.Should().Be(IssueInstant);
+        registry.Project(request with { SourceKind = StructuredCashFlowSourceKind.CalculatedSinker })
+            .Blocker!.Code.Should().Be("UnsupportedInstrumentTreatment");
+        registry.Project(request with { SourceKind = StructuredCashFlowSourceKind.ClientProvided })
+            .Blocker!.Code.Should().Be("UnsupportedInstrumentTreatment");
+        synthetic.CallCount.Should().Be(1);
+        synthetic.ChangeIdentity = true;
+        registry.Project(request).Blocker!.Code.Should().Be("InstrumentEvidenceMismatch");
+    }
+
+    [Fact]
+    public void Registration_RejectsCompetingCalculatorsAndAuthoritativeProviderClaims()
+    {
+        var module = new SyntheticProjectionModule();
+        var duplicate = () => new InstrumentProjectionRegistry([module, module]);
+        duplicate.Should().Throw<ArgumentException>().WithMessage("*Synthetic*");
+        var invalid = () => new InstrumentProjectionRegistry([new SyntheticProjectionModule
+        {
+            SupportedSources = [StructuredCashFlowSourceKind.ClientProvided]
+        }]);
+        invalid.Should().Throw<ArgumentException>().WithMessage("*Synthetic*");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Calculator_UsesVersionedInputsAndRefusesMissingTerms(bool withTimeline, bool omitTerms)
+    {
+        var id = Guid.NewGuid();
+        var latest = Definition(id, 7, 5m);
+        var reader = withTimeline ? new FakeValidTimeReader(Segments((IssueInstant, latest))) : null;
+        var module = new SyntheticProjectionModule { AssetClass = "Bond", OmitTerms = omitTerms };
+        var result = await Project(id, latest, reader, instruments: new([module]));
+
+        result.Should().NotBeNull();
+        if (omitTerms)
+        {
+            result!.Blocker!.Code.Should().Be("InstrumentTermsMissing");
+            result.Schedule.Should().BeEmpty();
+        }
+        else
+        {
+            result!.BlockedReason.Should().BeNull();
+            result.Schedule.Should().ContainSingle().Which.PrincipalAmount.Should().Be(7m);
+            result.TermsUsed.Should().NotBeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(StructuredCashFlowSourceKind.CalculatedSinker, "UnsupportedInstrumentTreatment")]
+    [InlineData(StructuredCashFlowSourceKind.CalculatedBullet, "InstrumentReplayUnavailable")]
+    public async Task NewCaptures_CannotSilentlyUseADifferentCalculator(StructuredCashFlowSourceKind source, string blocker)
+    {
+        var id = Guid.NewGuid();
+        var detail = SecurityMasterValidTimeQuery.ToDetail(Definition(id, 7, 5m));
+        var terms = detail with { AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(detail.AssetSpecificTerms) };
+        var module = new SyntheticProjectionModule { AssetClass = terms.AssetClass };
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        store.GetSourceAsync(id, Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowSourceDto(id, source, IssueInstant, false, null, null));
+        var query = Substitute.For<SecurityMasterQueryContract>();
+        query.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(terms);
+        var service = new SecurityMasterCashFlowService(store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance,
+            instruments: new([module]));
+        var context = new Meridian.Contracts.FixedIncome.BondCalculationContext(AsOf);
+
+        var projection = await service.GetProjectionAsOfAsync(id, StructuredCashFlowScenario.Base, AsOf);
+        var captured = await service.GetProjectionAsync(terms, StructuredCashFlowScenario.Base, context);
+        var refusal = await service.GetProjectionBlockerAsync(terms, context);
+
+        if (source == StructuredCashFlowSourceKind.CalculatedSinker)
+            projection!.Blocker!.Code.Should().Be(blocker);
+        else
+            projection!.Schedule.Should().ContainSingle();
+        captured!.Blocker!.Code.Should().Be(blocker);
+        captured.Schedule.Should().BeEmpty();
+        refusal!.Code.Should().Be(blocker);
+    }
+
+    private sealed class SyntheticProjectionModule : IInstrumentProjectionModule
+    {
+        public string AssetClass { get; init; } = "Synthetic";
+        public bool OmitTerms { get; init; }
+        public IReadOnlyCollection<StructuredCashFlowSourceKind> SupportedSources { get; init; } =
+            [StructuredCashFlowSourceKind.CalculatedBullet];
+        public int CallCount { get; private set; }
+        public bool ChangeIdentity { get; set; }
+
+        public StructuredCashFlowProjectionDto Project(InstrumentProjectionInput input)
+        {
+            CallCount++;
+            return new(ChangeIdentity ? Guid.Empty : input.Security.SecurityId, input.SourceKind, input.Scenario,
+                input.AsOf, [new(input.AsOf.AddYears(1), input.Security.Version, 0m, 0m)],
+                input.Staleness, input.SourceLastUpdatedUtc,
+                TermsUsed: OmitTerms ? null : StructuredCashFlowTermsResolver.Resolve(input.Security));
+        }
+    }
 
     [Fact]
     public async Task NoReader_ProjectsFromTheLatestTerms_WithoutTermsPeriods()
@@ -567,11 +712,12 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         Guid id,
         SecurityEconomicDefinitionRecord latest,
         ISecurityTermsValidTimeReader? reader,
-        DateTimeOffset? asOf = null)
+        DateTimeOffset? asOf = null,
+        InstrumentProjectionRegistry? instruments = null)
     {
         var store = Substitute.For<ISecurityMasterCashFlowStore>();
         store.GetSourceAsync(id, Arg.Any<CancellationToken>())
-            .Returns(new SecurityCashFlowSourceDto(id, StructuredCashFlowSourceKind.CalculatedBullet, DateTimeOffset.UtcNow, false, null, null));
+            .Returns(new SecurityCashFlowSourceDto(id, StructuredCashFlowSourceKind.CalculatedBullet, IssueInstant, false, null, null));
         var query = Substitute.For<SecurityMasterQueryContract>();
         // The projection row is the latest definition read the way the valid-time composition reads
         // every other period, so the only difference between periods is their terms.
@@ -582,7 +728,7 @@ public sealed class SecurityMasterCashFlowValidTimeTests
             Array.Empty<IStructuredCashFlowProvider>(),
             query,
             NullLogger<SecurityMasterCashFlowService>.Instance,
-            validTime: reader);
+            validTime: reader, instruments: instruments);
 
         return await service.GetProjectionAsOfAsync(id, StructuredCashFlowScenario.Base, asOf ?? AsOf);
     }

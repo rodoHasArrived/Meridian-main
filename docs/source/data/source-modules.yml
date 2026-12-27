@@ -165,6 +165,29 @@ modules:
     todos: []
     last_reviewed: 2026-12-09
 
+  - id: SRC-CONTRACTS-WORKFLOWS
+    path: src/Meridian.Contracts.Workflows
+    name: Meridian workflow contracts
+    layer: Contracts
+    status: active
+    owner_lane: Contract Compatibility
+    purpose: Linked compilation of the workstation, API route, ledger, intercompany, fund-structure and Security Master workbench contracts that only accounting, reporting, application and UI projects use, so changing them does not recompile the domain, storage, ledger, provider and F# projects. Source paths and namespaces stay in src/Meridian.Contracts.
+    readme: src/Meridian.Contracts.Workflows/README.md
+    roadmap_items:
+      - W5-ACCT-001
+      - W4-RPT-001
+    stage_gates:
+      - GovernedReportPack
+      - AccountingRecords
+    validation:
+      - dotnet build src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj /p:EnableWindowsTargeting=true
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ModuleMapDependencyDirectionTests"
+      - dotnet test tests/Meridian.Contracts.UnitTests/Meridian.Contracts.UnitTests.csproj
+    diagrams:
+      - DIA-ASSURANCE-LOOP
+    todos: []
+    last_reviewed: 2026-12-24
+
   - id: SRC-CORE
     path: src/Meridian.Core
     name: Meridian core

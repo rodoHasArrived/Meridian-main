@@ -118,6 +118,13 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    /// <summary>
+    /// True when the projection resolved the bank entity on every row using declared
+    /// check metadata. Older snapshots require the historical check ID mapping.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasExplicitCheckScopes { get; init; }
+
     public bool StrictHistoricalPreview { get; init; }
     public int UnsupportedHistoricalPreviewCount { get; init; }
 }
@@ -719,7 +726,12 @@ public sealed record ReconciliationAdjustmentReview(
     IReadOnlyList<ReconciliationAdjustmentLine> Lines,
     string? ProjectedCashResidual,
     string Currency,
-    string? BlockedReason);
+    string? BlockedReason)
+{
+    /// <summary>The other account's case that the same journal corrects, when it records a bank transfer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TransferBreakId { get; init; }
+}
 
 public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
 
@@ -739,7 +751,8 @@ public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string Reason,
     decimal? Amount = null,
     string? EntityId = null,
-    string? ProposalFingerprint = null);
+    string? ProposalFingerprint = null,
+    string? SettlementId = null);
 
 /// <summary>The prepared draft and the break as linked to it.</summary>
 public sealed record ReconciliationBreakAdjustmentResult(
@@ -1203,13 +1216,25 @@ public sealed record ReconciliationCalibrationSummaryDto(
     IReadOnlyList<ReconciliationCalibrationProfileSummaryDto> Profiles)
 {
     public int BreakCountTrend { get; init; }
+
+    /// <summary>
+    /// Share of statement rows the matcher accepted without an operator, across the statement runs in scope
+    /// (reconciliation-011). Breaks an operator resolved are not counted as automatic. Zero, with
+    /// <see cref="AutoMatchRateMeasured"/> false, when no statement run in scope has rows.
+    /// </summary>
     public decimal AutoMatchRate { get; init; }
+
+    /// <summary>False when no statement run in scope has rows, so <see cref="AutoMatchRate"/> means nothing.</summary>
+    public bool AutoMatchRateMeasured { get; init; }
+
+    /// <summary>The measurement behind <see cref="AutoMatchRate"/>.</summary>
+    public ReconciliationAutoMatchMeasureDto? AutoMatch { get; init; }
     public decimal T0ClosureRate { get; init; }
     public int BreakCountAlertThreshold { get; init; } = 25;
     public decimal AutoMatchRateAlertThreshold { get; init; } = 0.85m;
     public decimal T0ClosureRateAlertThreshold { get; init; } = 0.90m;
     public bool BreakCountAlertTriggered => ActiveBreakCount >= BreakCountAlertThreshold;
-    public bool AutoMatchRateAlertTriggered => AutoMatchRate < AutoMatchRateAlertThreshold;
+    public bool AutoMatchRateAlertTriggered => AutoMatchRateMeasured && AutoMatchRate < AutoMatchRateAlertThreshold;
     public bool T0ClosureRateAlertTriggered => T0ClosureRate < T0ClosureRateAlertThreshold;
 
     /// <summary>
@@ -1218,6 +1243,24 @@ public sealed record ReconciliationCalibrationSummaryDto(
     /// grouped under <c>Unassigned</c>.
     /// </summary>
     public IReadOnlyList<ReconciliationRootCauseSummaryDto> RootCauses { get; init; } = [];
+}
+
+/// <summary>
+/// Statement rows matched automatically across the statement runs in scope. A row an operator matched by
+/// hand, or whose break was resolved, is not automatic.
+/// </summary>
+public sealed record ReconciliationAutoMatchMeasureDto(
+    int RunCount,
+    int StatementItemCount,
+    int AutoMatchedItemCount)
+{
+    /// <summary>Runs left out because their retained match evidence is missing or failed verification.</summary>
+    public int UnavailableRunCount { get; init; }
+
+    /// <summary>Automatic rows over statement rows, to four places; null when there are no rows.</summary>
+    public decimal? Rate => StatementItemCount <= 0
+        ? null
+        : decimal.Round((decimal)Math.Min(AutoMatchedItemCount, StatementItemCount) / StatementItemCount, 4);
 }
 
 /// <summary>

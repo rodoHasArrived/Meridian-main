@@ -15,6 +15,11 @@ namespace Meridian.Strategies.Live.Designer;
 /// </remarks>
 internal static class DesignerLiveFields
 {
+    public const string PreviousClose = "PREVIOUS_CLOSE";
+    public const string Sma5D = "SMA_5D";
+    public const string Return1D = "RETURN_1D";
+    public const string PositionOpen = "POSITION_OPEN";
+    public const string PositionReturn = "POSITION_RETURN";
     public const string Price = "PRICE";
     public const string Momentum63D = "MOMENTUM_63D";
     public const string Volatility20D = "VOLATILITY_20D";
@@ -24,6 +29,11 @@ internal static class DesignerLiveFields
     public static readonly IReadOnlySet<string> Supported =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            PreviousClose,
+            Sma5D,
+            Return1D,
+            PositionOpen,
+            PositionReturn,
             Price,
             Momentum63D,
             Volatility20D,
@@ -211,8 +221,16 @@ internal static class DesignerLiveFields
                     return true;
                 }
 
-                if (!window.TryResolveField(key, ctx, positions, symbol, out value))
+                try
                 {
+                    if (!window.TryResolveField(key, ctx, positions, symbol, out value))
+                    {
+                        return false;
+                    }
+                }
+                catch (OverflowException)
+                {
+                    value = 0m;
                     return false;
                 }
 
@@ -261,6 +279,41 @@ internal static class DesignerLiveFields
         {
             switch (field.ToUpperInvariant())
             {
+                case PreviousClose:
+                    value = CompletedCloses().LastOrDefault();
+                    return value > 0m;
+                case Sma5D:
+                    value = 0m;
+                    if (_sessionCloses.Count < 6)
+                    {
+                        return false;
+                    }
+
+                    value = CompletedCloses().TakeLast(5).Average();
+                    return true;
+                case Return1D:
+                    value = 0m;
+                    if (_sessionCloses.Count < 3)
+                    {
+                        return false;
+                    }
+
+                    var closes = CompletedCloses().TakeLast(2).ToArray();
+                    value = closes[1] / closes[0] - 1m;
+                    return true;
+                case PositionOpen:
+                    value = positions.TryGetValue(symbol, out var holding) && holding.ExactQuantity != 0m ? 1m : 0m;
+                    return true;
+                case PositionReturn:
+                    value = 0m;
+                    if (!positions.TryGetValue(symbol, out var position)
+                        || position.ExactQuantity == 0m || position.AverageCostBasis <= 0m)
+                    {
+                        return false;
+                    }
+
+                    value = Math.Sign(position.ExactQuantity) * (LastPrice / position.AverageCostBasis - 1m);
+                    return true;
                 case Price:
                     value = LastPrice;
                     return LastPrice > 0m;

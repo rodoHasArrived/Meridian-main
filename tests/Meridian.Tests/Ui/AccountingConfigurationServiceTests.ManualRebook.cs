@@ -105,9 +105,10 @@ public sealed partial class AccountingConfigurationServiceTests
 
     private const string RebookInverseIssue = "manual-je.rebook-inverse-required";
 
-    private async Task<ManualJournalEntryDraftDto> PostBalancedManualJournalAsync(ManualJournalEntryWorkbenchService service)
+    private async Task<ManualJournalEntryDraftDto> PostBalancedManualJournalAsync(ManualJournalEntryWorkbenchService service,
+        ManualJournalEntryDraftDto? source = null)
     {
-        var saved = await service.SaveDraftAsync(new SaveManualJournalEntryDraftRequest(BalancedManualJournalEntry(), "ops-user"));
+        var saved = await service.SaveDraftAsync(new SaveManualJournalEntryDraftRequest(source ?? BalancedManualJournalEntry(), "ops-user"));
         var submitted = await service.SubmitApprovalAsync(new SubmitManualJournalEntryApprovalRequest(
             saved.JournalEntryId, saved.FundProfileId, "controller", saved.Version, LedgerBookId: saved.LedgerBookId));
         var approved = await service.ApplyLifecycleActionAsync(new JournalEntryLifecycleActionRequestDto(

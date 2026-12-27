@@ -1,49 +1,33 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Meridian.Application.Monitoring;
-using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Application.ProviderRouting;
-using Meridian.DataIntegration.Monitoring;
-using Meridian.Reporting;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Ledger;
-using Meridian.Contracts.StrategyEngine;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Collectors;
-using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
-using Meridian.Execution.Services;
 using Meridian.Instruments.AssetOperations;
-using Meridian.QuantScript.Compilation;
-using Meridian.Storage.Export;
 using Meridian.Storage.Backfill;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Query;
 using Meridian.Storage.Services;
-using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
-using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Services;
 using Meridian.Ui.Shared.Workflows;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
-using ContractSecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -117,8 +101,8 @@ public static partial class WorkstationEndpoints
 
         // Governed Security Master write surface lives under /api/security-master (not /api/workstation),
         // so it maps its own tenant-scoped group directly on the app.
-        MapSecurityMasterWorkbenchEndpoints(app, jsonOptions);
-        MapSecurityRateRepairEndpoints(app, jsonOptions);
+        app.MapSecurityMasterWorkbenchEndpoints(jsonOptions);
+        app.MapSecurityRateRepairEndpoints(jsonOptions);
 
         MapAssetMarketValuationEndpoints(group, jsonOptions);
         MapStreamEndpoints(group, jsonOptions);
@@ -143,12 +127,7 @@ public static partial class WorkstationEndpoints
         MapFamilyOfficeEndpoints(group);
         MapDataUploadEndpoints(group, jsonOptions);
         MapDataOperationsAssuranceEndpoints(group);
-        MapStatementConnectorEndpoints(group, jsonOptions);
-        MapStatementLineageEndpoints(group, jsonOptions);
-        MapBrokerStatementCashEndpoints(group, jsonOptions);
-        MapFinancingCostEndpoints(group, jsonOptions);
-        MapMarginStressEndpoints(group, jsonOptions);
-        MapCashTransferTraceEndpoints(group, jsonOptions);
+        ReconciliationWorkstationEndpoints.MapStatementOperations(group, jsonOptions);
         MapProviderIntegrationEndpoints(group, jsonOptions);
         MapIBResultEndpoints(group, jsonOptions);
 
@@ -594,7 +573,7 @@ public static partial class WorkstationEndpoints
 
         MapOperationsContinuityRecordEndpoints(group, jsonOptions);
 
-        MapReconciliationRecordEndpoints(group, jsonOptions);
+        ReconciliationWorkstationEndpoints.MapReconciliationRecordEndpoints(group, jsonOptions);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsLedger), async (string runId, DateTimeOffset? asOf, HttpContext context) =>
         {
@@ -1005,7 +984,7 @@ public static partial class WorkstationEndpoints
         .Produces(404)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
-        MapSecurityMasterReadEndpoints(group, jsonOptions);
+        SecurityMasterWorkstationEndpoints.Map(group, jsonOptions);
 
         // --- Multi-run comparison and diff ---
 
@@ -1330,7 +1309,9 @@ public static partial class WorkstationEndpoints
         MapCrossStrategyPortfolioRoutes(portfolioGroup, jsonOptions);
         MapHoldingsLossStudyRoute(portfolioGroup, jsonOptions);
         MapHoldingsScenarioRoute(portfolioGroup, jsonOptions);
+        MapHoldingsScenarioRecordRoutes(portfolioGroup, jsonOptions);
         MapHoldingsPeriodReplayRoute(portfolioGroup, jsonOptions);
+        MapHoldingsReplayRecordRoutes(portfolioGroup, jsonOptions);
         app.MapGet("/workstation", (IWebHostEnvironment environment) => ServeWorkstationIndex(environment))
             .DeclareOpenRead("Browser workstation shell HTML; it carries no operator data, and the session middleware redirects an unauthenticated caller to /login before it is served. Every governed read the loaded shell then makes is declared on its own route.").ExcludeFromDescription();
 
@@ -2108,7 +2089,7 @@ public static partial class WorkstationEndpoints
             RecentRuns: [],
             DeploymentCapability: deployment);
 
-    private static ReportAccessQueryContext BuildReportAccessQueryContext(HttpContext context)
+    internal static ReportAccessQueryContext BuildReportAccessQueryContext(HttpContext context)
     {
         var actor = EndpointAuthorization.TryResolveActor(context, out var resolvedActor)
             ? resolvedActor
@@ -2252,7 +2233,7 @@ public static partial class WorkstationEndpoints
         return await GetBreakQueueItemsAsync(repository, scope, status, fundAccountId, ledgerBookId, ct).ConfigureAwait(false);
     }
 
-    private static async Task<IReadOnlyList<ReconciliationBreakQueueItem>> GetBreakQueueItemsAsync(
+    internal static async Task<IReadOnlyList<ReconciliationBreakQueueItem>> GetBreakQueueItemsAsync(
         IReconciliationBreakQueueRepository? repository,
         ReconciliationBreakQueueScope scope,
         string? status,
@@ -2276,103 +2257,10 @@ public static partial class WorkstationEndpoints
             .ToArray();
     }
 
-    private static Guid? ParseOptionalGuid(string? value)
+    internal static Guid? ParseOptionalGuid(string? value)
         => Guid.TryParse(value, out var parsed) ? parsed : null;
 
-    private static ReconciliationCalibrationSummaryDto BuildReconciliationCalibrationSummary(
-        IReadOnlyList<ReconciliationBreakQueueItem> items,
-        DateTimeOffset asOf)
-    {
-        var totalBreakCount = items.Count;
-        var openBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Open);
-        var inReviewBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.InReview);
-        var resolvedBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Resolved);
-        var dismissedBreakCount = items.Count(static item => item.Status == ReconciliationBreakQueueStatus.Dismissed);
-        var activeBreakCount = openBreakCount + inReviewBreakCount;
-        var criticalOpenBreakCount = items.Count(static item =>
-            (item.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview) &&
-            item.Severity == ReconciliationBreakSeverity.Critical);
-        var pendingSignoffCount = items.Count(static item => RequiresCalibrationSignoff(item));
-        var signedOffCount = items.Count(static item => IsSignedOff(item));
-        var missingCalibrationMetadataCount = items.Count(static item => HasMissingCalibrationMetadata(item));
-
-        var status = DetermineReconciliationCalibrationStatus(
-            totalBreakCount,
-            activeBreakCount,
-            criticalOpenBreakCount,
-            pendingSignoffCount,
-            missingCalibrationMetadataCount);
-        var profiles = items
-            .GroupBy(static item => (
-                Profile: NormalizeCalibrationValue(item.ToleranceProfileId, "unassigned-profile"),
-                Route: NormalizeCalibrationValue(item.ExceptionRoute, "operations-triage")))
-            .Select(BuildCalibrationProfileSummary)
-            .OrderByDescending(static profile => profile.HighestSeverity)
-            .ThenBy(static profile => profile.ToleranceProfileId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(static profile => profile.ExceptionRoute, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        return new ReconciliationCalibrationSummaryDto(
-            AsOf: asOf,
-            Status: status,
-            Summary: BuildReconciliationCalibrationSummaryText(
-                status,
-                totalBreakCount,
-                activeBreakCount,
-                criticalOpenBreakCount,
-                pendingSignoffCount,
-                missingCalibrationMetadataCount,
-                profiles.Length),
-            TotalBreakCount: totalBreakCount,
-            ActiveBreakCount: activeBreakCount,
-            OpenBreakCount: openBreakCount,
-            InReviewBreakCount: inReviewBreakCount,
-            ResolvedBreakCount: resolvedBreakCount,
-            DismissedBreakCount: dismissedBreakCount,
-            CriticalOpenBreakCount: criticalOpenBreakCount,
-            PendingSignoffCount: pendingSignoffCount,
-            SignedOffCount: signedOffCount,
-            MissingCalibrationMetadataCount: missingCalibrationMetadataCount,
-            Profiles: profiles)
-        {
-            BreakCountTrend = activeBreakCount - resolvedBreakCount,
-            AutoMatchRate = CalculateAutoMatchRate(totalBreakCount, activeBreakCount),
-            T0ClosureRate = CalculateT0ClosureRate(totalBreakCount, resolvedBreakCount, dismissedBreakCount),
-            BreakCountAlertThreshold = 25,
-            AutoMatchRateAlertThreshold = 0.85m,
-            T0ClosureRateAlertThreshold = 0.90m,
-            RootCauses = ReconciliationRootCauseReport.Build(items)
-        };
-    }
-
-    private static async Task<ReconciliationBreakQueueTransitionResult> ReviewBreakAsync(
-        IServiceProvider services,
-        ReconciliationBreakQueueScope scope,
-        ReviewReconciliationBreakRequest request,
-        CancellationToken ct)
-    {
-        var repository = services.GetService<IReconciliationBreakQueueRepository>();
-        return await ReviewBreakAsync(repository, scope, request, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<ReconciliationBreakQueueTransitionResult> ReviewBreakAsync(
-        IReconciliationBreakQueueRepository? repository,
-        ReconciliationBreakQueueScope scope,
-        ReviewReconciliationBreakRequest request,
-        CancellationToken ct)
-    {
-        if (repository is null)
-        {
-            return new ReconciliationBreakQueueTransitionResult(
-                ReconciliationBreakQueueTransitionStatus.NotFound,
-                Item: null,
-                Error: "Reconciliation break queue repository is not registered.");
-        }
-
-        return await repository.StartReviewAsync(scope, request, ct).ConfigureAwait(false);
-    }
-
-    private static string ResolveCurrentActor(HttpContext context)
+    internal static string ResolveCurrentActor(HttpContext context)
     {
         if (context.Items[LoginSessionMiddleware.CurrentUserKey] is string currentUser && !string.IsNullOrWhiteSpace(currentUser))
         {
@@ -2404,19 +2292,19 @@ public static partial class WorkstationEndpoints
     /// stricter gate, it is an unreachable check on one path and an open one on the other.
     /// </para>
     /// </summary>
-    private static bool CanViewReconciliationBreakQueue(HttpContext context)
+    internal static bool CanViewReconciliationBreakQueue(HttpContext context)
         => EndpointAuthorization.HasAnyPermission(
             context,
             UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
             UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance);
 
-    private static bool CanMutateReconciliationBreakQueue(HttpContext context)
+    internal static bool CanMutateReconciliationBreakQueue(HttpContext context)
         => HasReconciliationMutationPermission(context);
 
-    private static bool HasPermission(HttpContext context, UserPermission requiredPermission)
+    internal static bool HasPermission(HttpContext context, UserPermission requiredPermission)
         => EndpointAuthorization.HasPermission(context, requiredPermission);
 
-    private static bool HasReconciliationMutationPermission(HttpContext context)
+    internal static bool HasReconciliationMutationPermission(HttpContext context)
         => EndpointAuthorization.HasAnyPermission(
             context,
             UserPermission.AdminMaintenance,
@@ -2435,13 +2323,13 @@ public static partial class WorkstationEndpoints
     private static bool HasOperationsContinuityMutationPermission(HttpContext context)
         => HasReconciliationMutationPermission(context);
 
-    private static bool HasFundAccountEvidenceMutationPermission(HttpContext context)
+    internal static bool HasFundAccountEvidenceMutationPermission(HttpContext context)
         => EndpointAuthorization.HasAnyPermission(
             context,
             UserPermission.AdminMaintenance,
             UserPermission.ManageDirectLending);
 
-    private static bool HasGovernedWorkflowReopenPermission(HttpContext context)
+    internal static bool HasGovernedWorkflowReopenPermission(HttpContext context)
         => EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance);
 
     private static bool HasSecurityMasterOverrideApprovalPermission(HttpContext context)
@@ -2450,7 +2338,7 @@ public static partial class WorkstationEndpoints
             UserPermission.AdminMaintenance,
             UserPermission.ModifySecurityMaster);
 
-    private static bool TryResolveCurrentUser(HttpContext context, out string currentUser)
+    internal static bool TryResolveCurrentUser(HttpContext context, out string currentUser)
         => EndpointAuthorization.TryResolveActor(context, out currentUser);
 
     private static StrategyRunStatus? ParseStrategyRunStatus(string? status)

@@ -18,7 +18,7 @@ namespace Meridian.FinancialOperations.Intercompany;
 public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceConfirmationStore store,
     IIntercompanyBalanceScheduleSource schedules, IntercompanyAccountingArrangementService profiles,
     IIntercompanyAccountingArrangementStore profileStore, ILedgerJournalStore journals, IFundProfileTenancyRegistry owners,
-    TimeProvider? clock = null) : IIntercompanyBalanceConfirmationSummarySource
+    TimeProvider? clock = null, IIntercompanySettlementStore? settlements = null) : IIntercompanyBalanceConfirmationSummarySource
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -102,8 +102,27 @@ public sealed class IntercompanyBalanceConfirmationService(IIntercompanyBalanceC
             }
             if (IntercompanyBalanceConfirmationRules.Finding(arrangement.ArrangementId, current, digest) is { } finding)
                 findings.Add(finding);
+            // A settlement approved since the last confirmation moves the balances it cleared; it stays reported until
+            // the settled balances are confirmed again (ADR-039). Added beside, never instead of, the finding above.
+            if (settlements is not null)
+            {
+                var settled = await settlements.ListInstructionsAsync(arrangement.ArrangementId, company, ct).ConfigureAwait(false);
+                if (IntercompanySettlementRules.SettledFinding(arrangement.ArrangementId, asOf, settled, current, digest) is { } unconfirmed)
+                    findings.Add(unconfirmed);
+            }
         }
         return new(ledgerBookId, asOf, confirmations, findings);
+    }
+
+    /// <summary>
+    /// Today's posted balances of both sides for the approved profile at the date and their digest, read exactly as a
+    /// proposal reads them. The caller must hold at least one side's book.
+    /// </summary>
+    public async Task<(string Digest, IntercompanyBalanceConfirmationSideDto PartyOne, IntercompanyBalanceConfirmationSideDto PartyTwo)>
+        CurrentBalancesAsync(string tenant, string? company, Guid arrangementId, DateOnly asOf, CancellationToken ct = default)
+    {
+        var pair = await ResolvePairAsync(tenant, company, arrangementId, asOf, ct).ConfigureAwait(false);
+        return (IntercompanyBalanceConfirmationRules.Digest(arrangementId, asOf, pair.One, pair.Two), pair.One, pair.Two);
     }
 
     private async Task<IntercompanyBalanceConfirmationDto?> GetScopedAsync(string tenant, string? company, Guid confirmationId, CancellationToken ct)

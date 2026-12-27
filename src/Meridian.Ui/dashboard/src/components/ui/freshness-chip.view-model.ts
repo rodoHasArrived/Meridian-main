@@ -17,6 +17,8 @@ export interface FreshnessChipInput {
   inFlight?: boolean;
   /** Push-fed surface indicator (reserved for the live data spine). */
   live?: boolean;
+  /** Print how long ago the last push arrived beside "Live". */
+  showLiveAge?: boolean;
   /** Extra hover detail such as retry metadata. */
   detail?: string | null;
 }
@@ -63,8 +65,8 @@ export function buildFreshnessChipViewModel(input: FreshnessChipInput): Freshnes
       state: "live",
       badgeVariant: "success",
       dot: true,
-      text: "Live",
-      ariaLabel: `${subject} is streaming live.`,
+      text: input.showLiveAge && hasValidTimestamp ? `Live · ${age}` : "Live",
+      ariaLabel: `${subject} is streaming live.${input.showLiveAge && hasValidTimestamp ? ` Last update ${age}.` : ""}`,
       title: input.detail ?? null
     };
   }

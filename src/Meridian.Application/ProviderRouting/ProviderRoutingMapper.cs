@@ -35,7 +35,8 @@ internal static class ProviderRoutingMapper
             Enabled: config.Enabled,
             FailoverConnectionIds: config.FailoverConnectionIds ?? Array.Empty<string>(),
             SafetyModeOverride: config.SafetyModeOverride?.ToString(),
-            Notes: config.Notes);
+            Notes: config.Notes)
+        { ExternalAccountId = ProviderBindingAccounts.Named(config) };
 
     public static ProviderPolicyDto ToDto(ProviderPolicyConfig config)
         => new(
@@ -92,9 +93,11 @@ internal static class ProviderRoutingMapper
             PolicyGate: result.PolicyGate,
             Candidates: result.Candidates.Select(ToDto).ToArray(),
             RankedAlternatives: result.Candidates
-                .Where(c => !string.Equals(c.ConnectionId, selected?.ConnectionId, StringComparison.OrdinalIgnoreCase))
+                .Where(c => !string.Equals(c.ConnectionId, selected?.ConnectionId, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(c.ExternalAccountId, selected?.ExternalAccountId, StringComparison.Ordinal))
                 .Select(ToDto)
-                .ToArray());
+                .ToArray())
+        { SelectedExternalAccountId = selected?.ExternalAccountId };
     }
 
     public static RoutePreviewCandidateDto ToDto(ProviderRouteDecision decision)
@@ -112,7 +115,8 @@ internal static class ProviderRoutingMapper
             LatencyScore: decision.LatencyScore,
             DataQualityScore: decision.DataQualityScore,
             CoverageScore: decision.CoverageScore,
-            PolicyGateScore: decision.PolicyGateScore);
+            PolicyGateScore: decision.PolicyGateScore)
+        { ExternalAccountId = decision.ExternalAccountId };
 
     public static ProviderRouteContext ToRouteContext(RoutePreviewRequest request)
         => new(

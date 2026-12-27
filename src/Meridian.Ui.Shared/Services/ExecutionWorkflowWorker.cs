@@ -23,6 +23,9 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
     private DateTimeOffset _nextReconcile;
     private long? _lastGeneration;
     private readonly HashSet<string> _legacyImportedScopes = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Scope, Guid AccountId)> _journalAccounts = [];
+    private readonly HashSet<(Guid AccountId, string Scope, DateOnly Date)> _publishedDigests = [];
+    private int _journalPosition;
     public string? Scope => gateway is null ? null : gateway is IBrokerageConnectionState connection ? connection.ScopeIdentity : $"local-paper:{gateway.GatewayId}";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -50,9 +53,15 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
             await ImportLegacyAsync(scope, ct).ConfigureAwait(false);
             _legacyImportedScopes.Add(scope);
         }
-        var all = await journal.ReadAsync(ct: ct).ConfigureAwait(false);
-        var accounts = all.Where(entry => entry.Scope == scope && entry.AccountId.HasValue)
-            .Select(entry => entry.AccountId!.Value).Concat(sync.GetStatuses().Select(status => status.FundAccountId)).Distinct().ToArray();
+        (var added, _journalPosition) = await journal.ReadSinceAsync(_journalPosition, ct: ct).ConfigureAwait(false);
+        foreach (var entry in added)
+        {
+            if (entry.AccountId is { } journalAccount)
+                _journalAccounts.Add((entry.Scope, journalAccount));
+        }
+
+        var accounts = _journalAccounts.Where(item => item.Scope == scope)
+            .Select(static item => item.AccountId).Concat(sync.GetStatuses().Select(status => status.FundAccountId)).Distinct().ToArray();
         var generation = (gateway as IBrokerageConnectionState)?.ConnectionGeneration;
         var reconcile = now >= _nextReconcile || generation != _lastGeneration;
         foreach (var account in accounts)
@@ -191,6 +200,9 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
         var session = Sessions(date).FirstOrDefault(session => session.SessionType == "regular");
         if (session is null || now < session.CloseTime.AddMinutes(15))
         { date = _calendar.GetPreviousTradingDay(date); session = Sessions(date).Single(session => session.SessionType == "regular"); }
+        // A day's digest is retained once; computing it again on every tick could not change it.
+        if (_publishedDigests.Contains((account, scope, date)))
+            return;
         var close = session.CloseTime;
         var start = Sessions(_calendar.GetPreviousTradingDay(date)).Single(session => session.SessionType == "regular").CloseTime;
         var retained = await journal.ReadAsync(account, ct).ConfigureAwait(false);
@@ -199,6 +211,8 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
         var summary = await journal.SummaryAsync(account, ct, scope, start, close.AddMinutes(15)).ConfigureAwait(false);
         await alerts.PublishAsync(account, scope, $"digest:{date}", "info", "Trading day digest",
             $"{summary.Orders} retained orders; {summary.Fills} fills for this close window. Evidence coverage: {summary.Coverage}. Inspect the journal for dated activity and unresolved costs.", close.AddMinutes(15), ct: ct).ConfigureAwait(false);
+        _publishedDigests.RemoveWhere(item => item.AccountId == account && item.Scope == scope);
+        _publishedDigests.Add((account, scope, date));
     }
 
     private async Task DeliverAsync(Guid account, string scope, CancellationToken ct)

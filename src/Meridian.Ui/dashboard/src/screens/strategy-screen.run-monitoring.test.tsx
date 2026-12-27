@@ -56,11 +56,19 @@ describe("StrategyRunMonitoringPanel", () => {
     expect(tolerance).toHaveTextContent("8,500.00");
     expect(tolerance).toHaveTextContent("10,000.00");
     expect(tolerance).toHaveTextContent("Passed");
+    expect(tolerance).toHaveTextContent("Warn only");
     expect(screen.getByRole("list", { name: "Behaviour so far compared with the backtest" })).toHaveTextContent("Above range");
     const table = screen.getByRole("table", { name: "Observations, newest first" });
     expect(within(table).getByText("Day close")).toBeInTheDocument();
     expect(within(table).getByText("10,000.00 (10%)")).toBeInTheDocument();
     expect(within(table).getAllByText("2 of 3")).toHaveLength(2);
+  });
+
+  it("shows that the draft asks for a pause", async () => {
+    respondWith(monitoring({ tolerance: { ...monitoring().tolerance, onExceeded: "pause" } }));
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+
+    expect((await screen.findByText("When passed")).parentElement).toHaveTextContent("Pause the run");
   });
 
   it("names a fall that was not measured and does not show it as zero or as within the tolerance", async () => {

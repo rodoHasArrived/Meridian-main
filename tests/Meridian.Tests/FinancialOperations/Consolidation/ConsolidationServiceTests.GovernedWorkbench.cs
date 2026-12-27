@@ -18,14 +18,20 @@ public sealed partial class ConsolidationServiceTests
     private readonly ITestOutputHelper _governedOutput;
     public ConsolidationServiceTests(ITestOutputHelper output) => _governedOutput = output;
 
-    [Fact]
-    public async Task TenEntityWorkbench_SeventeenDirectedGroupsPostOnceAndRetainAllElevenBookVersions()
+    [Theory]
+    [InlineData("w10-v2", 10)]
+    [InlineData("w10-v3", 3)]
+    [InlineData("w10-v3", 10)]
+    [InlineData("w10-v4", 3)]
+    [InlineData("w10-v4", 10)]
+    public async Task MultiEntityWorkbench_EveryDirectedGroupPostsOnceAndRetainsEveryBookVersion(string version, int entityCount)
     {
-        var fixture = await GovernedWorkbench("w10-v2");
+        var fixture = await GovernedWorkbench(version);
+        var directedGroups = 2 * (entityCount - 2) + 1;
         var graph = Fixture.Graph();
         var sequence = 3L;
         fixture.Bindings.Add(SourceBinding(Fixture.FirstBookId, IntercompanyAccountRoleDto.Payable));
-        for (var index = 2; index < 10; index++)
+        for (var index = 2; index < entityCount; index++)
         {
             var entity = Guid.NewGuid();
             var book = Guid.NewGuid();
@@ -51,19 +57,21 @@ public sealed partial class ConsolidationServiceTests
         fixture.Engine.Structure.GetOrganizationStructureAsync(Arg.Any<Meridian.Contracts.FundStructure.OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
         var elapsed = Stopwatch.StartNew();
         var pending = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
-        Assert.Equal(10, pending.EntityIds.Count);
-        Assert.Equal(17, pending.Matches.Count);
+        Assert.Equal(entityCount, pending.EntityIds.Count);
+        Assert.Equal(directedGroups, pending.Matches.Count);
         var draft = (await fixture.Drafts.GetAsync(Fixture.Profile, Assert.Single(pending.Drafts).JournalEntryId))!;
-        Assert.Equal(11, ConsolidationService.ReadEvidence(draft.ConsolidationEvidenceJson)!.BookVersions.Count);
+        var evidence = ConsolidationService.ReadEvidence(draft.ConsolidationEvidenceJson)!;
+        Assert.Equal(entityCount + 1, evidence.BookVersions.Count);
+        Assert.Equal(version, evidence.RuleVersion);
         var unchanged = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
         Assert.Equal(draft.JournalEntryId, Assert.Single(unchanged.Drafts).JournalEntryId);
         await ApproveAndPost(fixture.Workbench, draft);
         var after = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
         Assert.Single(fixture.Writes);
-        Assert.Equal(17, after.Matches.Count);
+        Assert.Equal(directedGroups, after.Matches.Count);
         Assert.All(after.Balances, x => Assert.Equal(0m, x.ProposedEliminations));
         Assert.Equal(20m, Assert.Single(after.Balances, x => x.AccountPath == "Assets:Related Due From").ConsolidatedBalance);
-        _governedOutput.WriteLine($"Observed 10 entities, 11 books and 17 directed groups across draft/review/post/rerun in {elapsed.Elapsed.TotalMilliseconds:F1} ms; synthetic in-process observation, not a load or PostgreSQL contention certification.");
+        _governedOutput.WriteLine($"Observed {version}: {entityCount} entities, {entityCount + 1} books and {directedGroups} directed groups across draft/review/post/rerun in {elapsed.Elapsed.TotalMilliseconds:F1} ms; synthetic in-process observation, not a load or PostgreSQL contention certification.");
 
         IntercompanyAccountBindingDto SourceBinding(Guid book, IntercompanyAccountRoleDto role)
         {
@@ -192,7 +200,7 @@ public sealed partial class ConsolidationServiceTests
         var arIndex = bindings.FindIndex(x => x.LedgerBookId == Fixture.OverlayBookId && x.Role == IntercompanyAccountRoleDto.Receivable);
         bindings[arIndex] = bindings[arIndex] with { AccountName = "Related-party receivables" };
         bindings.Add(Output(IntercompanyAccountRoleDto.TranslationReserve, "Equity:Group Translation", "Equity"));
-        if (version == "w10-v4")
+        if (version is "w10-v4" or "w10-v5")
         {
             bindings.Add(Output(IntercompanyAccountRoleDto.Revenue, "Revenue:Group Fees", "Revenue"));
             bindings.Add(Output(IntercompanyAccountRoleDto.Expense, "Expense:Group Fees", "Expense"));

@@ -110,7 +110,9 @@ echo ""
 # Base BenchmarkDotNet arguments.
 # Note: --filter is intentionally not added here; each phase below supplies its own
 # pattern so that BenchmarkDotNet never receives two conflicting --filter arguments.
-BDN_ARGS=("--artifacts" "$RESULTS_DIR/$TIMESTAMP")
+# In-process: a generated benchmark project would rebuild the whole solution for every phase and
+# exceed BenchmarkDotNet's build limit, after which the phase runs nothing.
+BDN_ARGS=("--inProcess" "--artifacts" "$RESULTS_DIR/$TIMESTAMP")
 
 if $QUICK; then
     # Short mode: fewer iterations for a quick overview
@@ -126,11 +128,19 @@ fi
 
 echo ""
 
-# run_phase PATTERN — invoke BenchmarkDotNet with a single filter pattern
+# run_phase PATTERN... — run the benchmarks matching any of the glob patterns. BenchmarkDotNet takes
+# several patterns as separate arguments and does not treat "|" as "or". Fails when nothing ran.
 run_phase() {
-    local pattern="$1"
+    local log
+    log="$(mktemp)"
     dotnet run --project "$PROJECT" -c Release --no-build -- \
-        --filter "$pattern" "${BDN_ARGS[@]}" || return $?
+        --filter "$@" "${BDN_ARGS[@]}" | tee "$log"
+    if ! grep -qE 'executed benchmarks: [1-9]' "$log"; then
+        rm -f "$log"
+        echo "ERROR: no benchmark ran for: $*" >&2
+        return 1
+    fi
+    rm -f "$log"
 }
 
 # When the user supplies --filter, run a single targeted pass rather than iterating
@@ -162,14 +172,14 @@ else
     echo "=== Phase 3: Buffer & Serialization ==="
     echo "  EventBuffer drain strategies + batch serialization"
     echo ""
-    run_phase "*EventBuffer*|*BatchSerialization*"
+    run_phase "*EventBuffer*" "*BatchSerialization*"
     echo ""
 
     # --- Phase 4: Object Lifecycle ---
     echo "=== Phase 4: Object Lifecycle ==="
     echo "  MarketEvent creation + dedup key hashing"
     echo ""
-    run_phase "*MarketEventCreation*|*DedupKey*"
+    run_phase "*MarketEventCreation*" "*DeduplicationKey*"
     echo ""
 
     # --- Phase 5: WAL & Checksum Strategies ---

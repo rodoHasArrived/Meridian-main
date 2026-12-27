@@ -36,6 +36,31 @@ public sealed class StreamBroadcasterTests
     }
 
     [Fact]
+    public async Task TrySubscribe_DoesNotReplaceANewerPayload_PublishedWhileTheSeedWasBuilt()
+    {
+        StreamBroadcaster<string>? engine = null;
+        var builds = 0;
+        engine = Create(_ =>
+        {
+            if (++builds > 1)
+            {
+                return "newer";
+            }
+
+            // The seed has read its state; a round now publishes a later one before the seed is written.
+            engine!.PublishPending();
+            return "older seed";
+        });
+        await using var owned = engine;
+
+        await using var sub = engine.TrySubscribe(StreamTopic.ReportRun("r1"), "s1");
+
+        sub!.Reader.TryRead(out var received).Should().BeTrue();
+        received.Should().Be("newer");
+        sub.Reader.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PublishPending_SharesOneBuildAndCoalescesUnchanged()
     {
         var builds = 0;

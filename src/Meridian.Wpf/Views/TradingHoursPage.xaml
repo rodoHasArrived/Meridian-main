@@ -198,8 +198,8 @@
                                 <ColumnDefinition Width="100" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="NYSE" Style="{StaticResource TableCellMutedStyle}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Pre-Market" Style="{StaticResource TableCellMutedStyle}" />
-                            <TextBlock Grid.Column="2" Text="4:00 AM - 9:30 AM ET" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="1" Text="Overnight and Pre-Market" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="2" Text="4:00 AM - 9:30 AM ET; overnight 9:00 PM - 4:00 AM ET" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource InfoColorBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Extended" Foreground="{StaticResource InfoColorBrush}" FontSize="12" VerticalAlignment="Center" />
@@ -218,7 +218,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="NYSE" Style="{StaticResource TableCellMutedStyle}" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="1" Text="After-Hours" Style="{StaticResource TableCellMutedStyle}" />
-                            <TextBlock Grid.Column="2" Text="4:00 PM - 8:00 PM ET" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="2" Text="4:00 PM - 8:00 PM ET; 1:00 PM - 5:00 PM ET after an early close" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource InfoColorBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Extended" Foreground="{StaticResource InfoColorBrush}" FontSize="12" VerticalAlignment="Center" />
@@ -258,8 +258,8 @@
                                 <ColumnDefinition Width="100" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="NASDAQ" Style="{StaticResource TableCellMutedStyle}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Pre-Market" Style="{StaticResource TableCellMutedStyle}" />
-                            <TextBlock Grid.Column="2" Text="4:00 AM - 9:30 AM ET" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="1" Text="Overnight and Pre-Market" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="2" Text="4:00 AM - 9:30 AM ET; overnight 9:00 PM - 4:00 AM ET" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource InfoColorBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Extended" Foreground="{StaticResource InfoColorBrush}" FontSize="12" VerticalAlignment="Center" />
@@ -279,7 +279,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="NASDAQ" Style="{StaticResource TableCellMutedStyle}" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="1" Text="Extended Hours" Style="{StaticResource TableCellMutedStyle}" />
-                            <TextBlock Grid.Column="2" Text="4:00 PM - 8:00 PM ET" Style="{StaticResource TableCellMutedStyle}" />
+                            <TextBlock Grid.Column="2" Text="4:00 PM - 8:00 PM ET; 1:00 PM - 5:00 PM ET after an early close" TextWrapping="Wrap" Style="{StaticResource TableCellMutedStyle}" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource InfoColorBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Extended" Foreground="{StaticResource InfoColorBrush}" FontSize="12" VerticalAlignment="Center" />

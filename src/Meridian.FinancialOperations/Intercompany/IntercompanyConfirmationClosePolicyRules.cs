@@ -12,7 +12,7 @@ public static class IntercompanyConfirmationClosePolicyRules
 
     /// <summary>Confirmation finding codes a policy may make blocking, without the <c>intercompany.confirmation.</c> prefix.</summary>
     public static readonly IReadOnlyList<string> BlockableCodes =
-        ["not-proposed", "awaiting-confirmation", "disputed", "balances-changed", "resolved-awaiting-proposal"];
+        ["not-proposed", "awaiting-confirmation", "disputed", "balances-changed", "resolved-awaiting-proposal", "settled-awaiting-confirmation"];
 
     public static IntercompanyConfirmationClosePolicyDto Propose(string tenantId, string? companyId, string actor,
         ProposeIntercompanyConfirmationClosePolicyRequest request, DateTimeOffset at)
@@ -104,6 +104,7 @@ public static class IntercompanyConfirmationClosePolicyRules
         "Disputed" => "disputed",
         "BalancesChanged" => "balances-changed",
         "ResolvedAwaitingProposal" => "resolved-awaiting-proposal",
+        IntercompanySettlementRules.SettledAwaitingConfirmationCode => "settled-awaiting-confirmation",
         _ => "unavailable"
     };
 

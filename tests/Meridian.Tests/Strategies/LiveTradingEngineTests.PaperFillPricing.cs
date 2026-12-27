@@ -85,9 +85,12 @@ public sealed partial class LiveTradingEngineTests
             await engine.ResumePendingRunsAsync();
             if (retainedAs == "paused")
                 (await engine.ResumeRunAsync(run.RunId)).Should().BeTrue();
-            await WaitForLifecycleAsync(store, run.RunId, retainedAs == "paused"
-                ? StrategyRunLifecycleEventType.Resumed
-                : StrategyRunLifecycleEventType.Activated);
+            await WaitForLifecycleAsync(store, run.RunId, retainedAs switch
+            {
+                "paused" => StrategyRunLifecycleEventType.Resumed,
+                "suspended" => StrategyRunLifecycleEventType.Recovered,
+                _ => StrategyRunLifecycleEventType.Activated
+            });
         }
 
         (await store.GetRunByIdAsync(run.RunId))!.ReadPaperFillPricing().Should().Be(recorded ? windowed : null,

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
+using Meridian.FinancialOperations.FileExchange;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
 

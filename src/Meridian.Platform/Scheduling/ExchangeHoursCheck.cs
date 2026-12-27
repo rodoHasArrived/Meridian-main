@@ -24,7 +24,10 @@ public enum ExchangeHoursDifferenceKind
     /// Trading outside the regular session differs. This does not change which days trade, so it
     /// does not make the calendars disagree.
     /// </summary>
-    ExtendedHours
+    ExtendedHours,
+
+    /// <summary>The reference is known to be wrong on this date, so it does not count either.</summary>
+    ReferenceError
 }
 
 /// <summary>The outcome of comparing the dates the reference covers.</summary>
@@ -45,7 +48,7 @@ public sealed record ExchangeHoursDifference(
     ExchangeHoursDifferenceKind Kind, DateOnly From, DateOnly Through, int Days, string Detail);
 
 /// <summary>Meridian's US equity calendar compared with <see cref="LeanUsEquityHours"/>.</summary>
-/// <param name="Status">Whether dates and regular hours agree; extended-hours rows do not count.</param>
+/// <param name="Status">Whether dates and regular hours agree; extended-hours and reference-error rows do not count.</param>
 /// <param name="ReferenceVersion">Upstream commit or file digest that was compared.</param>
 /// <param name="RequestedFrom">First date the caller asked about.</param>
 /// <param name="RequestedThrough">Last date the caller asked about.</param>
@@ -71,6 +74,16 @@ public sealed record ExchangeHoursCheckReport(
 /// </summary>
 public static class ExchangeHoursCheck
 {
+    /// <summary>
+    /// Dates on which LEAN is wrong and Meridian was confirmed against another record. An entry covers
+    /// only the difference it names; when LEAN corrects the date it stops being reported.
+    /// </summary>
+    private static readonly Dictionary<(DateOnly Date, ExchangeHoursDifferenceKind Kind), string> ReferenceErrors = new()
+    {
+        [(new(1999, 12, 31), ExchangeHoursDifferenceKind.EarlyCloseExtra)] =
+            "LEAN lists a full session, but the exchange closed at 13:00 ET (CBOE Regulatory Circular RG99-233, December 21, 1999)."
+    };
+
     public static ExchangeHoursCheckReport Compare(
         TradingCalendar calendar, LeanUsEquityHours reference, DateOnly from, DateOnly through)
     {
@@ -122,9 +135,13 @@ public static class ExchangeHoursCheck
             CompareHours(calendar, reference, date, isHalfDay, hours);
         }
 
-        var differences = dates.Concat(hours.Values.OrderBy(static item => item.From)).ToArray();
+        var differences = dates
+            .Select(static item => ReferenceErrors.TryGetValue((item.From, item.Kind), out var reason)
+                ? item with { Kind = ExchangeHoursDifferenceKind.ReferenceError, Detail = reason }
+                : item)
+            .Concat(hours.Values.OrderBy(static item => item.From)).ToArray();
         return new(
-            differences.Any(static item => item.Kind != ExchangeHoursDifferenceKind.ExtendedHours)
+            differences.Any(static item => item.Kind is not (ExchangeHoursDifferenceKind.ExtendedHours or ExchangeHoursDifferenceKind.ReferenceError))
                 ? ExchangeHoursCheckStatus.Differs
                 : ExchangeHoursCheckStatus.Agrees,
             reference.Version, from, through, start, end,
@@ -138,7 +155,10 @@ public static class ExchangeHoursCheck
         Dictionary<(ExchangeHoursDifferenceKind Kind, string Detail), ExchangeHoursDifference> found)
     {
         var midnight = date.ToDateTime(TimeOnly.MinValue);
-        var own = ((IOperationalTradingCalendar)calendar).GetTradingSessions(date).ToDictionary(
+        var sessions = ((IOperationalTradingCalendar)calendar).GetTradingSessions(date).ToList();
+        if (calendar.GetOvernightSession(date) is { } overnight)
+            sessions.Add(overnight);
+        var own = sessions.ToDictionary(
             static session => session.SessionType,
             session => $"{Clock(session.OpenTime.DateTime - midnight)}-{Clock(session.CloseTime.DateTime - midnight)}");
         var published = reference.SegmentsOn(date).ToDictionary(

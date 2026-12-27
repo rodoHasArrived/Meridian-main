@@ -96,6 +96,69 @@ public sealed class IntercompanyFloatingAccrualPreviewTests
         Assert.Contains("SOFR fixing exists for 2026-03-30", Assert.Single(preview.Diagnostics));
     }
 
+    [Fact]
+    public void AnIndexFloorRaisesALowFixingBeforeTheSpread_UnderRuleV4()
+    {
+        // Apr 1-Apr 11: the 3.60% fixing is floored at 4.00%; 10 days x 1,000,000 x (4.00% + 1.50%) / 360 = 1,527.7777... -> 1,527.78
+        var preview = Preview(new(2026, 4, 1), new(2026, 4, 11), [Authority(new(2026, 4, 1), new(2026, 4, 11), Loan(floor: 0.04m))],
+            [Fixing(new(2026, 3, 30), 0.036m)]);
+
+        Assert.Equal(IntercompanyAccrualRules.StatusReady, preview.Status);
+        Assert.Equal(IntercompanyAccrualRules.BoundedFloatingRuleVersion, preview.RuleVersion);
+        Assert.Equal(1527.78m, preview.Amount);
+        var slice = Assert.Single(preview.Slices);
+        Assert.Equal(0.055m, slice.AnnualRate);
+        // The pin keeps the published fixing and the bound that applied, so a reviewer can recompute the rate.
+        Assert.Equal((0.036m, 0.04m, (decimal?)null), (slice.Fixing!.IndexRate, slice.Fixing.IndexFloor, slice.Fixing.IndexCap));
+        Assert.Equal(slice.AnnualRate, IntercompanyAccrualRules.AnnualRate(slice.Fixing));
+    }
+
+    [Fact]
+    public void AnIndexCapHoldsAHighFixingDown_AndAFixingInsideTheBoundsIsUnchanged()
+    {
+        // Apr 20-May 1 uses March's 4.00% (inside [0%, 4.25%]); May 1-May 10 uses April's 4.50%, capped at 4.25%.
+        var preview = Preview(new(2026, 4, 20), new(2026, 5, 10),
+            [Authority(new(2026, 4, 20), new(2026, 5, 10), Loan(floor: 0m, cap: 0.0425m))], [MarchFixing, AprilFixing]);
+
+        Assert.Equal(IntercompanyAccrualRules.BoundedFloatingRuleVersion, preview.RuleVersion);
+        Assert.Equal([0.055m, 0.0575m], preview.Slices.Select(slice => slice.AnnualRate));
+        Assert.Equal([0.04m, 0.045m], preview.Slices.Select(slice => slice.Fixing!.IndexRate));
+    }
+
+    [Fact]
+    public void AnUnboundedFloatingLoanStaysOnRuleV2_WithNoBoundOnItsPins()
+    {
+        var preview = Preview(new(2026, 4, 1), new(2026, 4, 11), [Authority(new(2026, 4, 1), new(2026, 4, 11))], [MarchFixing]);
+
+        Assert.Equal(IntercompanyAccrualRules.FloatingRuleVersion, preview.RuleVersion);
+        var pin = Assert.Single(preview.Slices).Fixing!;
+        Assert.Null(pin.IndexFloor);
+        Assert.Null(pin.IndexCap);
+    }
+
+    [Theory]
+    [InlineData(0.05, 0.04)]
+    [InlineData(-1.5, null)]
+    [InlineData(null, 1.5)]
+    public void AnInvertedOrOutOfRangeBoundIsRefused(double? floor, double? cap)
+    {
+        var preview = Preview(new(2026, 4, 1), new(2026, 4, 11),
+            [Authority(new(2026, 4, 1), new(2026, 4, 11), Loan(floor: (decimal?)floor, cap: (decimal?)cap))], [MarchFixing]);
+
+        Assert.Null(preview.Amount);
+        Assert.Contains("floor cannot exceed the cap", Assert.Single(preview.Diagnostics));
+    }
+
+    [Fact]
+    public void AFixedRateLoanCannotDeclareAnIndexBound()
+    {
+        var preview = Preview(new(2026, 4, 1), new(2026, 4, 11),
+            [Authority(new(2026, 4, 1), new(2026, 4, 11), Loan(fixedRate: 0.05m, floor: 0m))], []);
+
+        Assert.Null(preview.Amount);
+        Assert.Contains("floating fields must be absent", Assert.Single(preview.Diagnostics));
+    }
+
     private static IntercompanyAccrualPreviewDto Preview(DateOnly from, DateOnly to, IReadOnlyList<IntercompanyAccrualAuthoritySegment> authority,
         IReadOnlyList<IntercompanyApprovedRateFixingDto> fixings)
         => new IntercompanyAccrualPreviewService(new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]))
@@ -108,7 +171,8 @@ public sealed class IntercompanyFloatingAccrualPreviewTests
         => new(IntercompanyRateFixingRules.FixingId("tenant-a", "SOFR", date), "SOFR", date, rate, $"digest-{date:yyyyMMdd}");
 
     /// <summary>A floating SOFR + 150 bps loan, declared with surrounding space and lower case as an operator might type it.</summary>
-    private static IntercompanyAgreementRevisionDto Loan(int version = 1, int? lag = 2, decimal? fixedRate = null)
+    private static IntercompanyAgreementRevisionDto Loan(int version = 1, int? lag = 2, decimal? fixedRate = null,
+        decimal? floor = null, decimal? cap = null)
     {
         var start = new DateOnly(2026, 4, 1);
         var structured = new IntercompanyStructuredTermsDto(
@@ -116,7 +180,7 @@ public sealed class IntercompanyFloatingAccrualPreviewTests
             fixedRate is null ? IntercompanyRateBasisDto.Floating : IntercompanyRateBasisDto.Fixed, fixedRate,
             fixedRate is null ? " sofr " : null, fixedRate is null ? 150m : null,
             IntercompanyDayCountDto.Actual360, IntercompanyCompoundingDto.Simple,
-            FixingLagBusinessDays: fixedRate is null ? lag : null);
+            FixingLagBusinessDays: fixedRate is null ? lag : null, IndexFloor: floor, IndexCap: cap);
         var draft = new IntercompanyAgreementDraftDto("IC-FLOAT", "Synthetic floating loan", Guid.Parse("11111111-1111-1111-1111-111111111111"),
             "Lender", Guid.Parse("22222222-2222-2222-2222-222222222222"), "Borrower", IntercompanyAgreementTypeDto.Loan, "USD", start, new(2027, 4, 1),
             new() { StructuredTerms = structured },

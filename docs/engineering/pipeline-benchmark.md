@@ -18,11 +18,11 @@ python3 build/scripts/ci/benchmark-pipeline.py --local
 The [recorded profile](../../build/config/testing/pipeline-benchmark-profile.json)
 fixes the Release build, runtime, GC/tiering settings, one launch, three warmups,
 eight measured iterations and a 250 ms target per iteration. Restore and the initial
-build are capped at five minutes each; BenchmarkDotNet's generated build is capped
+build are capped at ten minutes each; BenchmarkDotNet's generated build is capped
 at ten minutes within the twenty-minute benchmark execution cap. The hosted job
-is capped at thirty-five minutes, which covers every command at its limit plus setup.
+is capped at forty-five minutes, which covers every command at its limit plus setup.
 Timeouts terminate the benchmark process group and are reported as
-`Benchmark build timed out after 300 s (profile limit buildTimeoutSeconds)`;
+`Benchmark build timed out after 600 s (profile limit buildTimeoutSeconds)`;
 `Benchmark build failed` means that the compiler or MSBuild returned an error.
 There is no parameter matrix or user-supplied benchmark filter.
 The harness starts BenchmarkDotNet in the benchmark project directory, whose

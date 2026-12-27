@@ -515,6 +515,20 @@
       ]
     },
     {
+      "id": "W03D7",
+      "name": "web-accounting-price-changes",
+      "path": "/accounting/price-changes?ledgerBookId=00000000-0000-0000-0000-0000000000aa",
+      "docLabel": "Accounting \u2014 Price Changes",
+      "waitForText": "These dates have not been checked yet.",
+      "requiredApiRoutes": [
+        "/api/ledger/books"
+      ],
+      "waitForTexts": [
+        "Check prices",
+        "Fund Alpha Master Book"
+      ]
+    },
+    {
       "id": "W03D6",
       "name": "web-accounting-fund-fees",
       "path": "/accounting/fund-fees?ledgerBookId=00000000-0000-0000-0000-0000000000aa",

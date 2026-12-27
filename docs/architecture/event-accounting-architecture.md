@@ -250,7 +250,7 @@ accounting-policy id and version, periods, close status and postings.
   authorizes every book of the entity before reading and refuses the whole entity if any is
   inaccessible. Required books outside the entity are refused, a population that changes between the
   bracketed reads is `Unavailable`, and each result carries a deterministic content hash
-  (methodology `ledger-economic-event-coverage-v5`; each event's posted, missing and reversed books are
+  (methodology `ledger-economic-event-coverage-v6`; each event's posted, missing and reversed books are
   part of the hash, so results that differ only in which required book is missing never share one).
 - **Declared event recognition and the close gate.** Which source event types a book recognizes, and
   therefore must post, is declared once per book **and policy version**
@@ -263,13 +263,14 @@ accounting-policy id and version, periods, close status and postings.
   current or a retained prior version. Nothing is inferred: a book with no declaration for the policy
   in force has an unknown requirement and never counts as missing. Coverage with
   `requirementSource=Policy` takes each event's type from the `sourceEventType` tag its postings
-  retained and its accounting date from its earliest original posting, then requires every book whose
+  retained and its accounting date from its earliest original posting (its UTC day, or the trade date of an
+  automatic fill), then requires every book whose
   declaration for the policy **in force on that date** names the type; books without a declaration are
   listed in `UndeclaredBookIds`, and an event with no retained type or conflicting types is
   `NotEvaluated` with a reason. Caller-supplied `requiredBookId` values and the policy source cannot be
   combined. `LedgerPeriodRequiredEventGate`, called by `PostgresLedgerBookService.ClosePeriodAsync` for
   soft and hard close, refuses to close a book's period while **that book** is missing an event dated
-  inside the period that its own declaration requires and another book of the entity posted
+  (by the same accounting date, not by the end of the UTC day) inside the period that its own declaration requires and another book of the entity posted
   (`ledger-period.required-events-missing`). Another book must still hold an effective posting of the
   event, so a book's own posting that it fully reversed is a cancellation, not a gap. When the closing
   book has a declaration, the close first takes an entity posting hold

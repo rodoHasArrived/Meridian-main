@@ -1952,6 +1952,11 @@ describe("ReportingScreen", () => {
       "/api/workstation/reporting?consolidationId=cross-fund%3Acompany"
     );
 
+    // This payload has no strategyRuns field, so the row says the run balances are missing.
+    expect(within(companyRow).getByRole("group", { name: "Fund accounts" })).toHaveTextContent("$1,200");
+    expect(within(companyRow).getByRole("group", { name: "Strategy runs (not added to accounts)" }))
+      .toHaveTextContent("Run balances are not available.");
+
     const fundRow = screen.getByRole("listitem", { name: "fund-alpha Fund cross-fund consolidation" });
     expect(fundRow).toHaveTextContent("cross-fund:20260411160000:funds-1:entities-1:sources-3");
   });

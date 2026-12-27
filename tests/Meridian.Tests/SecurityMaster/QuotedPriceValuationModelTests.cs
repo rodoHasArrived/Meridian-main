@@ -17,7 +17,7 @@ namespace Meridian.Tests.SecurityMaster;
 /// selection is a blocker.
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class QuotedPriceValuationModelTests
+public sealed partial class QuotedPriceValuationModelTests
 {
     private static readonly DateTimeOffset PriceAsOf = ValuationTestSecurities.AsOf.AddDays(-1);
     private static readonly DateTimeOffset KnownAt = ValuationTestSecurities.AsOf.AddHours(6);
@@ -63,7 +63,9 @@ public sealed class QuotedPriceValuationModelTests
         result.KnowledgeAsOf.Should().Be(KnownAt);
         result.Observability.Should().Be(SecurityValuationObservability.QuotedPrice);
         result.Currency.Should().Be("USD");
-        var input = result.Inputs.Should().ContainSingle().Subject;
+        result.Inputs.Should().HaveCount(2);
+        var input = result.Inputs.Should().ContainSingle(item => item.Kind == "PriceSelectionReceipt").Which;
+        result.Inputs.Should().ContainSingle(item => item.Kind == "OpeningPrincipal" && item.Version == bond.Version);
         input.Kind.Should().Be("PriceSelectionReceipt");
         input.Reference.Should().Be("BLOOMBERG");
         input.Id.Should().Be(receiptId);
@@ -405,7 +407,7 @@ public sealed class QuotedPriceValuationModelTests
 
     private static async Task AssertQuoteMatchesLegacyV4ProjectionAsync(SecurityDetailDto bond, decimal expectedOutstanding)
     {
-        // The quoted-price v1 opening-face reader intentionally retains its original undated
+        // Without observed factors, quoted-price v2 intentionally retains v1 undated
         // factor and clamping rules. Compare it to the matching historical projection model;
         // context v5 separately requires a fully reconciled coupon-balance history.
         var source = new SecurityCashFlowSourceDto(bond.SecurityId, StructuredCashFlowSourceKind.CalculatedBullet, KnownAt, false, null, null);
@@ -495,7 +497,8 @@ public sealed class QuotedPriceValuationModelTests
         await AssertQuotedOpeningFaceAsync(bond, expectedOutstanding);
     }
 
-    private static SecurityMasterCashFlowService CashFlows(SecurityDetailDto bond, ISecurityCashFlowReceiptStore? receipts = null)
+    private static SecurityMasterCashFlowService CashFlows(SecurityDetailDto bond, ISecurityCashFlowReceiptStore? receipts = null, DateTimeOffset? cutoff = null,
+        ISecurityFactorObservationStore? observations = null)
     {
         var store = Substitute.For<ISecurityMasterCashFlowStore>();
         store.GetSourceAsync(bond.SecurityId, Arg.Any<CancellationToken>()).Returns(
@@ -505,8 +508,8 @@ public sealed class QuotedPriceValuationModelTests
         // this suite keep the original untagged bond terms and their retained fingerprints.
         var current = bond with { AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(bond.AssetSpecificTerms) };
         query.GetByIdAsync(bond.SecurityId, Arg.Any<CancellationToken>()).Returns(current);
-        query.GetRecordedByIdAsOfAsync(bond.SecurityId, KnownAt, Arg.Any<CancellationToken>()).Returns(current);
-        return new(store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts);
+        query.GetRecordedByIdAsOfAsync(bond.SecurityId, cutoff ?? KnownAt, Arg.Any<CancellationToken>()).Returns(current);
+        return new(null, store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receipts, factorObservations: observations);
     }
 
     private static async Task AssertQuotedOpeningFaceAsync(SecurityDetailDto bond, decimal expectedOutstanding)

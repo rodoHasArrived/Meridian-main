@@ -170,6 +170,13 @@ public sealed class LedgerReconciliationContractCompatibilityTests
         Assert.Contains("\"strictHistoricalPreview\":true", json);
         Assert.Contains("\"unsupportedHistoricalPreviewCount\":2", json);
         Assert.DoesNotContain("\"BankEntityId\"", json);
+        Assert.DoesNotContain("hasExplicitCheckScopes", json);
+        Assert.False(JsonSerializer.Deserialize<ReconciliationRunSummary>(json, JsonOptions)!.HasExplicitCheckScopes);
+
+        var projected = dto with { HasExplicitCheckScopes = true };
+        var currentJson = JsonSerializer.Serialize(projected, JsonOptions);
+        Assert.Contains("\"hasExplicitCheckScopes\":true", currentJson);
+        Assert.Equal(projected, JsonSerializer.Deserialize<ReconciliationRunSummary>(currentJson, JsonOptions));
     }
 
     [Fact]
@@ -202,7 +209,7 @@ public sealed class LedgerReconciliationContractCompatibilityTests
             "MaxAsOfDriftMinutes", "SecurityIssueCount", "HasSecurityCoverageIssues",
             "BankTransactionCount", "BankBreakCount", "ExpectedAccountingEventCount",
             "ExpectedJournalPreviewCount", "SecurityMasterAccountingIssueCount", "HasSecurityMasterAccountingIssues",
-            "BankEntityId", "StrictHistoricalPreview", "UnsupportedHistoricalPreviewCount");
+            "BankEntityId", "HasExplicitCheckScopes", "StrictHistoricalPreview", "UnsupportedHistoricalPreviewCount");
 
         AssertMembers(typeof(StrategyRunContinuityDto),
             "Run", "Lineage", "CashFlow", "Reconciliation", "ContinuityStatus");
@@ -337,7 +344,9 @@ public sealed class LedgerReconciliationContractCompatibilityTests
         AssertMembers(typeof(StatementMatchSummaryDto),
             "StatementItemCount", "MatchedItemCount", "AutoMatchedItemCount", "ManualMatchedItemCount",
             "ReviewRequiredItemCount", "BreakCount", "PositionBreakCount", "CashBreakCount",
-            "TransactionBreakCount", "HighestUnresolvedTier", "MatchedNotional", "UnmatchedNotional", "BaseCurrency");
+            "TransactionBreakCount", "HighestUnresolvedTier", "MatchedNotional", "UnmatchedNotional", "BaseCurrency",
+            "ToleranceAbsorbedCount", "ToleranceAbsorbedTotal", "ToleranceAbsorbedLargest",
+            "ToleranceAbsorbedCurrency", "ToleranceAbsorbedByCurrency");
 
         AssertMembers(typeof(StatementBreakDto),
             "BreakId", "BreakType", "Severity", "MatchTier", "StatementReference", "Description",

@@ -109,6 +109,10 @@ public sealed partial record StrategyRunEntry(
 {
     public string? StrategyArtifactId { get; init; }
 
+    /// <summary>The share of its account this run may use; null when it was approved without one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Execution.Sdk.StrategyRunBudget? Budget { get; init; }
+
     public StrategyRunEntry WithStrategyArtifact(string artifactId)
     {
         var bound = this with { StrategyArtifactId = artifactId };
