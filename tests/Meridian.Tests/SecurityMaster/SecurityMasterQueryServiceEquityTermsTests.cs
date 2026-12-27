@@ -224,6 +224,24 @@ public sealed class SecurityMasterQueryServiceEquityTermsTests
     }
 
     [Fact]
+    public async Task CompleteClaims_MissingAndAmbiguousTickersNeverFallBackToAnArbitraryRowOrAFullLoad()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.HasCompleteIdentityClaims.Returns(true);
+        store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "DUP", null, Arg.Any<DateTimeOffset>(),
+            false, Arg.Any<CancellationToken>()).Returns([new(Guid.NewGuid(), true), new(Guid.NewGuid(), true)]);
+        var service = CreateQueryService(store);
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "DUP", null)).Should().BeNull();
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "MISS", null)).Should().BeNull();
+        (await service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "MISS", null, asOfUtc: DateTimeOffset.UtcNow)).Should().BeNull();
+        await store.Received(1).FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, "MISS", null,
+            Arg.Any<DateTimeOffset>(), true, Arg.Any<CancellationToken>());
+        await store.DidNotReceive().LoadAllAsync(Arg.Any<CancellationToken>());
+        await store.DidNotReceive().GetByIdentifierAsync(Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(),
+            Arg.Any<string?>(), Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task GetByIdentifierAsync_FallsBackToNormalizedUniverseMatch_WhenExactStoreLookupMisses()
     {
         var securityId = Guid.NewGuid();

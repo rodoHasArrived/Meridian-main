@@ -10,18 +10,25 @@ namespace Meridian.Application.SecurityMaster;
 public sealed partial class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
+    ISecurityMasterRedirectReader,
     ISecurityTradingParameterHistory,
     ICurrentSecurityBatchReader
 {
     private readonly ISecurityMasterEventStore _eventStore;
     private readonly ISecurityMasterStore _store;
+    private readonly ISecurityMasterRedirectStore? _redirects;
+
+    Task<SecurityMasterRedirect?> ISecurityMasterRedirectReader.GetAsync(Guid retiredSecurityId, CancellationToken ct)
+        => _redirects?.GetAsync(retiredSecurityId, ct) ?? Task.FromResult<SecurityMasterRedirect?>(null);
     private readonly SecurityMasterAggregateRebuilder _rebuilder;
 
     public SecurityMasterQueryService(
         ISecurityMasterEventStore eventStore,
         ISecurityMasterStore store,
-        SecurityMasterAggregateRebuilder rebuilder)
+        SecurityMasterAggregateRebuilder rebuilder,
+        ISecurityMasterRedirectStore? redirects = null)
     {
+        _redirects = redirects;
         _eventStore = eventStore;
         _store = store;
         _rebuilder = rebuilder ?? throw new ArgumentNullException(nameof(rebuilder));
@@ -412,6 +419,12 @@ public sealed partial class SecurityMasterQueryService :
         bool allowIdentityFallback,
         CancellationToken ct)
     {
+        // Complete stores can answer a provider-less lookup directly. This also prevents an
+        // exact, provider-less LIMIT 1 result from hiding competing claims from other sources.
+        if (_store.HasCompleteIdentityClaims && string.IsNullOrWhiteSpace(provider))
+            return await LookupCompleteClaimsAsync(identifierKind, identifierValue, provider, asOf, allowIdentityFallback, ct)
+                .ConfigureAwait(false);
+
         var providerCandidates = BuildLookupCandidates(provider, SecurityIdentifierNormalizer.NormalizeProvider);
         foreach (var valueCandidate in BuildLookupCandidates(identifierValue, value => SecurityIdentifierNormalizer.NormalizeValue(identifierKind, value)).Where(static candidate => candidate is not null))
         {
@@ -438,6 +451,10 @@ public sealed partial class SecurityMasterQueryService :
         {
             return null;
         }
+
+        if (_store.HasCompleteIdentityClaims)
+            return await LookupCompleteClaimsAsync(identifierKind, identifierValue, provider, asOf, allowIdentityFallback, ct)
+                .ConfigureAwait(false);
 
         // Canonical claims first: provider is identity only for provider-scoped kinds, so a
         // provider-less lookup finds a ticker a provider ingest mastered. A claim is accepted only
@@ -481,6 +498,17 @@ public sealed partial class SecurityMasterQueryService :
         var identifierKindText = identifierKind.ToString();
         return SelectUnique(universe.Where(candidate =>
             MatchesIdentifierIgnoringWindow(candidate, identifierKind, identifierKindText, normalizedValue, normalizedProvider))).Record;
+    }
+
+    private async Task<SecurityProjectionRecord?> LookupCompleteClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset at, bool allowIdentityFallback, CancellationToken ct)
+    {
+        var claims = await _store.FindIdentityClaimsAsync(kind, value, provider, at, ignoreValidityWindow: false, ct)
+            .ConfigureAwait(false);
+        if (claims.Count == 0 && allowIdentityFallback)
+            claims = await _store.FindIdentityClaimsAsync(kind, value, provider, at, ignoreValidityWindow: true, ct)
+                .ConfigureAwait(false);
+        return claims.Count == 0 ? null : await ProjectionForUniqueClaimAsync(claims, ct).ConfigureAwait(false);
     }
 
     /// <summary>Sentinel provider meaning "provider is provenance here; match any".</summary>

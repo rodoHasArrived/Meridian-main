@@ -119,9 +119,9 @@ public sealed partial class PostgresLedgerJournalStore
         var security = await securities.LockForLotPostingAsync(connection, transaction, scope.SecurityId, ct).ConfigureAwait(false);
         if (security is null || security.Version != scope.ExpectedSecurityVersion
             || !OpenLotAmortization.AcceptedSecurityHashes(security).Contains(instruction.ExpectedSecurityHash)
-            || security.Currency != instruction.Currency || security.Status != SecurityStatusDto.Active
+            || security.Currency != instruction.Currency || security.Status is not (SecurityStatusDto.Active or SecurityStatusDto.Inactive)
             || DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime) > effectiveDate
-            || security.EffectiveTo is { } securityEnd && DateOnly.FromDateTime(securityEnd.UtcDateTime) < effectiveDate)
+            || security.Status == SecurityStatusDto.Active && security.EffectiveTo is { } securityEnd && DateOnly.FromDateTime(securityEnd.UtcDateTime) < effectiveDate)
             throw new LedgerValidationException("Factor-paydown Security Master identity, terms or effective date is stale.");
         var position = await positions.LockForLotPostingAsync(connection, transaction, scope.BookPositionId, ct).ConfigureAwait(false);
         var book = await LoadLedgerBookAsync(connection, transaction, command.LedgerBookId, ct).ConfigureAwait(false);

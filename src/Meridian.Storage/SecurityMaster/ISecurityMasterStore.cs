@@ -8,6 +8,12 @@ namespace Meridian.Storage.SecurityMaster;
 public interface ISecurityMasterStore
 {
     /// <summary>
+    /// True when the indexed claim query covers identifiers, enabled aliases and legacy
+    /// primaries, including an explicit request to ignore validity windows.
+    /// </summary>
+    bool HasCompleteIdentityClaims => false;
+
+    /// <summary>
     /// Distinct securities claiming a ticker at any instant in the inclusive UTC range,
     /// using current knowledge of half-open identifier and enabled alias windows across feeds.
     /// Includes inactive owners. Null means this reader supports only point lookups.

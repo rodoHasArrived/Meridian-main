@@ -310,7 +310,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 union
                 select a.security_id
                 from {Qualified("security_aliases")} a
-                where a.alias_kind = @identifier_kind
+                where lower(a.alias_kind) = lower(@identifier_kind)
                   and a.normalized_alias_value = @normalized_identifier_value
                   and a.valid_from <= @as_of
                   and (a.valid_to is null or a.valid_to > @as_of)
@@ -940,7 +940,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             select s.security_id
             from {Qualified("security_aliases")} a
             join {Qualified("securities")} s on s.security_id = a.security_id
-            where a.alias_kind = @identifier_kind
+            where lower(a.alias_kind) = lower(@identifier_kind)
               and a.normalized_alias_value = @normalized_identifier_value
               and ((@normalized_provider is null and a.normalized_provider is null) or a.normalized_provider = @normalized_provider)
               and a.valid_from <= @as_of
@@ -985,6 +985,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
         return null;
     }
+
+    public bool HasCompleteIdentityClaims => true;
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
@@ -1037,7 +1039,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 union
                 select a.security_id
                 from {Qualified("security_aliases")} a
-                where a.alias_kind = @identifier_kind
+                where lower(a.alias_kind) = lower(@identifier_kind)
                   and a.normalized_alias_value = @normalized_identifier_value
                   and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
                   and a.is_enabled = true
@@ -1045,7 +1047,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 union
                 select p.security_id
                 from {Qualified("securities")} p
-                where p.primary_identifier_kind = @identifier_kind
+                where lower(p.primary_identifier_kind) = lower(@identifier_kind)
                   and p.normalized_primary_identifier_value = @normalized_identifier_value
                   and (@scoped = false or @normalized_provider is null)
                   and not exists (
