@@ -1396,6 +1396,7 @@ export type OperatorWorkItemKind =
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
   | "StrategyRunReview"
+  | "RiskEscalationApproval"
   | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";

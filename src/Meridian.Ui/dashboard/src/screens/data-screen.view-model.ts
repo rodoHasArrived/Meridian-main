@@ -4,7 +4,7 @@ import {
 } from "./data-screen.backfill-outcome";
 import { buildBackfillLiveProgressState, buildBackfillRemediationQueueState, formatBackfillRange, formatBackfillValue } from "./data-screen.backfill-progress";
 export { buildBackfillLiveProgressState, buildBackfillRemediationQueueState } from "./data-screen.backfill-progress";
-import { resolveProviderStatus, worstProviderStatus, type ListedProviderStatus } from "@/lib/cross-screen-counts";
+import { isProviderSetUp, resolveProviderStatus, worstProviderStatus, type ListedProviderStatus } from "@/lib/cross-screen-counts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import * as workstationApi from "@/lib/api";
@@ -400,7 +400,7 @@ export interface DataOperationsProviderRow {
    * True for a provider in use: one the Data workspace lists, or one with a saved connection,
    * a routing connection or a trust snapshot. That is the population the server lists and the
    * "Providers healthy" count covers. False for a provider known only from the readiness
-   * catalog, which is available to set up but not in use.
+   * catalog, or one the server says nobody has set up: it is available, but not in use.
    */
   inUse: boolean;
   rowId: string;
@@ -2502,7 +2502,10 @@ export function buildProviderRow(
   return {
     providerId: record.providerId,
     provider: record.displayName,
-    inUse: Boolean(providerRecord || record.connection || record.routingConnection || trust),
+    inUse: Boolean(record.routingConnection || trust || (providerRecord && !isProviderSetUp(providerRecord)
+      // Credentials saved since the list was read put the provider in use.
+      ? record.connection && record.connection.credentialState !== "Missing"
+      : providerRecord || record.connection)),
     rowId,
     detailPanelId: DATA_PROVIDER_DETAIL_PANEL_ID,
     status,

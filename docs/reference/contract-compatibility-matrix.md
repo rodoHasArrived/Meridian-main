@@ -229,6 +229,8 @@ requests with a note conflict. The entries below predate that directory; keep th
 
 - 2026-12-26: Removed `LoanCashSettlements.IsCash`; no HTTP route, DTO, serialized contract, persisted value or posting decision changes. Source callers use `Meridian.Ledger.LedgerCashAccounts.IsCash`, which has the same rule. Additive: `LedgerCashAccounts`, `LedgerFinancialStatements.NetAssets` (excluded from JSON), `LedgerFinancialStatementBuilder.NetAssetsAsOf`, and `ExchangeTradeDate.CalendarDate` is now public. See the 2026-12-26 pass in the [dead-code inventory](../engineering/dead-code-inventory.md).
 
+- 2026-12-25: Operator inbox items can carry the money they are about. `OperatorWorkItemDto` and the triage row gain optional `amount` (`value`, `currency` and `valueExact`), omitted when the amount is unknown, so existing clients may ignore it. `OperatorWorkItemKindDto` gains `RiskEscalationApproval` (13) for an order parked for a risk approval; clients that switch on the kind need a default case. Provider rows in the workstation bootstrap gain `setupNotStarted`. No field, value or route is removed. The dashboard, the desktop app and the approved `WorkstationContractSnapshotTests` fingerprint change with it. Rollback is a revert of the change.
+
 ## Pull Request Author Checklist
 
 When your PR touches any scoped surface above:

@@ -7,6 +7,8 @@
  * counts with a rule of its own, so the numbers add up by construction.
  */
 import type { AppShellOperatorFocusItem } from "@/app-shell.workflow-continuity-types";
+import { attentionGroupForInboxItem, attentionGroupForSignal, type AttentionGroup } from "@/lib/attention-groups";
+import { knownAmount, type KnownAmount } from "@/lib/reconciliation-break-headline";
 import { isActiveTriageSnooze, routeForTriageItem, type OperatorTriageItem } from "@/lib/operator-inbox-triage";
 import { reconciliationBreakKey } from "@/lib/reconciliation-break-links";
 import { normalizeWorkspacePath, WORKSPACES } from "@/lib/workspace";
@@ -45,6 +47,10 @@ export interface AttentionItem {
   workspaceLabel: string;
   /** Where the operator acts on the item. */
   route: string | null;
+  /** What the item asks for: a decision, an approval, a repair, or optional setup. */
+  group: AttentionGroup;
+  /** Set on reconciliation breaks only. A null amount is not known; it is never zero. */
+  breakFacts: { amount: KnownAmount | null; fundAccountId: string | null } | null;
 }
 
 export const ATTENTION_SOURCE_LABELS: Record<AttentionItemSource, string> = {
@@ -53,11 +59,11 @@ export const ATTENTION_SOURCE_LABELS: Record<AttentionItemSource, string> = {
 };
 
 /** The count rule, in the words every surface that explains its count uses. */
-export const ATTENTION_COUNT_RULE = "blocked + action, excluding snoozed";
+export const ATTENTION_COUNT_RULE = "blocked + action, excluding snoozed and setup not started";
 
-/** The one count rule: blocked and action items, excluding snoozed ones. */
-export function needsAttention(item: Pick<AttentionItem, "severity" | "snoozed">): boolean {
-  return (item.severity === "blocked" || item.severity === "action") && !item.snoozed;
+/** The one count rule: blocked and action items, excluding snoozed ones and setup nobody has started. */
+export function needsAttention(item: Pick<AttentionItem, "severity" | "snoozed" | "group">): boolean {
+  return item.group !== "setup" && (item.severity === "blocked" || item.severity === "action") && !item.snoozed;
 }
 
 const SEVERITY_RANK: Record<AttentionSeverity, number> = { blocked: 0, action: 1, info: 2, clear: 3 };
@@ -98,11 +104,15 @@ export function attentionItemFromWorkspaceSignal(item: AppShellOperatorFocusItem
     severity: WORKSPACE_SIGNAL_SEVERITY[item.tone],
     owner: null,
     dueAt: null,
-    observedAt: item.reconciliationBreak?.evidence?.timestampIso ?? null,
+    observedAt: item.reconciliationBreak?.detectedAt ?? item.reconciliationBreak?.evidence?.timestampIso ?? null,
     snoozed: false,
     workspaceKey: resolveWorkspaceKey(item.route, item.workspaceLabel),
     workspaceLabel: item.workspaceLabel,
-    route: item.route
+    route: item.route,
+    group: attentionGroupForSignal(item),
+    breakFacts: item.reconciliationBreak
+      ? { amount: item.reconciliationBreak.amount ?? null, fundAccountId: item.reconciliationBreak.fundAccountId ?? null }
+      : null
   };
 }
 
@@ -122,7 +132,11 @@ export function attentionItemFromInbox(item: OperatorTriageItem, now = Date.now(
     snoozed: isActiveTriageSnooze(item, now),
     workspaceKey: resolveWorkspaceKey(route, item.workspace),
     workspaceLabel: item.workspace ?? "Unspecified",
-    route
+    route,
+    group: attentionGroupForInboxItem(item),
+    breakFacts: item.kind === "ReconciliationBreak" && item.breakId
+      ? { amount: knownAmount(item.amount?.valueExact ?? item.amount?.value, item.amount?.currency), fundAccountId: item.fundAccountId ?? null }
+      : null
   };
 }
 
@@ -163,6 +177,10 @@ export function buildAttentionItems(
       workspaceKey: workspace.workspaceKey,
       workspaceLabel: workspace.workspaceLabel,
       route: account || !item.fundAccountId ? workspace.route : entry.route,
+      breakFacts: {
+        amount: workspace.breakFacts?.amount ?? entry.breakFacts?.amount ?? null,
+        fundAccountId: account ?? item.fundAccountId ?? null
+      },
       severity,
       snoozed: severity !== "blocked" && entry.snoozed
     };
