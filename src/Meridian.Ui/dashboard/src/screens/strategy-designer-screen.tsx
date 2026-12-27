@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { TextArea } from "@/components/ui/text-area";
+import { formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
 import { Select } from "@/components/ui/select";
@@ -732,7 +734,11 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
               <details>
                 <summary className="cursor-pointer">Recent order submissions and executable JSON</summary>
                 {run.trace.filter(row => row.status === "submitted").map(row => (
-                  <p key={row.stepId}>{row.occurredAt} · {row.label} · {row.detail}</p>
+                  <p key={row.stepId}>
+                    {row.occurredAt && Number.isFinite(Date.parse(row.occurredAt))
+                      ? <time dateTime={row.occurredAt}>{formatTimestamp(row.occurredAt, { precision: "millisecond" })}</time>
+                      : "Submission time unavailable"} · {row.label} · {row.detail}
+                  </p>
                 ))}
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{run.compiled.source}</pre>
               </details>
@@ -1098,8 +1104,7 @@ function RulesFields({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewModel; ho
                 </label>
               ))}
             </div>
-          ) : <textarea aria-label={cell.label} rows={2}
-            className="w-full rounded-md border border-input bg-background p-2 font-mono text-sm"
+          ) : <TextArea aria-label={cell.label} rows={2} className="font-mono"
             value={cell.source} onChange={e => change(cell.cellId, e.target.value)} />}
         </fieldset>
       ))}

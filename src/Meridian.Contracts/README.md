@@ -11,6 +11,16 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+[Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+The pricing contract adds a read-only preview. An adapter without preview support returns no price. The reconciliation summary can now explain why optional queue data is unavailable. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The extensibility catalog can include a `capabilities` list. Each record describes a
+host registration, its owning module, state, reason code and missing prerequisites.
+Older payloads read as an empty list. Discovery grants no permission or live readiness.
+See the [registration guide](../../docs/architecture/modularity-registration.md).
+
 `Workstation/MarginStressDtos.cs` optionally carries `SourceRunId` on run requests, retained runs
 and summaries; null is omitted so legacy JSON stays compatible. A source ID selects complete
 server-retained observations, never caller-supplied balances. `MarginStressComparisonDtos.cs`

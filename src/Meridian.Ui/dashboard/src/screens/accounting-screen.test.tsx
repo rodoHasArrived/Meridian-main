@@ -6091,7 +6091,7 @@ describe("AccountingScreen", () => {
       resolution: "AcceptA",
       resolvedBy: "operator",
       reason: "Bloomberg CUSIP matches the custodian statement."
-    });
+    }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(await screen.findByTestId("decision-review-receipt")).toHaveTextContent("Bloomberg CUSIP matches the custodian statement.");
   });
 

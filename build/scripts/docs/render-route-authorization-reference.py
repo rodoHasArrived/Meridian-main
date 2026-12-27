@@ -109,7 +109,7 @@ SURFACES = (
     Surface(
         key="reconciliation",
         title="Reconciliation",
-        source_glob="src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints*.cs",
+        source_glob="src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints*.cs",
         entry_method="MapReconciliationRecordEndpoints",
         output="docs/reference/reconciliation-api-authorization.md",
     ),

@@ -36,7 +36,7 @@ public sealed class StatementMovementProjector
         // Book NAV is derived from the independently replayed balance sheet. Its attribution
         // comes from capital and P&L, so it also checks the accounting equation.
         var nav = new LedgerStatementControlRow("NAV", "net-assets", "Book net assets", "Total",
-            pack.Statements.TotalAssets - pack.Statements.TotalLiabilities);
+            pack.Statements.NetAssets);
         _rows = [nav, .. controls.Rows.Where(row => row.Statement is
             "Income Statement" or "Profit and Loss" or "Balance Sheet" or "Partners' Capital"
             || row.Statement == "Cash Bridge" && row.Measure == "Total")];

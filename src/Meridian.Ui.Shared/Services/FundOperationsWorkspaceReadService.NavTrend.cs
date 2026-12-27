@@ -29,9 +29,9 @@ public sealed partial class FundOperationsWorkspaceReadService
         ct.ThrowIfCancellationRequested();
 
         var normalizedFundProfileId = fundProfileId.Trim();
-        var currentAsOf = (asOf ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var currentAsOf = (asOf ?? _timeProvider.GetUtcNow()).ToUniversalTime();
         var monthCount = Math.Clamp(months, 1, MaxNavTrendMonths);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var runs = await LoadRunsAsync(CaptureContext(normalizedFundProfileId, currentAsOf), ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var baseCurrency = ResolveCurrency(currency, []);
         var book = await BuildLedgerBookAsync(normalizedFundProfileId, runs, currentAsOf, ct).ConfigureAwait(false);

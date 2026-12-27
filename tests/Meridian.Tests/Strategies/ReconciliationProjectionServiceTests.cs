@@ -3,6 +3,8 @@ using Meridian.Contracts.Banking;
 using Meridian.Contracts.Workstation;
 using Meridian.FSharp.Ledger;
 using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
@@ -73,6 +75,95 @@ public sealed class ReconciliationProjectionServiceTests
         var checks = service.BuildChecks(inputs);
 
         checks.Should().ContainSingle(c => c.CheckId == "external-statement-vs-internal-cash");
+    }
+
+    [Theory]
+    [InlineData("cash-balance", ReconciliationCheckScope.PortfolioLedger, true, true)]
+    [InlineData("net-equity", ReconciliationCheckScope.PortfolioLedger, false, true)]
+    [InlineData("bank-net-vs-ledger-cash", ReconciliationCheckScope.Bank, true, true)]
+    [InlineData("bank-ledger-coverage-missing", ReconciliationCheckScope.Bank, false, false)]
+    [InlineData("bank-coverage-missing", ReconciliationCheckScope.Bank, false, false)]
+    [InlineData("external-statement-vs-internal-cash", ReconciliationCheckScope.ExternalStatement, true, false)]
+    [InlineData("BANK-retained-v0", ReconciliationCheckScope.Bank, false, false)]
+    [InlineData("ledger-short-XYZ", ReconciliationCheckScope.PortfolioLedger, false, false)]
+    public void RetainedChecks_PreserveSourceAndCategoryRules(string id, ReconciliationCheckScope scope,
+        bool cash, bool usesBalance)
+    {
+        var policy = ReconciliationCheckMetadata.ForRetainedId(id);
+        policy.Scope.Should().Be(scope);
+        policy.CashClassification.Should().Be(cash);
+        policy.RequiresBalancePopulation.Should().Be(usesBalance);
+        policy.CountsAsBankBreak.Should().Be(scope == ReconciliationCheckScope.Bank);
+    }
+
+    [Fact]
+    public void ContributorOrder_IsStableAndPreservesTheKernelInputs()
+    {
+        var inputs = BuildInputs(
+            BuildPortfolioSummary(40_000m, 110_000m),
+            BuildLedgerSummary(40_000m, 120_000m, 10_000m),
+            [BuildCashMovement(45_000m)], [new("statement", 43_000m, DateTimeOffset.UnixEpoch, "source")]);
+        var original = new ReconciliationProjectionService().BuildChecks(inputs);
+        var reversed = new ReconciliationProjectionService(ReconciliationProjectionService.BuiltIns.Reverse().ToArray());
+        reversed.BuildChecks(inputs).Should().BeEquivalentTo(original, options => options.WithStrictOrdering());
+        original.Select(check => check.CheckId).Should().ContainInOrder(
+            "cash-balance", "net-equity", "bank-net-vs-ledger-cash", "external-statement-vs-internal-cash");
+        var services = new ServiceCollection();
+        services.AddStrategyReconciliationChecks().AddStrategyReconciliationChecks();
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<ReconciliationProjectionService>().BuildChecks(inputs).Should()
+            .BeEquivalentTo(original, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void IncompleteOrConflictingPlans_CannotProduceACleanRun()
+    {
+        foreach (var required in ReconciliationProjectionService.BuiltIns)
+        {
+            var partial = ReconciliationProjectionService.BuiltIns.Except([required]).ToArray();
+            Action compose = () => _ = new ReconciliationProjectionService(partial);
+            compose.Should().Throw<InvalidOperationException>().WithMessage($"*{required.ContributorId}*");
+        }
+
+        var duplicated = new ReconciliationProjectionService(
+            [.. ReconciliationProjectionService.BuiltIns, new SyntheticBankCheck("cash-balance")]);
+        var inputs = BuildInputs(BuildPortfolioSummary(100m, 100m), BuildLedgerSummary(100m, 100m, 0m));
+        Action project = () => duplicated.Project(inputs);
+        var error = project.Should().Throw<InvalidOperationException>().Which.Message;
+        error.Should().Contain("amounts").And.Contain("fixture-source").And.Contain("cash-balance");
+    }
+
+    [Theory]
+    [InlineData("cash-balance")]
+    [InlineData("Position-quantity:ABC")]
+    [InlineData("ledger-short-XYZ")]
+    [InlineData("bank-net-vs-ledger-cash")]
+    [InlineData("external-statement-vs-internal-cash")]
+    public void AbsentConditionalChecks_AreStillOwnedByTheirDeclaredContributors(string id)
+    {
+        var service = new ReconciliationProjectionService(
+            [.. ReconciliationProjectionService.BuiltIns, new SyntheticBankCheck(id)]);
+        Action project = () => service.Project(BuildInputs(null, null));
+
+        project.Should().Throw<InvalidOperationException>().WithMessage($"*{id}*fixture-source*");
+    }
+
+    [Theory]
+    [InlineData(false, 0, 0)]
+    [InlineData(true, 0, 0)]
+    [InlineData(true, 10, 1)]
+    public void MissingInternalCash_CannotMatchAnEmptySum(bool voided, int net, int tolerance)
+    {
+        var inputs = BuildInputs(null, null,
+            internalCash: voided ? [BuildCashMovement(10m, isVoided: true)] : [],
+            externalRows: [new("a", 10m, null, "file"), new("b", net - 10m, null, "file")]) with
+        { AmountTolerance = tolerance };
+        var checks = new ReconciliationProjectionService().BuildChecks(inputs);
+        var external = checks.Single(check => check.CheckId == "external-statement-vs-internal-cash");
+
+        external.HasActualAsOf.Should().BeFalse();
+        external.ActualPresent.Should().BeFalse();
+        LedgerInterop.ReconcilePortfolioLedgerChecks(tolerance, 60, [external]).Single().IsMatch.Should().BeFalse();
     }
 
     private static ReconciliationNormalizedInputs BuildInputs(

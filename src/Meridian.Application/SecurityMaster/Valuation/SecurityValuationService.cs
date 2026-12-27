@@ -52,7 +52,7 @@ public sealed class SecurityValuationService : ISecurityValuationService
             IReadOnlyList<SecurityTermsValidTimeSegment> periods = _validTime is null
                 ? []
                 : await _validTime.GetTimelineAsync(request.SecurityId, cutoff, ct).ConfigureAwait(false);
-            var segment = periods.SingleOrDefault(period => period.Covers(request.AsOf));
+            var segment = SecurityMasterValidTimeQuery.GoverningPeriod(periods, request.SecurityId, request.AsOf, cutoff);
             if (segment is null)
             {
                 var identity = await _queryService.GetByIdAsync(request.SecurityId, ct).ConfigureAwait(false);
@@ -64,13 +64,6 @@ public sealed class SecurityValuationService : ISecurityValuationService
                     [new SecurityValuationBlockerDto("HistoricalTermsUnavailable", _validTime is null
                         ? "The valid-time Security Master reader is unavailable for historical valuation."
                         : "No retained security terms governed the valuation instant as known at the knowledge cutoff.")]);
-            }
-
-            if (segment.SecurityId != request.SecurityId || segment.Definition.SecurityId != segment.SecurityId
-                || segment.Definition.Version != segment.StreamVersion || segment.RecordedAt > cutoff)
-            {
-                throw new InvalidOperationException(
-                    $"The retained terms for security '{request.SecurityId:D}' at stream version {segment.StreamVersion} do not match the requested identity, revision or knowledge cutoff.");
             }
 
             var detail = SecurityMasterValidTimeQuery.ToDetail(segment.Definition);
