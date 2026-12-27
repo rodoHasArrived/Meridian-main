@@ -11,6 +11,22 @@ classDiagram
         +string EventType
         +decimal? Ratio
     }
+    class Meridian_Contracts_SecurityMaster_StaleMarkDecision["StaleMarkDecision"] {
+        +string? AccountId
+        +int? AgeDays
+        +DateTimeOffset AsOf
+        +DateTimeOffset EffectiveFrom
+        +int? MaximumDays
+        +MarkFreshness Outcome
+        +string PolicyId
+        +DateTimeOffset PriceAsOf
+        +string Reason
+        +Guid SecurityId
+        +string SourceId
+        +int Version
+    }
+    class Meridian_Contracts_SecurityMaster_StaleMarkPolicy["StaleMarkPolicy"] {
+    }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowCalendarEvidence["StructuredCashFlowCalendarEvidence"] {
         +string CalendarId
         +string ContentHash

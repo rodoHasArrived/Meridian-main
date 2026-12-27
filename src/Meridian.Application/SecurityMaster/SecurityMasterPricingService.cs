@@ -79,7 +79,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         // No asset-class shortcuts: par, stable NAV and straight-line accretion require actual
         // economic evidence. They cannot silently override a configured market hierarchy.
         var hierarchy = await _store.GetHierarchyAsOfAsync(securityId, accountId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);
-        if (hierarchy is null || hierarchy.AsOf > asOf || hierarchy.Entries.Count == 0)
+        if (hierarchy is null || hierarchy.AsOf > asOf || !StaleMarkPolicy.HasSourceKeys(hierarchy))
         {
             _logger.LogDebug("No eligible pricing hierarchy for security {SecurityId} at {AsOf}.", securityId, asOf);
             return null;
@@ -87,29 +87,24 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
 
         var priceMap = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
         SecurityRawPriceDto? selected = null;
-        var stale = false;
-        var daysStale = 0;
+        StaleMarkDecision? freshness = null;
         foreach (var entry in hierarchy.Entries.OrderBy(e => e.Priority).ThenBy(e => e.SourceId, StringComparer.Ordinal))
         {
             if (!priceMap.TryGetValue(entry.SourceId.Trim(), out var price)
                 || price.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(price.Unit))
                 continue;
-            var age = (int)(asOf - price.PriceAsOf).TotalDays;
-            if (age <= entry.MaxDaysStale)
+            var assessment = StaleMarkPolicy.Evaluate(securityId, accountId, hierarchy, price.SourceId, price.PriceAsOf, asOf);
+            if (assessment.Outcome == MarkFreshness.Blocked)
+                continue;
+            if (assessment.Outcome == MarkFreshness.Fresh || selected is null)
             {
                 selected = price;
-                stale = false;
-                daysStale = age;
+                freshness = assessment;
+            }
+            if (assessment.Outcome == MarkFreshness.Fresh)
                 break;
-            }
-            if (selected is null)
-            {
-                selected = price;
-                stale = true;
-                daysStale = age;
-            }
         }
-        if (selected is null)
+        if (selected is null || freshness is null)
             return null;
 
         var comparisons = priceMap.Values
@@ -121,9 +116,10 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
                 p.Unit)
             { Quotation = p.Quotation }).ToArray();
         return new SecurityPriceGoldenCopyDto(securityId, selected.Price, SecurityPriceKind.MarketGoldenCopy,
-            selected.SourceId, selected.PriceAsOf, stale, daysStale, comparisons, selected.Unit, asOf, hierarchy.AsOf,
+            selected.SourceId, selected.PriceAsOf, freshness.Outcome == MarkFreshness.Stale, freshness.AgeDays,
+            comparisons, selected.Unit, asOf, hierarchy.AsOf,
             knowledgeAsOf, null, hierarchy)
-        { Quotation = selected.Quotation };
+        { Quotation = selected.Quotation, Freshness = freshness };
     }
 
     public Task<SecurityPriceGoldenCopyDto?> GetGoldenCopySelectionAsync(
@@ -139,20 +135,23 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             return [];
         var knowledgeAsOf = knownAt ?? DateTimeOffset.UtcNow;
         var hierarchy = await _store.GetHierarchyAsOfAsync(securityId, accountId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);
-        if (hierarchy is null || hierarchy.AsOf > asOf)
+        if (hierarchy is null || hierarchy.AsOf > asOf || !StaleMarkPolicy.HasSourceKeys(hierarchy))
             return [];
         var prices = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
         var result = new List<SecurityPriceGoldenCopyDto>();
         foreach (var source in hierarchy.Entries.OrderBy(entry => entry.Priority))
         {
-            if (!prices.TryGetValue(source.SourceId.Trim(), out var price) || price.Unit == SecurityPriceUnit.Unspecified)
+            if (!prices.TryGetValue(source.SourceId.Trim(), out var price)
+                || price.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(price.Unit))
                 continue;
-            var age = (int)(asOf - price.PriceAsOf).TotalDays;
+            var assessment = StaleMarkPolicy.Evaluate(securityId, accountId, hierarchy, price.SourceId, price.PriceAsOf, asOf);
+            if (assessment.Outcome == MarkFreshness.Blocked)
+                continue;
             // Raw denotes an explicit operator choice, rather than hierarchy golden-copy approval.
             var selection = new SecurityPriceGoldenCopyDto(securityId, price.Price, SecurityPriceKind.Raw,
-                price.SourceId, price.PriceAsOf, age > source.MaxDaysStale, age, [], price.Unit,
+                price.SourceId, price.PriceAsOf, assessment.Outcome == MarkFreshness.Stale, assessment.AgeDays, [], price.Unit,
                 asOf, hierarchy.AsOf, knowledgeAsOf, Guid.NewGuid(), hierarchy)
-            { Quotation = price.Quotation };
+            { Quotation = price.Quotation, Freshness = assessment };
             await _store.RetainPriceSelectionAsync(selection, accountId, ct).ConfigureAwait(false);
             result.Add(selection);
         }
@@ -184,7 +183,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
 
     private static Dictionary<string, SecurityRawPriceDto> LatestEligible(
         IReadOnlyList<SecurityRawPriceDto> prices, DateTimeOffset asOf)
-        => prices.Where(p => p.PriceAsOf <= asOf)
+        => prices.Where(p => p is not null && !string.IsNullOrWhiteSpace(p.SourceId) && p.PriceAsOf != default && p.PriceAsOf <= asOf)
             .GroupBy(p => p.SourceId.Trim(), StringComparer.OrdinalIgnoreCase)
             // A same-time legacy case-variant conflict is ambiguous and cannot drive valuation.
             .Select(g => g.Where(p => p.PriceAsOf == g.Max(v => v.PriceAsOf)).ToArray())
