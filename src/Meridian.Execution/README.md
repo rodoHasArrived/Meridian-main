@@ -184,6 +184,8 @@ multiplier and currency before applying risk limits. Sizing, the admission gate 
 dispatch gate look up an OCC option symbol first. They try the ticker only when the OCC
 claim is absent. This order of lookups applies only to the native paper simulator.
 Other gateways keep their existing ticker check, including when the host shares a gate.
+A gateway constructed with the native query service alone also uses canonical resolution.
+A duplicate or inactive listing is refused even under the observing gate.
 An unknown symbol without a supplied ID keeps the existing sizing fallback.
 When the master is configured, it must confirm a supplied security ID against the current
 symbol before the order can enter the paper book. A newly identified order needs fresh sizing.

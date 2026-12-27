@@ -21,6 +21,7 @@ public sealed class PaperMasterAdmissionPostgresTests : IClassFixture<SecurityMa
 {
     private readonly PostgresSecurityMasterStore _store;
     private readonly PostgresSecurityMasterRedirectStore _redirects;
+    private readonly SecurityMasterQueryService _queries;
     private readonly SecurityMasterGate _gate;
     private readonly PostgresSecurityMasterConflictService _conflicts;
     private readonly SecurityMasterService _writer;
@@ -42,12 +43,12 @@ public sealed class PaperMasterAdmissionPostgresTests : IClassFixture<SecurityMa
         var events = new PostgresSecurityMasterEventStore(options, NullLogger<PostgresSecurityMasterEventStore>.Instance);
         var snapshots = new PostgresSecurityMasterSnapshotStore(options);
         var rebuilder = new SecurityMasterAggregateRebuilder(events, snapshots);
-        var queries = new SecurityMasterQueryService(events, _store, rebuilder, _redirects);
+        _queries = new(events, _store, rebuilder, _redirects);
         var resolver = new SecurityResolver(_store, _redirects);
         _gate = new(resolver, NullLogger<SecurityMasterGate>.Instance);
         _conflicts = new(_store, options, NullLogger<PostgresSecurityMasterConflictService>.Instance);
         _writer = new(events, snapshots, _store, rebuilder, options, NullLogger<SecurityMasterService>.Instance, _conflicts);
-        _gateway = new(NullLogger<PaperGateway>.Instance, queries, liveFeed: _feed, securityIdentity: queries, securityResolver: resolver);
+        _gateway = new(NullLogger<PaperGateway>.Instance, _queries, liveFeed: _feed, securityIdentity: _queries, securityResolver: resolver);
         _manager = new(_gateway, NullLogger<OrderManagementSystem>.Instance,
             portfolioState: _portfolio, securityMasterGate: _gate, brokerageConfiguration: _configuration);
     }
@@ -115,6 +116,51 @@ public sealed class PaperMasterAdmissionPostgresTests : IClassFixture<SecurityMa
         Assert.Null(decision.ResolvedOrder);
         Assert.Null(decision.AccountingSecurityId);
         await CheckRiskAsync(Buy(live, 1, 5000) with { SecurityId = future }, future, 250_000m);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task QueryOnlyGatewayDistinguishesAmbiguousFutureFromAnUnknownTicker()
+    {
+        var shared = Unique("ES");
+        var terms = new
+        {
+            rootSymbol = "ES",
+            contractMonth = "2029-12",
+            expiry = "2029-12-21",
+            multiplier = 50m,
+            isRollTarget = false
+        };
+        var owner = await CreateAsync(shared, "Future", terms);
+        var duplicate = await CreateAsync(Unique("DP"), "Future", terms);
+        var now = DateTimeOffset.UtcNow;
+        var conflict = new SecurityAliasDto(Guid.NewGuid(), duplicate, "Ticker", shared, null,
+            SecurityAliasScope.Collector, "duplicate", "test", now, now.AddHours(-1), null, true);
+        await using var gateway = new PaperGateway(NullLogger<PaperGateway>.Instance, _queries);
+        var observe = new ObserveOnlySecurityMasterGate(_gate, NullLogger<ObserveOnlySecurityMasterGate>.Instance);
+        var policy = new OrderAdmissionPolicy(gateway, NullLogger.Instance, _configuration, observe);
+        var order = Buy(shared, 1, 5_000m);
+        await _store.UpsertAliasAsync(conflict);
+        try
+        {
+            Assert.True((await observe.CheckAsync(shared)).IsApproved);
+            Assert.Null(await _queries.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, shared, null));
+            var refused = await policy.EvaluatePreflightAsync(policy.Prepare(order, order.ClientOrderId!), default);
+            Assert.Contains("ambiguous", refused.Refusal?.Reason);
+            Assert.Null(refused.ResolvedOrder);
+        }
+        finally
+        {
+            await _store.UpsertAliasAsync(conflict with { IsEnabled = false });
+        }
+
+        var repaired = await policy.EvaluatePreflightAsync(policy.Prepare(order, order.ClientOrderId!), default);
+        Assert.Null(repaired.Refusal);
+        Assert.Equal(owner, repaired.AccountingSecurityId);
+        Assert.Equal(250_000m, OrderRiskSizingPolicy.ResolveBrokerageOrderNotional(repaired.ResolvedOrder!));
+        var unknown = Buy(Unique("NEW"), 1, 5_000m);
+        var fallback = await policy.EvaluatePreflightAsync(policy.Prepare(unknown, unknown.ClientOrderId!), default);
+        Assert.Null(fallback.Refusal);
+        Assert.Equal(5_000m, OrderRiskSizingPolicy.ResolveBrokerageOrderNotional(fallback.ResolvedOrder!));
     }
 
     [SecurityMasterDatabaseFact]

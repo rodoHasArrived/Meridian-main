@@ -10,10 +10,12 @@ namespace Meridian.Application.SecurityMaster;
 public sealed partial class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
+    ISecurityResolver,
     ISecurityMasterRedirectReader,
     ISecurityTradingParameterHistory,
     ICurrentSecurityBatchReader
 {
+    private readonly SecurityResolver _resolver;
     private readonly ISecurityMasterEventStore _eventStore;
     private readonly ISecurityMasterStore _store;
     private readonly ISecurityMasterRedirectStore? _redirects;
@@ -28,11 +30,23 @@ public sealed partial class SecurityMasterQueryService :
         SecurityMasterAggregateRebuilder rebuilder,
         ISecurityMasterRedirectStore? redirects = null)
     {
+        _resolver = new SecurityResolver(store, redirects);
         _redirects = redirects;
         _eventStore = eventStore;
         _store = store;
         _rebuilder = rebuilder ?? throw new ArgumentNullException(nameof(rebuilder));
     }
+
+    // An aggregate query reader may be the only dependency supplied to a legacy consumer.
+    // Preserve ambiguous and inactive outcomes, which a nullable detail alone cannot express.
+    Task<Guid?> ISecurityResolver.ResolveAsync(ResolveSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveAsync(request, ct);
+
+    Task<SecurityCanonicalResolution> ISecurityResolver.ResolveCanonicalAsync(ResolveSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveCanonicalAsync(request, ct);
+
+    Task<CanonicalSecurityResolution> ISecurityResolver.ResolveCanonicalAsync(ResolveCanonicalSecurityRequest request, CancellationToken ct)
+        => _resolver.ResolveCanonicalAsync(request, ct);
 
     public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default)
         => _store.GetDetailAsync(securityId, ct);

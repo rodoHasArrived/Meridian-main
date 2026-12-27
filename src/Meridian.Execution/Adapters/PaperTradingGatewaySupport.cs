@@ -32,7 +32,7 @@ internal sealed class PaperTradingGatewayTradingParameters
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _securityMaster = securityMaster;
         _securityIdentity = securityIdentity ?? securityMaster as ISecurityIdentityQueryService;
-        _resolver = resolver;
+        _resolver = resolver ?? _securityIdentity as ISecurityResolver;
         _lookupFailureLogLevel = lookupFailureLogLevel;
     }
 
