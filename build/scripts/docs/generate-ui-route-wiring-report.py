@@ -672,6 +672,8 @@ def _resolve_ts_expression(expression: str, generated: dict[str, str],
     if substituted is not None:
         base, old, new = substituted
         values = _resolve_ts_expression(base, generated, symbols)
+        if old == new:
+            return {value for value in values or () if old in value} or None
         return {value.removesuffix(old) + new if old and value.endswith(old) else value
                 for value in values} if values else None
 
@@ -712,9 +714,16 @@ def _resolve_ts_expression(expression: str, generated: dict[str, str],
         if name in symbols:
             return symbols[name]
         if re.fullmatch(r"\w*[gG]eneratedRoute", name):
-            # `generatedRoute("Preferred", "Fallback")` returns the first name the contract holds.
-            names = re.findall(r"""["'](\w+)["']""", arguments)
-            return next(({generated[key]} for key in names if key in generated), None)
+            # reporting-governance-routes.ts picks the first available key.
+            # A computed key could win before any later literal fallback.
+            for argument in _split_arguments(arguments):
+                key = re.fullmatch(r"""["'](\w+)["']""", argument.strip())
+                if not key:
+                    return None
+                route = generated.get(key.group(1))
+                if route and route.strip():
+                    return {route}
+            return None
         for argument in _split_arguments(arguments):
             values = _resolve_ts_expression(argument, generated, symbols)
             if values and any(value.startswith("/") for value in values):
@@ -749,7 +758,12 @@ def _strip_parameter_substitution(expression: str) -> Optional[tuple[str, str, s
         suffix = re.match(r"""\s*/((?:\\/[\w-]+)+)\$/\s*,\s*["']([^"']*)["']\s*$""", arguments)
         if suffix:
             return expression[:match.start()].rstrip(), suffix.group(1).replace("\\/", "/"), suffix.group(2)
-        return expression[:match.start()].rstrip(), "", ""
+        segment = re.fullmatch(
+            r"""\s*["'](\{\w+(?::\w+)?\})["']\s*,\s*(?:pathSegment|encodeURIComponent)\([^()]*\)\s*""",
+            arguments)
+        if segment:
+            return expression[:match.start()].rstrip(), segment.group(1), segment.group(1)
+        return None
     return None
 
 
@@ -783,12 +797,33 @@ def _with_local_constants(source: str, generated: dict[str, str],
 
 
 def is_registry_module(file: Path) -> bool:
-    return bool(REGISTRY_MODULE_RE.match(file.name)) and file.parent.name == "lib"
+    return not is_test_module(file) and bool(REGISTRY_MODULE_RE.match(file.name)) and file.parent.name == "lib"
 
 
 def registry_sources() -> dict[str, str]:
     return {path.name: expand_route_aliases(strip_comments(read_text(path)))
             for path in sorted((DASHBOARD_ROOT / "lib").glob("*.ts")) if is_registry_module(path)}
+
+
+def _registry_function_routes(body: str, generated: dict[str, str],
+                              symbols: dict[str, set[str]]) -> set[str]:
+    """Fold a helper's local path constants without publishing or crossing scopes."""
+    local = dict(symbols)
+    routes: set[str] = set()
+    for statement in _split_top_level(body, ";"):
+        statement = statement.strip()
+        binding = re.fullmatch(r"const\s+(\w+)\s*=\s*(.+)", statement, re.S)
+        if binding:
+            values = _resolve_ts_expression(binding.group(2), generated, local)
+            local[binding.group(1)] = values or set()
+            continue
+        # Only a top-level return can safely use these bindings. Retain the
+        # existing registry-only lookup for conditional or nested returns.
+        for match in RETURN_RE.finditer(statement + ";"):
+            scope = local if match.start() == 0 else symbols
+            resolved = _resolve_ts_expression(match.group(1), generated, scope)
+            routes.update(path for path in resolved or () if path.startswith("/"))
+    return routes
 
 
 def build_registry_symbols(generated: dict[str, str]) -> dict[str, set[str]]:
@@ -813,11 +848,8 @@ def build_registry_symbols(generated: dict[str, str]) -> dict[str, set[str]]:
                 name = function_match.group(1)
                 if name in symbols:
                     continue
-                routes: set[str] = set()
-                scope = _with_local_constants(module_constants + function_match.group(2), generated, symbols)
-                for return_match in RETURN_RE.finditer(function_match.group(2)):
-                    resolved = _resolve_ts_expression(return_match.group(1), generated, scope)
-                    routes |= {r for r in resolved or () if r.startswith("/")}
+                scope = _with_local_constants(module_constants, generated, symbols)
+                routes = _registry_function_routes(function_match.group(2), generated, scope)
                 if not routes and re.search(r"[gG]eneratedRoute\(\w+\)", function_match.group(2)):
                     # The route name is picked from a table in the body, so every name in it can be returned.
                     routes = {generated[key] for key in re.findall(r"""["'](\w+)["']""", function_match.group(2))
@@ -953,6 +985,23 @@ def collect_called_paths(files: Iterable[tuple[Path, str]], generated: dict[str,
                     # `/api/x${suffix}`: an unresolved tail that opens no segment is a query string.
                     called.add(normalize(re.sub(r"(?<=[^/])" + UNKNOWN_SEGMENT + "$", "", resolved)))
     return called
+
+
+def collect_dashboard_paths(generated: dict[str, str], symbols: dict[str, set[str]],
+                            unused: Optional[set[str]] = None) -> tuple[set[str], set[str], set[str]]:
+    files = dashboard_files()
+    registry_files = [(f, s) for f, s in files if is_registry_module(f)]
+    app_files = [(f, s) for f, s in files if not is_registry_module(f) and not is_test_module(f)]
+    app_files, unused_exports = split_unused_exports(app_files)
+    test_files = [(f, s) for f, s in files if is_test_module(f)]
+
+    called_by_app = collect_called_paths(app_files, generated, symbols)
+    if unused is not None:
+        unused.update(collect_called_paths(unused_exports, generated, symbols))
+    called_by_registry = collect_called_paths(registry_files, generated, symbols)
+    called_by_tests = collect_called_paths(test_files, generated, symbols)
+    called_by_registry.update(normalize(path) for paths in symbols.values() for path in paths)
+    return called_by_app, called_by_registry, called_by_tests
 
 
 CSHARP_ROUTE_LITERAL_RE = re.compile(r'(\$?)"(/?(?:api|health|hooks|workstation)/[^"\s]*)"')
@@ -1194,16 +1243,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     symbols = build_registry_symbols(generated)
     unresolved_helpers = unresolved_registry_helpers(symbols)
 
-    files = dashboard_files()
-    registry_files = [(f, s) for f, s in files if is_registry_module(f)]
-    app_files = [(f, s) for f, s in files if not is_registry_module(f) and not is_test_module(f)]
-    app_files, unused_exports = split_unused_exports(app_files)
-    test_files = [(f, s) for f, s in files if is_test_module(f)]
-
-    called_by_app = collect_called_paths(app_files, generated, symbols)
-    called_by_unused_exports = collect_called_paths(unused_exports, generated, symbols)
-    called_by_registry = collect_called_paths(registry_files, generated, symbols)
-    called_by_tests = collect_called_paths(test_files, generated, symbols)
+    called_by_unused_exports: set[str] = set()
+    called_by_app, called_by_registry, called_by_tests = collect_dashboard_paths(
+        generated, symbols, called_by_unused_exports)
     called_by_wpf = collect_wpf_paths(generated)
     called_by_desktop_services = collect_desktop_service_paths(generated)
     called_by_mcp = collect_mcp_paths(generated)

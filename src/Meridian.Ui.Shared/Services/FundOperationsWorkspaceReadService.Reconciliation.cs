@@ -1,25 +1,8 @@
-using System.Globalization;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.OperationsContinuity;
-using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
-using Meridian.Contracts.Api;
-using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.Storage.Export;
-using Meridian.Storage.Ledger;
-using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -30,7 +13,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         string fundProfileId,
         IReadOnlyList<AccountWorkspaceProjection> accountProjections,
         IReadOnlyList<StrategyRunEntry> runs,
-        ReconciliationBreakQueueScope? accessScope,
+        WorkspaceReadContext context,
         CancellationToken ct)
     {
         var items = new List<FundReconciliationItem>();
@@ -91,7 +74,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 ct.ThrowIfCancellationRequested();
 
                 var detail = await _strategyReconciliationService
-                    .GetLatestForRunAsync(run.RunId, ct)
+                    .GetLatestForRunAsync(run.RunId, context.RunScope, ct)
                     .ConfigureAwait(false);
 
                 if (detail is null)
@@ -144,7 +127,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var ordered = items
             .OrderByDescending(static item => item.RequestedAt)
             .ToArray();
-        var breakQueue = await BuildBreakQueueProjectionAsync(fundProfileId, accessScope, ct)
+        var breakQueue = await _caseworkReader.ReadAsync(context, ct)
             .ConfigureAwait(false);
 
         var total = ReconciliationMonetaryTotal.Combine(monetaryTotals);
@@ -160,108 +143,12 @@ public sealed partial class FundOperationsWorkspaceReadService
             LedgerImpactPreview: total.Amount.HasValue && total.Currency == "USD" ? BuildLedgerImpactPreview(ordered) : null,
             HasCriticalBreakOpen: breakQueue?.CriticalOpenCount > 0)
         {
+            BreakQueueUnavailableReason = breakQueue is null ? "Reconciliation casework is unavailable on this host." : null,
             ComparableBreakAmountTotal = total.Amount,
             BreakAmountCurrency = total.Currency,
             BreakAmountUnavailableReason = total.UnavailableReason
         };
     }
-
-    private async Task<ReconciliationBreakQueueProjectionDto?> BuildBreakQueueProjectionAsync(
-        string fundProfileId,
-        ReconciliationBreakQueueScope? accessScope,
-        CancellationToken ct)
-    {
-        if (_breakQueueRepository is null)
-        {
-            return null;
-        }
-
-        var requiredScope = accessScope
-            ?? throw new InvalidOperationException(
-                "A tenant- and company-scoped request context is required to read reconciliation casework.");
-        var items = (await _breakQueueRepository
-                .GetAllAsync(requiredScope, status: null, ct)
-                .ConfigureAwait(false))
-            .Where(item => string.Equals(
-                item.FundProfileId,
-                fundProfileId,
-                StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        var projected = items
-            .OrderByDescending(static item => item.LastUpdatedAt)
-            .Select(item => new ReconciliationBreakQueueProjectionItemDto(
-                BreakId: item.BreakId,
-                WorkflowId: item.RunId,
-                Severity: item.Severity,
-                Status: item.Status,
-                Owner: item.AssignedTo,
-                RequiredSignoffRole: item.RequiredSignoffRole,
-                SignoffStatus: item.SignoffStatus,
-                RoutingTarget: item.RoutingTarget,
-                RoutingDetail: item.RoutingDetail,
-                EvidenceReference: item.UpstreamSyncCursor ?? item.ExternalAccountId,
-                LastUpdatedAt: item.LastUpdatedAt,
-                Priority: item.Priority,
-                SlaState: item.SlaState,
-                AgeBand: item.AgeBand,
-                RootCauseCode: item.RootCauseCode,
-                ResolutionCode: item.ResolutionCode,
-                CommentCount: item.CommentCount,
-                EvidenceCount: item.EvidenceCount,
-                LastActivityAt: item.LastActivityAt,
-                LastCommentExcerpt: BuildLastCommentExcerpt(item),
-                RelatedCaseCount: items.Count(candidate =>
-                    !string.Equals(candidate.BreakId, item.BreakId, StringComparison.OrdinalIgnoreCase) &&
-                    (string.Equals(candidate.ExternalAccountId, item.ExternalAccountId, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(candidate.Counterparty, item.Counterparty, StringComparison.OrdinalIgnoreCase) ||
-                     candidate.Category == item.Category)),
-                SlaBadgeLabel: BuildSlaBadgeLabel(item),
-                SlaBadgeTone: BuildSlaBadgeTone(item.SlaState)))
-            .ToArray();
-
-        return new ReconciliationBreakQueueProjectionDto(
-            TotalCount: projected.Length,
-            OpenCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.Open),
-            InReviewCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.InReview),
-            ResolvedCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.Resolved),
-            DismissedCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.Dismissed),
-            CriticalOpenCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.Open && item.Severity == ReconciliationBreakSeverity.Critical),
-            Items: projected,
-            BreachedCount: projected.Count(static item => item.SlaState == ReconciliationCaseSlaState.Breached),
-            AwaitingEvidenceCount: projected.Count(static item => item.Status == ReconciliationBreakQueueStatus.InReview && string.Equals(item.SignoffStatus, "awaiting-evidence", StringComparison.OrdinalIgnoreCase)),
-            SignedOffEvidenceCount: projected.Where(static item => item.Status == ReconciliationBreakQueueStatus.SignedOff).Sum(static item => item.EvidenceCount));
-    }
-
-
-    private static string? BuildLastCommentExcerpt(ReconciliationBreakQueueItem item)
-    {
-        var body = item.Comments?
-            .Where(static comment => comment.DeletedAt is null && !string.IsNullOrWhiteSpace(comment.Body))
-            .OrderByDescending(static comment => comment.EditedAt ?? comment.CreatedAt)
-            .Select(static comment => comment.Body.Trim())
-            .FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(body))
-        {
-            return null;
-        }
-
-        return body.Length <= 120 ? body : string.Concat(body.AsSpan(0, 117), "...");
-    }
-
-    private static string BuildSlaBadgeLabel(ReconciliationBreakQueueItem item)
-        => item.SlaDueAt.HasValue
-            ? $"SLA {item.SlaState}; due {item.SlaDueAt.Value:O}"
-            : $"SLA {item.SlaState}";
-
-    private static string BuildSlaBadgeTone(ReconciliationCaseSlaState state)
-        => state switch
-        {
-            ReconciliationCaseSlaState.Breached => "danger",
-            ReconciliationCaseSlaState.Warning => "warning",
-            ReconciliationCaseSlaState.Paused => "neutral",
-            ReconciliationCaseSlaState.Stopped => "success",
-            _ => "info"
-        };
 
     private static LedgerImpactPreviewDto BuildLedgerImpactPreview(IReadOnlyList<FundReconciliationItem> items)
     {
@@ -286,24 +173,6 @@ public sealed partial class FundOperationsWorkspaceReadService
             NetBalanceDelta: netDebit - netCredit,
             HasValidationWarnings: flags.Count > 0,
             ValidationFlags: flags);
-    }
-
-    private ReconciliationBreakQueueScope? ResolveReconciliationQueueScope(
-        ReportAccessQueryContext? accessContext)
-    {
-        if (_breakQueueRepository is null)
-        {
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(accessContext?.TenantId) ||
-            string.IsNullOrWhiteSpace(accessContext.CompanyId))
-        {
-            throw new InvalidOperationException(
-                "A tenant- and company-scoped request context is required to read reconciliation casework.");
-        }
-
-        return new ReconciliationBreakQueueScope(accessContext.TenantId, accessContext.CompanyId);
     }
 
     private static string MapStrategyStatus(ReconciliationRunSummary summary)

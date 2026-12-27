@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { attentionGroupForWorkItem } from "@/lib/attention-groups";
 import { describe, expect, it } from "vitest";
 import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { appendOperatingScopeToRoute, buildOperatingScopeFromSearch, carryOperatingScopeIntoSearch } from "@/app-shell.operating-scope";
@@ -13,6 +14,13 @@ function workItem(overrides: Partial<OperatorWorkItem> = {}): OperatorWorkItem {
 }
 
 describe("operator attention routes", () => {
+  it("lists a failed restore check under Not working and opens diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workItemId: "restore-check:failed", targetRoute: "/settings/diagnostics", fundAccountId: null });
+    expect(attentionGroupForWorkItem(item.workItemId, item.kind)).toBe("notWorking");
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
+  });
+
   it("sends a parked order to the approvals panel and never decides it from the row", () => {
     const item = workItem({ kind: "RiskEscalationApproval", targetRoute: "/trading/risk", fundAccountId: null });
     expect(routeForOperatorWorkItem(item)).toBe("/trading/risk#risk-approvals");
@@ -77,6 +85,12 @@ describe("operator attention routes", () => {
     const unnamed = workItem({ kind: "StrategyRunReview", runId: null, targetRoute: "/api/workstation/run-reviews/queue" });
     expect(routeForOperatorWorkItem(unnamed)).toBe("/strategy/promotions#run-review-queue");
     expect(actionLabelForOperatorWorkItem(unnamed)).toBe("Open review queue");
+  });
+
+  it("opens a failed restore check in diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workspace: "Settings", targetRoute: "/settings/diagnostics", targetPageTag: "Diagnostics" });
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
   });
 
   it("requires the brokerage gap target to match its retained account", () => {

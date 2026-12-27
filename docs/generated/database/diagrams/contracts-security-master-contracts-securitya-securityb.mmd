@@ -1,0 +1,370 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityAccountingDisposition["SecurityAccountingDisposition"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAccountingInstrumentClasses["SecurityAccountingInstrumentClasses"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAccountingTermsCoverage["SecurityAccountingTermsCoverage"] {
+        +DateTimeOffset? ChangedWithinPeriodAt
+        +SecurityTermsHistoryStatus History
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +Guid SecurityId
+        +long? SourceVersion
+        +bool UsedCompatibilityFallback
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAliasDto["SecurityAliasDto"] {
+        +Guid AliasId
+        +string AliasKind
+        +string AliasValue
+        +DateTimeOffset CreatedAt
+        +string CreatedBy
+        +bool IsEnabled
+        +string? Provider
+        +string? Reason
+        +SecurityAliasScope Scope
+        +Guid SecurityId
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAliasHistoryConflictException["SecurityAliasHistoryConflictException"] {
+        +Guid AliasId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAliasScope["SecurityAliasScope"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassCatalog["SecurityAssetClassCatalog"] {
+        +IReadOnlyList~string~ AssetClasses
+        +IReadOnlyList~string~ AssetOperationsCapableAssetClasses
+        +IReadOnlyList~string~ IdentifierOnlyImportableAssetClasses
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition["SecurityAssetClassDefinition"] {
+        +string AssetClass
+        +SecurityAssetClassDescriptor Descriptor
+        +IReadOnlyList~SecurityAssetTermField~ Fields
+        +IReadOnlyList~SecurityAssetTermUiHint~ UiHints
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinitionDto["SecurityAssetClassDefinitionDto"] {
+        +string AssetClass
+        +SecurityCashFlowBehavior CashFlowBehavior
+        +IReadOnlyList~SecurityAssetTermFieldDefinitionDto~ Fields
+        +string? LotMultiplierTermKey
+        +SecurityLotUnitKind LotUnit
+        +IReadOnlyList~string~ PreferredIdentifierKinds
+        +SecurityTermsProjectionKind ProjectionKind
+        +bool RequiresMaturity
+        +bool SupportsBasicCreateWorkflow
+        +bool SupportsProfileBackedTerms
+        +bool SupportsSchemaDrivenCreate
+        +int TermsVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor["SecurityAssetClassDescriptor"] {
+        +string? AccountingInstrumentClass
+        +bool AccountingOutsideSlice
+        +IReadOnlyList~string~? Aliases
+        +bool AmortizesTowardPar
+        +string AssetClass
+        +IReadOnlyList~string~? AssetOperationsCapabilities
+        +IReadOnlyList~string~? AssetPackIds
+        +bool CarriesBondCouponStructure
+        +SecurityCashFlowBehavior CashFlowBehavior
+        +IReadOnlyList~SecurityCashFlowTermBinding~ CashFlowTermRoles
+        +IReadOnlyList~string~ ClassificationLabels
+        +SecurityValuationModelKind DefaultValuationModel
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassLabelResolution["SecurityAssetClassLabelResolution"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassModule["SecurityAssetClassModule"] {
+        +SecurityClassCodecBinding? CodecBinding
+        +string CouponRateFieldKey
+        +SecurityAssetClassDescriptor Descriptor
+        +IReadOnlyList~SecurityAssetElementShape~ ElementShapes
+        +IReadOnlyList~SecurityAssetTermField~ Fields
+        +IReadOnlyList~SecurityRateFieldDeclaration~ RateFields
+        +int SchemaOrder
+        +bool UsesOpaqueProfileCodec
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassModules["SecurityAssetClassModules"] {
+        +IReadOnlyList~SecurityAssetClassModule~ All
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassNames["SecurityAssetClassNames"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry["SecurityAssetClassRegistry"] {
+        +IReadOnlyList~SecurityAssetClassDefinition~ All
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassTermsUpgrade["SecurityAssetClassTermsUpgrade"] {
+        +int FromVersion
+        +SecurityTermsUpgradeKind Kind
+        +string Rationale
+        +Func~JsonObject__JsonObject~? Transform
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetClassTermsUpgrader["SecurityAssetClassTermsUpgrader"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetElementShape["SecurityAssetElementShape"] {
+        +IReadOnlyList~SecurityAssetTermField~ Fields
+        +string Key
+        +int NestedOrder
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetPackDescriptor["SecurityAssetPackDescriptor"] {
+        +AssetPackAccountingRules AccountingRules
+        +AssetPackAdmissionPolicy AdmissionPolicy
+        +IReadOnlyList~string~ AssetClasses
+        +AssetPackAutomationDepth AutomationDepth
+        +AssetPackContractSchema ContractSchema
+        +string DisplayName
+        +string LedgerExtensionPolicy
+        +IReadOnlyList~AssetPackLifecycleCoverage~ LifecycleCoverage
+        +IReadOnlyList~string~ LifecycleEvents
+        +string PackId
+        +IReadOnlyList~string~ PlannedAssetClasses
+        +AssetPackReportingTaxonomy ReportingTaxonomy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetPackRegistry["SecurityAssetPackRegistry"] {
+        +IReadOnlyDictionary~string__string~ ProfileAssetClasses
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto["SecurityAssetProfileAccountingImpactHintDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalMetadataDto["SecurityAssetProfileApprovalMetadataDto"] {
+        +string ApprovalReference
+        +DateTimeOffset ApprovedAtUtc
+        +string ApprovedBy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalRequestDto["SecurityAssetProfileApprovalRequestDto"] {
+        +string ApprovalReference
+        +string? CorrelationId
+        +DateOnly EffectiveFrom
+        +string ProfileId
+        +string Rationale
+        +string? RequestedBy
+        +int Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileDateOrderRuleDto["SecurityAssetProfileDateOrderRuleDto"] {
+        +string Code
+        +string EndFieldKey
+        +string Message
+        +string StartFieldKey
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto["SecurityAssetProfileDefinitionDto"] {
+        +IReadOnlyList~SecurityAssetProfileAccountingImpactHintDto~ AccountingImpactHints
+        +string? ApprovalReference
+        +DateTimeOffset ApprovedAtUtc
+        +string ApprovedBy
+        +string Category
+        +string ChangeReason
+        +IReadOnlyList~SecurityAssetProfileDateOrderRuleDto~ DateOrderRules
+        +string? DraftedBy
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~SecurityAssetProfileFieldDefinitionDto~ Fields
+        +IReadOnlyList~SecurityAssetProfileIdentifierPreferenceDto~ IdentifierPreferences
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileDraftRequestDto["SecurityAssetProfileDraftRequestDto"] {
+        +IReadOnlyList~SecurityAssetProfileAccountingImpactHintDto~ AccountingImpactHints
+        +string Category
+        +string? CorrelationId
+        +IReadOnlyList~SecurityAssetProfileDateOrderRuleDto~ DateOrderRules
+        +IReadOnlyList~SecurityAssetProfileFieldDefinitionDto~ Fields
+        +IReadOnlyList~SecurityAssetProfileIdentifierPreferenceDto~ IdentifierPreferences
+        +IReadOnlyList~string~ LifecycleStates
+        +string Name
+        +string ProfileId
+        +string Rationale
+        +string? RequestedBy
+        +string? SubType
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldDefinitionDto["SecurityAssetProfileFieldDefinitionDto"] {
+        +IReadOnlyList~string~ AllowedValues
+        +string? Description
+        +SecurityAssetProfileFieldTypeDto FieldType
+        +bool IsProjected
+        +bool IsRequired
+        +bool IsSearchable
+        +string Key
+        +string Label
+        +decimal? MaxValue
+        +decimal? MinValue
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldTypeDto["SecurityAssetProfileFieldTypeDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceAuditEventDto["SecurityAssetProfileGovernanceAuditEventDto"] {
+        +string Actor
+        +string? ApprovalReference
+        +string AuditId
+        +string CorrelationId
+        +string EventType
+        +DateTimeOffset OccurredAtUtc
+        +int? PreviousVersion
+        +string ProfileId
+        +string Rationale
+        +SecurityAssetProfileStatusDto Status
+        +int Version
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceResultDto["SecurityAssetProfileGovernanceResultDto"] {
+        +SecurityAssetProfileGovernanceAuditEventDto AuditEvent
+        +SecurityAssetProfileLineageDto Lineage
+        +SecurityAssetProfileDefinitionDto Profile
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileIdentifierPreferenceDto["SecurityAssetProfileIdentifierPreferenceDto"] {
+        +bool IsRequiredForClose
+        +SecurityIdentifierKind Kind
+        +string Reason
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto["SecurityAssetProfileLineageDto"] {
+        +IReadOnlyList~SecurityAssetProfileGovernanceAuditEventDto~ AuditEvents
+        +string ProfileId
+        +IReadOnlyList~SecurityAssetProfileDefinitionDto~ Versions
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto["SecurityAssetProfilePromotionCandidateDto"] {
+        +string Category
+        +IReadOnlyList~string~ DedicatedBehaviorNeeds
+        +bool IsCandidate
+        +string Name
+        +string ProfileId
+        +string PromotionRationale
+        +SecurityAssetProfilePromotionReadinessDto Readiness
+        +string RecommendedPackageId
+        +string RecommendedPackageName
+        +int Score
+        +IReadOnlyList~SecurityAssetProfilePromotionSignalDto~ Signals
+        +string? SubType
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionReadinessDto["SecurityAssetProfilePromotionReadinessDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto["SecurityAssetProfilePromotionSignalDto"] {
+        +string Code
+        +string Detail
+        +string Label
+        +SecurityAssetProfilePromotionSignalSeverityDto Severity
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto["SecurityAssetProfilePromotionSignalSeverityDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileRollbackRequestDto["SecurityAssetProfileRollbackRequestDto"] {
+        +string ApprovalReference
+        +string? CorrelationId
+        +DateOnly EffectiveFrom
+        +string ProfileId
+        +string Rationale
+        +string? RequestedBy
+        +int TargetVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileStatusDto["SecurityAssetProfileStatusDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto["SecurityAssetProfileTermsDto"] {
+        +string CustomProfileId
+        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
+        +SecurityAssetProfileApprovalMetadataDto ProfileApproval
+        +IReadOnlyDictionary~string__JsonElement~ ProfileFields
+        +int ProfileVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms["SecurityAssetSpecificTerms"] {
+        +JsonElement Payload
+        +int SchemaVersion
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterChain["SecurityAssetSpecificTermsUpcasterChain"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline["SecurityAssetSpecificTermsUpcasterPipeline"] {
+        +SecurityAssetSpecificTermsUpcasterPipeline Instance
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster["SecurityAssetSpecificTermsV0ToCurrentUpcaster"] {
+        +SecurityAssetSpecificTermsV0ToCurrentUpcaster Instance
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind["SecurityAssetTermEditorKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermField["SecurityAssetTermField"] {
+        +string? AbsentReadDefault
+        +IReadOnlyList~string~ Aliases
+        +IReadOnlyList~string~ AllowedValues
+        +bool AuthoringEnabled
+        +bool CarriesUndeclaredValueVerbatim
+        +SecurityTermConventionKind Convention
+        +SecurityAssetTermVocabularyEscape? Escape
+        +string Key
+        +bool Required
+        +SecurityAssetTermRole Role
+        +int SinceTermsVersion
+        +SecurityAssetTermFieldType Type
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto["SecurityAssetTermFieldDefinitionDto"] {
+        +IReadOnlyList~string~ Aliases
+        +IReadOnlyList~string~ Choices
+        +SecurityAssetTermEditorKind Editor
+        +string FieldPath
+        +string Group
+        +string Key
+        +string Label
+        +int Order
+        +bool Required
+        +SecurityAssetTermRole Role
+        +bool ScalarEditable
+        +string Type
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType["SecurityAssetTermFieldType"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermFormModel["SecurityAssetTermFormModel"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermRole["SecurityAssetTermRole"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint["SecurityAssetTermUiHint"] {
+        +IReadOnlyList~string~ Choices
+        +SecurityAssetTermEditorKind Editor
+        +string FieldPath
+        +string Group
+        +string Key
+        +string Label
+        +int Order
+        +bool Required
+        +bool ScalarEditable
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermVocabularyEscape["SecurityAssetTermVocabularyEscape"] {
+        +IReadOnlyList~string~ DependentKeys
+        +string LabelKey
+        +string Value
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermsCodecBindings["SecurityAssetTermsCodecBindings"] {
+        +IReadOnlyDictionary~string__SecurityClassCodecBinding~ ByAssetClass
+        +IReadOnlyList~SecurityClassCodecBinding~ Classes
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermsFieldEditValidator["SecurityAssetTermsFieldEditValidator"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityAssetTermsSchema["SecurityAssetTermsSchema"] {
+        +IReadOnlyCollection~string~ AssetClasses
+    }
+    Meridian_Contracts_SecurityMaster_SecurityAliasDto --> Meridian_Contracts_SecurityMaster_SecurityAliasScope
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor --> Meridian_Contracts_SecurityMaster_SecurityAssetClassTermsUpgrade
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetElementShape
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassModules --> Meridian_Contracts_SecurityMaster_SecurityAssetClassModule
+    Meridian_Contracts_SecurityMaster_SecurityAssetClassRegistry --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition
+    Meridian_Contracts_SecurityMaster_SecurityAssetElementShape --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDateOrderRuleDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldDefinitionDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileIdentifierPreferenceDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileStatusDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDraftRequestDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileAccountingImpactHintDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDraftRequestDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDateOrderRuleDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDraftRequestDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldDefinitionDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileDraftRequestDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileIdentifierPreferenceDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileFieldTypeDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceAuditEventDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileStatusDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceResultDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceResultDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceAuditEventDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceResultDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileDefinitionDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileLineageDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileGovernanceAuditEventDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionReadinessDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfilePromotionSignalSeverityDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetProfileTermsDto --> Meridian_Contracts_SecurityMaster_SecurityAssetProfileApprovalMetadataDto
+    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsUpcasterPipeline --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
+    Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTermsV0ToCurrentUpcaster --> Meridian_Contracts_SecurityMaster_SecurityAssetSpecificTerms
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldType
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermField --> Meridian_Contracts_SecurityMaster_SecurityAssetTermVocabularyEscape
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole
+    Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind

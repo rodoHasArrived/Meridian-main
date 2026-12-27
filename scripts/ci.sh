@@ -187,6 +187,10 @@ rm -f "$ci_failed_step_report"
 run_step() {
   local name="$1"
   shift
+  if [[ "$ci_overlap" == true ]]; then
+    start_overlapped_step "$name" "$@"
+    return 0
+  fi
   local start status
   start=$(date +%s)
   echo "::group::${name}"
@@ -213,6 +217,77 @@ run_step() {
     rm -f "$ci_step_log"
   fi
   return "$status"
+}
+
+# Between begin_overlap and finish_overlap, run_step starts its command in the background instead of
+# waiting for it. finish_overlap waits for all of them, then replays each step's output in order and
+# records its own duration and exit code, so one run reports every failure among them. Only for steps
+# that write nothing another of them reads. MERIDIAN_CI_OVERLAP_STATIC=1 turns it on (hosted CI);
+# otherwise the same steps run one at a time, which keeps local runs inside their memory budget.
+ci_overlap=false
+ci_overlap_dir=""
+ci_overlap_names=()
+ci_overlap_pids=()
+
+begin_overlap() {
+  if [[ "${MERIDIAN_CI_OVERLAP_STATIC:-}" == 1 ]]; then
+    ci_overlap_dir="$(mktemp -d)"
+    ci_overlap_names=()
+    ci_overlap_pids=()
+    ci_overlap=true
+  fi
+}
+
+start_overlapped_step() {
+  local name="$1" index="${#ci_overlap_names[@]}"
+  shift
+  ci_overlap_names+=("$name")
+  (
+    set +e
+    start=$(date +%s)
+    "$@" > "$ci_overlap_dir/$index.log" 2>&1
+    status=$?
+    printf '%s %s\n' "$status" "$(($(date +%s) - start))" > "$ci_overlap_dir/$index.result"
+  ) &
+  ci_overlap_pids+=("$!")
+}
+
+finish_overlap() {
+  [[ "$ci_overlap" == true ]] || return 0
+  ci_overlap=false
+  local index name status duration first_failure=0
+  for index in "${!ci_overlap_names[@]}"; do
+    name="${ci_overlap_names[$index]}"
+    wait "${ci_overlap_pids[$index]}" || true
+    # A step that was killed before it could record a result has failed.
+    status=1
+    duration=0
+    if [[ -f "$ci_overlap_dir/$index.result" ]]; then
+      read -r status duration < "$ci_overlap_dir/$index.result" || status=1
+    fi
+    echo "::group::${name}"
+    cat "$ci_overlap_dir/$index.log" || true
+    # The lane's own exit can follow a step that passed, and other steps can follow one that failed,
+    # so ci_triage.step_section reads the outcome from this exact line.
+    printf '\nOverlapped step finished with exit code %s.\n' "$status"
+    printf '%s\t%s\t%s\n' "$name" "$status" "$duration" >> "$ci_steps_tsv"
+    echo "::endgroup::"
+    if [[ "$status" -ne 0 ]]; then
+      if [[ -n "$ci_step_log" ]]; then
+        "$python_cmd" build/scripts/ci/report-failed-step.py --annotate \
+          --lane "$selected_lane" --step "$name" --exit-code "$status" \
+          --log "$ci_overlap_dir/$index.log" --report "$ci_overlap_dir/$index.md" || true
+        if [[ -f "$ci_overlap_dir/$index.md" ]]; then
+          cat "$ci_overlap_dir/$index.md" >> "$ci_failed_step_report"
+        fi
+      fi
+      if [[ "$first_failure" -eq 0 ]]; then
+        first_failure="$status"
+      fi
+    fi
+  done
+  rm -rf "$ci_overlap_dir"
+  return "$first_failure"
 }
 
 verify_toolchain_dotnet() {
@@ -317,11 +392,18 @@ verify_browser() {
   # Lint, the strict typecheck and the production bundle are whole-tree facts, so the first
   # shard owns them once; an unsharded run, including every local run, still performs all.
   if [[ "$browser_shard_index" -le 1 ]]; then
+    # These run before the tests because they fail in seconds to a minute and the tests take
+    # about eleven. The build comes first: it opens with the five-second governance scan.
+    begin_overlap
+    run_step "Build dashboard bundle" \
+      bash -c 'set -euo pipefail; npm --prefix src/Meridian.Ui/dashboard run build 2>&1 | tee "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/dashboard-build.log"'
+
     run_step "Lint dashboard source" \
       bash -c 'set -euo pipefail; npm --prefix src/Meridian.Ui/dashboard run lint 2>&1 | tee "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/dashboard-lint.log"'
 
     run_step "Enforce strictNullChecks on dashboard source" \
       bash -c 'set -euo pipefail; npm --prefix src/Meridian.Ui/dashboard run typecheck:strict 2>&1 | tee "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/dashboard-typecheck-strict.log"'
+    finish_overlap
   else
     echo "Shard ${MERIDIAN_CI_BROWSER_SHARD}: lint, strict typecheck and the bundle build run in shard 1."
   fi
@@ -334,9 +416,6 @@ verify_browser() {
     bash -c 'set -euo pipefail; npm --prefix src/Meridian.Ui/dashboard run test'"$test_shard_args"' 2>&1 | tee "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/dashboard-test.log"'
 
   if [[ "$browser_shard_index" -le 1 ]]; then
-    run_step "Build dashboard bundle" \
-      bash -c 'set -euo pipefail; npm --prefix src/Meridian.Ui/dashboard run build 2>&1 | tee "${MERIDIAN_CI_ARTIFACT_ROOT}/build-logs/dashboard-build.log"'
-
     # Assets are CI products. Validate the complete built tree instead of
     # requiring its hashed filenames to have been committed by a contributor.
     run_step "Validate workstation bundle" \

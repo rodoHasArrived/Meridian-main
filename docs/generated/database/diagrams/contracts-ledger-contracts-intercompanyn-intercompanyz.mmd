@@ -1,0 +1,359 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IntercompanyNettingClearingAccountDto["IntercompanyNettingClearingAccountDto"] {
+        +string AccountNodeId
+        +Guid LedgerBookId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPairDto["IntercompanyNettingPairDto"] {
+        +Guid AccountingArrangementId
+        +decimal Amount
+        +string BalanceDigest
+        +Guid ConfirmationId
+        +long ConfirmationVersion
+        +Guid PayableEntityId
+        +Guid ReceivableEntityId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPermissionActionDto["IntercompanyNettingPermissionActionDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPermissionActionRequest["IntercompanyNettingPermissionActionRequest"] {
+        +IntercompanyNettingPermissionActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPermissionDto["IntercompanyNettingPermissionDto"] {
+        +Guid AccountingArrangementId
+        +string? CompanyId
+        +IReadOnlyList~IntercompanyNettingPermissionEventDto~ Events
+        +Guid PermissionId
+        +IntercompanyNettingPermissionStatusDto Status
+        +string TenantId
+        +long Version
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPermissionEventDto["IntercompanyNettingPermissionEventDto"] {
+        +IntercompanyNettingPermissionActionDto Action
+        +string Actor
+        +Guid EventId
+        +string? Reason
+        +DateTimeOffset RecordedAt
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPermissionStatusDto["IntercompanyNettingPermissionStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingPositionDto["IntercompanyNettingPositionDto"] {
+        +Guid EntityId
+        +decimal NetPosition
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingRunDto["IntercompanyNettingRunDto"] {
+        +string Actor
+        +DateOnly AsOf
+        +string? CompanyId
+        +string Currency
+        +IReadOnlyList~Guid~ InstructionIds
+        +IReadOnlyList~IntercompanyNettingTransferDto~ NetTransfers
+        +IReadOnlyList~IntercompanyNettingPairDto~ Pairs
+        +IReadOnlyList~IntercompanyNettingPositionDto~ Positions
+        +DateTimeOffset RecordedAt
+        +Guid RequestId
+        +string RunDigest
+        +Guid RunId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyNettingTransferDto["IntercompanyNettingTransferDto"] {
+        +decimal Amount
+        +Guid PayerEntityId
+        +Guid ReceiverEntityId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationFindingDto["IntercompanyObligationFindingDto"] {
+        +Guid? AgreementId
+        +int? AgreementVersion
+        +string Code
+        +string? DrillThrough
+        +DateOnly? DueDate
+        +Guid? EntityId
+        +Guid? JournalEntryId
+        +Guid? LedgerBookId
+        +string Message
+        +string Severity
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonActionDto["IntercompanyObligationHorizonActionDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonDefaults["IntercompanyObligationHorizonDefaults"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonDto["IntercompanyObligationHorizonDto"] {
+        +int ExpiryHorizonDays
+        +Guid? SettingId
+        +IReadOnlyList~IntercompanyObligationHorizonSettingDto~ Settings
+        +long? Version
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonEventDto["IntercompanyObligationHorizonEventDto"] {
+        +IntercompanyObligationHorizonActionDto Action
+        +string Actor
+        +Guid EventId
+        +string? Reason
+        +DateTimeOffset RecordedAt
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonSettingDto["IntercompanyObligationHorizonSettingDto"] {
+        +DateOnly? ActiveFrom
+        +string? CompanyId
+        +IReadOnlyList~IntercompanyObligationHorizonEventDto~ Events
+        +int ExpiryHorizonDays
+        +Guid SettingId
+        +IntercompanyObligationHorizonStatusDto Status
+        +string TenantId
+        +long Version
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonStatusDto["IntercompanyObligationHorizonStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto["IntercompanyObligationMonitorDto"] {
+        +DateOnly AsOf
+        +IntercompanyBalanceScheduleDto? BalanceSchedule
+        +DateTimeOffset EvaluatedAtUtc
+        +int ExpiryHorizonDays
+        +IReadOnlyList~IntercompanyObligationFindingDto~ Findings
+        +IReadOnlyList~IntercompanyAgreementDetailDto~ Guarantees
+        +bool IsComplete
+        +string SourceFingerprint
+        +IReadOnlyList~IntercompanyObligationSourceVersionDto~ SourceVersions
+        +string Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationMonitorJsonContext["IntercompanyObligationMonitorJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationMonitorRequestDto["IntercompanyObligationMonitorRequestDto"] {
+        +DateOnly AsOf
+        +Guid? EntityId
+        +int ExpiryHorizonDays
+        +string? FundProfileId
+        +Guid? LedgerBookId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto["IntercompanyObligationSourceVersionDto"] {
+        +string ContentHash
+        +string SourceId
+        +string SourceKind
+        +string Version
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto["IntercompanyOverviewAccrualSchedulesSectionDto"] {
+        +IReadOnlyList~IntercompanyAccrualScheduleDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto["IntercompanyOverviewBreaksSectionDto"] {
+        +IReadOnlyList~IntercompanyBreakDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewConfirmationsSectionDto["IntercompanyOverviewConfirmationsSectionDto"] {
+        +IReadOnlyList~IntercompanyBalanceConfirmationFindingDto~ Findings
+        +IReadOnlyList~IntercompanyBalanceConfirmationDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewJournalCoverageSectionDto["IntercompanyOverviewJournalCoverageSectionDto"] {
+        +int CitedLineCount
+        +string? CoverageState
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewProfilesSectionDto["IntercompanyOverviewProfilesSectionDto"] {
+        +IReadOnlyList~ResolvedIntercompanyAccountingArrangementDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewProposalsSectionDto["IntercompanyOverviewProposalsSectionDto"] {
+        +IReadOnlyList~IntercompanyProposalDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewSectionStateDto["IntercompanyOverviewSectionStateDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto["IntercompanyOverviewSectionStatusDto"] {
+        +bool IsTruncated
+        +string? Reason
+        +string SourceRoute
+        +IntercompanyOverviewSectionStateDto State
+        +int TotalCount
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewUpcomingDateDto["IntercompanyOverviewUpcomingDateDto"] {
+        +DateOnly Date
+        +string Description
+        +string Kind
+    }
+    class Meridian_Contracts_Ledger_IntercompanyOverviewWorkItemsSectionDto["IntercompanyOverviewWorkItemsSectionDto"] {
+        +IReadOnlyList~IntercompanyAgreementWorkItemDto~ Items
+        +IntercompanyOverviewSectionStatusDto Status
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProfileCoverageDto["IntercompanyProfileCoverageDto"] {
+        +DateOnly From
+        +IReadOnlyList~IntercompanyProfileCoverageGapDto~ Gaps
+        +Guid LedgerBookId
+        +IReadOnlyList~IntercompanyObligationSourceVersionDto~ SourceVersions
+        +DateOnly Through
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProfileCoverageGapDto["IntercompanyProfileCoverageGapDto"] {
+        +Guid AgreementId
+        +Guid ArrangementId
+        +string ArrangementReference
+        +DateOnly From
+        +int? LegalAgreementVersion
+        +int? PinnedAgreementVersion
+        +string Reason
+        +IntercompanyAccountingTemplateKindDto TemplateKind
+        +DateOnly Through
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProfileRepinOutcomeDto["IntercompanyProfileRepinOutcomeDto"] {
+        +Guid ArrangementId
+        +string ArrangementReference
+        +string? Detail
+        +string Outcome
+        +int? PreviousAgreementVersion
+        +Guid? RevisionId
+        +IntercompanyAccountingTemplateKindDto TemplateKind
+        +long? Version
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProfileRepinResultDto["IntercompanyProfileRepinResultDto"] {
+        +Guid AgreementId
+        +int AgreementVersion
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +string PayloadHash
+        +IReadOnlyList~IntercompanyProfileRepinOutcomeDto~ Profiles
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProposalDto["IntercompanyProposalDto"] {
+        +int Attempts
+        +string? ClaimToken
+        +DateOnly? DueDate
+        +string? LastError
+        +IntercompanyCounterpartLinkDto? LatestLink
+        +DateTimeOffset? LeaseUntil
+        +DateTimeOffset RecordedAt
+        +IntercompanyProposalSourceDto Source
+        +string SourceDigest
+        +IntercompanyProposalStatusDto Status
+        +Guid? TargetBookId
+        +Guid? TargetJournalId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProposalJsonContext["IntercompanyProposalJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProposalSourceDto["IntercompanyProposalSourceDto"] {
+        +Guid AccountingArrangementId
+        +Guid AccountingArrangementRevisionId
+        +string? CompanyId
+        +Guid CounterpartyEntityId
+        +DateOnly EffectiveDate
+        +Guid IntercompanyAgreementId
+        +string IntercompanyAgreementPayloadHash
+        +int IntercompanyAgreementVersion
+        +IReadOnlyList~IntercompanyProposalSourceLineDto~ Lines
+        +Guid ProposalId
+        +bool RequiresSourceAllocation
+        +Guid? ReversesJournalId
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProposalSourceLineDto["IntercompanyProposalSourceLineDto"] {
+        +string AccountName
+        +string AccountType
+        +string? ChartAccountNodeId
+        +decimal Credit
+        +string Currency
+        +decimal Debit
+        +Guid LineId
+        +decimal TransactionCredit
+        +decimal TransactionDebit
+    }
+    class Meridian_Contracts_Ledger_IntercompanyProposalStatusDto["IntercompanyProposalStatusDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanyRefreshPreviewDto["IntercompanyRefreshPreviewDto"] {
+        +ManualJournalEntryDraftDto? CurrentDraft
+        +ManualJournalEntryDraftDto Draft
+        +string Fingerprint
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementActionDto["IntercompanySettlementActionDto"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementActionRequest["IntercompanySettlementActionRequest"] {
+        +IntercompanySettlementActionDto Action
+        +long ExpectedVersion
+        +IntercompanyBalanceConfirmationPartyDto? Party
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementActionResultDto["IntercompanySettlementActionResultDto"] {
+        +IntercompanySettlementDraftResultDto? Drafts
+        +IntercompanySettlementInstructionDto Instruction
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementDraftReferenceDto["IntercompanySettlementDraftReferenceDto"] {
+        +bool AlreadyRetained
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +IntercompanyBalanceConfirmationPartyDto Party
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementDraftResultDto["IntercompanySettlementDraftResultDto"] {
+        +IReadOnlyList~IntercompanySettlementDraftReferenceDto~ Drafts
+        +Guid InstructionId
+        +IReadOnlyList~string~ Skipped
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementEventDto["IntercompanySettlementEventDto"] {
+        +IntercompanySettlementActionDto Action
+        +string Actor
+        +Guid EventId
+        +IntercompanyBalanceConfirmationPartyDto? Party
+        +string? Reason
+        +DateTimeOffset RecordedAt
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementIdentity["IntercompanySettlementIdentity"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto["IntercompanySettlementInstructionDto"] {
+        +Guid AccountingArrangementId
+        +decimal Amount
+        +DateOnly AsOf
+        +string? CompanyId
+        +string ConfirmationBalanceDigest
+        +Guid ConfirmationId
+        +long ConfirmationVersion
+        +decimal ConfirmedAmount
+        +string Currency
+        +IReadOnlyList~IntercompanySettlementEventDto~ Events
+        +Guid InstructionId
+        +Guid IntercompanyAgreementId
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementJsonContext["IntercompanySettlementJsonContext"] {
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementSideDto["IntercompanySettlementSideDto"] {
+        +string ConfirmedSideDigest
+        +decimal ConfirmedSignedBalance
+        +Guid EntityId
+        +Guid LedgerBookId
+        +string? OffsetAccountNodeId
+        +IntercompanyAccountRoleDto Role
+    }
+    class Meridian_Contracts_Ledger_IntercompanySettlementStatusDto["IntercompanySettlementStatusDto"] {
+    }
+    Meridian_Contracts_Ledger_IntercompanyNettingPermissionActionRequest --> Meridian_Contracts_Ledger_IntercompanyNettingPermissionActionDto
+    Meridian_Contracts_Ledger_IntercompanyNettingPermissionDto --> Meridian_Contracts_Ledger_IntercompanyNettingPermissionEventDto
+    Meridian_Contracts_Ledger_IntercompanyNettingPermissionDto --> Meridian_Contracts_Ledger_IntercompanyNettingPermissionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyNettingPermissionEventDto --> Meridian_Contracts_Ledger_IntercompanyNettingPermissionActionDto
+    Meridian_Contracts_Ledger_IntercompanyNettingRunDto --> Meridian_Contracts_Ledger_IntercompanyNettingPairDto
+    Meridian_Contracts_Ledger_IntercompanyNettingRunDto --> Meridian_Contracts_Ledger_IntercompanyNettingPositionDto
+    Meridian_Contracts_Ledger_IntercompanyNettingRunDto --> Meridian_Contracts_Ledger_IntercompanyNettingTransferDto
+    Meridian_Contracts_Ledger_IntercompanyObligationHorizonDto --> Meridian_Contracts_Ledger_IntercompanyObligationHorizonSettingDto
+    Meridian_Contracts_Ledger_IntercompanyObligationHorizonEventDto --> Meridian_Contracts_Ledger_IntercompanyObligationHorizonActionDto
+    Meridian_Contracts_Ledger_IntercompanyObligationHorizonSettingDto --> Meridian_Contracts_Ledger_IntercompanyObligationHorizonEventDto
+    Meridian_Contracts_Ledger_IntercompanyObligationHorizonSettingDto --> Meridian_Contracts_Ledger_IntercompanyObligationHorizonStatusDto
+    Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto --> Meridian_Contracts_Ledger_IntercompanyObligationFindingDto
+    Meridian_Contracts_Ledger_IntercompanyObligationMonitorDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewAccrualSchedulesSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewBreaksSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewConfirmationsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewJournalCoverageSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewProfilesSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewProposalsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewProposalsSectionDto --> Meridian_Contracts_Ledger_IntercompanyProposalDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStateDto
+    Meridian_Contracts_Ledger_IntercompanyOverviewWorkItemsSectionDto --> Meridian_Contracts_Ledger_IntercompanyOverviewSectionStatusDto
+    Meridian_Contracts_Ledger_IntercompanyProfileCoverageDto --> Meridian_Contracts_Ledger_IntercompanyObligationSourceVersionDto
+    Meridian_Contracts_Ledger_IntercompanyProfileCoverageDto --> Meridian_Contracts_Ledger_IntercompanyProfileCoverageGapDto
+    Meridian_Contracts_Ledger_IntercompanyProfileRepinResultDto --> Meridian_Contracts_Ledger_IntercompanyProfileRepinOutcomeDto
+    Meridian_Contracts_Ledger_IntercompanyProposalDto --> Meridian_Contracts_Ledger_IntercompanyProposalSourceDto
+    Meridian_Contracts_Ledger_IntercompanyProposalDto --> Meridian_Contracts_Ledger_IntercompanyProposalStatusDto
+    Meridian_Contracts_Ledger_IntercompanyProposalSourceDto --> Meridian_Contracts_Ledger_IntercompanyProposalSourceLineDto
+    Meridian_Contracts_Ledger_IntercompanySettlementActionRequest --> Meridian_Contracts_Ledger_IntercompanySettlementActionDto
+    Meridian_Contracts_Ledger_IntercompanySettlementActionResultDto --> Meridian_Contracts_Ledger_IntercompanySettlementDraftResultDto
+    Meridian_Contracts_Ledger_IntercompanySettlementActionResultDto --> Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto
+    Meridian_Contracts_Ledger_IntercompanySettlementDraftResultDto --> Meridian_Contracts_Ledger_IntercompanySettlementDraftReferenceDto
+    Meridian_Contracts_Ledger_IntercompanySettlementEventDto --> Meridian_Contracts_Ledger_IntercompanySettlementActionDto
+    Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto --> Meridian_Contracts_Ledger_IntercompanySettlementEventDto
+    Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto --> Meridian_Contracts_Ledger_IntercompanySettlementSideDto
+    Meridian_Contracts_Ledger_IntercompanySettlementInstructionDto --> Meridian_Contracts_Ledger_IntercompanySettlementStatusDto

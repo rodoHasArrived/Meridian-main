@@ -261,6 +261,10 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                                 ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
+                Task<string?> OwnerTenantAsync(IServiceProvider sp, CancellationToken ct)
+                    => sp.GetRequiredService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger
+                        ? ledger.ResolveOwnerTenantAsync(postingContext.LedgerBookId, ct)
+                        : Task.FromResult<string?>(null);
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,
                     useFileLedger
@@ -281,6 +285,8 @@ public sealed class UiServer : IAsyncDisposable
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
                         options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
+                        if (!useFileLedger)
+                            options.OwnerTenantSource = OwnerTenantAsync;
                     });
                 if (useFileLedger)
                 {
@@ -295,7 +301,8 @@ public sealed class UiServer : IAsyncDisposable
                         tradeFillStoreRoot, postingContext,
                         sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
                         sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
-                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync,
+                        ct => OwnerTenantAsync(sp, ct)));
                 }
             }
             else
@@ -512,6 +519,11 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
                             ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
+                // A demo that also runs canonical accounting keeps the recovered book as it is.
+                else if (DemoWorkspaceLayout.IsDemoModeRequested(Array.Empty<string>()))
+                {
+                    builder.Services.AddHostedService<DemoPaperBookHostedService>();
+                }
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
                 // Production IPositionTracker projection over the live portfolio state. Gives the
                 // safety-critical risk rules (PositionLimitRule and other IPositionTracker consumers) a real backing
@@ -533,12 +545,26 @@ public sealed class UiServer : IAsyncDisposable
                     // fills take their cost basis from a lot book Meridian keeps itself.
                     var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
                         Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
-                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => new BrokerFillLotBook(
+                    // The file ledger has no books or accounts to take a scope from.
+                    var recordsLedgerScope = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.Postgres;
+                    builder.Services.AddSingleton(sp => new BrokerFillLotBook(
                         brokerLotDirectory,
                         brokerLots,
                         sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
                         sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
-                            ?? new Meridian.Platform.Scheduling.TradingCalendar()));
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar(),
+                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
+                    {
+                        LedgerBookId = tradeFillPostingOptions.LedgerBookId,
+                        LedgerScopeSource = recordsLedgerScope
+                            ? new BrokerFillLedgerScopeReader(
+                                sp.GetRequiredService<ILedgerJournalStore>(),
+                                sp.GetRequiredService<Meridian.PortfolioRecords.Accounts.IAccountQueryService>(),
+                                tradeFillPostingOptions.LedgerBookId).ReadAsync
+                            : null
+                    });
+                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
+                    builder.Services.AddSingleton<IBrokerLotHoldingsSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
                 }
                 else if (tradeFillPostingOptions.Enabled)
                 {

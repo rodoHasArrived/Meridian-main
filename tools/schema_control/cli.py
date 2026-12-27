@@ -30,6 +30,7 @@ from .migrations import (
     git_base_file_reader,
     resolve_git_commit,
 )
+from .open_claims import OpenClaims
 from .render import render_snapshot
 from .reservations import (
     generate_migration_docs,
@@ -37,12 +38,13 @@ from .reservations import (
     reservation_findings,
     scaffold_migration,
 )
+from .waivers import load_waivers, split_waivers
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = Path("database/schema-control.json")
 DEFAULT_POLICIES = Path("database/policies/schema-control.json")
-DEFAULT_WAIVERS = Path("database/policies/migration-waivers.json")
+DEFAULT_WAIVERS = Path("database/policies/migration-waivers")
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -779,6 +781,14 @@ def build_parser() -> argparse.ArgumentParser:
     new_migration.add_argument("--migration-set", required=True)
     new_migration.add_argument("--name", required=True, help="Lowercase snake_case name.")
     new_migration.add_argument("--ordinal", type=int, default=None)
+    new_migration.add_argument(
+        "--local-only", action="store_true",
+        help="Do not check main and open pull requests for used numbers (offline, or a deliberate reuse).",
+    )
+    subparsers.add_parser(
+        "split-waivers",
+        help="Move entries of the former shared waiver list into one file per migration.",
+    )
 
     migration_docs = subparsers.add_parser(
         "generate-migration-docs", help="Render the migration reservation table."
@@ -820,6 +830,33 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _claimed_elsewhere(
+    root: Path, config: Mapping[str, Any], migration_set_id: str
+) -> OpenClaims | None:
+    from .open_claims import OpenClaimsError, claimed_numbers
+
+    register = load_reservation_register(root, config)
+    if register is None:
+        return None  # scaffolding refuses this configuration
+    rules = register.set_for(migration_set_id)  # refuses an unknown set
+    directory = next(path for path, set_id in _migration_directories(config).items() if set_id == migration_set_id)
+    try:
+        return claimed_numbers(root, directory, rules, register.path)
+    except OpenClaimsError as exc:
+        raise ValueError(
+            f"No migration was created: {exc}. Another branch may already use the next number. "
+            "Retry, or pass --local-only and check with `buildctl.py landing` before you push."
+        ) from exc
+
+
+def _report_pending_numbers(claimed: OpenClaims | None) -> None:
+    """Name the numbers that only open pull requests use; those have to merge first."""
+    pending = {number: labels for number, labels in (claimed.used if claimed else {}).items() if "main" not in labels}
+    if pending:
+        print("Numbers used by open pull requests: " + ", ".join(
+            f"{number:03d} ({', '.join(labels)})" for number, labels in sorted(pending.items())))
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return build_parser().parse_args(argv)
 
@@ -830,10 +867,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = _load_json(_resolve(root, args.config))
         if args.command == "new-migration":
+            claimed = None
+            if not args.local_only:
+                claimed = _claimed_elsewhere(root, config, args.migration_set)
             path = scaffold_migration(
-                root, config, args.migration_set, args.name, args.ordinal
+                root, config, args.migration_set, args.name, args.ordinal,
+                claimed.used if claimed else None, claimed.set_aside if claimed else frozenset(),
             )
             print(f"Created migration: {path.relative_to(root).as_posix()}")
+            _report_pending_numbers(claimed)
+            return 0
+        if args.command == "split-waivers":
+            written = split_waivers(_resolve(root, args.waivers))
+            for item in written:
+                print(f"Wrote {args.waivers}/{item}")
+            print(
+                f"Waiver files written: {len(written)}. Review each one as a new waiver: an old list also "
+                "holds waivers that main may have withdrawn since."
+                if written else "Nothing to move: every waiver already has its own file."
+            )
             return 0
         if args.command == "generate-migration-docs":
             result = generate_migration_docs(root, config, check=args.check)
@@ -843,7 +895,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Migration reservation documentation is current.")
             return 0
         policies = _load_json(_resolve(root, args.policies))
-        waivers = _load_json(_resolve(root, args.waivers))
+        waivers = load_waivers(_resolve(root, args.waivers))
         if args.command == "local":
             from .disposable import run_disposable
 

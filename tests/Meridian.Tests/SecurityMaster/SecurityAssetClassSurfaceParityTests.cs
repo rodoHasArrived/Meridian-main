@@ -169,7 +169,7 @@ public sealed class SecurityAssetClassSurfaceParityTests
     {
         foreach (var assetClass in SecurityAssetClassCatalog.AssetClasses)
         {
-            Meridian.Ui.Shared.Endpoints.WorkstationEndpoints.DeriveSubType(assetClass)
+            Meridian.Ui.Shared.Endpoints.SecurityMasterWorkstationEndpoints.DeriveSubType(assetClass)
                 .Should().Be(SecurityMasterSecurityReferenceLookup.DeriveSubType(assetClass));
         }
     }

@@ -255,6 +255,19 @@ digits and DuckDB rejects it. Re-establish bounds and scales before using any
 other population. A narrower cast can round or overflow. The probe is a conformance
 example and does not authorize a production pricing calculation.
 
+## Market files in the SQL workbench
+
+Run `SELECT symbol, event_type, date, path FROM meridian_files ORDER BY date DESC` to find available
+partitions. Use an exact path from the result with `read_json_auto` or `read_parquet`. Each query
+uses the current storage catalog. The workbench excludes missing, changed, linked and unrecognized
+entries. If a partition is absent, refresh the storage catalog after the writer has finished.
+For an existing seeded demo, rerun the seed command to index its trade partitions.
+
+An empty catalog still permits calculations and decimal recipes. No file is authorized by its
+location under the storage root alone. Use the authorized accounting and reporting exports for
+governed records. Keep the market store and its catalog writable only by trusted processes.
+The workbench checks file metadata at query start and does not freeze the underlying dataset.
+
 ## Decimal recipes in the SQL workbench
 
 Open **Data → SQL query → Query library → Browse decimal recipes**. Selecting a

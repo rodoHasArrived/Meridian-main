@@ -60,4 +60,48 @@ public sealed class OutboxStorageRecoveryTests(ITestOutputHelper output)
         output.WriteLine($"outbox claims={count} redeliveries={recovered.Count} reason=worker_lost_before_ack " +
             $"lease_expiry=simulated acknowledged={count} recovery_ms={recovery.Elapsed.TotalMilliseconds:F3}");
     }
+
+    [DirectLendingDatabaseFact]
+    public async Task PermanentFailures_WaitLongerEachTimeAndNeverHoldUpNewerMessages()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync()
+            ?? throw new InvalidOperationException("PostgreSQL fixture unavailable");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        await using var observer = new NpgsqlConnection(db.ConnectionString);
+        await observer.OpenAsync(ct);
+        await using var sql = observer.CreateCommand();
+        var poison = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        var newer = Guid.NewGuid();
+        sql.CommandText = $"""
+            insert into {db.Schema}.outbox_message
+                (outbox_message_id, topic, message_key, payload, occurred_at, visible_after)
+            select id, 'storage.test', id::text, jsonb_build_object(), now() - interval '2 days', now() - interval '1 second'
+            from unnest(@poison) as t(id)
+            union all
+            select @newer, 'storage.test', @newer::text, jsonb_build_object(), now(), now() - interval '1 minute'
+            """;
+        sql.Parameters.AddWithValue("poison", poison);
+        sql.Parameters.AddWithValue("newer", newer);
+        (await sql.ExecuteNonQueryAsync(ct)).Should().Be(5);
+
+        // A batch smaller than the number of permanent failures: the older ones used to fill it every time.
+        (await db.Store.GetPendingOutboxMessagesAsync(1, ct)).Should().ContainSingle()
+            .Which.OutboxMessageId.Should().Be(newer);
+
+        sql.CommandText = $"select extract(epoch from visible_after - now())::double precision from {db.Schema}.outbox_message where outbox_message_id = @one";
+        sql.Parameters.AddWithValue("one", poison[0]);
+        var delays = new List<double>();
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            await db.Store.MarkOutboxFailedAsync(poison[0], "permanent", ct);
+            delays.Add((double)(await sql.ExecuteScalarAsync(ct))!);
+        }
+
+        double[] expected = [30, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600, 3600];
+        for (var i = 0; i < expected.Length; i++)
+            delays[i].Should().BeApproximately(expected[i], 10, $"of the delay after failure {i + 1}");
+        sql.CommandText = $"select error_count = 12 and processed_at is null from {db.Schema}.outbox_message where outbox_message_id = @one";
+        (await sql.ExecuteScalarAsync(ct)).Should().Be(true, "the work is kept and still retried");
+    }
 }

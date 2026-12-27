@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Core.IO;
@@ -104,11 +105,17 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
     /// <param name="maximum">Most files to read.</param>
     /// <returns>The records, how many files could not be read, and how many exist in all.</returns>
     public async Task<(IReadOnlyList<T> Records, int UnreadableCount, int Total)> ListAsync(int maximum, CancellationToken ct = default)
+        => await ListProjectedAsync(maximum, static record => record, ct).ConfigureAwait(false);
+
+    /// <summary>Fully deserialize and validate each file, keeping only its detached projection.</summary>
+    public async Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
+        int maximum, Func<T, TResult> project, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(project);
         if (!Directory.Exists(directory))
             return ([], 0, 0);
         var files = new DirectoryInfo(directory).GetFiles("*.json");
-        var records = new List<T>();
+        var records = new List<TResult>();
         var unreadable = 0;
         foreach (var file in files.OrderByDescending(static file => file.LastWriteTimeUtc).Take(maximum))
         {
@@ -116,7 +123,7 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
             try
             {
                 if (await ReadAsync(file.FullName, ct).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
-                    records.Add(record);
+                    records.Add(project(record));
                 else
                     unreadable++;
             }
@@ -127,6 +134,65 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
         }
 
         return (records, unreadable, files.Length);
+    }
+
+    /// <summary>
+    /// What <paramref name="project"/> makes of the most recently written files, read one at a time so that no
+    /// more than one record of this call is in memory. Skips and counts what <see cref="ListAsync"/> would.
+    /// </summary>
+    /// <param name="maximum">Most files to read.</param>
+    /// <param name="maximumBytes">A larger file is counted as unreadable and not read.</param>
+    /// <param name="slots">Shared by every caller whose files may be in memory at the same time.</param>
+    /// <param name="project">Reads one file's bytes, which are reused once it returns. Null when the record is not readable.</param>
+    public async Task<(IReadOnlyList<TItem> Items, int UnreadableCount, int Total)> ProjectAsync<TItem>(
+        int maximum, int maximumBytes, SemaphoreSlim slots, Func<ReadOnlyMemory<byte>, TItem?> project, CancellationToken ct = default) where TItem : class
+    {
+        ArgumentNullException.ThrowIfNull(slots);
+        ArgumentNullException.ThrowIfNull(project);
+        if (!Directory.Exists(directory))
+            return ([], 0, 0);
+        var files = new DirectoryInfo(directory).GetFiles("*.json");
+        var items = new List<TItem>();
+        var unreadable = 0;
+        foreach (var file in files.OrderByDescending(static file => file.LastWriteTimeUtc).Take(maximum))
+        {
+            await slots.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (await ProjectFileAsync(file.FullName, maximumBytes, project, ct).ConfigureAwait(false) is { } item)
+                    items.Add(item);
+                else
+                    unreadable++;
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                unreadable++;
+            }
+            finally
+            {
+                slots.Release();
+            }
+        }
+
+        return (items, unreadable, files.Length);
+    }
+
+    private static async Task<TItem?> ProjectFileAsync<TItem>(string path, int maximumBytes, Func<ReadOnlyMemory<byte>, TItem?> project, CancellationToken ct) where TItem : class
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0, useAsync: true);
+        if (stream.Length > maximumBytes)
+            return null;
+        var length = (int)stream.Length;
+        var buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            await stream.ReadExactlyAsync(buffer.AsMemory(0, length), ct).ConfigureAwait(false);
+            return project(buffer.AsMemory(0, length));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     private async Task<T?> ReadAsync(string path, CancellationToken ct)

@@ -50,6 +50,16 @@ describe("RunExecutionAssumptionsPanel", () => {
     expect(designerRows.find((row) => row.id === "commission")?.value).toBe("None");
   });
 
+  it("says how bar fills scale the stated slippage", () => {
+    const slippage = (overrides: Partial<StrategyRunExecutionAssumptions>) =>
+      buildExecutionAssumptionRows({ ...quantLabDefaults, ...overrides }).find((row) => row.id === "slippage")?.value;
+
+    expect(slippage({ slippageVolatilityMultiplier: 50 })).toBe("5 bps stated; 10 bps on a bar with a 2% range (multiplier 50)");
+    expect(slippage({ slippageVolatilityMultiplier: 0 })).toBe("5 bps, not scaled by bar range");
+    expect(slippage({ slippageVolatilityMultiplier: 50, executionModel: "MarketImpact" })).toBe("5 bps");
+    expect(slippage({ slippageVolatilityMultiplier: 50, slippageBasisPoints: 0 })).toBe("0 bps");
+  });
+
   it("names the broker fee schedule and pinned version a run was charged with", () => {
     const rows = buildExecutionAssumptionRows({
       ...quantLabDefaults,

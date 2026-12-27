@@ -57,7 +57,11 @@ public sealed class GuardedSharedConfigServiceTests : IDisposable
             await CreateService().SaveConfigAsync(draft);
             json = await File.ReadAllTextAsync(ConfigPath);
         }
-        UiConfigurationSaveGuard.ValidateWholeDocumentJson("{}", json);
+        // The service adds the new-installation execution section itself; it is not part of the draft.
+        var baseline = new System.Text.Json.Nodes.JsonObject();
+        if (!useSharedBaseOptions)
+            Meridian.Core.Config.NewInstallationDefaults.AddTo(baseline);
+        UiConfigurationSaveGuard.ValidateWholeDocumentJson(baseline.ToJsonString(), json);
         var host = JsonSerializer.Deserialize<Meridian.Core.Config.AppConfig>(json,
             Meridian.Core.Config.AppConfigJsonOptions.Read)!;
         host.Symbols.Should().ContainSingle(symbol => symbol.InstrumentType == InstrumentType.IndexOption

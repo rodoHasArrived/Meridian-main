@@ -18,6 +18,8 @@ Start with [Overview](overview.md) and [Module Map](module-map.md) for system or
 and owning source README establish implemented behavior; a specification or dated review alone does
 not establish delivery status. Use [Product](../product/README.md) for roadmap and release evidence.
 
+See the [modularity baseline](modularity-baseline.md) for five end-to-end dependency traces, regression fixtures and the measured Debug and Release graphs.
+
 This index's review covers navigation and document scope. Dated reviews retain their own evidence dates.
 
 ## Current Architecture Reading Rules

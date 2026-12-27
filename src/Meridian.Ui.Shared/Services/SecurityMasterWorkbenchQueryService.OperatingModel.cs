@@ -1,20 +1,6 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -171,9 +157,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         SecurityMasterOperatingScope context)
     {
         var applies =
-            ScopeMatches(entitlement.ClientId, context.ClientId)
-            && ScopeMatches(entitlement.AccountId, context.AccountId)
-            && ScopeMatches(entitlement.FundProfileId, context.FundProfileId)
+            SecurityEntitlementEvidenceReader.Matches(entitlement.ClientId, context.ClientId)
+            && SecurityEntitlementEvidenceReader.Matches(entitlement.AccountId, context.AccountId)
+            && SecurityEntitlementEvidenceReader.Matches(entitlement.FundProfileId, context.FundProfileId)
             && (!entitlement.SecurityId.HasValue || entitlement.SecurityId == context.SecurityId);
         var scope = ResolveEntitlementScope(entitlement);
         return new SecurityMasterEntitlementApplicabilityDto(
@@ -279,16 +265,6 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         !string.IsNullOrWhiteSpace(row.AccountId) ? 3 :
         !string.IsNullOrWhiteSpace(row.FundProfileId) ? 2 :
         !string.IsNullOrWhiteSpace(row.ClientId) ? 1 : 0;
-
-    private static bool ScopeMatches(string? configuredScope, string? selectedScope)
-    {
-        var configured = NormalizeOptional(configuredScope);
-        if (configured is null)
-            return true;
-
-        var selected = NormalizeOptional(selectedScope);
-        return selected is not null && configured.Equals(selected, StringComparison.OrdinalIgnoreCase);
-    }
 
     private static string ResolveEntitlementScope(DataVendorEntitlementDto entitlement)
     {

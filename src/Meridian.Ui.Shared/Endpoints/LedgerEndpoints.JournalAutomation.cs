@@ -24,6 +24,7 @@ public static partial class LedgerEndpoints
     private static void MapJournalAutomationEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapRecurringJournalEndpoints(app, jsonOptions);
+        MapStatementAccountingEndpoints(app);
         app.MapGet(UiApiRoutes.LedgerJournalAutomationMonthlySchedules, async (HttpContext context) =>
         {
             if (!HasLedgerReadPermission(context))
@@ -489,7 +490,7 @@ public static partial class LedgerEndpoints
                     var resolved = await positions.ResolveConfiguredAsync(schedule, request.AsOf, context.RequestAborted).ConfigureAwait(false);
                     if (!resolved.IsReady)
                         return ApiProblemDetails.Conflict(context, string.Join(" ", resolved.Blockers));
-                    request = request with { Positions = resolved.Positions };
+                    request = request with { Positions = resolved.Positions, PositionsResolvedBySchedule = true };
                 }
                 var result = await runner.PreviewDailyMarkToMarketAsync(request with
                 {

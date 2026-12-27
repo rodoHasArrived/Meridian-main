@@ -55,6 +55,64 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
         recovered.Should().Equal(Enumerable.Range(1, 1200).Select(i => (long)i));
     }
 
+    /// <summary>
+    /// Recovery decides what storage already holds by event identity. A book numbered from 1 again after
+    /// a reset, and identical trades in one second, used to share one, so recovery must keep them apart.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KilledInsideTheWindow_RecoveryKeepsRenumberedBooksAndIdenticalTrades(bool windowReachedTheFiles)
+    {
+        await using var run = await Run.StartAsync(Path.Combine(_root, "live"), Never);
+        var committed = Books(Start).Concat(Prints(1)).ToArray();
+        var firstHalf = Books(Start.AddMinutes(1)).Concat(Prints(2)).ToArray();
+        var secondHalf = Books(Start.AddMinutes(2)).Concat(Prints(3)).ToArray();
+        await PublishAsync(committed);
+        await run.Pipeline.FlushAsync();
+        await PublishAsync(firstHalf);
+        await run.Sink.FlushAsync();
+        await PublishAsync(secondHalf);
+        if (windowReachedTheFiles)
+            await run.Sink.FlushAsync();
+
+        var copy = CopyRoot(run.Root);
+        await using (await Run.StartAsync(copy, Never))
+        {
+        }
+
+        Stored(copy).Should().BeEquivalentTo(committed.Concat(firstHalf).Concat(secondHalf).Select(Describe));
+
+        async Task PublishAsync(IReadOnlyList<MarketEvent> events)
+        {
+            var target = run.Pipeline.ConsumedCount + events.Count;
+            foreach (var evt in events)
+                await run.Pipeline.PublishAsync(evt);
+            await WaitUntilAsync(() => run.Pipeline.ConsumedCount >= target);
+        }
+
+        static IEnumerable<MarketEvent> Books(DateTimeOffset from) => Enumerable.Range(1, 10).Select(sequence =>
+        {
+            var at = from.AddMilliseconds(sequence);
+            return MarketEvent.L2Snapshot(at, "BOOK", new LOBSnapshot(at, "BOOK",
+                [new OrderBookLevel(OrderBookSide.Bid, 0, 100m, 5m)], [], SequenceNumber: sequence, StreamId: "IB"), "TEST");
+        });
+
+        // One whole-second time, no provider sequence, same price and size: only the arrival differs.
+        static IEnumerable<MarketEvent> Prints(int batch) => Enumerable.Range(1, 5).Select(arrival => MarketEvent.Trade(Start, "PRINT",
+            new Trade(Start, "PRINT", 100m, 100, AggressorSide.Unknown, 0, "IB-TBT", "NYSE") { ArrivalId = $"session-{batch}-{arrival}" }, "TEST"));
+
+        static string Describe(MarketEvent evt) => evt.Payload is Trade trade
+            ? $"trade {trade.ArrivalId}"
+            : $"book {evt.Timestamp:O} {((LOBSnapshot)evt.Payload!).SequenceNumber}";
+
+        static string[] Stored(string root) => Directory.GetFiles(root, "*.jsonl", SearchOption.AllDirectories)
+            .Where(file => !file.Contains("_dedup", StringComparison.Ordinal))
+            .SelectMany(file => File.ReadAllLines(file))
+            .Select(line => Describe(JsonSerializer.Deserialize(line, MarketDataJsonContext.Default.MarketEvent)!))
+            .ToArray();
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("damaged")]
@@ -189,6 +247,38 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
         await run.Pipeline.FlushAsync();
 
         run.Sink.GetStatistics().FsyncCount.Should().Be(5, "each of the five files is flushed once for all batches");
+    }
+
+    [Fact]
+    public async Task BlockedCheckpoint_RemainsVisibleAfterLastBatchIsConsumed()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var run = await Run.StartAsync(Path.Combine(_root, "live"), Never,
+            write: async (_, _, ct) =>
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            });
+        await run.PublishAsync(1, 1);
+        await WaitUntilAsync(() => run.Pipeline.GetStatistics().ActiveConsumers == 0);
+        var flush = run.Pipeline.FlushAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var blocked = run.Pipeline.GetStatistics();
+            blocked.CurrentQueueSize.Should().Be(0);
+            blocked.ConsumedCount.Should().Be(1);
+            blocked.ActiveConsumers.Should().Be(0);
+            blocked.OldestInFlightAge.Should().BeGreaterThan(TimeSpan.Zero);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await flush.WaitAsync(TimeSpan.FromSeconds(5));
+        run.Pipeline.GetStatistics().OldestInFlightAge.Should().Be(TimeSpan.Zero);
     }
 
     [Fact]

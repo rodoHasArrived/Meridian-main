@@ -111,6 +111,16 @@ public sealed partial class SecurityMasterViewModel
     {
         // Discard the prior principal's C2 workspace/capabilities even when the selected
         // security remains on screen; a new read must resolve the current session again.
+        InvalidateSelectedScope();
+        Interlocked.Increment(ref _workflowRefresh);
+        _conflictListUnavailable = true;
+        OpenConflicts.Clear();
+        ConflictGroups.Clear();
+        _conflictSecurityContextCache.Clear();
+        SelectedConflictEntry = null;
+        SelectedConflictGroup = null;
+        SelectedConflict = null;
+        NotifyConflictWorkflowCommandsChanged();
         CashDividendAttestation.SetSecurity(null);
         CashDividendAttestation.SetSecurity(SelectedSecurity?.SecurityId);
         _passportEditor.CashFlowScenarios?.DraftCheck.SetRetainedTarget(null, null);

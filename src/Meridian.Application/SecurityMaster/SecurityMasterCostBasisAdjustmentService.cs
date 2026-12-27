@@ -116,7 +116,8 @@ public sealed class SecurityMasterCostBasisAdjustmentService : ISecurityMasterCo
             baseInput.SpecificLotIds,
             combined,
             baseInput.WashSalePolicy,
-            baseInput.ReplacementAcquisitions);
+            baseInput.ReplacementAcquisitions)
+        { ProceedsDecimals = baseInput.ProceedsDecimals };
 
         return LedgerTaxLotReliefProjector.Project(enrichedInput);
     }

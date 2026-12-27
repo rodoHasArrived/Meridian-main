@@ -17,7 +17,7 @@ namespace Meridian.Wpf.ViewModels.Settings;
 /// no secret is read or sent. A migration keeps its client-generated identity so retry and rollback
 /// address the same immutable receipt.
 /// </summary>
-public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
+public sealed partial class ProviderOwnershipAdministrationViewModel : BindableBase
 {
     private readonly IWorkstationProviderOwnershipApiClient _client;
     private long _generation;
@@ -38,6 +38,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
     public ProviderOwnershipAdministrationViewModel(IWorkstationProviderOwnershipApiClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
+        AccountEditor = new ConnectionAccountsEditorViewModel(client, RefreshRoutingAsync);
         LoadConnectionsCommand = new AsyncRelayCommand(LoadConnectionsAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         CreateConnectionCommand = new AsyncRelayCommand(CreateConnectionAsync, () => !IsBusy && !string.IsNullOrWhiteSpace(ProviderId));
         PreviewMigrationCommand = new AsyncRelayCommand(PreviewMigrationAsync, () => !IsBusy && SelectedConnection is not null);
@@ -45,11 +46,15 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         RollbackCommand = new AsyncRelayCommand(RollbackAsync, () => !IsBusy && SelectedConnection is not null && _receipt is { RolledBack: false, FinalizedAt: null });
         FinalizeCommand = new AsyncRelayCommand(FinalizeAsync, () => !IsBusy && SelectedConnection is not null && _receipt is { RolledBack: false, FinalizedAt: null });
         BindCommand = new AsyncRelayCommand(BindAsync, () => !IsBusy && SelectedConnection is not null);
+        RouteCommand = new AsyncRelayCommand(RouteAsync, () => !IsBusy && HasRoutingOffer);
+        RemoveBindingCommand = new AsyncRelayCommand(RemoveBindingAsync, () => !IsBusy && SelectedBinding is { CanRemove: true });
         CheckRuntimeCommand = new AsyncRelayCommand(CheckRuntimeAsync, () => !IsBusy && SelectedConnection is not null);
         ApplyRuntimeCommand = new AsyncRelayCommand(ApplyRuntimeAsync, () => !IsBusy && SelectedConnection is not null && _application is { PendingRestart: true });
     }
 
     public ObservableCollection<ProviderConnectionDto> OwnedConnections { get; } = new();
+    /// <summary>The accounts the selected connection's login reaches.</summary>
+    public ConnectionAccountsEditorViewModel AccountEditor { get; }
     public IAsyncRelayCommand LoadConnectionsCommand { get; }
     public IAsyncRelayCommand CreateConnectionCommand { get; }
     public IAsyncRelayCommand PreviewMigrationCommand { get; }
@@ -68,7 +73,9 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
             if (!SetProperty(ref _providerId, value))
                 return;
             OwnedConnections.Clear();
+            _routing.Clear();
             _selectedConnection = null;
+            AccountEditor.Show(null);
             RaisePropertyChanged(nameof(SelectedConnection));
             Reset("Load owned connections for the provider.");
         }
@@ -77,7 +84,13 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
     public ProviderConnectionDto? SelectedConnection
     {
         get => _selectedConnection;
-        set { if (SetProperty(ref _selectedConnection, value)) Reset(value is null ? "Select an owned connection." : "Preview the retained vault status before migrating."); }
+        set
+        {
+            if (!SetProperty(ref _selectedConnection, value))
+                return;
+            AccountEditor.Show(value);
+            Reset(value is null ? "Select an owned connection." : "Preview the retained vault status before migrating.");
+        }
     }
 
     public string NewConnectionId { get => _newConnectionId; set => SetProperty(ref _newConnectionId, value); }
@@ -118,6 +131,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         try
         {
             var response = await _client.GetConnectionsAsync(_operation!.Token).ConfigureAwait(true);
+            var routing = await ReadRoutingAsync(_operation?.Token ?? new CancellationToken(canceled: true)).ConfigureAwait(true);
             if (generation != _generation)
                 return;
             if (!response.Success || response.Data is null)
@@ -130,10 +144,12 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
                 .Where(group => group.Count() == 1)
                 .Select(group => group.First())
                 .ToArray();
+            AccountEditor.Forget();
             OwnedConnections.Clear();
             foreach (var row in owned)
                 OwnedConnections.Add(row);
             SelectedConnection = null;
+            SetRouting(routing);
             StatusText = owned.Length == 0 ? "No complete owned connection exists for this provider. Create one below." : "Select an owned connection.";
         }
         catch (OperationCanceledException) { }
@@ -162,7 +178,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
             NewConnectionId = string.Empty;
             NewDisplayName = string.Empty;
             NewExternalAccountId = string.Empty;
-            StatusText = $"Owned connection {response.Data.ConnectionId} created for the authenticated tenant. Load owned connections to select it.";
+            StatusText = $"Owned connection {response.Data.ConnectionId} created for the authenticated tenant. Nothing is routed to it yet. Load owned connections to select it.";
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (generation == _generation) StatusText = $"The owned connection was not created: {ex.Message}"; }
@@ -373,6 +389,7 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         RaisePropertyChanged(nameof(RuntimeApplicationText));
         StatusText = status;
         RaiseResultChanged();
+        RaiseRoutingChanged();
     }
 
     private void RaiseResultChanged()
@@ -393,6 +410,8 @@ public sealed class ProviderOwnershipAdministrationViewModel : BindableBase
         RollbackCommand.NotifyCanExecuteChanged();
         FinalizeCommand.NotifyCanExecuteChanged();
         BindCommand.NotifyCanExecuteChanged();
+        RouteCommand.NotifyCanExecuteChanged();
+        RemoveBindingCommand.NotifyCanExecuteChanged();
         CheckRuntimeCommand.NotifyCanExecuteChanged();
         ApplyRuntimeCommand.NotifyCanExecuteChanged();
     }

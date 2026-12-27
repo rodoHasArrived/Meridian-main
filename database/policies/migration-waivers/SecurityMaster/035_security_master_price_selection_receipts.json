@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/035_security_master_price_selection_receipts.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects deletion of immutable pricing-selection receipts; no data is truncated. PostgreSQL regression coverage attempts update, delete, and truncate and verifies that the original receipt remains replayable.",
+      "review_after": "2027-03-22",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

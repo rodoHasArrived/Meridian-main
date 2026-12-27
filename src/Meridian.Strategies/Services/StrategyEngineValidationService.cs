@@ -88,7 +88,7 @@ public sealed class StrategyEngineValidationService
         StrategyEngineDefinition? definition = null;
         if (!string.IsNullOrWhiteSpace(strategyId) && !string.IsNullOrWhiteSpace(strategyVersion))
         {
-            definition = _registry.GetDefinition(strategyId, strategyVersion);
+            definition = _registry.GetExact(strategyId, strategyVersion);
         }
 
         if (definition is null)

@@ -1,0 +1,7 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AcceptJournalFileImportRequestDto["AcceptJournalFileImportRequestDto"] {
+        +string ExpectedPreviewFingerprint
+        +IReadOnlyList~string~? ExternalJournalIds
+        +PreviewJournalFileImportRequestDto Preview
+    }
