@@ -165,8 +165,14 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             """;
         command.Parameters.AddWithValue("conflict_id", conflictId);
 
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
+        SecurityMasterConflict? row;
+        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            row = await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
+        if (row is not { Status: "Open", ConflictKind: SecurityMasterConflictKinds.IdentifierAmbiguity })
+            return row;
+        await connection.CloseAsync().ConfigureAwait(false);
+        var claim = await SecurityMasterConflictDetection.ReadCurrentClaimAsync(_store, row, ct).ConfigureAwait(false);
+        return row with { ContestedIdentifier = claim?.ContestedIdentifier, ContestedProvider = claim?.ContestedProvider };
     }
 
     public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
@@ -203,7 +209,10 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
             openConflict = await reader.ReadAsync(ct).ConfigureAwait(false) ? MapConflict(reader) : null;
         }
 
-        if (openConflict is null || (expected is not null && openConflict != expected))
+        // The contested value is derived for the UI, not a persisted column. The deterministic
+        // conflict ID identifies it and the live overlap is checked below, under the row lock.
+        if (openConflict is null || (expected is not null
+            && openConflict != (expected with { ContestedIdentifier = null, ContestedProvider = null })))
         {
             return null;
         }
@@ -622,7 +631,7 @@ public sealed class PostgresSecurityMasterConflictService : ISecurityMasterConfl
                 throw new InvalidOperationException("Security projections changed. Reload the current rows before retrying conflict detection.");
         }
 
-        var identifiers = projections.SelectMany(static projection => projection.Identifiers).ToArray();
+        var identifiers = projections.SelectMany(SecurityMasterConflictDetection.IdentityClaims).ToArray();
         var excludedSecurityIds = projections.Select(static projection => projection.SecurityId).ToArray();
         var existingCandidates = await _store
             .FindIdentifierCandidatesAsync(identifiers, excludedSecurityIds, ct)

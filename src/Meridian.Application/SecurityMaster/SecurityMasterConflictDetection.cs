@@ -20,15 +20,21 @@ internal static partial class SecurityMasterConflictDetection
     internal static async Task RequireIdentityRepairAsync(Meridian.Storage.SecurityMaster.ISecurityMasterStore store,
         SecurityMasterConflict conflict, CancellationToken ct)
     {
+        if (await ReadCurrentClaimAsync(store, conflict, ct).ConfigureAwait(false) is not null)
+            throw new SecurityMasterWriteRefusedException(RepairRequired);
+    }
+
+    internal static async Task<SecurityMasterConflict?> ReadCurrentClaimAsync(
+        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, CancellationToken ct)
+    {
         if (conflict.ConflictKind != IdentifierAmbiguityKind)
-            return;
+            return null;
         if (!Guid.TryParse(conflict.ValueA, out var left) || !Guid.TryParse(conflict.ValueB, out var right))
             throw new SecurityMasterWriteRefusedException(RepairRequired);
         var a = await store.GetProjectionAsync(left, ct).ConfigureAwait(false);
         var b = await store.GetProjectionAsync(right, ct).ConfigureAwait(false);
-        if (a is not null && b is not null && DetectAll([a, b], DateTimeOffset.UtcNow)
-            .Any(candidate => candidate.ConflictId == conflict.ConflictId || FollowUp(candidate).ConflictId == conflict.ConflictId))
-            throw new SecurityMasterWriteRefusedException(RepairRequired);
+        return a is null || b is null ? null : DetectAll([a, b], DateTimeOffset.UtcNow)
+            .FirstOrDefault(candidate => candidate.ConflictId == conflict.ConflictId || FollowUp(candidate).ConflictId == conflict.ConflictId);
     }
 
     // Older releases could adjudicate an ambiguity without changing either claim. Preserve
@@ -40,6 +46,29 @@ internal static partial class SecurityMasterConflictDetection
     };
 
     private const string UnknownProvider = SecurityMasterProvenanceReader.UnknownSource;
+
+    // Match the canonical resolver. Expiring an assignment alone does not remove an enabled
+    // alias for that same value. A legacy primary contributes only when there is no dated row.
+    internal static IEnumerable<SecurityIdentifierDto> IdentityClaims(SecurityProjectionRecord record)
+    {
+        foreach (var id in record.Identifiers)
+            yield return id;
+        foreach (var alias in record.Aliases)
+        {
+            if (alias.IsEnabled && TryReadKind(alias.AliasKind, out var kind))
+                yield return new(kind, alias.AliasValue, false, alias.ValidFrom, alias.ValidTo, alias.Provider);
+        }
+        if (TryReadKind(record.PrimaryIdentifierKind, out var primary) && !string.IsNullOrWhiteSpace(record.PrimaryIdentifierValue))
+        {
+            var value = SecurityIdentifierNormalizer.NormalizeValue(primary, record.PrimaryIdentifierValue);
+            if (!record.Identifiers.Any(id => id.Kind == primary && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(id) == value))
+                yield return new(primary, record.PrimaryIdentifierValue, true, record.EffectiveFrom, record.EffectiveTo);
+        }
+
+        static bool TryReadKind(string? name, out SecurityIdentifierKind kind)
+            => Enum.TryParse(name, ignoreCase: true, out kind) && Enum.IsDefined(kind)
+                && string.Equals(name, kind.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
 
     private readonly record struct IdentifierKey(
         SecurityIdentifierKind Kind,
@@ -80,7 +109,7 @@ internal static partial class SecurityMasterConflictDetection
         {
             if (record.Status != SecurityStatusDto.Active)
                 continue;
-            foreach (var id in record.Identifiers)
+            foreach (var id in IdentityClaims(record))
             {
                 if (id.ValidTo <= detectedAt || IsExcludedFromAmbiguityPairing(id.Kind))
                 {

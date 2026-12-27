@@ -269,7 +269,7 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
         await _identifierConflictGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var identifiers = projections.SelectMany(static projection => projection.Identifiers).ToArray();
+            var identifiers = projections.SelectMany(SecurityMasterConflictDetection.IdentityClaims).ToArray();
             var excludedSecurityIds = projections.Select(static projection => projection.SecurityId).ToArray();
             var existingCandidates = await _store
                 .FindIdentifierCandidatesAsync(identifiers, excludedSecurityIds, ct)

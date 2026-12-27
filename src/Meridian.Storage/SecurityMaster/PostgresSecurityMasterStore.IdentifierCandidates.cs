@@ -51,12 +51,18 @@ public sealed partial class PostgresSecurityMasterStore
             var count = Math.Min(keysPerQuery, keys.Length - offset);
             await using var command = connection.CreateCommand();
             var predicates = new string[count];
+            var aliasPredicates = new string[count];
+            var primaryPredicates = new string[count];
             for (var index = 0; index < count; index++)
             {
                 var key = keys[offset + index];
                 predicates[index] = key.IsScoped
                     ? $"(i.identifier_kind = @kind_{index} and i.normalized_identifier_value = @value_{index} and coalesce(i.normalized_provider, '') = @scope_{index})"
                     : $"(i.identifier_kind = @kind_{index} and i.normalized_identifier_value = @value_{index})";
+                var aliasProvider = key.IsScoped ? $" and coalesce(a.normalized_provider, '') = @scope_{index}" : "";
+                aliasPredicates[index] = $"(lower(a.alias_kind) = lower(@kind_{index}) and a.normalized_alias_value = @value_{index}{aliasProvider})";
+                primaryPredicates[index] = key.IsScoped && key.Scope.Length != 0 ? "false"
+                    : $"(lower(p.primary_identifier_kind) = lower(@kind_{index}) and p.normalized_primary_identifier_value = @value_{index})";
                 command.Parameters.AddWithValue($"kind_{index}", key.Kind);
                 command.Parameters.AddWithValue($"value_{index}", key.Value);
                 if (key.IsScoped)
@@ -67,9 +73,22 @@ public sealed partial class PostgresSecurityMasterStore
 
             command.CommandText =
                 $"""
-                select distinct i.security_id
+                select i.security_id
                 from {Qualified("security_identifiers")} i
-                where {string.Join(" or ", predicates)};
+                where {string.Join(" or ", predicates)}
+                union
+                select a.security_id
+                from {Qualified("security_aliases")} a
+                where a.is_enabled and ({string.Join(" or ", aliasPredicates)})
+                union
+                select p.security_id
+                from {Qualified("securities")} p
+                where ({string.Join(" or ", primaryPredicates)})
+                  and not exists (
+                      select 1 from {Qualified("security_identifiers")} dated
+                      where dated.security_id = p.security_id
+                        and lower(dated.identifier_kind) = lower(p.primary_identifier_kind)
+                        and dated.normalized_identifier_value = p.normalized_primary_identifier_value);
                 """;
 
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);

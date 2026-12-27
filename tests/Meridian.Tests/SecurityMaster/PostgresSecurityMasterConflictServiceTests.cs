@@ -116,13 +116,49 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task ActiveAliasKeepsAnExpiredTickerConflictOpenUntilTheResolverIsUnambiguous()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var resolver = new SecurityResolver(store);
+        var service = NewService(store);
+        var ticker = "ACTIVE" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var start = DateTimeOffset.UtcNow.AddDays(-3);
+        var expired = start.AddDays(1);
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "exchange");
+        var b = MakeProjection(Guid.NewGuid(), "InternalCode", Guid.NewGuid().ToString("N"), "feed");
+        b = b with { Identifiers = [.. b.Identifiers, new(SecurityIdentifierKind.Ticker, ticker, false, start, expired)] };
+        await store.UpsertProjectionAsync(a);
+        await store.UpsertProjectionAsync(b);
+        var alias = new SecurityAliasDto(Guid.NewGuid(), b.SecurityId, "tIcKeR", ticker.ToLowerInvariant(), "feed",
+            SecurityAliasScope.Execution, "Legacy symbol", "operator", start, start, null, true);
+        await store.UpsertAliasAsync(alias);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+
+        var conflictId = (await service.RecordAndCollectConflictIdsAsync(a, default)).Should().ContainSingle().Subject;
+        var conflict = await service.GetConflictAsync(conflictId, default);
+        conflict!.ContestedIdentifier.Should().Be(ticker);
+        await FluentActions.Invoking(() => service.ResolveAsync(new(conflictId, "Dismiss", "operator", "Ended ticker"), default))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await service.RecordConflictsForProjectionAsync((await store.GetProjectionAsync(b.SecurityId))!, default);
+        (await service.GetConflictAsync(conflictId, default))!.Status.Should().Be("Open");
+
+        await store.UpsertAliasAsync(alias with { ValidTo = expired, Reason = "Legacy alias also ended" });
+        await service.RecordConflictsForProjectionAsync(a, default);
+        (await service.GetConflictAsync(conflictId, default))!.Status.Should().Be("Superseded");
+        (await resolver.ResolveCanonicalAsync(request)).SecurityId.Should().Be(a.SecurityId);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ResolveAssessedAsync_RejectsAChangedOpenConflictWithoutWritingAResolution()
     {
         var securityA = Guid.NewGuid();
         var securityB = Guid.NewGuid();
-        var store = StoreReturning(
-            MakeProjection(securityA, "Isin", "US0378331005", "first"),
-            MakeProjection(securityB, "Isin", "US0378331005", "second"));
+        var first = MakeProjection(securityA, "Isin", "US0378331005", "first");
+        var second = MakeProjection(securityB, "Isin", "US0378331005", "second");
+        var store = StoreReturning(first, second);
+        store.GetProjectionAsync(securityA, Arg.Any<CancellationToken>()).Returns(first);
+        store.GetProjectionAsync(securityB, Arg.Any<CancellationToken>()).Returns(second);
         var service = NewService(store);
         var current = (await service.GetOpenConflictsAsync(default)).Single(c => IsPairConflict(c, securityA, securityB));
         var request = new ResolveConflictRequest(current.ConflictId, "Dismiss", "operator", "bulk review");
@@ -131,6 +167,9 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         (await NewService(store).GetConflictAsync(current.ConflictId, default)).Should().Be(current);
 
         var persisted = await service.GetConflictAsync(current.ConflictId, default);
+        await FluentActions.Invoking(() => service.ResolveAssessedAsync(persisted!, request, default))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        store.GetProjectionAsync(securityB, Arg.Any<CancellationToken>()).Returns(second with { Status = SecurityStatusDto.Inactive });
         (await service.ResolveAssessedAsync(persisted!, request, default))!.Status.Should().Be("Dismissed");
         (await NewService(store).ResolveAssessedAsync(persisted!, request, default)).Should().BeNull();
     }
