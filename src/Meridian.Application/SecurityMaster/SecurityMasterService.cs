@@ -139,8 +139,9 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     public async Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
-        return (await ExecuteCreateAsync(request, ct, approvedPublication: true).ConfigureAwait(false)).Security;
+        var revision = await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
+        return (await ExecuteCreateAsync(request, ct, approvedPublication: true, isImportBatch: revision?.ImportMember is not null)
+            .ConfigureAwait(false)).Security;
     }
 
     private void EnsureDirectAmendmentPermitted()
@@ -157,7 +158,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     /// store skips the check while governance is off (the store is what makes it checkable) and refuses
     /// while governance is on, so turning the setting on fails closed.
     /// </summary>
-    private async Task EnsureApprovedRevisionAuthorityAsync(Guid securityId, string? sourceRecordId, string publishing, CancellationToken ct)
+    private async Task<SecurityMasterRevisionRecord?> EnsureApprovedRevisionAuthorityAsync(Guid securityId, string? sourceRecordId, string publishing, CancellationToken ct)
     {
         if (_revisionStore is null)
         {
@@ -168,7 +169,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                     + "confirm the amendment comes from an approved workbench revision.");
             }
 
-            return;
+            return null;
         }
 
         if (!Guid.TryParse(sourceRecordId, out var revisionId))
@@ -187,6 +188,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 $"Revision '{revisionId:D}' is not an approved revision of security '{securityId:D}', "
                 + $"so it cannot publish {publishing}.");
         }
+        return revision;
     }
 
     private async Task<SecurityDetailDto> AmendTermsInternalAsync(
@@ -323,6 +325,18 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 // failed attribution rolls the amendment back instead of leaving a stale incumbent.
                 await _canonicalWriteScope.ExecuteAsync(request.SecurityId, async () =>
                 {
+                    if (request.IdentifiersToAdd is { Count: > 0 } added && _store is ISecurityIdentityClaimGuard guard)
+                    {
+                        if (approvedRevisionId is Guid revision && _revisionStore is PostgresSecurityMasterRevisionStore revisions)
+                            await revisions.LockApprovedRevisionAsync(request.SecurityId, revision, ct).ConfigureAwait(false);
+                        await guard.LockIdentityClaimsAsync(request.SecurityId, added, ct).ConfigureAwait(false);
+                        if (approvedPublication)
+                        {
+                            foreach (var id in added)
+                                await SecurityMasterIdentifierChange.EnsureAvailableAsync(_store, request.SecurityId,
+                                    id.Kind, id.Value, id.Provider, id.ValidFrom, ct, id.ValidTo).ConfigureAwait(false);
+                        }
+                    }
                     await _eventStore.AppendAsync(request.SecurityId, request.ExpectedVersion, [envelope], ct).ConfigureAwait(false);
                     await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
                     await RecordFieldLineageInScopeAsync(

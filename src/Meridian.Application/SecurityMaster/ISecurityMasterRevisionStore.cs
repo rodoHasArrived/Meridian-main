@@ -11,6 +11,11 @@ namespace Meridian.Application.SecurityMaster;
 /// </summary>
 public interface ISecurityMasterRevisionStore
 {
+    /// <summary>Retain withdrawal evidence separately from the proposal and original approval.</summary>
+    Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
+        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+        => throw new SecurityMasterRevisionStateException(revisionId, "withdrawals require an audit-capable revision store.");
+
     /// <summary>Creates a new <see cref="SecurityMasterRevisionStateDto.Draft"/> revision for a security.</summary>
     Task<SecurityMasterRevisionRecord> CreateDraftAsync(Guid securityId, string actor, CancellationToken ct = default);
 
@@ -143,6 +148,7 @@ public sealed record SecurityMasterRevisionRecord(
     long? BaseVersion = null,
     string? FieldBaseSnapshot = null)
 {
+    public string? IdentifierWithdrawalReason { get; init; }
     public SecurityMasterCandidateDecision? CandidateDecision { get; init; }
     public SecurityImportMember? ImportMember { get; init; }
     public string? DraftedBy { get; init; }
@@ -275,6 +281,14 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
                 .Take(Math.Max(1, limit))
                 .ToArray());
 
+    public Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
+        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return TransitionCore(revisionId, SecurityMasterRevisionStateDto.Approved, SecurityMasterRevisionStateDto.Rejected,
+            actor, null, reason.Trim());
+    }
+
     public Task<SecurityMasterRevisionRecord> TransitionAsync(
         Guid revisionId,
         SecurityMasterRevisionStateDto expected,
@@ -282,6 +296,10 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
         string actor,
         Guid? workflowIdForSubmit = null,
         CancellationToken ct = default)
+        => TransitionCore(revisionId, expected, next, actor, workflowIdForSubmit, null);
+
+    private Task<SecurityMasterRevisionRecord> TransitionCore(Guid revisionId, SecurityMasterRevisionStateDto expected,
+        SecurityMasterRevisionStateDto next, string actor, Guid? workflowIdForSubmit, string? withdrawalReason)
     {
         if (!_revisions.TryGetValue(revisionId, out var existing))
         {
@@ -289,6 +307,8 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
                 revisionId, $"no such revision (expected state {expected}).");
         }
 
+        if (withdrawalReason is not null && !SecurityMasterIdentifierChange.IsChangeRevision(existing))
+            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes can be withdrawn.");
         if (existing.State != expected)
         {
             throw new SecurityMasterRevisionStateException(
@@ -306,6 +326,7 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
             Actor = actor,
             UpdatedAt = _timeProvider.GetUtcNow(),
             WorkflowId = workflowId,
+            IdentifierWithdrawalReason = withdrawalReason ?? existing.IdentifierWithdrawalReason,
             SubmittedBy = next == SecurityMasterRevisionStateDto.Submitted ? existing.SubmittedBy ?? actor : existing.SubmittedBy
         };
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
 using Meridian.Application.SecurityMaster.Validation;
@@ -26,6 +27,139 @@ public sealed class SecurityImportBatchPostgresTests(SecurityMasterDatabaseFixtu
     [SecurityMasterDatabaseFact]
     public Task ClaimAfterApproval_BlocksBothIndividualAndBatchPublication_ButLeavesOtherRowsIndependent()
         => VerifyImportAsync(2, introduceConflict: true);
+
+    [SecurityMasterDatabaseFact]
+    public async Task ConcurrentApprovedCreates_CannotBothPublishASharedSecondaryTicker()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var ct = timeout.Token;
+        var options = fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(options);
+        var store = new PostgresSecurityMasterStore(options);
+        var revisions = new PostgresSecurityMasterRevisionStore(options);
+        using var master = new SecurityMasterService(events, snapshots, store, new(events, snapshots), options,
+            NullLogger<SecurityMasterService>.Instance, revisionStore: revisions);
+        var at = DateTimeOffset.UtcNow.AddDays(-1);
+        var ticker = "PAIR" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrived = 0;
+
+        async Task<(Guid Id, bool Created)> Publish(string feed, string shared)
+        {
+            var id = Guid.NewGuid();
+            var revision = (await revisions.CreateDraftAsync(id, "proposer", ct)).RevisionId;
+            await revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Draft,
+                SecurityMasterRevisionStateDto.Submitted, "proposer", Guid.NewGuid(), ct);
+            await revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Submitted,
+                SecurityMasterRevisionStateDto.Approved, "reviewer", ct: ct);
+            var request = new CreateSecurityRequest(id, "Equity",
+                JsonSerializer.SerializeToElement(new { displayName = feed, currency = "USD" }),
+                JsonSerializer.SerializeToElement(new { shareClass = "Common" }),
+                [new(SecurityIdentifierKind.InternalCode, id.ToString("N"), true, at),
+                 new(SecurityIdentifierKind.Ticker, shared, false, at, Provider: feed)],
+                at, SecurityMasterWriteAuthority.WorkbenchSourceSystem, "publisher", revision.ToString(), "reviewed");
+            if (Interlocked.Increment(ref arrived) == 2)
+                ready.SetResult();
+            await ready.Task.WaitAsync(ct);
+            try
+            {
+                await master.CreateApprovedRevisionAsync(request, ct);
+                return (id, true);
+            }
+            catch (ArgumentException ex) when (ex.Message.Contains("already claims", StringComparison.Ordinal))
+            {
+                return (id, false);
+            }
+        }
+
+        var results = await Task.WhenAll(Publish("alpha", ticker), Publish("beta", ticker.ToLowerInvariant()));
+        var winner = results.Single(row => row.Created).Id;
+        var loser = results.Single(row => !row.Created).Id;
+        (await store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, ticker, null, at.AddHours(1), ct: ct))
+            .Should().ContainSingle(claim => claim.SecurityId == winner);
+        (await events.LoadAsync(loser, ct)).Should().BeEmpty();
+        (await store.GetProjectionAsync(loser, ct)).Should().BeNull();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task OrdinaryPublication_PermitsAdjacentHistoricalTickerWindowsAndChecksTheFullOverlap()
+    {
+        var options = fixture.Options;
+        var events = new PostgresSecurityMasterEventStore(options);
+        var snapshots = new PostgresSecurityMasterSnapshotStore(options);
+        var store = new PostgresSecurityMasterStore(options);
+        var revisions = new PostgresSecurityMasterRevisionStore(options);
+        using var master = new SecurityMasterService(events, snapshots, store, new(events, snapshots), options,
+            NullLogger<SecurityMasterService>.Instance, revisionStore: revisions);
+        var ticker = "DATE" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var start = new DateTimeOffset(2021, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var handoff = start.AddYears(1);
+        var next = handoff.AddYears(1);
+
+        async Task<string> Approved(Guid id)
+        {
+            var revision = (await revisions.CreateDraftAsync(id, "maker")).RevisionId;
+            await revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Draft,
+                SecurityMasterRevisionStateDto.Submitted, "maker", Guid.NewGuid());
+            await revisions.TransitionAsync(revision, SecurityMasterRevisionStateDto.Submitted,
+                SecurityMasterRevisionStateDto.Approved, "reviewer");
+            return revision.ToString();
+        }
+        async Task<SecurityDetailDto> Create(DateTimeOffset? from = null, DateTimeOffset? to = null)
+        {
+            var id = Guid.NewGuid();
+            var ids = new List<SecurityIdentifierDto> { new(SecurityIdentifierKind.InternalCode, id.ToString("N"), true, start) };
+            if (from.HasValue)
+                ids.Add(new(SecurityIdentifierKind.Ticker, ticker, false, from.Value, to, Provider: "listing"));
+            return await master.CreateApprovedRevisionAsync(new(id, "Equity",
+                JsonSerializer.SerializeToElement(new { displayName = "Listing", currency = "USD" }),
+                JsonSerializer.SerializeToElement(new { shareClass = "Common" }), ids, start,
+                SecurityMasterWriteAuthority.WorkbenchSourceSystem, "publisher", await Approved(id), "individual listing"));
+        }
+        async Task<SecurityDetailDto> AddHistory(SecurityDetailDto target, DateTimeOffset end) =>
+            await master.AmendApprovedRevisionAsync(new(target.SecurityId, target.Version, null, null,
+                [new(SecurityIdentifierKind.Ticker, ticker, false, start, end, Provider: "archives")], [],
+                next.AddDays(1), SecurityMasterWriteAuthority.WorkbenchSourceSystem, "publisher",
+                await Approved(target.SecurityId), "historical assignment"));
+
+        var middle = await Create(handoff, next);
+        var recent = await Create(next);
+        var first = await AddHistory(await Create(), handoff);
+        var blocked = await Create();
+        await FluentActions.Invoking(() => AddHistory(blocked, handoff.AddSeconds(1)))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*already claims*");
+        (await events.LoadAsync(blocked.SecurityId)).Should().ContainSingle();
+        foreach (var (at, expected) in new[] { (start, first), (handoff, middle), (next, recent) })
+        {
+            var owners = await store.FindIdentityClaimsAsync(SecurityIdentifierKind.Ticker, ticker, null, at);
+            owners.Should().ContainSingle().Which.SecurityId.Should().Be(expected.SecurityId);
+        }
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task ProviderSymbols_CheckScheduledClaimsInTheSameNamespaceOnly()
+    {
+        var store = new PostgresSecurityMasterStore(fixture.Options);
+        var now = DateTimeOffset.UtcNow;
+        var symbol = "FUT" + Guid.NewGuid().ToString("N")[..6];
+        var id = Guid.NewGuid();
+        var opens = now.AddDays(30);
+        var ends = opens.AddDays(30);
+        var common = JsonSerializer.SerializeToElement(new { displayName = "Scheduled claim", currency = "USD" });
+        await store.UpsertProjectionAsync(new(id, "Equity", SecurityStatusDto.Active, "Scheduled claim", "USD",
+            "InternalCode", id.ToString("N"), common,
+            SecurityTermsEnvelope.StampDeclaredFormat(JsonSerializer.SerializeToElement(new { shareClass = "Common" })),
+            JsonSerializer.SerializeToElement(new { sourceSystem = "feed", updatedBy = "tester", asOf = now }),
+            1, now, null, [new(SecurityIdentifierKind.InternalCode, id.ToString("N"), true, now),
+                new(SecurityIdentifierKind.ProviderSymbol, symbol, false, opens, ends, Provider: "ALPHA")], []));
+        var other = Guid.NewGuid();
+        Task Check(string provider, DateTimeOffset at) => SecurityMasterIdentifierChange.EnsureAvailableAsync(
+            store, other, SecurityIdentifierKind.ProviderSymbol, symbol, provider, at, default);
+        await FluentActions.Invoking(() => Check("alpha", now)).Should().ThrowAsync<ArgumentException>();
+        await Check("BETA", now);
+        await Check("ALPHA", ends);
+    }
 
     private async Task VerifyImportAsync(int count, bool introduceConflict = false)
     {

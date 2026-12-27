@@ -1009,7 +1009,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
     private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
         SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
-        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct)
+        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct, bool throughExclusive = false)
     {
         var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
         if (normalizedIdentifierValue.Length == 0)
@@ -1025,8 +1025,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
             : null;
 
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
         command.CommandText = $"""
             select s.security_id, s.status = 'Active' as is_active
             from (
@@ -1035,7 +1035,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                 where i.identifier_kind = @identifier_kind
                   and i.normalized_identifier_value = @normalized_identifier_value
                   and (@scoped = false or i.normalized_provider is not distinct from @normalized_provider)
-                  and (@ignore_window or (i.valid_from <= @through and (i.valid_to is null or i.valid_to > @window_start)))
+                  and (@ignore_window or (i.valid_from {(throughExclusive ? "<" : "<=")} @through and (i.valid_to is null or i.valid_to > @window_start)))
                 union
                 select a.security_id
                 from {Qualified("security_aliases")} a
@@ -1043,7 +1043,7 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
                   and a.normalized_alias_value = @normalized_identifier_value
                   and (@scoped = false or a.normalized_provider is not distinct from @normalized_provider)
                   and a.is_enabled = true
-                  and (@ignore_window or (a.valid_from <= @through and (a.valid_to is null or a.valid_to > @window_start)))
+                  and (@ignore_window or (a.valid_from {(throughExclusive ? "<" : "<=")} @through and (a.valid_to is null or a.valid_to > @window_start)))
                 union
                 select p.security_id
                 from {Qualified("securities")} p

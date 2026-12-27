@@ -23,7 +23,7 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         "revision_id, security_id, state, actor, created_at, updated_at, workflow_id, " +
         "field_path, field_effective_from, field_justification, fund_profile_id, " +
         "field_value, field_value_recorded, base_version, field_base_value, field_base_recorded, " +
-        "drafted_by, submitted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256, reviewed_impact_receipt_id, reviewed_canonical_version, candidate_decision, import_member";
+        "drafted_by, submitted_by, repair_batch_id, repair_evidence_id, repair_evidence_sha256, reviewed_impact_receipt_id, reviewed_canonical_version, candidate_decision, import_member, identifier_withdrawal_reason";
 
     private readonly SecurityMasterOptions _options;
 
@@ -155,6 +155,23 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         return record;
     }
 
+    /// <summary>Serialize the last publication check with cancellation of an unapplied identifier change.</summary>
+    internal async Task LockApprovedRevisionAsync(Guid securityId, Guid revisionId, CancellationToken ct)
+    {
+        if (!PostgresSecurityMasterMutation.IsActiveFor(_options, securityId))
+            throw new InvalidOperationException("A revision lock requires the current security mutation.");
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.CommandText = $"""
+            select state from {Qualified(RevisionsTable)}
+            where revision_id = @revision and security_id = @security for update;
+            """;
+        command.Parameters.AddWithValue("revision", revisionId);
+        command.Parameters.AddWithValue("security", securityId);
+        if (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is not "Approved")
+            throw new SecurityMasterRevisionStateException(revisionId, "the revision is no longer approved for publication.");
+    }
+
     public async Task<SecurityMasterRevisionRecord?> GetAsync(Guid revisionId, CancellationToken ct = default)
     {
         await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
@@ -261,13 +278,26 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             () => TransitionCoreAsync(revisionId, expected, next, actor, workflowIdForSubmit, ct), ct).ConfigureAwait(false);
     }
 
+    public async Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
+        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        var revision = await GetAsync(revisionId, ct).ConfigureAwait(false);
+        if (revision is null || !SecurityMasterIdentifierChange.IsChangeRevision(revision))
+            throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes can be withdrawn.");
+        return await PostgresSecurityMasterMutation.ExecuteAsync(_options, revision.SecurityId,
+            () => TransitionCoreAsync(revisionId, SecurityMasterRevisionStateDto.Approved, SecurityMasterRevisionStateDto.Rejected,
+                actor, null, ct, reason.Trim()), ct).ConfigureAwait(false);
+    }
+
     private async Task<SecurityMasterRevisionRecord> TransitionCoreAsync(
         Guid revisionId,
         SecurityMasterRevisionStateDto expected,
         SecurityMasterRevisionStateDto next,
         string actor,
         Guid? workflowIdForSubmit = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? withdrawalReason = null)
     {
         // Bind the submitting workflow only on the Draft→Submitted transition; other transitions
         // preserve the existing binding so approval can be restricted to the same lane.
@@ -284,12 +314,14 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             update {Qualified(RevisionsTable)}
             set state = @next,
                 actor = @actor,
+                identifier_withdrawal_reason = coalesce(@withdrawal_reason, identifier_withdrawal_reason),
                 updated_at = @updated_at,
                 workflow_id = case when @bind_workflow then @workflow_id::uuid else workflow_id end,
                 submitted_by = case when @next = 'Submitted' then coalesce(submitted_by, @actor) else submitted_by end
             where revision_id = @revision_id and state = @expected
             returning {RevisionColumns};
             """;
+        command.Parameters.AddWithValue("withdrawal_reason", NpgsqlTypes.NpgsqlDbType.Text, (object?)withdrawalReason ?? DBNull.Value);
         command.Parameters.AddWithValue("next", next.ToString());
         command.Parameters.AddWithValue("actor", actor);
         command.Parameters.AddWithValue("updated_at", DateTimeOffset.UtcNow.UtcDateTime);
@@ -345,7 +377,8 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         CandidateDecision = reader.IsDBNull(23) ? null : JsonSerializer.Deserialize(reader.GetString(23),
             CandidateDecisionJsonContext.Default.SecurityMasterCandidateDecision),
         ImportMember = reader.IsDBNull(24) ? null : JsonSerializer.Deserialize(reader.GetString(24),
-            CandidateDecisionJsonContext.Default.SecurityImportMember)
+            CandidateDecisionJsonContext.Default.SecurityImportMember),
+        IdentifierWithdrawalReason = reader.IsDBNull(25) ? null : reader.GetString(25)
     };
 
     private string Qualified(string table) => $"{_options.Schema}.{table}";

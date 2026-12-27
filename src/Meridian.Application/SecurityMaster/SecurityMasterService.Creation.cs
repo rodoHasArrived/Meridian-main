@@ -95,7 +95,7 @@ public sealed partial class SecurityMasterService
         }
     }
 
-    private async Task<SecurityMasterCreateResult> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false)
+    private async Task<SecurityMasterCreateResult> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false, bool isImportBatch = false)
     {
         var (preparedRequest, result, assetClassOverride, assetTermsOverride, projection) =
             await PrepareCreateAsync(request, ct).ConfigureAwait(false);
@@ -128,6 +128,18 @@ public sealed partial class SecurityMasterService
         {
             await _canonicalWriteScope.ExecuteAsync(request.SecurityId, async () =>
             {
+                if (_store is ISecurityIdentityClaimGuard guard)
+                {
+                    await guard.LockIdentityClaimsAsync(request.SecurityId, request.Identifiers, ct).ConfigureAwait(false);
+                    if (isImportBatch)
+                        await SecurityImportValidation.EnsureUnclaimedAsync(_store, request.Identifiers, ct).ConfigureAwait(false);
+                    else if (approvedPublication)
+                    {
+                        foreach (var id in request.Identifiers)
+                            await SecurityMasterIdentifierChange.EnsureAvailableAsync(_store, request.SecurityId,
+                                id.Kind, id.Value, id.Provider, id.ValidFrom, ct, id.ValidTo).ConfigureAwait(false);
+                    }
+                }
                 await _eventStore.AppendAsync(request.SecurityId, expectedVersion: 0, [envelope], ct).ConfigureAwait(false);
                 try
                 {

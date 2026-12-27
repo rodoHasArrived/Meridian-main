@@ -13,6 +13,38 @@ namespace Meridian.Application.SecurityMaster;
 /// </summary>
 public sealed partial class SecurityMasterWorkbenchCommandService
 {
+    private async Task VerifyBlockedIdentifierWithdrawalAsync(SecurityMasterRevisionRecord revision,
+        DiscardSecurityMasterRevisionRequest request, CancellationToken ct)
+    {
+        var change = SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue);
+        // Earlier hosts recorded a reconciliation caller in Actor after interrupted approval.
+        // Only the bound workflow identifies the reviewer who actually approved the change.
+        var workflow = revision.WorkflowId is Guid workflowId
+            ? await _approvalWorkflow.GetAsync(workflowId, ct).ConfigureAwait(false) : null;
+        var reviewer = workflow?.ApprovalState == OperationsApprovalStateDto.Approved
+            ? workflow.Approvals.LastOrDefault(approval => approval.Status == OperationsApprovalStateDto.Approved)?.Reviewer
+            : null;
+        if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Actor)
+            || !string.Equals(request.Actor.Trim(), reviewer?.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), change.ProposedBy.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "only the independent approving reviewer may withdraw a blocked identifier change, with a reason.");
+
+        if (_revisions is PostgresSecurityMasterRevisionStore durable)
+            await durable.LockApprovedRevisionAsync(request.SecurityId, request.RevisionId, ct).ConfigureAwait(false);
+        var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
+        var store = _projectionStore ?? throw new InvalidOperationException("Security Master unavailable.");
+        var current = await store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
+        if (current is null || history.Any(e => SecurityMasterWriteAuthority.BelongsToRevision(e, request.RevisionId))
+            || SecurityMasterIdentifierChange.FindClosedAt(current.Identifiers, change.Kind, change.OldValue,
+                change.Provider, change.EffectiveAt) is not null
+            || (current.Status == SecurityStatusDto.Active
+                && !await SecurityMasterIdentifierChange.HasOtherClaimAsync(store, request.SecurityId, change.Kind,
+                    change.NewValue, change.Provider, change.EffectiveAt, ct).ConfigureAwait(false)))
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "withdrawal requires an unapplied replacement blocked by retirement or another owner. Retry publication for an applied change.");
+    }
+
     public async Task<SecurityMasterEditResultDto> DiscardRevisionAsync(
         DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
@@ -36,7 +68,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // its withdrawal failed or was canceled, the retry skips the transition and reconciles
         // the withdrawal instead of stranding a Pending overlay value behind an unretryable
         // state precondition.
-        if (revision.State is not (SecurityMasterRevisionStateDto.Draft
+        var withdrawBlockedChange = revision.State == SecurityMasterRevisionStateDto.Approved
+            && SecurityMasterIdentifierChange.IsChangeRevision(revision);
+        if (!withdrawBlockedChange && revision.State is not (SecurityMasterRevisionStateDto.Draft
             or SecurityMasterRevisionStateDto.Submitted
             or SecurityMasterRevisionStateDto.Rejected))
         {
@@ -202,7 +236,13 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     }
                 }
 
-                if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted)
+                if (withdrawBlockedChange)
+                {
+                    await VerifyBlockedIdentifierWithdrawalAsync(revision, request, ct).ConfigureAwait(false);
+                    await _revisions.WithdrawBlockedIdentifierAsync(request.RevisionId, request.Actor, request.Reason!, ct)
+                        .ConfigureAwait(false);
+                }
+                else if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted)
                 {
                     await _revisions.TransitionAsync(
                         request.RevisionId,
@@ -481,7 +521,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 
         return BuildLifecycleResult(request.SecurityId, request.RevisionId, currentVersion,
             SecurityMasterRevisionStateDto.Rejected, request.Actor, request.Reason, "operator-field-edit-discarded",
-            "Staged revision discarded; the staged override value was withdrawn.");
+            withdrawBlockedChange ? "The blocked identifier change was withdrawn before publication."
+                : "Staged revision discarded; the staged override value was withdrawn.");
     }
 
     /// <summary>

@@ -26,9 +26,15 @@ internal static class SecurityImportValidation
         var issues = await validator.ValidateAsync(security, ct).ConfigureAwait(false);
         if (!BatchEligible(issues) || !member.Advisories.SequenceEqual(Advisories(issues)))
             throw new ArgumentException("The security now has validation issues. Review this row individually.");
+        await EnsureUnclaimedAsync(store, security.Identifiers, ct).ConfigureAwait(false);
+    }
+
+    internal static async Task EnsureUnclaimedAsync(ISecurityMasterStore store, IReadOnlyList<SecurityIdentifierDto> identifiers,
+        CancellationToken ct)
+    {
         // Match the planner for every primary, secondary and provider-scoped claim, including
         // dates outside today's window. A change in owners requires a fresh individual decision.
-        foreach (var identifier in security.Identifiers.Where(id => !string.IsNullOrWhiteSpace(id.Value)
+        foreach (var identifier in identifiers.Where(id => !string.IsNullOrWhiteSpace(id.Value)
                      && !SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(id.Kind)))
         {
             var owners = await store.FindIdentityClaimsAsync(identifier.Kind, identifier.Value, identifier.Provider,

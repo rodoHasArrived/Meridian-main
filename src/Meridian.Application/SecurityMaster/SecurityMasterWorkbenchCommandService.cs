@@ -860,7 +860,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 request.WorkflowId, request.RevisionId, request.SecurityId);
         }
 
-        if (SecurityLifecycleProposal.IsPath(revision.FieldPath))
+        if (SecurityLifecycleProposal.IsPath(revision.FieldPath) || SecurityMasterIdentifierChange.IsChangeRevision(revision))
             EnsureApproverIsIndependentOfSubmitter(request with { Reviewer = decisionReviewer }, revision);
 
         // Advance the durable revision lifecycle only after the gate records the approval.
@@ -868,7 +868,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             request.RevisionId,
             SecurityMasterRevisionStateDto.Submitted,
             SecurityMasterRevisionStateDto.Approved,
-            request.Actor,
+            SecurityMasterIdentifierChange.IsChangeRevision(revision) ? decisionReviewer : request.Actor,
             ct: ct).ConfigureAwait(false);
 
         // The browser workflow exposes ONE approval step: approving the revision IS approving the
@@ -968,7 +968,17 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             var handlerName = handler.GetType().Name;
             try
             {
-                await handler.HandleAsync(evt, ct).ConfigureAwait(false);
+                if (handler is ApprovedIdentifierChangeHandler && SecurityMasterIdentifierChange.IsChangeRevision(revision))
+                {
+                    // Offline workbenches use the same local gate as discard. In PostgreSQL the
+                    // canonical write verifies and locks the approved revision in its transaction.
+                    using var gate = await AcquireFieldEditGateAsync(request.SecurityId, ct).ConfigureAwait(false);
+                    await EnsureRevisionInStateAsync(request.RevisionId, request.SecurityId, SecurityMasterRevisionStateDto.Approved, ct)
+                        .ConfigureAwait(false);
+                    await handler.HandleAsync(evt, ct).ConfigureAwait(false);
+                }
+                else
+                    await handler.HandleAsync(evt, ct).ConfigureAwait(false);
                 invalidated.Add(handlerName);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
