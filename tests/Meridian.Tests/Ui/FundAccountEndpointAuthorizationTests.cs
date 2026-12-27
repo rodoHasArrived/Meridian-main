@@ -273,6 +273,37 @@ public sealed class FundAccountEndpointAuthorizationTests
     }
 
     [Fact]
+    public async Task BrokerReviewRequiresAccountReadPermissionAndCompanyScope()
+    {
+        await using var unscoped = await CreateAppAsync([], [], UserPermission.ViewTrades);
+        await using var credentials = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+        await using var reader = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+        const string path = "/api/fund-accounts/brokerage-sync/review";
+        (await unscoped.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await credentials.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await reader.GetTestClient().GetAsync(path + "?intent=send")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await reader.GetTestClient().GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
+    [Fact]
+    public async Task DailyBrokerRefreshRequiresWriteAccessToTheSpecificAccount()
+    {
+        var fundId = Guid.NewGuid();
+        var account = BuildAccount(Guid.NewGuid(), fundId, "PORTFOLIO") with { AccountType = AccountTypeDto.Brokerage };
+        var path = $"/api/fund-accounts/{account.AccountId:D}/brokerage-sync/refresh-schedule";
+        var change = new BrokerageRefreshChange(Guid.NewGuid(), null, "02:30");
+        await using var reader = await CreateAppAsync([account], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ViewTrades, includeTenantScope: true);
+        await using var other = await CreateAppAsync([account], [(AccessScopeKindDto.Account, Guid.NewGuid())],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades | UserPermission.ManageOrders, includeTenantScope: true);
+        await using var manager = await CreateAppAsync([account], [(AccessScopeKindDto.Account, account.AccountId)],
+            UserPermission.ManageDirectLending | UserPermission.ViewTrades | UserPermission.ManageOrders, includeTenantScope: true);
+        (await manager.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+        (await reader.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await other.GetTestClient().PutAsJsonAsync(path, change)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task BrokerageSyncDiscoveryRoute_ShouldAcceptViewTradesWithoutManagementPermission()
     {
         await using var app = await CreateAppAsync(

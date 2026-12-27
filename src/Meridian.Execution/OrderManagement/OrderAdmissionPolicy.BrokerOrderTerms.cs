@@ -31,7 +31,7 @@ internal sealed partial class OrderAdmissionPolicy
             return [];
 
         var request = prepared.SafeRequest;
-        var option = IsOption(request);
+        var option = OptionsEntitlement.RequiredLevel(request).HasValue;
         var quantityIsUnits = resolved.Sizing is OrderSizing.Quantity;
 
         // Looked up only when the fractional-share term is in question. Only a positive

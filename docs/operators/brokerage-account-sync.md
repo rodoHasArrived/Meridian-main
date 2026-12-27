@@ -189,6 +189,47 @@ A brokerage run answers with the sync status even when the provider read fails. 
 A Plaid sync refuses an item that is not linked, belongs to another identity, is in a different
 environment from the credentials, or has expired consent. Provider or parse failures return `502`.
 
+Use **Filter connections by status** to isolate a reported problem when the overview
+contains several statuses. Reloading shows all connections again, including new issues.
+
+#### Schedule a daily read
+
+Open **Settings → Providers → Your connections → Review broker links**. Match the
+account, masked suffix, connection and environment. Under **Set daily time**, pick
+a UTC time and choose **Save time**. Check the owner and next attempt. Saving a
+change makes you the owner. **Stop daily refresh** leaves the link and its history
+in place. An authorized manager can stop a schedule after its owner loses access.
+
+Only explicitly linked, active accounts with a verified fund, tenant and company
+can have a schedule. Saving requires the same account access as a manual refresh,
+a current local user and permission to manage the account. Each run verifies the
+owner and link again. Relinking leaves the old schedule inactive. Review the new
+link and save a new time to resume.
+
+The host checks for due reads while running. A missed time can run later that UTC
+day. It never replays previous days. The host records an attempt before contacting
+the provider. If completion is uncertain, check the last sync before making a
+manual request. A daily read can become stale between attempts. Use the normal
+refresh action when you need current evidence.
+
+#### Check dependencies and compare terms
+
+The last column shows which reads and schedules depend on each link. Operators
+with credential access also see binding counts for the connection as a whole.
+Check those bindings and other accounts on the same connection before retiring it.
+
+Choose **Compare terms for** to check a type of order against retained broker reports.
+A missing block flag, an old report, or an account whose link changed leaves a gap.
+When a broker reports both options levels, the lower level applies. Closing an
+option requires level one, buying to open requires level two and a spread requires
+level three. A consistent report does not authorize a trade. Use order preflight
+to check the actual instrument, quantity, account grants, risk and route.
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/api/fund-accounts/brokerage-sync/review?intent=equity` | Read visible links. Other choices are `short`, `open-option`, `close-option` and `spread`. |
+| PUT | `/api/fund-accounts/{accountId}/brokerage-sync/refresh-schedule` | Supply the reviewed `linkId`, `expectedRevision` (initially null) and `utcTime` as `HH:mm` or null to stop. Reload after a conflict. |
+
 ### 4. Read the result
 
 | Method | Route | Returns |
@@ -498,6 +539,28 @@ Keep the fund account ID, the run's status response, and the reconciliation deta
 external account numbers before attaching anything to an issue or pull request. A successful sync
 is not provider certification. Record live provider evidence in the
 [Provider Validation Matrix](../reference/provider-validation-matrix.md) through its own process.
+
+## Verify another adapter
+
+Use the synthetic fixtures in
+`tests/Meridian.Tests/Infrastructure/Providers/Conformance/BrokerageAccountSyncConformance.cs`.
+Supply expected balances from the source fixture, including a zero and an omitted
+amount. Check exact account IDs, missing currencies, repeated row IDs and half-open
+coverage using a multi-page activity response. The Alpaca, Interactive Brokers and
+Robinhood tests show how to call the checks.
+
+Live recovery additionally requires a gateway that declares its evidence through
+`IBrokerageReadinessSource`. Alpaca supplies this contract. Other shipped adapters
+remain ineligible. Declarations cannot replace a current verified session, known
+restrictions, complete USD balances and positions, or reconciled orders.
+
+A failed or incomplete read can still report a suspension, a short-sale restriction
+or an options limit. An operator override for missing evidence cannot erase a
+reported restriction. After a suspension, obtain a later clean reconciliation.
+If an earlier restriction disappears from a report, the account remains unavailable
+for live trading until the broker supplies consistent, explicit evidence for it.
+This can also stop an unrelated equity order. Check the session, account and report
+timestamps before refreshing. A daily refresh does not grant live readiness.
 
 ## Related references
 

@@ -612,6 +612,12 @@ public static partial class WorkstationServiceCollectionExtensions
             });
         services.TryAddSingleton<BrokeragePortfolioSyncService>();
         services.TryAddSingleton<BrokerageExecutionReconciliationService>();
+        services.TryAddScoped(sp => new BrokerageRefreshSchedule(sp.GetRequiredService<BrokeragePortfolioSyncOptions>(),
+            sp.GetRequiredService<BrokeragePortfolioSyncService>(), sp.GetService<IAccountQueryService>(),
+            sp.GetService<IFundProfileTenancyRegistry>(), sp.GetService<IUserAccountStore>(),
+            sp.GetService<IScopedAuthorizationService>(), sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            sp.GetRequiredService<ILogger<BrokerageRefreshSchedule>>()));
+        services.AddHostedService<BrokerageRefreshWorker>();
         services.TryAddSingleton<EquityOrderSessionPolicy>(sp => new EquityOrderSessionPolicy(
             sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<TimeProvider>()));
         services.TryAddSingleton<Meridian.Execution.Sdk.IOrderSessionPolicy>(sp => sp.GetRequiredService<EquityOrderSessionPolicy>());

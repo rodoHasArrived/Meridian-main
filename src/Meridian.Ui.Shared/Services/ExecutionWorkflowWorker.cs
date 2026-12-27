@@ -126,7 +126,7 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
             return;
         }
         var generation = (gateway as IBrokerageConnectionState)?.ConnectionGeneration;
-        status = await sync.SynchronizeAsync(accountId, external, ct).ConfigureAwait(false);
+        status = await sync.SynchronizeAsync(accountId, external, ct, status.ProviderId).ConfigureAwait(false);
         if (!status.IsReady)
         {
             await alerts.PublishAsync(accountId, scope, $"reconciliation-gap:{date}", "warning", "Execution reconciliation needs review",

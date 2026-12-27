@@ -24310,6 +24310,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOrderComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteDto"
     },
     {
@@ -24461,6 +24467,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageRefreshAccount"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageRefreshChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageRefreshStatus"
     },
     {
       "kind": "contract-set-member",
@@ -71177,6 +71201,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformanceDto",
       "target": "contract:Meridian.Contracts.Workstation.PerformanceReturnFigureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageRefreshAccount",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerOrderComparison"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageRefreshAccount",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageRefreshStatus"
     },
     {
       "kind": "contract-reference",
@@ -119728,6 +119764,12 @@
       "label": "Meridian.Contracts.Workstation.BrokerObservationFreshnessDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerOrderComparison",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerOrderComparison"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.BrokerOutcomeNoteDto",
       "kind": "contract-type",
@@ -119882,6 +119924,24 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageRefreshAccount",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageRefreshAccount"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageRefreshChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageRefreshChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageRefreshStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageRefreshStatus"
     },
     {
       "classification": "dto",

@@ -20,13 +20,14 @@ public sealed partial class TradingOperatorReadinessService
         if (!fundAccountId.HasValue)
             blockers.Add("Select an account to inspect broker synchronization and recovery evidence.");
         if (service?.IsActive != true)
-            blockers.Add("An active Alpaca execution gateway is required for broker portfolio recovery.");
+            blockers.Add("An active execution gateway is required for broker portfolio recovery.");
         if (state is null)
             blockers.Add("No broker portfolio synchronization is available for this account.");
-        if (link?.IsLinked != true || !string.Equals(link.ProviderId, "alpaca", StringComparison.OrdinalIgnoreCase))
-            blockers.Add("The selected account needs a retained Alpaca account link.");
+        if (link is null || service?.CanRecover(link) != true ||
+            !string.Equals(link.ProviderId, state?.ProviderId, StringComparison.OrdinalIgnoreCase))
+            blockers.Add("The retained account link must match a gateway with complete portfolio evidence.");
         else if (state?.ExternalAccountId is { } externalAccountId
-            && !string.Equals(externalAccountId, link.ExternalAccountId, StringComparison.OrdinalIgnoreCase))
+            && state.Contract?.SameAccount(externalAccountId, link.ExternalAccountId) != true)
             blockers.Add("The retained account link changed after synchronization; reconcile the new account.");
         if (reconciliation?.Status != TradingAcceptanceGateStatusDto.Ready)
             blockers.Add(reconciliation?.Detail ?? "Broker order reconciliation evidence is unavailable.");

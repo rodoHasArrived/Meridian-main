@@ -297,6 +297,20 @@ public sealed class AccountEntitlementRuleTests
         result.RejectReason.Should().Contain("level 3");
     }
 
+    [Theory]
+    [InlineData("sec_type", "OPT")]
+    [InlineData("option_instrument_url", "option/123")]
+    [InlineData("alpaca:asset_class", "us_option")]
+    public async Task AmbiguousOptionHintsNeverWaiveEquityShortOrBorrowingChecks(string key, string value)
+    {
+        var rule = Rule(Entitlements(optionsLevel: 2, margin: BrokerageMarginRegime.Cash, cash: 10m, settledCash: 10m));
+        var metadata = new Dictionary<string, string> { ["asset_class"] = "us_equity", [key] = value };
+        var buy = await rule.EvaluateAsync(Buy("AAPL", 1m, limit: 100m) with { Metadata = metadata });
+        buy.Code.Should().Be(AccountEntitlementRule.NotEntitledMarginCode);
+        var sell = await rule.EvaluateAsync(Sell("AAPL", 1m) with { Metadata = metadata });
+        sell.IsApproved.Should().BeFalse();
+    }
+
     [Fact]
     public async Task BuyAboveSettledCash_InCashAccount_IsRejectedAsMargin()
     {

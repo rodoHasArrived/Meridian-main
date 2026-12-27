@@ -616,9 +616,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
     /// level and the account's configured maximum, so take the lower of the two when both are reported.
     /// </summary>
     internal static int? EffectiveOptionsLevel(int? approvedLevel, int? tradingLevel)
-        => approvedLevel is { } approved && tradingLevel is { } trading
-            ? Math.Min(approved, trading)
-            : tradingLevel ?? approvedLevel;
+        => OptionsEntitlement.EffectiveLevel(approvedLevel, tradingLevel);
 
     private PortfolioExposureSnapshot BuildBrokerageSnapshot(IBrokerageExposureSource live, Guid? fundAccountId)
     {

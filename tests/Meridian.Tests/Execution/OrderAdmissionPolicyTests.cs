@@ -356,7 +356,8 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
 
     [Theory]
     [InlineData(ExecutionMode.Live, true, false, 0, "OptionsApprovedLevel 0", false)]
-    [InlineData(ExecutionMode.Live, false, false, 1, "snapshot is stale", false)]
+    [InlineData(ExecutionMode.Live, false, false, 2, "snapshot is stale", false)]
+    [InlineData(ExecutionMode.Live, false, false, 1, "level 2 required", false)]
     [InlineData(ExecutionMode.Live, true, true, 1, "TradingBlocked", false)]
     [InlineData(ExecutionMode.Paper, true, null, null, "TradingBlocked not reported", true)]
     public async Task PermissionEvidenceIsScopedAndDated(ExecutionMode mode, bool fresh, bool? blocked,
@@ -394,6 +395,61 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         Assert.Equal(allowed, decision.IsApproved);
         if (!allowed)
             Assert.Contains("ShortingEnabled", decision.Refusal?.Reason);
+    }
+
+    [Theory]
+    [InlineData(1, 1, false, false)]
+    [InlineData(3, 1, false, false)]
+    [InlineData(2, null, false, true)]
+    [InlineData(1, 1, true, true)]
+    [InlineData(null, 2, false, false)]
+    public async Task OptionPreflightUsesTheSameOpeningLevelAndEffectiveLimitAsRisk(int? approval,
+        int? trading, bool closing, bool allowed)
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, false, true, approval, null)
+        { OptionsTradingLevel = trading });
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var request = Request() with
+        {
+            Symbol = "AAPL261218C00100000",
+            Side = OrderSide.Buy,
+            PositionIntent = closing ? PositionIntent.BuyToClose : PositionIntent.BuyToOpen
+        };
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, request, "option-level"), default);
+        Assert.Equal(allowed, result.IsApproved);
+        if (!allowed)
+            Assert.Contains(approval.HasValue ? "level 2 required" : "not reported", result.Refusal!.Reason);
+    }
+
+    [Theory]
+    [InlineData(null, 0, true)]
+    [InlineData(null, 1, false)]
+    [InlineData(3, 0, false)]
+    public async Task AReportedOptionLimitCannotBeEscalatedAsMissing(int? approved, int trading, bool fresh)
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, fresh, null, null, approved, null)
+        { OptionsTradingLevel = trading });
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var request = Request() with { Symbol = "AAPL261218C00100000", Side = OrderSide.Buy };
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, request, "option-limit"), default);
+        Assert.False(result.IsApproved);
+        Assert.Equal("ACCOUNT_NOT_ENTITLED", result.Refusal!.ReasonCode);
+        Assert.Contains("level 2 required", result.Refusal.Reason);
+    }
+
+    [Fact]
+    public async Task UnclassifiedBrokerRestrictionsAreNotEscalatableMissingEvidence()
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, null, null, null, null)
+        { HasUnresolvedRestrictions = true });
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var result = await policy.EvaluatePreflightAsync(PrepareLiveRun(policy, Request(), "restricted"), default);
+        Assert.False(result.IsApproved);
+        Assert.Equal("ACCOUNT_NOT_ENTITLED", result.Refusal!.ReasonCode);
+        Assert.Contains("restrictions", result.Refusal.Reason);
     }
 
     [Fact]
