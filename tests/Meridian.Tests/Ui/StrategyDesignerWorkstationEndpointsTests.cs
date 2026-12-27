@@ -36,6 +36,18 @@ public sealed class StrategyDesignerWorkstationEndpointsTests
     };
 
     [Fact]
+    public async Task PaperReplay_UsesSyntheticDataAndRejectsInvalidAssumptions()
+    {
+        await using var app = await CreateAppAsync();
+        var client = app.GetTestClient();
+        const string path = "/api/workstation/strategy/paper-replay?scenario=depth&latencyMs=0&participationPercent=";
+        var pair = await client.GetFromJsonAsync<Meridian.Execution.Sdk.PaperReplayComparison>(path + "100", ServerJsonOptions);
+        pair!.PnlDifference.Should().Be(-300.60m);
+        var invalid = await client.GetAsync(path + "101");
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_StrategyDesignerCatalog_ShouldExposeTemplatesAndDisabledAmxFields()
     {
         await using var app = await CreateAppAsync();

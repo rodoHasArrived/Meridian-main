@@ -5,6 +5,8 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.StrategyEngine;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.PaperMatching;
+using Meridian.Execution.Sdk;
 using Meridian.Identity.Auth;
 using Meridian.QuantScript.Compilation;
 using Meridian.Strategies.Live.Designer;
@@ -28,6 +30,20 @@ public static partial class WorkstationEndpoints
 {
     private static void MapStrategyDesignerEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationPaperReplay),
+            (string scenario, int latencyMs, int participationPercent) =>
+            {
+                if (scenario is not ("depth" or "spread" or "outage") || latencyMs is < 0 or > 1000 ||
+                    participationPercent is < 1 or > 100)
+                    return Results.BadRequest("Invalid synthetic replay inputs.");
+
+                return Results.Json(PaperReplayLab.Synthetic(scenario, latencyMs, participationPercent), jsonOptions);
+            })
+            .WithName("CompareSyntheticPaperReplay")
+            .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+            .Produces<PaperReplayComparison>(200)
+            .Produces(400);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyDesignerTemplates), (HttpContext context) =>
         {
             var service = context.RequestServices.GetService<StrategyDesignService>();

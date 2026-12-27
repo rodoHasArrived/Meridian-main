@@ -298,6 +298,7 @@ export const BROKERAGE_CONNECTION_API_ENDPOINTS = {
 } as const;
 
 export const STRATEGY_API_ENDPOINTS = {
+  paperReplay: UI_API_ROUTES.WorkstationPaperReplay,
   base: "/api/strategies"
 } as const;
 
