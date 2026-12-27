@@ -4,7 +4,12 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using DuckDB.NET.Data;
 using DuckDB.NET.Native;
+using Meridian.Contracts.Catalog;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Core.IO;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
+using Meridian.Storage.Policies;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Storage.Query;
@@ -16,7 +21,7 @@ namespace Meridian.Storage.Query;
 /// feed paths into <c>read_parquet</c>/<c>read_json_auto</c> without leaving SQL. Statements
 /// are guarded: single SELECT-family statement, keyword blocklist, row cap, and timeout —
 /// a runaway query can never touch the ingestion hot path or mutate the store. File access
-/// is sandboxed to the storage root via DuckDB's <c>allowed_directories</c> with external
+/// is restricted to current market catalog entries via DuckDB's <c>allowed_paths</c> with external
 /// access otherwise disabled and the configuration locked, so reader functions cannot reach
 /// arbitrary host files.
 /// </summary>
@@ -60,15 +65,26 @@ public sealed partial class DuckDbQueryService(
             using var connection = new DuckDBConnection("DataSource=:memory:");
             await connection.OpenAsync(timeoutSource.Token).ConfigureAwait(false);
 
-            await ApplySessionLimitsAsync(connection, options, timeoutSource.Token).ConfigureAwait(false);
-            await CreateCatalogViewAsync(connection, timeoutSource.Token).ConfigureAwait(false);
+            try
+            {
+                var files = SnapshotMarketFiles(timeoutSource.Token);
+                await ApplySessionLimitsAsync(connection, options, files, timeoutSource.Token).ConfigureAwait(false);
+                await CreateCatalogViewAsync(connection, files, timeoutSource.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is DuckDBException or IOException or UnauthorizedAccessException
+                or InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                // Never run the statement with partial permissions or disclose private catalog paths.
+                logger?.LogWarning(ex, "Could not prepare the market data query session");
+                return DataQueryResult.Failed("Market data access could not be verified. Check the storage catalog and query service before retrying.");
+            }
 
             using var command = connection.CreateCommand();
             // Executing operator-supplied SQL is this workbench's purpose, so parameterization
             // does not apply (CodeQL cs/sql-injection fires here by design). Containment instead
             // of sanitization: SqlStatementGuard admits a single SELECT-family statement with
             // write/config verbs blocked; the session is in-memory, capped (memory/threads/rows/
-            // timeout), filesystem-sandboxed to the storage root via allowed_directories with
+            // timeout), restricted to market files via allowed_paths with
             // external access otherwise disabled, and its configuration is locked; the endpoint
             // is rate-limited.
             command.CommandText = sql!;
@@ -135,6 +151,11 @@ public sealed partial class DuckDbQueryService(
             return DataQueryResult.Failed(
                 $"Query exceeded the {options.TimeoutSeconds}s time limit and was cancelled.");
         }
+        catch (DuckDBException ex) when (ex.Message.Contains("Permission Error", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.Contains("file system operations are disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            return DataQueryResult.Failed("Only current, catalogued market data files can be queried. Check meridian_files or use the relevant authorized export.");
+        }
         catch (Exception ex) when (ex is DuckDBException or InvalidOperationException or FormatException or IOException)
         {
             logger?.LogDebug(ex, "Data query failed");
@@ -172,23 +193,91 @@ public sealed partial class DuckDbQueryService(
         _ => throw new InvalidOperationException("This result type cannot be retained faithfully. Cast the expression explicitly to VARCHAR or JSON in the SQL query.")
     };
 
-    private async Task ApplySessionLimitsAsync(
+    private sealed record MarketFile(IndexedFileEntry Entry, string Path, string Symbol, string EventType, DateTime? Date, string? Source);
+
+    // A storage catalog can also index operational JSONL. Take one snapshot for both
+    // discovery and engine permissions so a refresh cannot grant an undisclosed path.
+    private List<MarketFile> SnapshotMarketFiles(CancellationToken ct)
+    {
+        var guard = new RootedPathGuard(storageOptions.RootPath);
+        var files = new List<MarketFile>();
+        var policy = new JsonlStoragePolicy(storageOptions with { RootPath = guard.RootPath });
+        foreach (var entry in catalogService.SearchFiles(new CatalogSearchCriteria()))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(entry.RelativePath) || Path.IsPathRooted(entry.RelativePath))
+                continue;
+
+            try
+            {
+                var path = Path.GetFullPath(entry.RelativePath, guard.RootPath);
+                if (!MarketDataRetentionScope.IsEligible(storageOptions, path) || !IsMarketFormat(entry, path))
+                    continue;
+
+                guard.EnsurePath(path);
+                var file = new FileInfo(path);
+                if (!file.Exists || file.Length != entry.SizeBytes || file.LastWriteTimeUtc != entry.LastModified)
+                    continue;
+
+                // Some catalog versions do not populate the canonical, asset-class
+                // or unpartitioned layouts. Only infer metadata for an indexed file.
+                ParsedPathMetadata? parsed = null;
+                if (string.Equals(entry.Format, "jsonl", StringComparison.OrdinalIgnoreCase)
+                    && (string.IsNullOrWhiteSpace(entry.EventType) || string.IsNullOrWhiteSpace(entry.Symbol)
+                        || !string.IsNullOrEmpty(storageOptions.FilePrefix)))
+                {
+                    var location = MarketDataStorageLocation.Resolve(storageOptions, path);
+                    parsed = policy.TryParsePath(Path.Combine(guard.RootPath, location.TierRelativePath));
+                }
+
+                var symbol = parsed?.Symbol ?? entry.Symbol;
+                var eventType = parsed?.EventType ?? entry.EventType;
+                if (!string.IsNullOrWhiteSpace(symbol) && eventType is not null && IsMarketEvent(eventType))
+                    files.Add(new MarketFile(entry, path, symbol, eventType, entry.Date ?? parsed?.Date?.UtcDateTime,
+                        entry.Source ?? parsed?.Source));
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                // A malformed, inaccessible or linked entry cannot authorize a read.
+                logger?.LogDebug(ex, "Excluded invalid market file from query catalog");
+            }
+        }
+
+        return files;
+    }
+
+    // Retention recognizes the trade, bar, quote and depth families, including
+    // legacy names. Admit other market feeds explicitly so a new operational
+    // event type cannot implicitly grant file access.
+    private static bool IsMarketEvent(string name) =>
+        MarketDataRetentionScope.ClassifyMarketDataType(name) is not null
+        || (Enum.TryParse<MarketEventType>(name, true, out var type)
+            && string.Equals(type.ToString(), name, StringComparison.OrdinalIgnoreCase)
+            && type is MarketEventType.OrderFlow or MarketEventType.HistoricalAuction
+                or MarketEventType.OptionGreeks or MarketEventType.OptionChain or MarketEventType.OpenInterest
+                or MarketEventType.OrderAdd or MarketEventType.OrderModify or MarketEventType.OrderCancel
+                or MarketEventType.OrderExecute or MarketEventType.OrderReplace or MarketEventType.TradeAmendment);
+
+    private static bool IsMarketFormat(IndexedFileEntry entry, string path) =>
+        (string.Equals(entry.Format, "jsonl", StringComparison.OrdinalIgnoreCase)
+            && path.EndsWith(entry.IsCompressed ? ".jsonl.gz" : ".jsonl", StringComparison.OrdinalIgnoreCase))
+        || (string.Equals(entry.Format, "parquet", StringComparison.OrdinalIgnoreCase)
+            && path.EndsWith(".parquet", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task ApplySessionLimitsAsync(
         DuckDBConnection connection,
         DataQueryOptions options,
+        IReadOnlyList<MarketFile> files,
         CancellationToken ct)
     {
         using var command = connection.CreateCommand();
-        // Session-scoped resource limits and the filesystem sandbox; these SET statements are
-        // issued by the service itself before the (blocklist-guarded) user statement runs.
-        // Reader functions (read_parquet/read_csv_auto/...) may only touch the storage root:
-        // allowed_directories confines file access, enable_external_access=false blocks
-        // everything else (other paths, remote endpoints, extension loading), and
-        // lock_configuration=true makes the sandbox immutable for the rest of the session.
-        var storageRoot = Path.GetFullPath(storageOptions.RootPath).Replace("'", "''", StringComparison.Ordinal);
+        // Never grant a directory, even for a single-symbol partition. An empty
+        // catalog permits scalar expressions and recipes but no filesystem access.
+        var paths = string.Join(",", files.Select(file => Quote(file.Path)));
         command.CommandText =
             $"SET memory_limit='{options.MemoryLimitMb}MB'; "
             + $"SET threads={options.MaxThreads}; "
-            + $"SET allowed_directories=['{storageRoot}']; "
+            + $"SET allowed_paths=[{paths}]; "
             + "SET enable_external_access=false; "
             + "SET lock_configuration=true;";
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -196,7 +285,7 @@ public sealed partial class DuckDbQueryService(
 
     private const int CatalogInsertBatchSize = 500;
 
-    private async Task CreateCatalogViewAsync(DuckDBConnection connection, CancellationToken ct)
+    private static async Task CreateCatalogViewAsync(DuckDBConnection connection, IReadOnlyList<MarketFile> files, CancellationToken ct)
     {
         using var create = connection.CreateCommand();
         create.CommandText =
@@ -205,12 +294,11 @@ public sealed partial class DuckDbQueryService(
         await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         var batch = new List<string>(CatalogInsertBatchSize);
-        foreach (var file in catalogService.SearchFiles(new CatalogSearchCriteria()))
+        foreach (var (file, absolutePath, symbol, eventType, date, source) in files)
         {
-            var absolutePath = Path.GetFullPath(Path.Combine(storageOptions.RootPath, file.RelativePath));
             batch.Add(
-                $"({Quote(file.Symbol)}, {Quote(file.EventType)}, {Quote(file.Source)}, "
-                + $"{Quote(file.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}, "
+                $"({Quote(symbol)}, {Quote(eventType)}, {Quote(source)}, "
+                + $"{Quote(date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}, "
                 + $"{Quote(file.Format)}, {(file.IsCompressed ? "true" : "false")}, {Quote(absolutePath)}, "
                 + $"{file.SizeBytes.ToString(CultureInfo.InvariantCulture)}, {file.EventCount.ToString(CultureInfo.InvariantCulture)})");
 
@@ -319,7 +407,7 @@ public sealed class DataQueryOptions
 
     public int MaxSqlLength { get; set; } = 20_000;
 
-    /// <summary>Private retention must remain outside RootPath, which SQL readers may access.</summary>
+    /// <summary>Keep private executions outside RootPath and separate from catalogued market files.</summary>
     public string? RetainedResultsRoot { get; set; }
     public long MaxRetainedResultBytes { get; set; } = 32L * 1024 * 1024;
     public long MaxRetainedTotalBytes { get; set; } = 128L * 1024 * 1024;

@@ -691,7 +691,7 @@ const fixtureTradingWorkspace: TradingWorkspaceResponse = {
     lastHeartbeat: "2s ago",
     orderIngress: "healthy",
     fillFeed: "healthy",
-    notes: "Adapter wiring preview from local development fixtures."
+    notes: ["Adapter wiring preview from local development fixtures."]
   },
   readiness: fixtureTradingReadiness
 };

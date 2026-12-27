@@ -70,7 +70,7 @@ public static class DurablePipelineProbe
     private static string? Option(string[] args, string name) =>
         Array.IndexOf(args, name) is >= 0 and var index && index + 1 < args.Length ? args[index + 1] : null;
 
-    private static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes)
+    internal static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes, Func<Task>? ready = null, Action? flushed = null)
     {
         var options = new StorageConfig().ToStorageOptions(root, compress: null);
         var policy = new JsonlStoragePolicy(options);
@@ -85,12 +85,15 @@ public static class DurablePipelineProbe
             wal: new WriteAheadLog(Path.Combine(root, "_wal")), dedupLedger: ledger, checkpointInterval: TimeSpan.FromSeconds(1));
         await pipeline.RecoverAsync();
 
+        if (ready is not null)
+            await ready();
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
         var started = Stopwatch.GetTimestamp();
         foreach (var evt in workload)
             await pipeline.PublishAsync(evt);
         await pipeline.FlushAsync();
         var elapsed = Stopwatch.GetElapsedTime(started);
+        flushed?.Invoke();
         if (pipeline.ConsumedCount != events)
             throw new InvalidOperationException($"Stored {pipeline.ConsumedCount} of {events} events.");
 
@@ -133,5 +136,5 @@ public static class DurablePipelineProbe
         return events;
     }
 
-    private sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent);
+    internal sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent);
 }

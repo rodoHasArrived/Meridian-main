@@ -7,6 +7,7 @@ import type { Plugin, ProxyOptions } from "vite";
 import { resolveDevFixture } from "./src/lib/dev-fixtures";
 import { getScenario, resolveScenarioResponse, scenarioHeader, unexpectedScenarioRequest } from "./src/scenarios";
 import { COVERED_CALL_API_ENDPOINTS, QUANT_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS } from "./src/lib/workstation-endpoints";
+import { UI_API_ROUTES } from "./src/lib/ui-api-routes.generated";
 import { synchronizeDesignSystemAssets } from "./scripts/sync-design-system-assets.mjs";
 
 /** Includes direct Vite launches from scripts/dev/web-dev.mjs, beyond npm hooks. */
@@ -164,6 +165,14 @@ export function createMeridianApiAvailabilityProbe(
   };
 }
 
+/**
+ * Who is operating when there is no host at all. The shell verifies the caller before it opens, so
+ * fixture-only mode must answer. It is not a shared fixture: a session with a host never falls back to it.
+ */
+const fixtureOnlyOperator = {
+  username: "fixture-operator", role: "Admin", companyId: null, permissions: "None", permissionNames: [], isLocalOperator: true
+};
+
 export function createMeridianApiFallbackBypass(
   target = resolveMeridianApiBaseUrl(),
   availabilityProbe: MeridianApiAvailabilityProbe = createMeridianApiAvailabilityProbe(target),
@@ -176,7 +185,9 @@ export function createMeridianApiFallbackBypass(
 
     const fixture = isDevelopmentFixtureRequest(req) ? resolveDevFixture<unknown>(req.url ?? "") : undefined;
     if (mode === "fixture-only") {
-      if (fixture === undefined) {
+      if (req.method === "GET" && req.url?.split("?")[0] === UI_API_ROUTES.AuthApiMe) {
+        writeDevelopmentFixtureResponse(req, res, fixtureOnlyOperator);
+      } else if (fixture === undefined) {
         writeUnsupportedFixtureResponse(req, res);
       } else {
         writeDevelopmentFixtureResponse(req, res, fixture);

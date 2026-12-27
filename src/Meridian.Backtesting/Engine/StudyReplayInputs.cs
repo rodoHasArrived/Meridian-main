@@ -32,6 +32,33 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
     private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _available = new(StringComparer.Ordinal);
     // One read at a time keeps the total under the limit while runs start together.
     private readonly SemaphoreSlim _captureGate = new(1, 1);
+    // Keep only the latest coverage snapshot. Never share readiness decisions or security checks.
+    private (string Root, DateOnly From, DateOnly To, string[] Symbols, string Culture,
+        Dictionary<(string Symbol, DateOnly Month), HashSet<string>> Index)? _coverage;
+
+    internal async ValueTask<Dictionary<(string Symbol, DateOnly Month), HashSet<string>>> CoverageAsync(
+        string root, DateOnly start, DateOnly end, string[] symbols,
+        Func<Dictionary<(string Symbol, DateOnly Month), HashSet<string>>> discover, CancellationToken ct)
+    {
+        await _captureGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var culture = System.Globalization.CultureInfo.CurrentCulture.Name;
+            if (_coverage is { } found && found.Root == root && found.From == start && found.To == end &&
+                found.Culture == culture && symbols.SequenceEqual(found.Symbols))
+                return found.Index;
+
+            var index = discover();
+            ct.ThrowIfCancellationRequested();
+            _coverage = (root, start, end, symbols, culture, index);
+            return index;
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
     private int _remaining = maxBars;
     private int _attempts;
     // Set on a substituting view: the study whose bars it reads, so the bar limit covers them once.
