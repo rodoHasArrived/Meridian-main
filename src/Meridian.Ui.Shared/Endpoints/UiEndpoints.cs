@@ -182,6 +182,8 @@ public static class UiEndpoints
         // Phase 3B endpoint groups
         app.MapHealthEndpoints(jsonOptions);
         app.MapDiagnosticsEndpoints(jsonOptions);
+        app.MapAutomationEndpoints(jsonOptions);
+        app.MapRecoveryStatusEndpoints(jsonOptions);
         app.MapBackfillScheduleEndpoints(jsonOptions);
         app.MapAdminEndpoints(jsonOptions);
         app.MapMaintenanceScheduleEndpoints(jsonOptions);
