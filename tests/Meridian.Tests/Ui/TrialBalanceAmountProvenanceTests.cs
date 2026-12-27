@@ -15,7 +15,7 @@ using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
-public sealed class TrialBalanceAmountProvenanceTests
+public sealed partial class TrialBalanceAmountProvenanceTests
 {
     [Theory]
     [InlineData(true)]

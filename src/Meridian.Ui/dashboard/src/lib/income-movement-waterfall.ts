@@ -1,3 +1,4 @@
+import type { FinancialMovement } from "@/types/reporting-financial-impact";
 import type { IncomeComparison, IncomeContribution } from "@/types/reporting-income-comparison";
 
 export interface IncomeWaterfallStage {
@@ -37,6 +38,24 @@ function decimalText(value: bigint, scale: number) {
  * Unexplained records describe the residual and must not be added to it a second time.
  */
 export function buildIncomeWaterfall(c: IncomeComparison): IncomeWaterfall {
+  return buildWaterfall(c, ["Journal", "Population", "Methodology"]);
+}
+
+export function buildFinancialWaterfall(comparison: FinancialMovement): IncomeWaterfall {
+  const categories = ["Journal", "Adjustment", "Reclassification", "Period", "Exchange rate", "FX treatment"];
+  return buildWaterfall({
+    ...comparison, compatible: comparison.status !== "Incompatible",
+    baseline: comparison.baseline.report, current: comparison.current.report,
+    contributions: comparison.contributions.map(item => ({
+      ...item, label: item.category, recordId: item.journalEntryId, detail: item.kind
+    }))
+  }, categories.filter(kind => comparison.contributions.some(item => item.kind === kind)));
+}
+
+type RetainedBridge = Pick<IncomeComparison, "compatible" | "baseline" | "current" | "differences" | "contributions" |
+  "movement" | "explainedAmount" | "residualAmount" | "baselineAmount" | "currentAmount">;
+
+function buildWaterfall(c: RetainedBridge, categories: string[]): IncomeWaterfall {
   const unavailable = (reason: string): IncomeWaterfall => ({ reason, stages: [], zeroPct: 0 });
   if (!c.compatible || c.baseline.currency !== c.current.currency || c.differences.some((item) => !item.compatible)) {
     return unavailable("The retained inputs are incompatible. Review the comparison dimensions before interpreting movement.");
@@ -45,17 +64,17 @@ export function buildIncomeWaterfall(c: IncomeComparison): IncomeWaterfall {
   if (values.some((value) => typeof value !== "string" || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value))) {
     return unavailable("The retained bridge has missing or invalid amounts. Exact records remain available below.");
   }
-  if (c.contributions.some((item) => !["Journal", "Population", "Methodology", "Unexplained"].includes(item.kind))) {
+  if (c.contributions.some((item) => item.kind !== "Unexplained" && !categories.includes(item.kind))) {
     return unavailable("The retained explanation contains an unsupported contribution category. Review its records before interpreting movement.");
   }
   const texts = values as string[];
-  const scale = Math.max(...texts.map((value) => value.split(".")[1]?.length ?? 0));
+  const scale = texts.reduce((max, value) => Math.max(max, value.split(".")[1]?.length ?? 0), 0);
   const units = (value: string) => {
     const [integer, fraction = ""] = value.split(".");
     return BigInt(`${integer}${fraction.padEnd(scale, "0")}`);
   };
   const [baseline, current, movement, explained, residual] = texts.slice(0, 5).map(units);
-  const groups = ["Journal", "Population", "Methodology"].map((kind) => {
+  const groups = categories.map((kind) => {
     const contributions = c.contributions.filter((item) => item.kind === kind);
     return { kind, contributions, value: contributions.reduce((sum, item) => sum + units(item.amount), 0n) };
   });

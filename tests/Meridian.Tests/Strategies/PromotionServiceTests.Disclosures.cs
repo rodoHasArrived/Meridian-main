@@ -202,6 +202,72 @@ public sealed partial class PromotionServiceTests
         disclosedOnly.BlockingReasons.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(40, true, "counted 40 distinct variants")]
+    [InlineData(1, false, "counted 1 distinct variant for")]
+    [InlineData(null, true, "it is unknown")]
+    public async Task Evaluate_RunLinkedToABuilderDefinition_StatesTheVariantsTriedThere(int? count, bool acknowledge, string expected)
+    {
+        BuildService(out var store);
+        var counts = new FixedTrialCounts(count);
+        var service = new PromotionService(store, new BacktestToLivePromoter(),
+            new JsonlPromotionRecordStore(Path.Combine(CreateTempRoot(), "history"), NullLogger<JsonlPromotionRecordStore>.Instance),
+            NullLogger<PromotionService>.Instance, builderTrials: counts);
+        var run = CompletedBacktest();
+        run = run with
+        {
+            ParameterSet = new Dictionary<string, string>(run.ParameterSet ?? new Dictionary<string, string>())
+            {
+                [StrategyBuilderRunParameters.DefinitionId] = "buy-the-dip",
+                ["workstationTenantId"] = "tenant-a",
+                ["workstationCompanyId"] = "company-a"
+            }
+        };
+        run = run with { InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(run) };
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId, new StrategyRunReadScope("tenant-a", "company-a"));
+
+        var disclosure = Disclosure(result, PromotionDisclosureCodes.Selection);
+        disclosure.Detail.Should().Contain(expected).And.NotContain("variants tried in Strategy Builder, or outside Meridian");
+        if (count is not null)
+            disclosure.Detail.Should().Contain("under another saved definition, including one this was copied from", "a copy starts its own count");
+        disclosure.RequiresAcknowledgement.Should().Be(acknowledge);
+        result.Selection!.TrialCount.Should().Be(1, "the deflated Sharpe calculation is unchanged");
+        counts.Asked.Should().Be(("tenant-a", "company-a", "buy-the-dip"));
+    }
+
+    [Fact]
+    public async Task ResearchOnlyRun_IsRefusedByEvaluationAndApproval_WithTheReasonFirst()
+    {
+        var service = BuildService(out var store);
+        var run = CompletedBacktest() with { StrategyId = Meridian.Strategies.Artifacts.StrategyArtifact.ComposedResearchPrefix + "abc" };
+        run = run with { InputHashSha256 = StrategyRunEntry.ComputeBoundInputHash(run) };
+        await store.RecordRunAsync(run);
+
+        var result = await service.EvaluateAsync(run.RunId);
+        var decision = await service.ApproveAsync(ReviewedApproval(run, result));
+
+        result.IsEligible.Should().BeFalse();
+        result.Ready.Should().BeFalse();
+        result.Reason.Should().Be(StrategyRunEntry.ResearchOnlyReason);
+        result.ApprovalBlockers.Should().ContainSingle().Which.Code.Should().Be(PromotionApprovalBlockerCodes.ResearchOnly);
+        decision.Success.Should().BeFalse();
+        decision.NewRunId.Should().BeNull();
+        decision.Reason.Should().Be(StrategyRunEntry.ResearchOnlyReason);
+    }
+
+    private sealed class FixedTrialCounts(int? count) : Meridian.Strategies.Interfaces.IStrategyBuilderTrialCounts
+    {
+        public (string, string, string)? Asked { get; private set; }
+
+        public Task<int?> CountAsync(string tenantId, string companyId, string definitionId, CancellationToken ct = default)
+        {
+            Asked = (tenantId, companyId, definitionId);
+            return Task.FromResult(count);
+        }
+    }
+
     [Fact]
     public void SelectionHold_IgnoresASingleVariantAndAnUncomputedProbability()
     {

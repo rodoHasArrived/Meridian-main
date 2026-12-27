@@ -30,4 +30,8 @@ public readonly record struct PipelineStatistics(
     long ConsumerIterationFailures = 0,
     DateTimeOffset? LastConsumerFaultAtUtc = null,
     TimeSpan? TimeSinceLastPublish = null
-);
+)
+{
+    /// <summary>Age of the oldest active batch or checkpoint, zero when idle.</summary>
+    public TimeSpan OldestInFlightAge { get; init; }
+}

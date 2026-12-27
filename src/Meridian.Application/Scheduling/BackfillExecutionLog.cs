@@ -20,6 +20,10 @@ public sealed record BackfillExecutionLog
     public WorkstationBackfillSubmission? WorkstationSubmission { get; init; }
     public BackfillQuotaReceipt? QuotaReceipt { get; init; }
 
+    /// <summary>True when the host stopped while this workstation job was running.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InterruptedByRestart { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BackfillBatchReceiptSummary>? BatchReceipts { get; init; }
 

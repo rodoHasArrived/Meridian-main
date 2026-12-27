@@ -1,7 +1,11 @@
 using System.Globalization;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.Identity.Auth;
 using Meridian.Strategies.Services;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Endpoints;
@@ -11,6 +15,55 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// </summary>
 public static partial class WorkstationEndpoints
 {
+    private static void MapStrategyWorkspaceEndpoints(RouteGroupBuilder group)
+    {
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategy), async (HttpContext context) =>
+        {
+            var payload = await BuildStrategyPayloadAsync(context).ConfigureAwait(false);
+            return payload is null
+                ? StrategyReadServiceUnavailable()
+                : Results.Ok(payload);
+        })
+        .WithName("GetWorkstationStrategy").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<WorkstationStrategyPayload>(200)
+        .Produces(503);
+
+        // The workspace lists only recent runs. A link to any other retained run reads that one here.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyRunById), async (string runId, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyRunReadService>() is not { } readService)
+                return StrategyReadServiceUnavailable();
+
+            var scope = ResolveStrategyRunReadScope(context);
+            if (await readService.GetRunDetailAsync(runId, scope, context.RequestAborted).ConfigureAwait(false) is not { } detail)
+                return Results.NotFound();
+
+            var comparison = (await readService.CompareRunsAsync([runId], scope, context.RequestAborted).ConfigureAwait(false)).FirstOrDefault();
+            var curve = await readService.GetEquityCurveAsync(runId, scope, context.RequestAborted).ConfigureAwait(false);
+            return Results.Ok(BuildStrategyLibraryCard(detail.Summary, detail, comparison, curve));
+        })
+        .WithName("GetWorkstationStrategyRun").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<WorkstationStrategyRunCard>(200)
+        .Produces(404)
+        .Produces(503);
+    }
+
+    /// <summary>One run as the strategy library shows it, with the retained drawdown and a sampled equity trend.</summary>
+    private static WorkstationStrategyRunCard BuildStrategyLibraryCard(
+        StrategyRunSummary run, StrategyRunDetail? detail, StrategyRunComparison? comparison, EquityCurveSummary? curve)
+    {
+        var points = curve?.Points ?? [];
+        var indices = points.Count <= 24 ? Enumerable.Range(0, points.Count)
+            : Enumerable.Range(0, 24).Select(index => index * (points.Count - 1) / 23);
+        var selectedPoints = indices.Select(index => points[index]).ToArray();
+        return BuildStrategyRunCard(run, detail) with
+        {
+            MaxDrawdown = comparison?.LastUpdatedAt == run.LastUpdatedAt ? comparison.MaxDrawdown : null,
+            TrendValues = selectedPoints.Select(point => point.TotalEquity).ToArray(),
+            TrendDates = selectedPoints.Select(point => point.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray()
+        };
+    }
+
     // PR-03: returns typed DTO instead of anonymous object.
     // Returns null when the strategy run read service is not registered so the route can
     // respond 503 instead of serving fabricated fallback data.
@@ -55,21 +108,8 @@ public static partial class WorkstationEndpoints
                 new WorkstationMetricCard("winning-runs", "Positive P&L", winningLabel)
             ],
             Runs: runs
-                .Zip(runDetails, (run, detail) =>
-                {
-                    var curve = curveById.GetValueOrDefault(run.RunId);
-                    var points = curve?.Points ?? [];
-                    var indices = points.Count <= 24 ? Enumerable.Range(0, points.Count)
-                        : Enumerable.Range(0, 24).Select(index => index * (points.Count - 1) / 23);
-                    var selectedPoints = indices.Select(index => points[index]).ToArray();
-                    var comparison = comparisonById.GetValueOrDefault(run.RunId);
-                    return BuildStrategyRunCard(run, detail) with
-                    {
-                        MaxDrawdown = comparison?.LastUpdatedAt == run.LastUpdatedAt ? comparison.MaxDrawdown : null,
-                        TrendValues = selectedPoints.Select(point => point.TotalEquity).ToArray(),
-                        TrendDates = selectedPoints.Select(point => point.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).ToArray()
-                    };
-                })
+                .Zip(runDetails, (run, detail) => BuildStrategyLibraryCard(
+                    run, detail, comparisonById.GetValueOrDefault(run.RunId), curveById.GetValueOrDefault(run.RunId)))
                 .ToArray(),
             Comparisons: BuildModeComparisons(runs),
             Timeline: runs.Select(BuildTimelineCard).ToArray(),

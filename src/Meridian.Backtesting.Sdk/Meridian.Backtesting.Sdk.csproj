@@ -15,6 +15,7 @@
   <ItemGroup>
     <!-- ExpressionSemanticsParityTests evaluates StrategyExpression beside DesignerExpression. -->
     <InternalsVisibleTo Include="Meridian.Tests" />
+    <InternalsVisibleTo Include="Meridian.Backtesting.Tests" />
   </ItemGroup>
 
 </Project>

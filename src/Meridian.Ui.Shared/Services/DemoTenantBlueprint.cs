@@ -169,6 +169,7 @@ public static class DemoTenantBlueprint
             ReconciliationBreakCategory.CashMismatch,
             ReconciliationBreakSeverity.High,
             1_250.00m,
+            Cash,
             "Custodian cash balance is $1,250.00 above the internal ledger for the sample account."),
         new SampleBreakDefinition(
             "SAMPLE-BRK-002",
@@ -176,6 +177,7 @@ public static class DemoTenantBlueprint
             ReconciliationBreakCategory.AmountMismatch,
             ReconciliationBreakSeverity.Medium,
             42.50m,
+            0.00m,
             "A $42.50 custodian fee has no matching ledger entry in the sample statement.")
     ];
 
@@ -190,7 +192,8 @@ public static class DemoTenantBlueprint
     /// included only for surfaces that actually loaded, so a click-through never contradicts what
     /// onboarding claimed; the illustrative sample portfolio is always shown as a preview.
     /// </summary>
-    public static SampleWorkspaceDto BuildSampleWorkspace(bool reconciliationLoaded = false, bool strategyLoaded = false)
+    public static SampleWorkspaceDto BuildSampleWorkspace(
+        bool reconciliationLoaded = false, bool strategyLoaded = false, bool holdingsLoaded = false)
     {
         var breaks = BreakDefinitions
             .Select(static definition => new SampleBreakDto(
@@ -220,10 +223,19 @@ public static class DemoTenantBlueprint
         // Highlights advertise only surfaces that are genuinely written into their desk stores, so
         // a click-through never contradicts what onboarding claimed. The sample portfolio, watchlist,
         // report, and market history are shown as an illustrative preview (see the DTO fields below),
-        // not as loaded live-desk state — the live Portfolio desk reads in-memory execution state that
-        // this offline sample flow cannot durably seed.
+        // not as loaded live-desk state. The Portfolio desk reads the host's paper book, which only the
+        // demo host opens with these holdings, so it is a highlight there and nowhere else.
         var highlights = new List<SampleHighlightDto>();
         var loadedParts = new List<string>();
+        if (holdingsLoaded)
+        {
+            highlights.Add(new SampleHighlightDto(
+                "Portfolio",
+                $"{HoldingDefinitions.Length} holdings",
+                "The sample holdings below are loaded in the Portfolio desk.",
+                PortfolioRoute));
+        }
+
         if (reconciliationLoaded)
         {
             highlights.Add(new SampleHighlightDto(
@@ -250,7 +262,9 @@ public static class DemoTenantBlueprint
 
         return new SampleWorkspaceDto(
             Headline: "Your sample workspace",
-            Summary: loadedClause + "The sample portfolio below illustrates how holdings and their values appear. Your Portfolio desk shows its own account data.",
+            Summary: loadedClause + (holdingsLoaded
+                ? "The sample portfolio below is also what your Portfolio desk opens with. Its prices are fixed sample prices, not today's market."
+                : "The sample portfolio below illustrates how holdings and their values appear. Your Portfolio desk shows its own account data."),
             PortfolioName: PortfolioName,
             PortfolioValue: PortfolioValue,
             Cash: Cash,
@@ -279,5 +293,6 @@ public static class DemoTenantBlueprint
         ReconciliationBreakCategory Category,
         ReconciliationBreakSeverity Severity,
         decimal Variance,
+        decimal LedgerAmount,
         string Summary);
 }

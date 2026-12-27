@@ -24,13 +24,14 @@ const inbox = (workItemId: string, overrides: Partial<OperatorTriageItem> = {}):
 });
 
 describe("attention items", () => {
-  it("states the count rule and applies it: blocked and action items, excluding snoozed", () => {
-    expect(ATTENTION_COUNT_RULE).toBe("blocked + action, excluding snoozed");
-    expect(needsAttention({ severity: "blocked", snoozed: false })).toBe(true);
-    expect(needsAttention({ severity: "action", snoozed: false })).toBe(true);
-    expect(needsAttention({ severity: "action", snoozed: true })).toBe(false);
-    expect(needsAttention({ severity: "info", snoozed: false })).toBe(false);
-    expect(needsAttention({ severity: "clear", snoozed: false })).toBe(false);
+  it("states the count rule and applies it: blocked and action items, excluding snoozed and unstarted setup", () => {
+    expect(ATTENTION_COUNT_RULE).toBe("blocked + action, excluding snoozed and setup not started");
+    expect(needsAttention({ severity: "blocked", snoozed: false, group: "setup" })).toBe(false);
+    expect(needsAttention({ severity: "blocked", snoozed: false, group: "notWorking" })).toBe(true);
+    expect(needsAttention({ severity: "action", snoozed: false, group: "notWorking" })).toBe(true);
+    expect(needsAttention({ severity: "action", snoozed: true, group: "notWorking" })).toBe(false);
+    expect(needsAttention({ severity: "info", snoozed: false, group: "notWorking" })).toBe(false);
+    expect(needsAttention({ severity: "clear", snoozed: false, group: "notWorking" })).toBe(false);
   });
 
   it("gives every item a source, severity, owner and due date from either source", () => {
@@ -71,6 +72,38 @@ describe("attention items", () => {
 
   it("is the workspace signals alone while the shared inbox is loading or unavailable", () => {
     expect(countAttention(buildAttentionItems([signal("break", "blocked")], null)).total).toBe(1);
+  });
+});
+
+describe("pending payments", () => {
+  const id = "payment-approval-9c2e4b7a1d3f4a588b6c0e5f7a9d1c24";
+  const payment = (workItemId: string, overrides: Partial<OperatorTriageItem> = {}) => attentionItemFromInbox(inbox(workItemId, {
+    kind: "PaymentApproval", workspace: "Accounting", targetRoute: "/accounting/approvals?entityId=9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24", ...overrides
+  }), NOW);
+
+  it("wait for approval, link to their entity, and state their amount", () => {
+    const item = payment(id, { amount: { value: 2500, valueExact: "2500", currency: "USD" } });
+    expect(item).toMatchObject({ group: "approval", severity: "action", workspaceKey: "accounting", breakFacts: null,
+      route: "/accounting/approvals?entityId=9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24", paymentAmount: { value: "2500", currency: "USD" } });
+    expect(needsAttention(item)).toBe(true);
+  });
+
+  it("without a currency have an unknown amount, never zero", () => {
+    expect(payment(id, { amount: null }).paymentAmount).toBeNull();
+  });
+
+  it("started by the viewer, or not listed, are information and are not counted", () => {
+    expect(needsAttention(payment(id, { tone: "Info" }))).toBe(false);
+    const unlisted = payment("payment-approval-unattributed", { tone: "Info" });
+    expect(needsAttention(unlisted)).toBe(false);
+    expect(unlisted.paymentAmount).toBeUndefined();
+  });
+
+  it("that could not be read are not working, and are counted", () => {
+    const failed = payment("payment-approval-unavailable");
+    expect(failed.group).toBe("notWorking");
+    expect(needsAttention(failed)).toBe(true);
+    expect(failed.paymentAmount).toBeUndefined();
   });
 });
 

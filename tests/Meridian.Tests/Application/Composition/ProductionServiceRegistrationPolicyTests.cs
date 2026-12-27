@@ -18,7 +18,13 @@ public sealed class ProductionServiceRegistrationPolicyTests
     [Fact]
     public void AddMarketDataServices_WhenEnvironmentIsProduction_RejectsNonProductionOnlyImplementations()
     {
+        // This refusal is specific to missing governance stores. A disposable integration
+        // database can otherwise move startup past this check to a later rejection.
         using var environment = new EnvironmentVariableScope("ASPNETCORE_ENVIRONMENT", "Production");
+        using var inMemory = new EnvironmentVariableScope("MERIDIAN_USE_INMEMORY_GOVERNANCE", "false");
+        using var accounts = new EnvironmentVariableScope(FundAccountsStartup.ConnectionStringVariable, null);
+        using var structure = new EnvironmentVariableScope(FundStructureStartup.ConnectionStringVariable, null);
+        using var unified = new EnvironmentVariableScope(Meridian.Storage.MeridianDatabaseEnvironment.UnifiedVariable, null);
         var services = new ServiceCollection();
 
         Action act = () => services.AddMarketDataServices(CompositionOptions.Default);

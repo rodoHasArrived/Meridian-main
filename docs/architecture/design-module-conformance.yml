@@ -132,7 +132,7 @@ modules:
       - src/Meridian.Ui.Shared
       - src/Meridian.Wpf
       - src/Meridian.Ui/dashboard
-    migration_next: Runbook definitions, JSON-backed runbook storage, deterministic runbook execution, and fund workflow command-state handling now live in Meridian.Workflow. Continue moving remaining workflow definitions, operator actions, presets, and continuity flows out of application/UI layers behind shared workflow contracts.
+    migration_next: Runbook definitions, JSON-backed runbook storage, and deterministic runbook execution now live in Meridian.Workflow. Continue moving remaining workflow definitions, operator actions, presets, and continuity flows out of application/UI layers behind shared workflow contracts.
 
   - name: Meridian.Audit
     conformance: physical

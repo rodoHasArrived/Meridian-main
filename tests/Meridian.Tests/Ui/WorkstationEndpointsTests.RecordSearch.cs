@@ -145,7 +145,7 @@ public sealed partial class WorkstationEndpointsTests
         (await SearchRecordsAsync(client, "test-denied-case")).Items.Should().BeEmpty();
         var workflow = (await SearchRecordsAsync(client, "2026-06")).Items.Should().ContainSingle().Subject;
         workflow.RecordId.Should().Be(workflowId.ToString("D"));
-        workflow.Href.Should().EndWith($"workflowId={workflowId:D}");
+        workflow.Href.Should().StartWith("/accounting/close?").And.EndWith($"workflowId={workflowId:D}");
     }
 
     [Fact]

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-25
+**Reviewed:** 2026-12-26
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -324,7 +324,7 @@ Checked and kept:
 | `Meridian.Execution.Allocation` (`IAllocationEngine`, `ProportionalAllocationEngine`, `BlockTradeAllocator`) | Tests only. `BlockTradeAllocator` posts ledger lines directly, outside the governed fill-posting path. | Owner decision. The 2026-12-11 session-fill review describes block allocation as an existing capability, so removing it is a product statement, not cleanup. If it is wired, route its postings through the fill-accounting handoff. |
 | `CanonicalOpenLotAdapter`, `CanonicalTaxLotAdapter` | Called only by tests. | Retain: documented shadow-cutover guards for the canonical lot contract. |
 | `ExecutionFill` and `FillType` | Reached only through `PaperSessionPersistenceService.RecordPaperFillAsync`, whose callers are tests. | Removed 2026-12-21; see the third pass of that date below. |
-| `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one is registered only by the WPF feature module). | Candidates for a separate change; the WPF registration needs a Windows build. |
+| `IShadowBookValuationService`, `IWalkForwardService`, `IReconciliationCaseWorkflowService` | Single-implementation interfaces with no substitute and no interface-typed consumer (the walk-forward one was registered only by the WPF feature module). | Candidates for a separate change. The WPF registration, which nothing resolved, was removed 2026-12-24. |
 | `ICarryForecastOverlay` and `CarryTradeBacktestStrategy` | The interface has no implementation and the strategy is never constructed. | Candidate. Public Backtesting SDK surface. |
 
 ### 2026-12-20 pass: retired ADR-001 scaffolding and consolidated intercompany guards
@@ -537,7 +537,7 @@ Candidates found, not acted on:
 | Weighted average cost | `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation`; the endpoint's comment says it repeats the service's arithmetic. |
 | `OptionsOverwriteMetricsCalculator.Drawdown`, `DecisionStudy` path drawdown | Same amounts as `PerformanceStatistics.MaxDrawdown`; the first needs a project reference the SDK does not have. |
 | `RegTMarginOptions` | Bound from `Execution:Margin:RegT` by the host, read only by a constructor that only a test calls; the paper book builds `RegTMarginModel` with defaults. Remove the binding or wire it: an owner decision, and the README says the rates are configurable. |
-| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last needs a Windows build to remove its registration. |
+| `IReconciliationCaseWorkflowService`, `IShadowBookValuationService`, `IWalkForwardService` | One implementation each, no test double; the first is constructed directly by its only consumer and the last is no longer registered anywhere (2026-12-24). |
 | KillSwitch reducing-order sum | Still counts an over-filled order's excess as remaining (2026-12-21 third pass). No test pins it. |
 
 ### 2026-12-22 second pass: the four high-confidence candidates of the first
@@ -690,6 +690,45 @@ Candidates found, not acted on:
 | `MetadataTagService` in `Meridian.Storage` | Tests only; `storage-design.md` and the module README describe it as current. |
 | `StatementValidationService`, `FundAdministrationControlService`, `FxTranslationService` in `Meridian.FinancialOperations` | Tests only. Accounting owner decision, with `MiddleOfficeOperationsService`. |
 | WPF `InfoBarService` | Tests only. Take with the other WPF candidates of 2026-12-23. |
+
+### 2026-12-26 pass: one owner for four ledger facts
+
+Baseline `14c4318a`. An architectural-subtraction review of strategy, portfolio, order, execution and
+accounting code. Candidates came from a rerun of the identical-method-body scan, an unreferenced-type
+scan and a search for inline spellings. Of the 32 open pull requests only #4733 changes a source file below (two, on other lines). No
+booked amount, posting decision, serialized contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| "Is this ledger account cash?" (an asset whose name starts with `Cash`) | Written nine times: the cash-flow statement, loan cash settlement, two checks in `AccountingPostingCommandValidator`, the posting-candidate cash flow, two three-way reconciliation readers, revaluation sources in the statement controls and the unit-register preview, with one forwarder. Three more sites tested only the name (`BookFxSettlementProjection`, `LoanAccountingProjector`, `ThreeWayAdjustmentDraftService`). A draft could pass one copy and fail the copy at posting. | `LedgerCashAccounts.IsCash` and `HasCashName` in `Meridian.Ledger`. `LoanCashSettlements.IsCash` (public) and the other copies are removed. |
+| Posting-chart cash (`Cash` or `Cash (EUR)`, exact case) | The same private `IsCashLine` in `LedgerJournalInternalTransactionSource` and `BookReceiptEvidenceSource`. | `LedgerCashAccounts.IsPostingChartCash`. Kept apart from `IsCash`: they differ for `Cash Clearing`. |
+| Book net assets, `TotalAssets - TotalLiabilities` | Seven sites; four of them also rebuilt the statements first. `PortfolioValuation.NetAssets` in `Meridian.FSharp.Ledger` already owned the rule and only `ShadowNavValidator` called it. | `LedgerFinancialStatements.NetAssets` (not serialized) calls the F# owner; `LedgerFinancialStatementBuilder.NetAssetsAsOf` replaces the four rebuilds. |
+| Financial-account scope of a report line | Two private `MatchesFinancialAccount` copies and three inline ones, beside two private forwarders for dimensions. The copy in `LedgerStatementControlPack` read a blank account id as "no account" where the statements in the same pack read it as "every account". | `LedgerDimensionScope.MatchesFinancialAccount` and `MatchesLine`. A blank id now means every account in the control pack too. No production caller passes an account id to the pack. |
+| Eastern time zone of the US equity session | The same `ResolveExchangeZone` in `ExchangeTradeDate` and `DesignerSessionClock`, although `Meridian.Strategies` already references `Meridian.Execution`. | `DesignerSessionClock.SessionDate` calls `ExchangeTradeDate.CalendarDate`, now public. The trade-date rule with its 20:00 cutoff stays separate. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each. `LedgerSharedFactRulesTests` holds the
+hand-written expectations.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `PortfolioLedgerCashBalanceProvider.IsCashAccount`, `CanonicalDisposalHistoryProjector` cash test | Like posting-chart cash, but the first accepts `Cash (EUR) reserve` and the second also ignores the account type. | Retain; merging changes a displayed balance or which retained disposals are certified. |
+| `PrivateCapitalUnitRegisterPreview.IsSettlementCash`, `BankJournalProposalPolicy` cash nodes | Cash in one named currency. | Retain; a narrower question. |
+| `AmountReconciliationCheckContributor`, `InternalCashReconciliationCheckContributor` | Compare only the account named `Cash`, so a per-currency balance is not in the check. | Retain; needs a reviewed behaviour change. |
+| `PostedLedgerAccountReconciliationSource`, `AnalysisExportServiceLedgerExtensions` | Match the exact name `Cash`, so per-currency cash is not in the figure. | Retain; the first compares with a broker balance in the book currency, so widening it changes a reconciliation result. |
+| `ReportGenerationService.CalculateNetAssets` | Net assets summed from a trial balance, without statements. | Retain; no statements exist at that point. |
+| `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation` average cost (2026-12-22 candidate) | Not equivalent to the last digit. The service adds each position's own profit and cost; the endpoint adds per-fund shares that were divided first. | Retain. A shared function would change displayed totals. |
+| `IAggregatePortfolioService.GetCrossStrategyExposure`, `GetNetPositionForSymbol` | Test callers only, and the first multiplies by a netted average cost that can be negative. Deprecated 2026-12-04. | Retain. The window in `contract-compatibility-matrix.md` is two minor releases or 60 days, whichever is longer, so not before 2027-02-02. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| End of a UTC day, `new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero)` | About 60 sites, eight of them private `EndOfDay` helpers. |
+| `MapSecurityValidationSeverity` | Identical in `ReconciliationRunService` and `ProviderLedgerReconciliationService`. |
+| `IsUnresolvedStatus` | Identical in `ReconciliationRunService` and `ReconciliationRunContinuity`. |
+| `StoredSymbolsAsync` | Identical in the Strategy Builder discovery and scan services. Open pull requests change that folder. |
 
 ## Removal Rules
 

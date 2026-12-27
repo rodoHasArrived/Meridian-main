@@ -112,3 +112,60 @@ export interface CorporateActionInboxAcceptResult {
   sourceConflict?: CorporateActionConflict | null;
   replayed?: boolean;
 }
+
+/** One lot held the day before an ex-date. A null cost is unknown, never zero. */
+export interface CorporateActionImpactLot {
+  ledgerBookId: string;
+  bookName: string;
+  taxLotRecordId: string;
+  lotId: string;
+  holdingDate: string;
+  side: string;
+  openQuantity: number;
+  quantityBasis: string | null;
+  costBasis: number | null;
+  currency: string;
+}
+
+export interface CorporateActionImpactJournal {
+  journalEntryId: string;
+  ledgerBookId: string;
+  bookName: string;
+  periodId: string;
+  periodLabel: string | null;
+  periodStatus: string | null;
+  accountingDate: string;
+  description: string;
+  totalDebits: number;
+  currency: string;
+  link: string;
+  linkReason: string;
+}
+
+export interface CorporateActionImpactIssue {
+  code: string;
+  message: string;
+  ledgerBookId?: string | null;
+}
+
+/** What a source proposal could affect. `isReadComplete` means every read succeeded, not that the list covers every effect. */
+export interface CorporateActionImpactPreview {
+  proposalId: string;
+  proposalVersion: number;
+  securityId: string;
+  isCorrection: boolean;
+  proposedAction: CorporateAction;
+  supersededAction: CorporateAction | null;
+  holdingDates: string[];
+  journalsFrom: string | null;
+  searchedBookCount: number;
+  lots: CorporateActionImpactLot[];
+  /** Different lots; a lot held on two dates has two rows. */
+  lotCount: number;
+  lotRowCount: number;
+  journals: CorporateActionImpactJournal[];
+  journalCount: number;
+  isReadComplete: boolean;
+  issues: CorporateActionImpactIssue[];
+  generatedAtUtc: string;
+}

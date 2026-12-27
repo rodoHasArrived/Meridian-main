@@ -53,6 +53,34 @@ public sealed class PaymentBookBindingTests
     }
 
     [Fact]
+    public async Task PaymentWithoutABook_KeepsItsServerBoundCompany_AndIsApprovedWithoutABookToCheck()
+    {
+        var guard = new StaticBookOfRecordGuard(isBookOfRecord: false);
+        var service = new InMemoryBankingService(guard);
+        var pending = await service.InitiatePaymentAsync(Guid.NewGuid(),
+            BoundRequest() with { LedgerBookId = null, BoundTenantId = " tenant-a " });
+
+        (pending.TenantId, pending.CompanyId, pending.LedgerBookId).Should().Be(("tenant-a", "company-a", (Guid?)null));
+        var approved = await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
+
+        approved!.Status.Should().Be(PaymentApprovalStatus.Approved);
+        guard.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("tenant-a", null)]
+    [InlineData(" ", "company-a")]
+    public async Task PaymentWithoutABook_IsRefused_WhenOnlyOneOfTenantAndCompanyIsBound(string? tenant, string? company)
+    {
+        var service = new InMemoryBankingService();
+
+        var initiate = () => service.InitiatePaymentAsync(
+            Guid.NewGuid(), BoundRequest() with { LedgerBookId = null, BoundTenantId = tenant, BoundCompanyId = company });
+
+        await initiate.Should().ThrowAsync<BankingException>().WithMessage("*together or not at all*");
+    }
+
+    [Fact]
     public async Task BoundPayment_WithoutABookOfRecordGuard_FailsClosed()
     {
         var service = new InMemoryBankingService();

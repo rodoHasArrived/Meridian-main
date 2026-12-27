@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Meridian.Reporting;
@@ -119,6 +121,18 @@ public static partial class FundStructureEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status403Forbidden)
         .RequireWorkstationTenantCompanyScope();
+
+        // Ledger NAV on one date from every journal recorded by now, against those recorded by an earlier day.
+        group.MapGet("/nav-known-on", async (HttpContext context) =>
+        {
+            return await GetNavKnownOnAsync(context, jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("GetFundNavKnownOn").RequireAnyPermission(UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
+        .Produces<FundNavKnownOnDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireFundProfileTenantScope(UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance);
 
         legacyReportingGroup.MapPost("/report-pack-preview", (HttpContext context) =>
             LegacyReportingRouteGone(
@@ -269,4 +283,50 @@ public static partial class FundStructureEndpoints
         .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status404NotFound);
     }
+
+    private static async Task<IResult> GetNavKnownOnAsync(HttpContext context, JsonSerializerOptions jsonOptions)
+    {
+        var service = ResolveWorkspaceService(context);
+        if (service is null)
+        {
+            return WorkspaceServiceUnavailable();
+        }
+
+        var q = context.Request.Query;
+        var fundProfileId = q["fundProfileId"].FirstOrDefault()?.Trim();
+        if (string.IsNullOrEmpty(fundProfileId))
+        {
+            return Results.Problem("fundProfileId is required.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // Neither date has a default: a guessed date would answer a question nobody asked.
+        if (!TryParseDay(q["navDate"].FirstOrDefault(), out var navDate) || !TryParseDay(q["knownOn"].FirstOrDefault(), out var knownOn))
+        {
+            return Results.Problem("navDate and knownOn are both required, as yyyy-MM-dd.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        // The route's scope filter compares tenants only, and this response can name individual journals.
+        // Without a registry the journal store's own tenant filter still applies, as it does for nav-comparison.
+        if (context.RequestServices.GetService<IFundProfileTenancyRegistry>() is { } registry
+            && await registry.ResolveAsync(fundProfileId, context.RequestAborted).ConfigureAwait(false) is { } owner)
+        {
+            var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (!owner.IsHeldBy(tenant.TenantId)
+                || (!string.IsNullOrWhiteSpace(owner.CompanyId)
+                    && !string.Equals(owner.CompanyId.Trim(), tenant.CompanyId?.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                return EndpointHelpers.Forbidden(context);
+            }
+        }
+
+        // ManageFundStructure alone opens the NAV figures, not the ledger's journals.
+        var canReadJournals = EndpointAuthorization.HasAnyPermission(context, UserPermission.AdminMaintenance,
+            UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports);
+        var result = await service.GetNavKnownOnAsync(
+            fundProfileId, navDate, knownOn, q["currency"].FirstOrDefault(), canReadJournals, context.RequestAborted).ConfigureAwait(false);
+        return Results.Json(result, jsonOptions);
+    }
+
+    private static bool TryParseDay(string? value, out DateOnly day) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 }

@@ -11,12 +11,30 @@ last_reviewed: 2026-12-22
 
 # src/Meridian.FinancialOperations
 
+The [extension guide](../../docs/development/modularity-extensions.md) includes the shared statement connector fixtures and rejection cases.
+
+[Statement ingestion](../../docs/architecture/modularity-ingestion.md) describes how a file
+gets its parser, when a mapping becomes effective and how to retry interrupted imports.
+[Aggregate variance review](../../docs/architecture/modularity-economics.md) explains the
+retained scope, version, per-currency totals and decisions used during recovery.
+
+`AccountingClassification` evaluates accepted statement activity against effective-dated
+rule revisions and explicit operator decisions. The PostgreSQL decision log retains review
+evidence, source revisions and original journal reservations. See
+[statement accounting](../../docs/operators/statement-accounting.md).
+
 `BrokerStatementCashService` verifies completed statement artifacts and consumes scoped
 broker observations. `FileBrokerStatementCashStore` retains comparisons and claims.
 `BrokerStatementCashMatcher` pairs statement transactions with a single broker cash delivery.
 It compares original signed amounts within currency, preserves ambiguous and unmatched legs,
 and separates trade, settlement and UTC posting dates. It never creates an accounting instruction.
 See the [matching rules](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
+`FinancialImportBatchService` assembles bounded statement deliveries, checks independent cash and
+position controls and publishes the selected period through the statement report workflow.
+`FinancialImportReader` supplies the same accepted activity to recognition and close checks.
+`StatementFetchCheckpointService` retains complete provider documents for a scoped retry.
+See [period batches and recovery](../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
 
 Rule-generated journals keep the rule that produced them. `AccountingPostingCandidatePostService` stores
 `PostingRuleEvidenceDto` (rule version, definition digest and whether the rule was activated) on first
@@ -1462,6 +1480,11 @@ and that bank-side transaction retains the operator that recorded the evidence. 
 command also carries reviewed-automation action origin and rejects assistant or automation-origin
 requests before the cash-evidence record is retained. This keeps payment work in the
 request/approval/cash-evidence lane rather than treating approval as live payment execution.
+A payment records the tenant and company of the session that started it, with or without a ledger book.
+`PaymentCompanyScope` is the one rule for who may see and act on it: only that tenant and company, or
+anyone holding the permission when it records neither. `GetPendingPaymentsForCompanyAsync` lists one
+company's pending payments in full and says only whether payments with no recorded company exist.
+`InMemoryBankingService`, used when no banking database is configured, loses payments on restart.
 Operations Continuity also projects reviewed-automation output artifacts for extraction, match
 suggestion, journal draft, report commentary, audit request list, missing-support, and evidence
 summary review stages. These artifacts are review rows backed by retained workflow evidence; they

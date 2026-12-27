@@ -43,6 +43,7 @@ public sealed class SecurityMasterBacktestAssetEventSource(
         var cutoff = new DateTimeOffset(through.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
         var retainedAt = DateTimeOffset.UtcNow;
         var result = new List<AssetEvent>();
+        var unresolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var processed = new HashSet<Guid>();
         var pending = new Queue<(Guid SecurityId, string Symbol, DateOnly ActiveFrom)>();
         foreach (var symbol in symbols.Where(static symbol => !string.IsNullOrWhiteSpace(symbol))
@@ -53,6 +54,8 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             var id = await resolve(symbol, start, ct).ConfigureAwait(false);
             if (id.HasValue)
                 pending.Enqueue((id.Value, symbol, from));
+            else
+                unresolved.Add(symbol);
         }
 
         while (pending.TryDequeue(out var item))
@@ -100,7 +103,21 @@ public sealed class SecurityMasterBacktestAssetEventSource(
             }
         }
 
-        return Merge(result, []);
+        return Merge(new EventHistory(result, unresolved), []);
+    }
+
+    // Both adapters share this read. Preserve gaps across the stored/manual merge so a
+    // missing identity cannot look like a confirmed history with no events.
+    private sealed class EventHistory(IList<AssetEvent> events, IReadOnlySet<string> unresolved)
+        : System.Collections.ObjectModel.ReadOnlyCollection<AssetEvent>(events)
+    {
+        public IReadOnlySet<string> Unresolved { get; } = unresolved;
+    }
+
+    internal static void RequireBenchmarkCoverage(IReadOnlyList<AssetEvent>? events, string symbol)
+    {
+        if (events is EventHistory history && history.Unresolved.Contains(symbol))
+            throw new InvalidOperationException($"No Security Master identity for benchmark {symbol} at the start of the run.");
     }
 
     /// <summary>Deduplicates identical economics and refuses ambiguous stored/manual instructions.</summary>
@@ -121,8 +138,9 @@ public sealed class SecurityMasterBacktestAssetEventSource(
                     $"Conflicting corporate-action economics for {group.Key.Symbol} on {group.Key.Date:yyyy-MM-dd} ({group.Key.EventType}); resolve the source disagreement before replay.");
             result.Add(first with { Symbol = group.Key.Symbol });
         }
-        return result.OrderBy(static item => item.EffectiveAt)
+        var ordered = result.OrderBy(static item => item.EffectiveAt)
             .ThenBy(static item => item.HasPositionTransformation ? 0 : 1).ToArray();
+        return stored is EventHistory history ? new EventHistory(ordered, history.Unresolved) : ordered;
     }
 
     private static async Task<AssetEvent?> MapAsync(

@@ -15,7 +15,8 @@ This lane is the canonical operator procedure page for reconciliation exception 
 ## Broker cash against a statement
 
 Use this comparison to investigate a statement charge, late receipt or missing transaction.
-It has no effect on journal balances, statement-to-book cases or close readiness.
+The comparison has no effect on journal balances, statement-to-book cases or close readiness.
+A case you create from a finding is an ordinary reconciliation case, so it can hold a close.
 
 1. Explicitly link the brokerage account in Portfolio. Run a scoped sync that retrieves
    portfolio and activity together. Request activity covering the statement period, allowing
@@ -33,6 +34,14 @@ It has no effect on journal balances, statement-to-book cases or close readiness
    source row. Check both dates, currency, sign and source references. For example, a USD 2 fee
    debit on the statement and a USD 3.25 broker debit produce a difference of USD −1.25.
    **Claim investigation** records the signed-in operator and time. The difference stays open.
+   **Create case** opens one reconciliation case with the amounts, currency, account, dates and a link
+   to the finding. Each statement row has one open case, and so does each broker entry with no
+   statement row. A later review shows that case even when the other side has arrived or changed, and
+   says that the case keeps the earlier amounts. Close it before you create a case for the new
+   difference. Creating a case creates no journal. A difference between two amounts in one currency
+   can then take a linked draft journal.
+   A finding with one side missing, or in two currencies, records the difference as unavailable.
+   **Prepare a question for the broker or bank** previews the entry as text and CSV to copy or save.
 5. For missing or stale activity, verify the range and refresh the scoped sync separately.
    Compare again. Select **Retained review** to check the previous evidence and claimant.
    Retrying identical inputs reopens the original review. New evidence creates a separate
@@ -132,10 +141,88 @@ gate outcome in the selected fund, book and period.
   reload the case. Verify the debit, credit and projected residual before resolving.
   Resolution alone posts nothing. Ask another operator to sign off.
 
+## Reconcile a period from multiple deliveries
+
+Open **Accounting → Import statement → Period batches**. Choose the authorized account, broker
+or custodian, and the exact start and end of the primary book's accounting period. Select
+**Load period** to see prior versions, including cancelled and superseded batches. The server
+checks company ownership, the active account, its entity and its primary book. To amend an
+accepted period, select that batch and choose **Start replacement**. Only one pending delivery
+can exist for the same account, institution, external account and period. After close, authorized
+operators can inspect retained batches and source rows. To import replacement evidence, first
+reopen the period through the accounting close controls.
+
+1. **Create batch** starts a pending import. For each statement, enter its inclusive coverage
+   dates, choose a connector and mapping if needed, then **Stage file**. Use the CAMT selector
+   for a specific statement in an envelope. Files may arrive out of order. Exact repeated
+   deliveries are idempotent. Place files with invalid rows back in the mapping or repair
+   workflow. Bank CSV profiles still require their dedicated row approval under **File upload**.
+2. **Find imported provider deliveries** reuses a verified, already imported document from the
+   selected period. Match the schedule's account, source kind, ledger and tolerance profile.
+   A full delivery passing controls without exclusions reuses its existing workflow receipt.
+3. **Check period** identifies coverage gaps, mapping changes, duplicate candidates and required
+   balances. Use **Inspect source rows** to see the original row number and outcome. The inspector
+   pages through the active segments. Historical digests remain under **Review history and
+   evidence references**. When replacing an incorrect file, select it under **Delivery action**.
+   Replacing or adding a segment clears the working review and retains the earlier assessment.
+4. Verify each independent report line. Leave symbol empty for cash. For positions, enter the
+   instrument symbol and quantities. Keep each currency separate. The expected close equals
+   opening plus gross increases less gross decreases. Enter decreases as positive magnitudes.
+   Cash uses signed net cash, including any commission already in the amount. Position market
+   values do not enter cash. Enter gross or count controls when independently available. A
+   zero-activity period needs a dated closing observation, equal opening and closing, and an
+   explicit count of zero. A missing balance or blank file cannot establish zero activity.
+5. **Save decisions and recheck** applies controls and reviewer decisions. The screen shows
+   up to 100 findings at a time. Resolve them and recheck. When a current batch follows a
+   verified prior period, opening balances must agree with that close. If a subsequent revision
+   breaks continuity, replace the affected batch and check its opening balances again.
+6. **Review publication** shows the account, dates and selected row counts. Confirm **Publish to
+   reconciliation** to send the single reviewed population through the statement report workflow.
+   An **Accepted** batch identifies a retained run and Operations workflow. Follow its link to
+   review reconciliation and close readiness. Journal posting and period lock remain separate
+   actions. **Complete** only describes the batch checks. Pending work still blocks close.
+
+### Resolve identity and delivery exceptions
+
+| Observation | Action |
+|---|---|
+| Same provider ID and same economics | Check the repeat in the source inspector. One row contributes to the selection. |
+| Same ID with different economics | Compare both rows before keeping the earlier row or accepting the incoming one. An amendment to an accepted ID requires a reason. |
+| Same economics with distinct or weak IDs | Confirm whether both occurred or exclude the incoming duplicate. Keep the source evidence for both. |
+| Missing previously accepted event | Include the original plus any reversal. Verify the reversal's reference, currency, quantity, instrument and opposite cash. |
+| Missing date range or changed mapping | Obtain the missing segment, or review the changed profile and replace the affected delivery. |
+| Another operator saved a newer version | Refresh history and inspect that version before applying further changes. Refreshing discards unsaved form edits. |
+| Interrupted publication or lost response | Refresh history. Resume publication against the same retained manifest. The accepted version remains current until its replacement succeeds. |
+| Unwanted draft | Cancel it before publication. The audit keeps the source and cancellation. An accepted import requires a replacement. |
+
+### Recover scheduled retrieval
+
+**Scheduled fetch** shows the attempt, retrieval and import separately. Schedule success does
+not establish independent balance verification. Use **Period batches** for that check.
+
+- If a provider fails before returning all pages, **Run now** requests the whole bounded window
+  again. The supported connectors expose complete documents. A partial cursor cannot establish
+  complete coverage. Check provider connectivity and credentials before retrying.
+- If retrieval completed but import failed, **Run now** reauthorizes the account and replays
+  the verified original document and mapping. If the provider issued a replacement or the
+  mapping changed, review the original run, expand **Request a new delivery instead**, enter
+  the reason and choose **Release failed delivery**. The next attempt fetches fresh bytes.
+  Previously imported deliveries cannot be released.
+- A second worker cannot claim the same schedule window while its reservation remains valid.
+  After a process crash the reservation expires after 30 minutes. Retry the existing schedule
+  with its original configuration. Coverage backfill keeps independent progress.
+
+The batch journal and provider checkpoints use the reconciliation storage setting
+`MERIDIAN_RECONCILIATION_CONNECTION_STRING` with `MERIDIAN_RECONCILIATION_SCHEMA`. Without that
+setting they use `reconciliation/financial-imports` beneath the workstation data directory.
+PostgreSQL installs the additive `002_financial_import_batches.sql` migration. Preserve the
+journal, its evidence and the statement workflow store together. Switching persistence
+settings does not transfer existing file evidence.
+
 ## Import Broker Or Custodian Statements
 
 1. Open `Accounting` -> `Import statement`.
-2. Choose the source path:
+2. For multiple deliveries or independent control totals, use [Period batches](#reconcile-a-period-from-multiple-deliveries). For a single delivery choose the source path.
    - `File upload` for CSV, OFX/QFX, IB Flex XML, ISO 20022 camt.053, BAI2, or connector JSON; or
    - `Scheduled fetch` for a fetch-capable provider connection such as Alpaca or the IB Flex Web
      Service.
@@ -1047,6 +1134,17 @@ date. If the projection is unavailable, verify the effect against the ledger. A 
 replaces a fresh comparison. For a ledger or accrual adjustment, the service checks the
 posted linked journal or a retained ledger event in the case's book and period. Pasting a
 journal reference in a note cannot establish a correction.
+
+After the linked journal is posted, an open statement or broker cash case offers **Check the match
+again**. Meridian compares the case's whole statement with the current books and keeps the counts on
+the case as evidence. The counts cover the statement, not only this case's difference, so check the
+difference itself before you resolve. The check never resolves or closes a case. If the books cannot
+be read, nothing is recorded.
+
+**Prepare a question for the broker or bank** on a case with a statement comparison previews what
+differs, with dates, amounts and the references on their statement. Copy it, or save it as text or
+CSV. It leaves out notes, names, reasons and record numbers, and shows at most the last four
+characters of the account. Meridian sends nothing.
 
 When a difference persists into a later run, the new run's case inherits the open
 prior case's owner, team and root cause, and links to it as `reconciliation-break://{priorId}`

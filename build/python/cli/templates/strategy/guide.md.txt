@@ -1,0 +1,21 @@
+# @NAME@ review strategy
+
+This synthetic definition registers `@ID@`, version `1`, in a test host.
+It needs completed bars and allows only review. No live data or order is involved.
+
+Run from the repository root with the repository .NET SDK.
+
+```sh
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~@NAME@StrategyTests"
+```
+
+The fixture registers twice and expects one registration. It also injects an
+actual duplicate, removes a required input, requests a missing revision and tries
+a paper mode. Each must fail for the expected reason. Keep the original revision
+for replay when changing a published definition.
+
+For an approved host, call `services.Add@NAME@Strategy()` alongside
+`AddWorkstationStrategyDefinitions()` before resolving the registry. The
+workstation already supplies `StrategyDesignService`. Keep execution, promotion
+and permission checks separate. To retire an unpublished example, remove its
+four generated files. See the [extension guide](modularity-extensions.md).

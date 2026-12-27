@@ -486,15 +486,17 @@ public sealed record ProviderConnectionUnmatchedAccountDto(
 /// <c>ReportedAllowed</c>, <c>ReportedBlocked</c> or <c>ReportedMixed</c> (accounts disagree).
 /// For settlement, margin and stock borrow: <c>Reported</c> or <c>ReportedForSome</c> (the last read of every or some
 /// linked accounts carried figures) or <c>NotOffered</c> (the connection does not read it).
+/// For historical bars, quotes and trades: <c>VendorAnswered</c>, <c>VendorRefused</c> or <c>VendorRefusedSome</c>
+/// (the vendor's last word on each kind of request made with this connection's key since the host started).
 /// </param>
 /// <param name="EntitlementReason">The evidence behind <paramref name="Entitlement"/>, naming accounts and times.</param>
 /// <param name="LastAnsweredAt">
 /// For a read capability, the latest time an institution answered an account read through this
-/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. Null when none is retained. An answer in the past does not show the read works now.
+/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. For historical data, the latest answered request. Null when none is retained. An answer in the past does not show the read works now.
 /// </param>
 /// <param name="Conflict">
 /// True when configuration would route the capability to this connection while the institution
-/// reports it blocked on at least one account.
+/// reports it blocked on at least one account, or the vendor last refused a historical request for it.
 /// </param>
 public sealed record ProviderConnectionCapabilityEntitlementDto(
     string Capability,
@@ -509,7 +511,7 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 {
     /// <summary>
     /// True when <see cref="Entitlement"/> rests on at least one account report older than the
-    /// sync's staleness limit, or dated in the future. The verdict is still what the institution
+    /// sync's staleness limit (24 hours for historical data), or dated in the future. The verdict is still what the institution
     /// last said; it may say otherwise now.
     /// </summary>
     public bool StaleEvidence { get; init; }

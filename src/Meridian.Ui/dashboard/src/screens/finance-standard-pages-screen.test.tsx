@@ -1723,7 +1723,7 @@ describe("finance standard pages", () => {
   it("renders approval inbox rows with per-approval decision links", async () => {
     await renderPage(<ApprovalInboxScreen data={data} />, "/accounting/approvals/inbox");
 
-    expect(screen.getByRole("heading", { name: "Approval Inbox" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Close plan approvals" })).toBeInTheDocument();
     expect(screen.getByText("Journal entry approval")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review and decide Journal entry approval" })).toHaveAttribute(
       "href",

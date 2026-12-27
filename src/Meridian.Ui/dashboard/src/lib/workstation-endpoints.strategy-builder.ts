@@ -12,7 +12,12 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   runBacktest: UI_API_ROUTES.WorkstationStrategyBuilderRunBacktest,
   sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
   walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
+  studyRuns: UI_API_ROUTES.WorkstationStrategyBuilderStudyRuns,
+  studyRunById: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunById,
+  studyRunResult: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunResult,
+  studyRunCancel: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunCancel,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  decisiveDays: UI_API_ROUTES.WorkstationStrategyBuilderDecisiveDays,
   periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
   combination: UI_API_ROUTES.WorkstationStrategyBuilderCombination,
   placebo: UI_API_ROUTES.WorkstationStrategyBuilderPlacebo,
@@ -20,6 +25,7 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   scanSignals: UI_API_ROUTES.WorkstationStrategyBuilderScanSignals,
   scanPairs: UI_API_ROUTES.WorkstationStrategyBuilderScanPairs,
   scanSymbols: UI_API_ROUTES.WorkstationStrategyBuilderScanSymbols,
+  barVersions: UI_API_ROUTES.WorkstationStrategyBuilderBarVersions,
   savedScans: UI_API_ROUTES.WorkstationStrategyBuilderSavedScans,
   savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
   savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
@@ -30,6 +36,7 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   evidence: UI_API_ROUTES.WorkstationStrategyBuilderEvidence,
   evidenceById: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceById,
   evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce,
+  evidenceHistory: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceHistory,
   trials: UI_API_ROUTES.WorkstationStrategyBuilderTrials,
   trialBacktest: UI_API_ROUTES.WorkstationStrategyBuilderTrialBacktest,
   trialSweep: UI_API_ROUTES.WorkstationStrategyBuilderTrialSweep,
@@ -64,11 +71,12 @@ export function strategyBuilderThesisEndpoint(definitionId: string): string {
   return STRATEGY_BUILDER_API_ENDPOINTS.thesis.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
 }
 
-/** The evidence collection of a definition, one record of it, or that record's re-run action. */
-export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId?: string, action?: "reproduce"): string {
+/** The evidence collection of a definition, one record of it, that record's re-run action, or its run in strategy history. */
+export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId?: string, action?: "reproduce" | "strategy-run"): string {
   const template = !evidenceId
     ? STRATEGY_BUILDER_API_ENDPOINTS.evidence
-    : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
+    : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce
+    : action === "strategy-run" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceHistory : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
   const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return evidenceId ? path.replace("{evidenceId}", pathSegment(evidenceId, "evidenceId")) : path;
 }
@@ -84,6 +92,14 @@ export function strategyBuilderTrialsEndpoint(definitionId: string, action?: "ba
   return template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
 }
 
+/** One background walk-forward study, its result, or its cancel action. */
+export function strategyBuilderStudyRunEndpoint(runId: string, part?: "result" | "cancel"): string {
+  const template = part === "result" ? STRATEGY_BUILDER_API_ENDPOINTS.studyRunResult
+    : part === "cancel" ? STRATEGY_BUILDER_API_ENDPOINTS.studyRunCancel
+    : STRATEGY_BUILDER_API_ENDPOINTS.studyRunById;
+  return template.replace("{runId}", pathSegment(runId, "runId"));
+}
+
 /** The imported dividend history of one symbol. */
 export function strategyBuilderDividendsEndpoint(symbol: string): string {
   return STRATEGY_BUILDER_API_ENDPOINTS.dividendsBySymbol.replace("{symbol}", pathSegment(symbol, "symbol"));
@@ -92,6 +108,11 @@ export function strategyBuilderDividendsEndpoint(symbol: string): string {
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), for a scan's universe. */
 export function strategyBuilderScanSymbolsEndpoint(from: string, to: string): string {
   return `${STRATEGY_BUILDER_API_ENDPOINTS.scanSymbols}${queryString({ from, to })}`;
+}
+
+/** Stored daily bars with more than one version, for these symbols and days (yyyy-MM-dd). */
+export function strategyBuilderBarVersionsEndpoint(symbols: readonly string[], from: string, to: string, receivedThrough?: string): string {
+  return `${STRATEGY_BUILDER_API_ENDPOINTS.barVersions}${queryString({ symbols: symbols.join(","), from, to, receivedThrough })}`;
 }
 
 /** One saved scan. */

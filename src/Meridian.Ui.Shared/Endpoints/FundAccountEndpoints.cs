@@ -24,6 +24,7 @@ public static partial class FundAccountEndpoints
     public static void MapFundAccountEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapThreeWayReconciliationEndpoints(app, jsonOptions);
+        MapMarginLoanHistory(app, jsonOptions);
         var group = app.MapGroup("/api/fund-accounts").WithTags("Fund Accounts");
 
         // The brokerage-sync READ routes are mapped on app rather than through this group. Their own
@@ -414,11 +415,13 @@ public static partial class FundAccountEndpoints
                 .ConfigureAwait(false);
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
-                reports, states, clock.GetUtcNow(), sync.StaleAfter);
+                reports, states, clock.GetUtcNow(), sync.StaleAfter,
+                report => Meridian.Application.ProviderRouting.ProviderHistoricalAccessVerdict.Read(
+                    Meridian.Infrastructure.Adapters.Core.ProviderHistoricalAccessLog.Shared, tenant.TenantId!, report.ProviderFamilyId, report.ConnectionId));
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions), and whether the vendor last answered or refused historical requests made with the connection's own key. Retained evidence only; no institution is contacted and nothing is authorized.")
         .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
@@ -657,6 +660,26 @@ public static partial class FundAccountEndpoints
         })
         .WithName("GetAccountBrokeragePerformance").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BrokeragePortfolioPerformanceDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status501NotImplemented);
+
+        group.MapGet("/{accountId:guid}/value-bridge", async (Guid accountId, HttpContext context) =>
+        {
+            if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
+            var bridge = await sync.GetValueBridgeAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(bridge, jsonOptions);
+        })
+        .WithName("GetAccountBrokerageValueBridge").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
+        .WithDescription("Explains the change in a linked account's value between two recorded balance dates from retained cash activity. No broker is contacted.")
+        .Produces<BrokerageValueBridgeDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 

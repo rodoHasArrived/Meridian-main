@@ -18,4 +18,11 @@ internal static class ProviderIntegrationHttpCompleteness
                 && string.Equals(entry.Value, "true", StringComparison.OrdinalIgnoreCase))
             || string.Equals(entry.Key, "Content-Range", StringComparison.OrdinalIgnoreCase)
             || string.Equals(entry.Key, "contentRange", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The retained HTTP status when it is not a success, or null. Uploaded files retain no status.</summary>
+    internal static int? RetainedFailureStatus(IReadOnlyDictionary<string, string> metadata)
+        => metadata.FirstOrDefault(entry => string.Equals(entry.Key, "statusCode", StringComparison.OrdinalIgnoreCase)).Value is { } value
+            && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var status) && status is < 200 or >= 300
+                ? status
+                : null;
 }

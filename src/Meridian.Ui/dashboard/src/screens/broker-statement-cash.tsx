@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
-import { compareBrokerCash, investigateBrokerCash, loadBrokerCash } from "@/lib/api/broker-statement-cash.api";
+import { compareBrokerCash, createBrokerCashCase, investigateBrokerCash, loadBrokerCash } from "@/lib/api/broker-statement-cash.api";
 import { isApiError } from "@/lib/api-errors";
 import { formatEnumLabel } from "@/lib/display-labels";
 import { formatUtcTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatTaxAmount as exactAmount } from "@/lib/ledger-tax-results-format";
+import { inquiryFromBrokerCash } from "@/lib/inquiry-pack";
+import { reconciliationBreakHref } from "@/lib/reconciliation-break-links";
+import { InquiryPackButton } from "./inquiry-pack-dialog";
 import type {
   BrokerStatementCashLeg, BrokerStatementCashQueue, BrokerStatementCashReview, BrokerStatementCashRow
 } from "@/types/broker-statement-cash.types";
@@ -17,7 +21,7 @@ import type {
 type Request =
   | { action: "read"; reviewId?: string }
   | { action: "compare" }
-  | { action: "claim"; reviewId: string; rowId: string };
+  | { action: "claim" | "case"; reviewId: string; rowId: string };
 
 function utc(value: string) {
   return formatUtcTimestamp(new Date(value), { precision: "second" });
@@ -42,10 +46,12 @@ export function BrokerStatementCash({ runId, validationReady }: { runId: string;
     try {
       const result = command.action === "read" ? await loadBrokerCash(runId, signal, command.reviewId)
         : command.action === "compare" ? await compareBrokerCash(runId, signal)
-          : await investigateBrokerCash(runId, command.reviewId, command.rowId, signal);
+          : command.action === "case" ? await createBrokerCashCase(runId, command.reviewId, command.rowId, signal)
+            : await investigateBrokerCash(runId, command.reviewId, command.rowId, signal);
       if (signal.aborted) return;
       setQueue(result);
       if (command.action === "claim") setNotice("Investigation claimed. The difference remains open.");
+      if (command.action === "case") setNotice("Case opened. No journal was created, and the difference remains open.");
       if (command.action === "compare") setNotice("Comparison retained. Earlier reviews remain available.");
     } catch (error) {
       if (signal.aborted) return;
@@ -74,7 +80,7 @@ export function BrokerStatementCash({ runId, validationReady }: { runId: string;
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="font-semibold">Broker cash reconciliation</h3>
-          <p className="text-xs text-muted-foreground">The Cash tab badge counts statement matches. This separate broker review never posts journals or resolves cases.</p>
+          <p className="text-xs text-muted-foreground">The Cash tab badge counts statement matches. This separate broker review never posts journals or resolves cases. Create a case to work on a difference in the reconciliation queue.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={!!busy} disabledReason={waiting}
@@ -87,7 +93,7 @@ export function BrokerStatementCash({ runId, validationReady }: { runId: string;
       </div>
       <div role="status" className="text-xs">
         {busy === "read" ? "Loading broker cash reviews…" : busy === "compare" ? "Comparing retained cash activity…"
-          : busy === "claim" ? "Claiming investigation…" : notice}
+          : busy === "claim" ? "Claiming investigation…" : busy === "case" ? "Opening the case…" : notice}
       </div>
       {failure && <StatusBanner role="alert" tone="danger" title="Broker cash review unavailable" detail={failure} />}
       {queue && (
@@ -116,6 +122,9 @@ export function BrokerStatementCash({ runId, validationReady }: { runId: string;
           {queue.canInvestigate !== true && <p>Read only. Comparing cash and claiming investigations require additional access.</p>}
           {!review ? <p>No broker comparison has been retained for this statement.</p> : (
             <ReviewRows key={review.summary.reviewId} review={review} blocked={blocked}
+              caseHref={caseId => reconciliationBreakHref({ runId, breakId: caseId, fundAccountId: queue.fundAccountId })}
+              createCase={queue.canCreateCase === true
+                ? rowId => void request({ action: "case", reviewId: review.summary.reviewId, rowId }) : null}
               claim={queue.canInvestigate === true
                 ? rowId => void request({ action: "claim", reviewId: review.summary.reviewId, rowId }) : null} />
           )}
@@ -141,9 +150,16 @@ function CashLeg({ leg }: { leg?: BrokerStatementCashLeg | null }) {
   );
 }
 
-function ReviewRows({ review, blocked, claim }: {
+function describeRow(row: BrokerStatementCashRow) {
+  return `${formatEnumLabel(row.classification)}, ${row.statement?.sourceRow != null
+    ? `statement row ${row.statement.sourceRow}` : row.broker?.transactionId ?? row.rowId.slice(0, 8)}`;
+}
+
+function ReviewRows({ review, blocked, claim, createCase, caseHref }: {
   review: BrokerStatementCashReview;
   blocked: string | null;
+  caseHref: (caseId: string) => string;
+  createCase: ((rowId: string) => void) | null;
   claim: ((rowId: string) => void) | null;
 }) {
   const [filter, setFilter] = useState("open");
@@ -180,11 +196,26 @@ function ReviewRows({ review, blocked, claim }: {
           <p className="break-words font-medium">Investigating · {row.investigator} {row.claimedAtUtc && utc(row.claimedAtUtc)}</p>
         ) : claim ? (
           <Button size="sm" variant="outline" disabled={!!blocked} disabledReason={blocked} onClick={() => claim(row.rowId)}
-            aria-label={`Claim investigation for ${formatEnumLabel(row.classification)}, ${row.statement?.sourceRow != null
-              ? `statement row ${row.statement.sourceRow}` : row.broker?.transactionId ?? row.rowId.slice(0, 8)}`}>
+            aria-label={`Claim investigation for ${describeRow(row)}`}>
             Claim investigation
           </Button>
         ) : <p>Unclaimed</p>)}
+        {row.classification === "Matched" ? null : row.case ? (
+          <>
+            <Link className="block underline underline-offset-4" to={caseHref(row.case.caseId)}>Open case · {formatEnumLabel(row.case.status)}</Link>
+            {row.case.findingDiffers ? (
+              <p className="text-muted-foreground">
+                This case was opened when this entry read differently, and keeps the amounts from then. To work on the
+                figures shown here, close that case first. You can then create a new one.
+              </p>
+            ) : null}
+          </>
+        ) : createCase ? (
+          <Button size="sm" variant="outline" disabled={!!blocked} disabledReason={blocked} onClick={() => createCase(row.rowId)}
+            aria-label={`Create case for ${describeRow(row)}`}>Create case</Button>
+        ) : null}
+        {row.classification === "Matched" ? null
+          : <InquiryPackButton load={inquiryFromBrokerCash(row)} describe={describeRow(row)} />}
       </div>
     ) }
   ];
