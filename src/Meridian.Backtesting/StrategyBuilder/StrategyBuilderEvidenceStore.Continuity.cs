@@ -47,6 +47,39 @@ public sealed partial class StrategyBuilderEvidenceStore
     private string Membership(string path, byte[] json) =>
         Sha256Digest.ComputeUtf8($"{Path.GetRelativePath(_root, path).Replace('\\', '/')}\n{Sha256Digest.Compute(json)}");
 
+    /// <summary>
+    /// Whether a retained record is byte for byte what was kept when it was recorded. Null when this
+    /// host has no membership index yet, so there is nothing to check it against.
+    /// </summary>
+    internal async Task<bool?> IsUnchangedAsync(string tenantId, string companyId, StrategyBuilderEvidenceRecord record, CancellationToken ct)
+    {
+        try
+        {
+            if (!HasIndex())
+                return null;
+            var path = Path.Combine(RequireDirectory(tenantId, companyId, record.DefinitionId), $"{EvidencePrefix}{record.EvidenceId}.json");
+            _paths.EnsurePath(path);
+            var member = Membership(path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+            // A concurrent append only adds rows; this record's row was durable before its file.
+            await using var stream = new FileStream(MembershipPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            if (await reader.ReadLineAsync(ct).ConfigureAwait(false) + "\n" != MembershipHeader)
+                return false;
+            while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } row)
+            {
+                if (string.Equals(row, member, StringComparison.Ordinal))
+                    return true;
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            // An index or a record that has gone missing cannot vouch for anything.
+            return false;
+        }
+    }
+
     // Set up the same checkpoint for older hosts on the first actual disposal attempt.
     // An empty store has no prior members to anchor. Scans and previews never write.
     internal async Task EnsureContinuityAsync(CancellationToken ct)

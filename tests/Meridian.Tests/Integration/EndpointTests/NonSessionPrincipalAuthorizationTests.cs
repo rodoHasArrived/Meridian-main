@@ -694,6 +694,37 @@ public sealed class NonSessionPrincipalAuthorizationTests : EndpointIntegrationT
             "optional mode must name a tenant or use the seeded demo scope before receiving the read-only bootstrap exception");
     }
 
+    [Theory]
+    [InlineData(false, "GET", HttpStatusCode.Unauthorized)]
+    [InlineData(true, "GET", HttpStatusCode.OK)]
+    [InlineData(true, "POST", HttpStatusCode.Unauthorized)]
+    public async Task OperatorOwnedReads_AreOpenToTheSeededDemoOnly_NotToEveryHostThatNamesATenant(
+        bool demo, string method, HttpStatusCode expected)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            context.Items[LoginSessionMiddleware.CurrentUserKey] = LoginSessionMiddleware.AnonymousLocalActor;
+            context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = RolePermissions.For(UserRole.Admin);
+            context.Items[LoginSessionMiddleware.AnonymousPrincipalKey] = true;
+            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant-a";
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company-a";
+            if (demo)
+                context.Items[LoginSessionMiddleware.DemoLocalOperatorPrincipalKey] = true;
+            await next(context);
+        });
+        app.MapMethods("/operator-state", ["GET", "POST"], static () => Results.Ok())
+            .RequireAuthenticatedSessionOrDemoOperatorRead();
+        await app.StartAsync();
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), "/operator-state");
+        using var response = await app.GetTestClient().SendAsync(request);
+
+        response.StatusCode.Should().Be(expected);
+    }
+
     [Fact]
     public async Task AnonymousReadOnlyRole_DoesNotRefuseAMutationCarryingAValidApiKey()
     {

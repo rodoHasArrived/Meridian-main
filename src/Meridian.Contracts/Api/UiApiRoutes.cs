@@ -193,6 +193,7 @@ public static class UiApiRoutes
     public const string PlaidLinkToken = "/api/plaid/link-token";
     public const string PlaidPublicTokenExchange = "/api/plaid/public-token/exchange";
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
+    public const string PlaidItemRestoreAccess = "/api/plaid/items/{itemId}/restore-access";
     public const string PlaidWebhook = "/api/plaid/webhook";
     public const string PlaidSandboxTransfer = "/api/plaid/transfers/sandbox";
     public const string PlaidTransfer = "/api/plaid/transfers/{pendingPaymentId:guid}";
@@ -996,6 +997,7 @@ public static class UiApiRoutes
     public const string WorkstationStream = "/api/workstation/stream";
     public const string WorkstationResearch = "/api/workstation/research";
     public const string WorkstationStrategy = "/api/workstation/strategy";
+    public const string WorkstationStrategyRunById = "/api/workstation/strategy/runs/{runId}";
     public const string WorkstationResearchBriefing = "/api/workstation/research/briefing";
     public const string WorkstationStrategyBriefing = "/api/workstation/strategy/briefing";
     public const string WorkstationTrading = "/api/workstation/trading";
@@ -1190,6 +1192,7 @@ public static class UiApiRoutes
     public const string RunsCompare = "/api/workstation/runs/compare";
     public const string RunsDiff = "/api/workstation/runs/diff";
     public const string RunsPortfolioStudy = "/api/workstation/runs/portfolio-study";
+    public const string RunsPortfolioDrillIn = "/api/workstation/runs/{runId}/portfolio-drill-in";
     public const string RunsEquityCurve = "/api/workstation/runs/{runId}/equity-curve";
     public const string RunsFills = "/api/workstation/runs/{runId}/fills";
     public const string RunsAttribution = "/api/workstation/runs/{runId}/attribution";
@@ -1613,6 +1616,7 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderEvidence = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence";
     public const string WorkstationStrategyBuilderEvidenceById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}";
     public const string WorkstationStrategyBuilderEvidenceReproduce = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}/reproduce";
+    public const string WorkstationStrategyBuilderEvidenceHistory = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}/strategy-run";
     public const string WorkstationStrategyBuilderTrials = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials";
     public const string WorkstationStrategyBuilderTrialBacktest = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/backtest";
     public const string WorkstationStrategyBuilderTrialSweep = "/api/workstation/strategy/builder/definitions/{definitionId}/research/trials/sweep";
@@ -1733,6 +1737,7 @@ public static class UiApiRoutes
     public const string FundAccountBrokerageSyncActivity = "/api/fund-accounts/{accountId}/brokerage-sync/activity";
     public const string FundAccountBrokerageSyncReconcileLedger = "/api/fund-accounts/{accountId}/brokerage-sync/reconcile-ledger";
     public const string FundAccountBrokerageSyncReconciliationLatest = "/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest";
+    public const string FundAccountValueBridge = "/api/fund-accounts/{accountId}/value-bridge";
     public const string FundAccountCloseReadiness = "/api/fund-accounts/{accountId}/close-readiness";
     public const string FundAccountBankBalanceReview = "/api/fund-accounts/{accountId}/bank-balance-review";
 

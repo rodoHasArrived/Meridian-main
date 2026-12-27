@@ -2,6 +2,7 @@ import { CashLadderLiquidity } from "./cash-ladder-screen.liquidity";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { CashInTransitPanel } from "@/screens/cash-ladder-screen.cash-in-transit";
 import { CashLadderPeriodComparison } from "@/screens/cash-ladder-screen.comparison";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { AccountBondPlanningPanel } from "@/components/meridian/account-bond-planning-panel";
 import { BankBalanceReviewPanel } from "@/components/meridian/bank-balance-review-panel";
 import { useEffect, useRef, useState } from "react";
@@ -258,6 +259,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             <p className="text-sm text-muted-foreground">
               Projected portfolio inflows and outflows by source, joined with opening cash and capital activity.
             </p>
+            <CashForecastGuide current="portfolio" />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

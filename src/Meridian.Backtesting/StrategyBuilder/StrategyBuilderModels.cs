@@ -286,6 +286,9 @@ public sealed record StrategyBuilderBacktestResponse(
     /// <summary>The run read stored data received up to this instant. Null when the run did not happen.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+    /// <summary>How far other saved definitions already used these instruments and days; null for an uncounted run or when none is on record.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWindowUse? WindowUse { get; init; }
 
     // The replay can see more bars than the journal has sessions. Never infer this from warning text.
     internal bool RepeatedSessions { get; init; }

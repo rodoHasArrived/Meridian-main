@@ -43,6 +43,7 @@ public static class PromotionApprovalBlockerCodes
 {
     public const string EvidenceReferenceMissing = "EVIDENCE_REFERENCE_MISSING";
     public const string SimulatedData = "SIMULATED_DATA";
+    public const string ResearchOnly = "RESEARCH_ONLY";
 }
 
 /// <summary>A reason, known at evaluation, that no reviewer input can overcome for this run.</summary>

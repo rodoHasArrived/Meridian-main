@@ -19,7 +19,7 @@ SPEC.loader.exec_module(scaffold)
 
 class StrategyScaffoldTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         for _, pattern in scaffold.OUTPUTS:

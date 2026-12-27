@@ -649,8 +649,12 @@ def _resolve_ts_expression(expression: str, generated: dict[str, str],
         return symbols.get(expression)
 
     ternary = _split_top_level(expression, "?")
-    if len(ternary) == 2:
-        branches = _split_top_level(ternary[1], ":")
+    if len(ternary) == 3 and not ternary[1] and ternary[0].startswith("generatedRoute("):
+        # For a generated key that exists, the nullish fallback is unreachable.
+        return _resolve_ts_expression(ternary[0], generated, symbols)
+    if len(ternary) >= 2 and ternary[1].strip():
+        # Keep any nested choice in the false branch for the recursive call.
+        branches = _split_top_level("?".join(ternary[1:]), ":")
         if len(branches) >= 2:
             resolved: set[str] = set()
             for branch in (branches[0], ":".join(branches[1:])):
@@ -659,9 +663,44 @@ def _resolve_ts_expression(expression: str, generated: dict[str, str],
                     resolved |= values
             return resolved or None
 
+    concatenation = [part for part in _split_top_level(expression, "+") if part.strip()]
+    if len(concatenation) > 1:
+        results = {""}
+        for part in concatenation:
+            values = _resolve_ts_expression(part, generated, symbols)
+            if not values:
+                return None
+            results = {prefix + value for prefix in results for value in values}
+        return results
+
+    # Substituting an encoded path segment preserves its template. Never
+    # infer the original path from an arbitrary string replacement.
+    reference, *replacements = expression.split(".replace(")
+    if replacements and re.fullmatch(r"\w+(?:\.\w+)?", reference.strip()):
+        templates = _resolve_ts_expression(reference, generated, symbols)
+        for replacement in replacements:
+            segment = re.fullmatch(
+                r"""["'](\{\w+(?::\w+)?\})["']\s*,\s*(?:pathSegment|encodeURIComponent)\([^()]*\)\s*\)""",
+                replacement.strip())
+            if not segment:
+                return None
+            templates = {path for path in templates or () if segment.group(1) in path}
+        return templates or None
+
     call = re.fullmatch(r"(\w+)\((.*)\)", expression, re.S)
     if call:
         name, arguments = call.group(1), call.group(2)
+        if name in {"generatedRoute", "requiredGeneratedRoute"}:
+            # reporting-governance-routes.ts picks the first available key.
+            # A computed key could win before any later literal fallback.
+            for argument in _split_arguments(arguments):
+                key = re.fullmatch(r"""["'](\w+)["']""", argument.strip())
+                if not key:
+                    return None
+                route = generated.get(key.group(1))
+                if route and route.strip():
+                    return {route}
+            return None
         if name in QUERY_BUILDERS:
             return {""}
         if name in SEGMENT_BUILDERS:
@@ -674,30 +713,45 @@ def _resolve_ts_expression(expression: str, generated: dict[str, str],
                 return values
         return None
 
-    concatenation = [part for part in _split_top_level(expression, "+") if part.strip()]
-    if len(concatenation) > 1:
-        results = {""}
-        for part in concatenation:
-            values = _resolve_ts_expression(part, generated, symbols)
-            if not values:
-                return None
-            results = {prefix + value for prefix in results for value in values}
-        return results
-
     return None
+
+
+def _registry_function_routes(body: str, generated: dict[str, str],
+                              symbols: dict[str, set[str]]) -> set[str]:
+    """Fold a helper's local path constants without publishing or crossing scopes."""
+    local = dict(symbols)
+    routes: set[str] = set()
+    for statement in _split_top_level(body, ";"):
+        statement = statement.strip()
+        binding = re.fullmatch(r"const\s+(\w+)\s*=\s*(.+)", statement, re.S)
+        if binding:
+            values = _resolve_ts_expression(binding.group(2), generated, local)
+            local[binding.group(1)] = values or set()
+            continue
+        # Only a top-level return can safely use these bindings. Retain the
+        # existing registry-only lookup for conditional or nested returns.
+        for match in RETURN_RE.finditer(statement + ";"):
+            scope = local if match.start() == 0 else symbols
+            resolved = _resolve_ts_expression(match.group(1), generated, scope)
+            routes.update(path for path in resolved or () if path.startswith("/"))
+    return routes
+
+
+def registry_paths() -> set[Path]:
+    """Include feature modules split out of the workstation registry."""
+    lib = DASHBOARD_ROOT / "lib"
+    paths = {lib / name for name in REGISTRY_MODULES}
+    paths.update(lib.glob("workstation-endpoints.*.ts"))
+    return {path for path in paths if path.is_file() and not is_test_module(path)}
 
 
 def build_registry_symbols(generated: dict[str, str]) -> dict[str, set[str]]:
     """Map registry symbols (``OBJ.key`` and helper function names) to paths."""
     symbols: dict[str, set[str]] = {}
-    sources = {}
-    for name in REGISTRY_MODULES:
-        path = DASHBOARD_ROOT / "lib" / name
-        if path.exists():
-            sources[name] = strip_comments(read_text(path))
+    sources = [strip_comments(read_text(path)) for path in sorted(registry_paths())]
 
     for _ in range(5):
-        for source in sources.values():
+        for source in sources:
             for object_match in OBJECT_DECL_RE.finditer(source):
                 object_name = object_match.group(1)
                 for entry in OBJECT_ENTRY_RE.finditer(object_match.group(2)):
@@ -712,10 +766,7 @@ def build_registry_symbols(generated: dict[str, str]) -> dict[str, set[str]]:
                 name = function_match.group(1)
                 if name in symbols:
                     continue
-                routes: set[str] = set()
-                for return_match in RETURN_RE.finditer(function_match.group(2)):
-                    resolved = _resolve_ts_expression(return_match.group(1), generated, symbols)
-                    routes |= {r for r in resolved or () if r.startswith("/")}
+                routes = _registry_function_routes(function_match.group(2), generated, symbols)
                 if routes:
                     symbols[name] = routes
     return symbols
@@ -728,13 +779,10 @@ def unresolved_registry_helpers(symbols: dict[str, set[str]]) -> list[str]:
     though a screen calls it. Listing them keeps that gap visible.
     """
     unresolved = []
-    for name in REGISTRY_MODULES:
-        path = DASHBOARD_ROOT / "lib" / name
-        if not path.exists():
-            continue
+    for path in registry_paths():
         for match in re.finditer(r"export function (\w+)\s*\([^)]*\)\s*:\s*string", strip_comments(read_text(path))):
             if match.group(1) not in symbols:
-                unresolved.append(f"{name}::{match.group(1)}")
+                unresolved.append(f"{path.name}::{match.group(1)}")
     return sorted(unresolved)
 
 
@@ -757,10 +805,6 @@ def collect_called_paths(files: Iterable[tuple[Path, str]], generated: dict[str,
                          symbols: dict[str, set[str]]) -> set[str]:
     """Normalized paths reachable from the given modules."""
     called: set[str] = set()
-    symbol_names = sorted(symbols, key=len, reverse=True)
-    member_symbols = [s for s in symbol_names if "." in s]
-    function_symbols = [s for s in symbol_names if "." not in s]
-
     for _, source in files:
         for match in re.finditer(r"UI_API_ROUTES\.(\w+)", source):
             route = generated.get(match.group(1))
@@ -775,12 +819,12 @@ def collect_called_paths(files: Iterable[tuple[Path, str]], generated: dict[str,
             if head != raw and head.strip("/"):
                 called.add(normalize(head.rstrip("/") + "/{}"))
                 called.add(normalize(head))
-        for symbol in member_symbols:
-            if symbol in source:
-                called.update(normalize(path) for path in symbols[symbol])
-        for symbol in function_symbols:
-            if re.search(r"\b" + re.escape(symbol) + r"\s*\(", source):
-                called.update(normalize(path) for path in symbols[symbol])
+        # Match complete member names. Calling API.runsHistory must never
+        # count as a reference to API.runs.
+        for symbol in re.findall(r"\b\w+\.\w+\b", source):
+            called.update(normalize(path) for path in symbols.get(symbol, ()))
+        for symbol in re.findall(r"\b\w+(?=\s*\()", source):
+            called.update(normalize(path) for path in symbols.get(symbol, ()))
         # Call sites routinely compose a registry symbol with extra segments
         # (`${WORKSTATION_API_ENDPOINTS.data}/replacement-cost`). Resolving the
         # template is the only way to see the composed path.
@@ -789,6 +833,18 @@ def collect_called_paths(files: Iterable[tuple[Path, str]], generated: dict[str,
                 if resolved.startswith("/"):
                     called.add(normalize(resolved))
     return called
+
+
+def collect_dashboard_paths(generated: dict[str, str], symbols: dict[str, set[str]]) -> tuple[set[str], set[str], set[str]]:
+    files = dashboard_files()
+    registry = registry_paths()
+    app_files = [(f, s) for f, s in files if f not in registry and not is_test_module(f)]
+    registry_files = [(f, s) for f, s in files if f in registry]
+    test_files = [(f, s) for f, s in files if is_test_module(f)]
+    declared = collect_called_paths(registry_files, generated, symbols)
+    declared.update(normalize(path) for paths in symbols.values() for path in paths)
+    return (collect_called_paths(app_files, generated, symbols), declared,
+            collect_called_paths(test_files, generated, symbols))
 
 
 CSHARP_ROUTE_LITERAL_RE = re.compile(r'(\$?)"(/?(?:api|health|hooks|workstation)/[^"\s]*)"')
@@ -1023,14 +1079,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     symbols = build_registry_symbols(generated)
     unresolved_helpers = unresolved_registry_helpers(symbols)
 
-    files = dashboard_files()
-    registry_files = [(f, s) for f, s in files if f.name in REGISTRY_MODULES]
-    app_files = [(f, s) for f, s in files if f.name not in REGISTRY_MODULES and not is_test_module(f)]
-    test_files = [(f, s) for f, s in files if is_test_module(f)]
-
-    called_by_app = collect_called_paths(app_files, generated, symbols)
-    called_by_registry = collect_called_paths(registry_files, generated, symbols)
-    called_by_tests = collect_called_paths(test_files, generated, symbols)
+    called_by_app, called_by_registry, called_by_tests = collect_dashboard_paths(generated, symbols)
     called_by_wpf = collect_wpf_paths(generated)
     called_by_desktop_services = collect_desktop_service_paths(generated)
     called_by_mcp = collect_mcp_paths(generated)

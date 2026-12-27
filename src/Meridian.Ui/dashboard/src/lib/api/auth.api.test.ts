@@ -61,3 +61,10 @@ it("distinguishes provider management from credential access", async () => {
   expect((await getSignedInOperator())?.canManageProviders).toBe(false);
   expect((await getSignedInOperator())?.canManageProviders).toBe(true);
 });
+
+it("marks a local operator only when the host says that no one signed in", async () => {
+  get.mockResolvedValueOnce({ username: "local-operator", role: "Admin", isLocalOperator: true })
+    .mockResolvedValueOnce({ username: "alice", role: "Admin" });
+  expect((await getSignedInOperator())?.isLocalOperator).toBe(true);
+  expect((await getSignedInOperator())?.isLocalOperator).toBe(false);
+});

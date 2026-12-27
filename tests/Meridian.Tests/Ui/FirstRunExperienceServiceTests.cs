@@ -370,6 +370,107 @@ public sealed class FirstRunExperienceServiceTests
         retried.Outcomes.Single(item => item.Key == "data-imported").IsComplete.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("broker", "/settings/providers", "Connect a broker")]
+    [InlineData("market-data", "/settings/providers/data/setup", "Connect market data")]
+    public async Task GetAsync_ConnectionChoice_LeadsWithTheMatchingSetup(string choice, string route, string label)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(GetAsync_ConnectionChoice_LeadsWithTheMatchingSetup));
+        var service = await CreateServiceAsync(artifacts.RootPath);
+
+        await service.CompleteAsync("operator", new("monitor-investments", "personal-portfolio", choice, false));
+        var status = await service.GetAsync("operator");
+
+        status.DataChoice.Should().Be(choice);
+        status.RecommendedActions[0].Route.Should().Be(route);
+        status.RecommendedActions[0].Label.Should().Be(label);
+    }
+
+    [Fact]
+    public async Task FirstSync_CannotBeReportedByACaller_AndKeepsTheFirstEvidenceTime()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(FirstSync_CannotBeReportedByACaller_AndKeepsTheFirstEvidenceTime));
+        var service = await CreateServiceAsync(artifacts.RootPath);
+        var status = await service.CompleteAsync("operator", new("monitor-investments", "personal-portfolio", "broker", false));
+        FirstRunExperienceService.AwaitsFirstSync(status).Should().BeTrue();
+
+        var click = () => service.CompleteOutcomeAsync("operator", "First-Sync");
+        await click.Should().ThrowAsync<ArgumentException>().WithMessage("*only when a sync finishes*");
+        FirstRunExperienceService.AwaitsFirstSync(await service.GetAsync("operator")).Should().BeTrue();
+
+        var syncedAt = new DateTimeOffset(2026, 12, 20, 14, 0, 0, TimeSpan.Zero);
+        await service.RecordFirstSyncAsync("operator", syncedAt);
+        var recorded = await service.RecordFirstSyncAsync("operator", syncedAt.AddDays(1));
+
+        FirstRunExperienceService.AwaitsFirstSync(recorded).Should().BeFalse();
+        recorded.Outcomes.Single(item => item.Key == "first-sync").CompletedAtUtc.Should().Be(syncedAt);
+    }
+
+    [Fact]
+    public async Task FirstSync_ChecklistFinishedBeforeTheStepExisted_StaysFinished()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(FirstSync_ChecklistFinishedBeforeTheStepExisted_StaysFinished));
+        var service = await CreateServiceAsync(artifacts.RootPath);
+        var setup = new CompleteFirstRunRequestDto("monitor-investments", "personal-portfolio", "skip", false);
+        await service.CompleteAsync("operator", setup);
+        await FinishOtherOutcomesAsync(service);
+        await RemoveFirstSyncMarkerAsync(artifacts.RootPath);
+
+        var finished = await service.GetAsync("operator");
+        finished.Outcomes.Should().HaveCount(5).And.OnlyContain(item => item.IsComplete);
+        FirstRunExperienceService.AwaitsFirstSync(finished).Should().BeFalse();
+
+        // Reviewing setup choices does not reopen it either.
+        (await service.CompleteAsync("operator", setup)).Outcomes.Should().HaveCount(5).And.OnlyContain(item => item.IsComplete);
+    }
+
+    [Fact]
+    public async Task FirstSync_UnfinishedOlderChecklist_KeepsTheStepUntilASyncIsRecorded()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(FirstSync_UnfinishedOlderChecklist_KeepsTheStepUntilASyncIsRecorded));
+        var service = await CreateServiceAsync(artifacts.RootPath);
+        await service.CompleteAsync("operator", new("monitor-investments", "personal-portfolio", "skip", false));
+        await RemoveFirstSyncMarkerAsync(artifacts.RootPath);
+
+        await FinishOtherOutcomesAsync(service);
+
+        var status = await service.GetAsync("operator");
+        status.Outcomes.Where(item => !item.IsComplete).Select(item => item.Key).Should().Equal("first-sync");
+    }
+
+    [Fact]
+    public async Task FirstSync_SampleWorkspace_NeitherOffersNorAwaitsTheStep()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(FirstSync_SampleWorkspace_NeitherOffersNorAwaitsTheStep));
+        var service = await CreateServiceAsync(artifacts.RootPath);
+
+        var status = await service.CompleteAsync("operator", new("monitor-investments", "personal-portfolio", "sample", true));
+
+        status.Outcomes.Should().NotContain(item => item.Key == "first-sync");
+        FirstRunExperienceService.AwaitsFirstSync(status).Should().BeFalse();
+    }
+
+    private static async Task<FirstRunExperienceService> CreateServiceAsync(string root)
+    {
+        var config = new ConfigStore(Path.Combine(root, "appsettings.json"));
+        await config.SaveAsync(new AppConfig(DataRoot: root));
+        return new FirstRunExperienceService(config);
+    }
+
+    private static async Task FinishOtherOutcomesAsync(FirstRunExperienceService service)
+    {
+        foreach (var key in new[] { "data-imported", "validation-resolved", "report-run", "result-saved" })
+            await service.CompleteOutcomeAsync("operator", key);
+    }
+
+    private static async Task RemoveFirstSyncMarkerAsync(string root)
+    {
+        var path = Path.Combine(root, "workspaces", "operator", "first-run.json");
+        var saved = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        saved.Remove("tracksFirstSync").Should().BeTrue();
+        await File.WriteAllTextAsync(path, saved.ToJsonString());
+    }
+
     [Fact]
     public async Task CompleteOutcomeAsync_RejectsUnknownOutcome()
     {

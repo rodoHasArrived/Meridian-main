@@ -17932,6 +17932,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidItemAccessState"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidItemDto"
     },
     {
@@ -17987,6 +17993,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidRestoreAccessRequest"
     },
     {
       "kind": "contract-set-member",
@@ -24035,6 +24047,30 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
     },
     {
       "kind": "contract-set-member",
@@ -31234,6 +31270,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBasisIssue"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto"
     },
     {
@@ -31253,6 +31295,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunComparison"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunCompatibilityLevels"
     },
     {
       "kind": "contract-set-member",
@@ -31313,6 +31361,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunCrossModeTransitionMetadata"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunDataBasisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunDatasetIdentityKinds"
     },
     {
       "kind": "contract-set-member",
@@ -70095,6 +70155,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageActivityCoverageReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "target": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.BuildLedgerDraft",
       "target": "contract:Meridian.Contracts.Workstation.FundWorkflowCommandMetadata"
     },
@@ -77260,6 +77344,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RunPortfolioDrillInSummary",
+      "target": "contract:Meridian.Contracts.Workstation.PortfolioSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RunPortfolioDrillInSummary",
       "target": "contract:Meridian.Contracts.Workstation.RunAttributionSummary"
     },
     {
@@ -77279,6 +77369,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.RunPortfolioDrillInSummary",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.RunPortfolioDrillInSummary",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunSummary"
     },
     {
       "kind": "contract-reference",
@@ -78922,6 +79018,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunComparison",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunDataBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunComparison",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunEngine"
     },
     {
@@ -79102,6 +79204,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunDataBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceLoop"
     },
     {
@@ -79175,6 +79283,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunArtifactCompleteness"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBasisIssue"
     },
     {
       "kind": "contract-reference",
@@ -112126,6 +112240,12 @@
       "label": "Meridian.Contracts.Plaid.PlaidInvestmentsSnapshot"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidItemAccessState",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidItemAccessState"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Plaid.PlaidItemDto",
       "kind": "contract-type",
@@ -112184,6 +112304,12 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidRestoreAccessRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidRestoreAccessRequest"
     },
     {
       "classification": "request",
@@ -118232,6 +118358,30 @@
       "id": "contract:Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BrokeragePortfolioPerformancePointDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeEntryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeLineDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.BrokerageValueBridgeLineKind"
     },
     {
       "classification": "record",
@@ -125428,6 +125578,12 @@
       "label": "Meridian.Contracts.Workstation.StrategyRunArtifactCompleteness"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunBasisIssue",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunBasisIssue"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto",
       "kind": "contract-type",
@@ -125450,6 +125606,12 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunComparison"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunCompatibilityLevels",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunCompatibilityLevels"
     },
     {
       "classification": "record",
@@ -125510,6 +125672,18 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunCrossModeTransitionMetadata",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunCrossModeTransitionMetadata"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunDataBasisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunDataBasisDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunDatasetIdentityKinds",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunDatasetIdentityKinds"
     },
     {
       "classification": "dto",

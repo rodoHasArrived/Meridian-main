@@ -1,3 +1,5 @@
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { getOperatorPreferenceSyncStatus } from "@/lib/operator-preference-events";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { getInvestigations, resetInvestigationsCache, startInvestigation } from "@/lib/investigations";
 import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
@@ -502,6 +504,17 @@ describe("App", () => {
     expect(mockedUseWorkstationData).toHaveBeenCalled();
   });
 
+  it("offers sign-in when the activation check is refused with 401", async () => {
+    vi.mocked(apiGetJson).mockImplementation((path) =>
+      Promise.reject(createApiErrorFromResponseBody(path, 401, "{}")));
+
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/host is running/i)).not.toBeInTheDocument();
+    expect(mockedUseWorkstationData).not.toHaveBeenCalled();
+  });
+
   it("keeps a failed provenance probe as UNKNOWN with a retry control, never a SIMULATED brand", async () => {
     let allowDemoMode = false;
     let demoModeRequests = 0;
@@ -799,6 +812,23 @@ describe("App", () => {
     expect(main).toHaveAttribute("aria-busy", "false");
   });
 
+  it("says that Reporting failed instead of loading forever", async () => {
+    const refreshWorkspace = vi.fn();
+    mockWorkstationData({
+      reportingReadStatus: "failed",
+      session: { displayName: "Ops Desk", role: "Operator", environment: "paper", activeWorkspace: "reporting", commandCount: 7 },
+      workspaceErrors: { reporting: "No ledger store is configured." }, refreshWorkspace
+    });
+
+    renderWithRouter(<App />, { initialEntries: ["/reporting"] });
+
+    expect(await screen.findByText("Reporting could not be loaded")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reporting unavailable" })).toHaveTextContent("No ledger store is configured.");
+    expect(screen.queryByText("Loading Reporting")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry Reporting" }));
+    expect(refreshWorkspace).toHaveBeenCalledWith("reporting");
+  });
+
   it("marks the named workbench landmark busy during bootstrap", async () => {
     mockWorkstationData({ loading: true });
 
@@ -1071,6 +1101,15 @@ describe("App", () => {
     await screen.findByRole("group", { name: /Signed in as bob/ });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).not.toBe(previousSession);
+  });
+
+  it("keeps a local operator's investigations and preferences in the browser, and says why", async () => {
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "local", companyId: "demo", identity: "local", isLocalOperator: true });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await waitFor(() => expect(getOperatorPreferenceSyncStatus()).toEqual({ state: "local", reason: "no-sign-in" }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.click(await screen.findByText("Open investigations"));
+    expect(await screen.findByText(/in this browser.*because no one is signed in/i)).toBeInTheDocument();
   });
 
   it("keeps each operator's investigations out of the next operator's palette", async () => {

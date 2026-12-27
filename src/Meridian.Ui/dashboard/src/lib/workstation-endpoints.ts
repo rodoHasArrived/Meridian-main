@@ -2062,6 +2062,10 @@ export function portfolioImportRunEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioImportRunById, "runId", runId);
 }
 
+export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
+}
+
 export function securityLifecycleEndpoint(securityId: string): string {
   return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchLifecycle, "securityId", securityId);
 }

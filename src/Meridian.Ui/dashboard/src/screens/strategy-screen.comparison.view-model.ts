@@ -414,6 +414,21 @@ export function formatArtifactCompleteness(completeness: RunComparisonRow["artif
   return `Ready ${ready.length}/5 (${ready.join(", ") || "none"}); missing ${missing.join(", ") || "none"}`;
 }
 
+const COMPATIBILITY_LEVELS: Record<string, string> = {
+  Compatible: "Same basis",
+  CrossStrategy: "Different strategies",
+  CrossEngine: "Different engines",
+  DifferentBasis: "Different dates, instruments, capital, data, currency, costs or fills",
+  EvidenceLimited: "Limited evidence",
+  NotEstablished: "Not established"
+};
+
+/** A run diff's compatibility in words. A level this client does not know is shown as sent; none at all is not established. */
+export function describeCompatibilityLevel(level: string | null | undefined): string {
+  const value = level?.trim();
+  return value ? COMPATIBILITY_LEVELS[value] ?? value : COMPATIBILITY_LEVELS.NotEstablished!;
+}
+
 export function formatCompatibilityWarnings(warnings: string[] | null | undefined): string {
   return warnings && warnings.length > 0
     ? warnings.join(" | ")
