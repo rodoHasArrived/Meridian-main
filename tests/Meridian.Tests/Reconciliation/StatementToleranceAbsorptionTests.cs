@@ -117,8 +117,16 @@ public sealed class StatementToleranceAbsorptionTests
         };
         StatementVariancePolicy.Evaluate(linked, Profile(100m), summary, "USD").Outcome
             .Should().Be(StatementVarianceOutcome.WithinLimit);
-        foreach (var partial in new[] { linked with { LedgerBookId = null }, linked with { AccountingPeriodId = Guid.Empty },
-                     linked with { FundProfileId = " " }, linked with { AccountingAsOf = default } })
+        foreach (var partial in new[]
+        {
+            linked with { LedgerBookId = null },
+            linked with { LedgerBookId = Guid.Empty },
+            linked with { AccountingPeriodId = null },
+            linked with { AccountingPeriodId = Guid.Empty },
+            linked with { FundProfileId = " " },
+            linked with { AccountingAsOf = null },
+            linked with { AccountingAsOf = default(DateOnly) }
+        })
         {
             var blocked = StatementVariancePolicy.Evaluate(partial, Profile(100m), summary, "USD");
             blocked.Outcome.Should().Be(StatementVarianceOutcome.Blocked);

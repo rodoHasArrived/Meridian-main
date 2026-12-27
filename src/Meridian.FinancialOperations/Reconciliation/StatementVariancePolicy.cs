@@ -56,8 +56,10 @@ public static class StatementVariancePolicy
         // dimensions are mandatory so that a partial scope cannot appear within tolerance.
         if ((scope.FundProfileId is not null || scope.LedgerBookId.HasValue
              || scope.AccountingPeriodId.HasValue || scope.AccountingAsOf.HasValue)
-            && (string.IsNullOrWhiteSpace(scope.FundProfileId) || scope.LedgerBookId.GetValueOrDefault() == Guid.Empty
-                || scope.AccountingPeriodId.GetValueOrDefault() == Guid.Empty || scope.AccountingAsOf.GetValueOrDefault() == default))
+            && (string.IsNullOrWhiteSpace(scope.FundProfileId)
+                || scope.LedgerBookId is not { } bookId || bookId == Guid.Empty
+                || scope.AccountingPeriodId is not { } periodId || periodId == Guid.Empty
+                || scope.AccountingAsOf is not { } asOf || asOf == default))
             return Blocked(scope, "IncompleteAccountingScope");
         if (scope.AccountingAsOf is { } accountingDate && accountingDate != scope.PeriodEnd)
             return Blocked(scope, "VarianceScopeMismatch");
