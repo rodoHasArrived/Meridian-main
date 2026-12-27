@@ -92,9 +92,9 @@ public sealed record KillSwitchSweepResult(
     /// because "we were told nothing" and "the book is empty" are the same value only if you
     /// assume the answer you wanted — and on a kill switch that assumption routes orders.
     /// </summary>
-    /// <param name="openCount">How many orders were open when the sweep was requested.</param>
-    public static KillSwitchSweepResult Unestablished(int openCount) => new(
-        openCount == 0 ? KillSwitchSweepOutcome.Completed : KillSwitchSweepOutcome.Failed,
+    /// <param name="openCount">The known local order count, if available. Zero never establishes an empty broker book.</param>
+    public static KillSwitchSweepResult Unestablished(int openCount = 0) => new(
+        KillSwitchSweepOutcome.Failed,
         openCount,
         0,
         openCount == 0
@@ -102,7 +102,10 @@ public sealed record KillSwitchSweepResult(
             : [new KillSwitchSweepFailure(
                 "unknown",
                 null,
-                "The order manager did not report what the sweep cancelled; verify the broker book by hand.")]);
+                "The order manager did not report what the sweep cancelled. Verify the broker book by hand.")])
+    {
+        BrokerViewUnavailable = true
+    };
 
     /// <summary>
     /// Whether an operator has to act. True whenever anything is still working — or whenever the
@@ -111,7 +114,11 @@ public sealed record KillSwitchSweepResult(
     /// the question the audit trail and the endpoint response both need answered.
     /// </summary>
     public bool RequiresOperatorAction =>
-        Outcome is not KillSwitchSweepOutcome.Completed || BrokerViewUnavailable || BrokerListingUncertified;
+        Outcome is not KillSwitchSweepOutcome.Completed || BrokerViewUnavailable || BrokerListingUncertified
+        || !string.IsNullOrWhiteSpace(BrokerViewError)
+        // Exactly one source must establish an empty book.
+        || BrokerVerified == LocalBookOnly
+        || Requested < 0 || Cancelled != Requested || StillWorking.Count != 0;
 
     /// <summary>
     /// Builds the aggregate from per-order outcomes. Partial rather than failed whenever anything
@@ -155,6 +162,9 @@ public sealed record KillSwitchSweepResult(
                 : string.Empty;
         var evidenceWarning = IncidentId is not null && !EvidenceRetained
             ? $" Incident {IncidentId} evidence was not retained. {EvidenceError}" : string.Empty;
+
+        if (Outcome == KillSwitchSweepOutcome.Failed && Requested == 0 && BrokerViewUnavailable)
+            return $"Kill-switch cancellation outcome unknown.{brokerViewWarning}{evidenceWarning}";
 
         if (StillWorking.Count == 0)
         {

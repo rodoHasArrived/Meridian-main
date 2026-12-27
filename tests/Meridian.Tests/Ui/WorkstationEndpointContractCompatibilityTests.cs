@@ -61,7 +61,8 @@ public sealed class WorkstationEndpointContractCompatibilityTests
             ["LedgerPeriodClose"] = 8,
             ["BrokerExecutionReconciliation"] = 9,
             ["RiskEscalationApproval"] = 13,
-            ["PaymentApproval"] = 15
+            ["PaymentApproval"] = 15,
+            ["BackupRecovery"] = 14
         });
 
         AssertEnumHasStableMembers<OperatorWorkItemToneDto>(new Dictionary<string, int>

@@ -540,9 +540,9 @@ export interface StrategyBuilderBacktestResponse {
   dataSources?: StrategyBuilderDataSource[] | null;
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
-  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
   /** The run read data received up to this instant; absent from a service that predates it. */
   dataReceivedThroughUtc?: string | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */
