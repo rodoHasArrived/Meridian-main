@@ -86,9 +86,6 @@ const exampleDefinition: StrategyDefinition = {
   allowShort: false
 };
 
-/** The example as the editor holds it: written before versions existed, so builder-v1. */
-const loadedExample: StrategyDefinition = { ...exampleDefinition, expressionSemantics: "builder-v1" };
-
 const catalog: StrategyBuilderCatalog = {
   functions: [
     { name: "abs", category: "Math", signature: "abs(x)", description: "Absolute value.", parameters: [], seriesOnly: false },
@@ -304,7 +301,7 @@ describe("StrategyBuilderScreen", () => {
 
     await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
     expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
-      definition: loadedExample, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
+      definition: exampleDefinition, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
       slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster",
       useStoredDividends: true, includeDailySeries: true
     });
@@ -691,7 +688,7 @@ describe("StrategyBuilderScreen", () => {
     expect(await screen.findByText('Saved as "my-pair".')).toBeInTheDocument();
     // An example written before versions existed is saved as builder-v1, not reinterpreted.
     expect(vi.mocked(saveStrategyBuilderDefinition).mock.calls[0][0])
-      .toEqual({ definition: loadedExample, definitionId: "my-pair" });
+      .toEqual({ definition: exampleDefinition, definitionId: "my-pair" });
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Version", { selector: "#sb-version" }), "1");
@@ -741,7 +738,9 @@ describe("StrategyBuilderScreen", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
     const text = screen.getByLabelText("Definition JSON") as HTMLTextAreaElement;
-    expect(JSON.parse(text.value)).toEqual(loadedExample);
+    // Legacy definitions use builder-v1 without writing a version into their JSON.
+    expect(JSON.parse(text.value)).toEqual(exampleDefinition);
+    expect(JSON.parse(text.value)).not.toHaveProperty("expressionSemantics");
     const apply = screen.getByRole("button", { name: "Apply JSON" });
     expect(apply).toBeDisabled();
 
