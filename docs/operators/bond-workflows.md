@@ -885,7 +885,7 @@ refused. A proposal is analytical: it creates no order, holding, journal, transf
 **Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
 this bond were called, which liability measures would improve and which would worsen?* It starts from one
 retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
-The methodology is `alm-alternatives-v2`, routed at
+The methodology is `alm-alternatives-v3`, routed at
 `POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
 for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
 
@@ -906,7 +906,7 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   principal is received at the declared price and later interest is lost. The redemption appears under
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
-  a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
+  a call moved off its coupon date by a business-day calendar. Version 3 reruns the same funding stresses on each changed portfolio. Compare each scenario with its stressed base by currency. Check the notes for an unaffected scenario, for example a default on a sold security. Earlier evaluations have no stress comparison. Reopen the original result for history or evaluate again for new evidence.
 - **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
   including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.
