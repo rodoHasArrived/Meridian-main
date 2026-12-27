@@ -44,5 +44,38 @@ public sealed class MarginStressRunStore(string dataRoot)
         return (runs.OrderByDescending(static run => run.Run.ExecutedAtUtc).ToArray(), unreadable);
     }
 
+    internal sealed record Listing(DateTimeOffset ExecutedAtUtc, IReadOnlyList<MarginStressRunOwner> Owners,
+        Func<MarginStressRunSummaryDto> Summary);
+
+    internal async Task<(IReadOnlyList<Listing> Runs, int UnreadableCount)> ListSummariesAsync(CancellationToken ct)
+    {
+        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, ct).ConfigureAwait(false);
+        return (items.OrderByDescending(static item => item.ExecutedAtUtc).ToArray(), unreadable);
+    }
+
+    private static Listing Project(MarginStressRunRecord record)
+    {
+        try
+        {
+            var summary = new MarginStressRunSummaryDto(
+                RunId: record.Run.RunId,
+                ExecutedAtUtc: record.Run.ExecutedAtUtc,
+                ExecutedBy: record.Run.ExecutedBy,
+                ModelVersion: record.Run.ModelVersion,
+                Note: record.Run.Note,
+                ScenarioNames: record.Run.Scenarios.Select(static s => s.Scenario.Name).ToArray(),
+                AccountCount: record.Run.Baselines.Count,
+                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true)),
+                ProposalCount: record.Run.Proposals?.Count ?? 0,
+                SourceRunId: record.Run.SourceRunId);
+            return new(record.Run.ExecutedAtUtc, record.Owners, () => summary);
+        }
+        catch (Exception error) when (error is ArgumentNullException or NullReferenceException or OverflowException)
+        {
+            // As before, malformed nested data fails only if the run reaches the visible page.
+            return new(record.Run.ExecutedAtUtc, record.Owners, () => throw error);
+        }
+    }
+
     internal static bool IsValidRunId(string? runId) => WriteOnceJsonStore<MarginStressRunRecord>.IsValidId(runId);
 }

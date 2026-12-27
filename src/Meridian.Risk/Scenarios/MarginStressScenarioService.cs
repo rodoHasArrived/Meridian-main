@@ -86,21 +86,11 @@ public sealed partial class MarginStressScenarioService(
         Func<MarginStressRunOwner, bool>? isAccountVisible = null,
         CancellationToken ct = default)
     {
-        var (runs, _) = await store.ListAsync(ct).ConfigureAwait(false);
+        var (runs, _) = await store.ListSummariesAsync(ct).ConfigureAwait(false);
         return runs
-            .Where(record => IsRunVisible(record, isAccountVisible))
+            .Where(item => OwnersVisible(item.Owners, isAccountVisible))
             .Take(MaxListedRuns)
-            .Select(static record => new MarginStressRunSummaryDto(
-                RunId: record.Run.RunId,
-                ExecutedAtUtc: record.Run.ExecutedAtUtc,
-                ExecutedBy: record.Run.ExecutedBy,
-                ModelVersion: record.Run.ModelVersion,
-                Note: record.Run.Note,
-                ScenarioNames: record.Run.Scenarios.Select(static s => s.Scenario.Name).ToArray(),
-                AccountCount: record.Run.Baselines.Count,
-                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true)),
-                ProposalCount: record.Run.Proposals?.Count ?? 0,
-                SourceRunId: record.Run.SourceRunId))
+            .Select(static item => item.Summary())
             .ToArray();
     }
 
@@ -414,8 +404,11 @@ public sealed partial class MarginStressScenarioService(
     }
 
     private static bool IsRunVisible(MarginStressRunRecord record, Func<MarginStressRunOwner, bool>? isAccountVisible)
+        => OwnersVisible(record.Owners, isAccountVisible);
+
+    private static bool OwnersVisible(IReadOnlyList<MarginStressRunOwner> owners, Func<MarginStressRunOwner, bool>? isAccountVisible)
         => isAccountVisible is null
-           || (record.Owners is { Count: > 0 } && record.Owners.All(owner => owner is not null && isAccountVisible(owner)));
+           || (owners is { Count: > 0 } && owners.All(owner => owner is not null && isAccountVisible(owner)));
 
     private static bool SameJson<T>(T left, T right)
         => JsonSerializer.Serialize(left, CompareOptions) == JsonSerializer.Serialize(right, CompareOptions);

@@ -240,6 +240,7 @@ public class ParquetConversionServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".JSONL")]
     [InlineData(".jsonl")]
     [InlineData(".jsonl.gz")]
     [InlineData(".jsonl.gzip")]
@@ -276,12 +277,14 @@ public class ParquetConversionServiceTests : IDisposable
         (await _service.ConvertCompletedDaysAsync()).SkippedAlreadyConverted.Should().Be(1);
     }
 
-    [Fact]
-    public async Task ConvertCompletedDaysAsync_UnequalPlainAndCompressedCopies_AreReportedNotHalfConverted()
+    [Theory]
+    [InlineData(".jsonl.gz")]
+    [InlineData(".jsonl.GZ")]
+    public async Task ConvertCompletedDaysAsync_UnequalPlainAndCompressedCopies_AreReportedNotHalfConverted(string suffix)
     {
         var name = Yesterday("MSFT");
         await WriteArchiveAsync(name + ".jsonl", 1);
-        await WriteArchiveAsync(name + ".jsonl.gz", 3);
+        await WriteArchiveAsync(name + suffix, 3);
 
         var result = await _service.ConvertCompletedDaysAsync();
 
@@ -403,7 +406,7 @@ public class ParquetConversionServiceTests : IDisposable
     {
         var text = string.Concat(Enumerable.Range(1, rows).Select(i => $"{{\"Symbol\":\"MSFT\",\"Size\":{i}}}\n"));
         await using var file = File.Create(Path.Combine(_testDataRoot, name));
-        await using Stream encoder = Path.GetExtension(name) switch
+        await using Stream encoder = Path.GetExtension(name).ToLowerInvariant() switch
         {
             ".gz" or ".gzip" => new GZipStream(file, CompressionLevel.Fastest),
             ".zst" => new ZstdSharp.CompressionStream(file),
