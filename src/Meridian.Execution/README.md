@@ -180,8 +180,11 @@ stop-market, and stop-limit orders in full by default. The canonical synthetic c
 immediate market orders with explicit simulated prices.
 
 For a native paper order, admission resolves the active Security Master identity, lot unit,
-multiplier and currency before applying risk limits. An OCC symbol first checks the listed
-option identifier. A security without a recorded claim keeps the existing sizing fallback.
+multiplier and currency before applying risk limits. Sizing, the admission gate and the
+dispatch gate look up an OCC option symbol first. They try the ticker only when the OCC
+claim is absent. An unknown symbol without a supplied ID keeps the existing sizing fallback.
+When the master is configured, it must confirm a supplied security ID against the current
+symbol before the order can enter the paper book. A newly identified order needs fresh sizing.
 Ambiguous or inactive claims, lookup failures, missing required terms and non-USD settlement
 are refused. The paper book has no FX conversion. Multi-leg packages cannot be matched by
 the single-instrument simulator.

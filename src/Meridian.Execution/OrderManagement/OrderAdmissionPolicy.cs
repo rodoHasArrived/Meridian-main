@@ -252,6 +252,13 @@ internal sealed partial class OrderAdmissionPolicy
             // identity must agree with what the gate resolved for the ticker.
             if (securityDecision.SecurityId is { } admittedSecurityId)
             {
+                if (_gateway is PaperTradingGateway { HasIdentityLookup: true } && safeRequest.PaperConvention is null)
+                {
+                    return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness,
+                        new OrderAdmissionRefusal("Security Master identity changed during sizing. Review the listing and resubmit.",
+                            "Security Master gate", "SECURITY_IDENTITY_MISMATCH"));
+                }
+
                 if (safeRequest.SecurityId is { } requested && requested != admittedSecurityId)
                 {
                     return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness,

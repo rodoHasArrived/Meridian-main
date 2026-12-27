@@ -199,6 +199,106 @@ public sealed class PaperMasterAdmissionTests
     }
 
     [Fact]
+    public async Task UnknownSymbolWithSuppliedIdentityCannotUseTheUnitFallback()
+    {
+        var request = Buy(1, 5000) with { SecurityId = _id };
+        await using var gateway = Gateway();
+        var policy = new OrderAdmissionPolicy(gateway, NullLogger.Instance);
+        var decision = await policy.EvaluatePreflightAsync(policy.Prepare(request, "paper-order"), default);
+        Assert.Contains("identity", decision.Refusal?.Reason);
+        Assert.Null(decision.ResolvedOrder);
+        var direct = await Assert.ThrowsAsync<InvalidOperationException>(() => gateway.SubmitOrderAsync(request));
+        Assert.Contains("identity", direct.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KnownIdentityWithMissingOrInconsistentTermsCannotFallBackToUnitSizing(bool useNarrowReader)
+    {
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(SecurityCanonicalResolution.Resolve(Guid.NewGuid()));
+        Register("Equity", 1);
+        await using var gateway = new PaperGateway(NullLogger<PaperGateway>.Instance,
+            securityMaster: (ISecurityTradingParametersQueryService?)null,
+            securityIdentity: useNarrowReader ? _master : null, securityResolver: resolver);
+        var policy = new OrderAdmissionPolicy(gateway, NullLogger.Instance);
+        var decision = await policy.EvaluatePreflightAsync(policy.Prepare(Buy(1, 5000), "paper-order"), default);
+        Assert.Contains("resolved security", decision.Refusal?.Reason);
+        Assert.Null(decision.ResolvedOrder);
+    }
+
+    [Fact]
+    public async Task LateGateIdentityCannotEnterPaperRiskWithoutLotTerms()
+    {
+        await using var gateway = Gateway();
+        var gate = Substitute.For<ISecurityMasterGate>();
+        gate.CheckAsync("TEST", Arg.Any<CancellationToken>()).Returns(new SecurityMasterGateResult(true) { SecurityId = _id });
+        var policy = new OrderAdmissionPolicy(gateway, NullLogger.Instance, securityMasterGate: gate);
+        var request = Buy(1, 5000);
+        var decision = await policy.EvaluatePreflightAsync(policy.Prepare(request, "paper-order"), default);
+        Assert.Contains("identity", decision.Refusal?.Reason);
+        Assert.Null(decision.ResolvedOrder);
+    }
+
+    [Fact]
+    public async Task AdjustedOptionWithOnlyAnOccIdentifier_EnforcedForStrategyAdmissionAndDispatch()
+    {
+        const string symbol = "XYZ291221C00100000";
+        var resolver = Substitute.For<ISecurityResolver>();
+        var master = Substitute.For<ISecurityMasterQueryService>();
+        var detail = new SecurityDetailDto(_id, "Option", SecurityStatusDto.Active, "Adjusted call", "USD",
+            JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { multiplier = 10m }),
+            [], [], 1, DateTimeOffset.UtcNow, null);
+        master.GetByIdAsync(_id, Arg.Any<CancellationToken>()).Returns(detail);
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(
+            call => call.Arg<ResolveSecurityRequest>() is
+            { IdentifierKind: SecurityIdentifierKind.OccOptionSymbol, IdentifierValue: symbol, ActiveOnly: true }
+                ? SecurityCanonicalResolution.Resolve(_id) : SecurityCanonicalResolution.NotFound);
+        var gate = new SecurityMasterGate(resolver, NullLogger<SecurityMasterGate>.Instance);
+        await using var gateway = new PaperGateway(NullLogger<PaperGateway>.Instance, master, liveFeed: _feed, securityResolver: resolver);
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            securityMasterGate: gate);
+        await oms.StartAsync();
+        var account = Guid.NewGuid();
+        var authority = OrderSubmissionAuthority.ForStrategyRun("runtime",
+            new ExecutionAccountGrant(account, "runtime", ExecutionAccountGrantSources.StrategyRun, DateTimeOffset.UtcNow),
+            "run-test");
+        var request = Buy(2, 5) with { Symbol = symbol, FundAccountId = account, StrategyId = "options" };
+        var result = await oms.SubmitAsync(new OrderSubmitCommand(request, authority));
+        Assert.True(result.Success, result.ErrorMessage);
+        var state = Assert.IsType<OrderState>(result.OrderState);
+        Assert.Equal(_id, state.AccountingSecurityId);
+        Assert.Equal(10m, state.ContractMultiplier);
+        Assert.Equal(100m, state.Quantity * state.LimitPrice * state.ContractMultiplier);
+        await resolver.DidNotReceive().ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.Ticker), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(SecurityResolutionStatus.Inactive)]
+    [InlineData(SecurityResolutionStatus.Ambiguous)]
+    [InlineData(SecurityResolutionStatus.NotFound)]
+    public async Task EnforcingGateFallsBackToTickerOnlyForAnAbsentOccClaim(SecurityResolutionStatus status)
+    {
+        const string symbol = "XYZ291221C00100000";
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(
+            call => call.Arg<ResolveSecurityRequest>().IdentifierKind == SecurityIdentifierKind.OccOptionSymbol
+                ? new SecurityCanonicalResolution(status, null, []) : SecurityCanonicalResolution.Resolve(_id));
+        var gate = new SecurityMasterGate(resolver, NullLogger<SecurityMasterGate>.Instance);
+        var decision = await gate.CheckAsync(symbol);
+        var fallback = status == SecurityResolutionStatus.NotFound;
+        Assert.Equal(fallback, decision.IsApproved);
+        Assert.Equal(fallback ? _id : (Guid?)null, decision.SecurityId);
+        await resolver.Received(1).ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.OccOptionSymbol), Arg.Any<CancellationToken>());
+        await resolver.Received(fallback ? 1 : 0).ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.Ticker), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task AdjustedOptionWithOnlyAnOccIdentifier_UsesTheRecordedDeliverableInBothRiskPaths()
     {
         const string symbol = "XYZ291221C00100000";

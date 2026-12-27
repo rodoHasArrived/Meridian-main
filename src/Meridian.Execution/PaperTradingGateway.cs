@@ -226,6 +226,8 @@ public sealed partial class PaperTradingGateway :
         return observation.ResolveAggressiveReferencePrice(request.Side);
     }
 
+    internal bool HasIdentityLookup => _tradingParameters.HasIdentityLookup;
+
     internal const string PackageRefusal = "The paper gateway cannot match or book individual legs of a package order.";
 
     private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
@@ -240,6 +242,15 @@ public sealed partial class PaperTradingGateway :
             return "Limit-style orders require a positive limit price.";
         if (request.Type is OrderType.StopMarket or OrderType.StopLimit && request.StopPrice is not > 0m)
             return "Stop and stop-limit orders require a positive stop price.";
+
+        // Direct gateway callers have no OMS admission. Check a supplied ID before parking
+        // a resting order that could otherwise reach the book under unrelated lot terms.
+        if (!request.PaperLookupCompleted && request.SecurityId.HasValue && HasIdentityLookup)
+        {
+            var (_, refusal) = await ResolvePaperLotAsync(request, ct).ConfigureAwait(false);
+            if (refusal is not null)
+                return refusal;
+        }
 
         return await _tradingParameters.ValidateLotSizeAsync(request, ct).ConfigureAwait(false);
     }
@@ -693,6 +704,8 @@ public sealed partial class PaperTradingGateway :
         try
         {
             var lot = await _tradingParameters.ResolveLotConventionAsync(request.Symbol, ct).ConfigureAwait(false);
+            if (lot is null && request.SecurityId.HasValue && HasIdentityLookup)
+                return (null, "The Security Master cannot confirm the supplied identity for this symbol. Review the listing before resubmitting.");
             if (lot is { } known && (known.SecurityId == Guid.Empty ||
                 (request.SecurityId is { } requested && requested != known.SecurityId)))
                 return (null, "Order identity differs from the Security Master ticker. Review the security before resubmitting.");

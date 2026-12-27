@@ -199,7 +199,11 @@ Check new paper orders against the master before changing a limit. Face quantiti
 a percentage-of-par quote. Contracts use their recorded size. A USD 5,000 future with a
 multiplier of 50 consumes USD 250,000 of order capacity. A limit of USD 100,000 refuses it.
 Missing sizes, ambiguous claims, lookups that fail and non-USD settlements require review.
-Previously unknown symbols retain the existing fallback where allowed by the identity gate.
+The simulator first checks a valid OCC symbol as a listed contract. An inactive or disputed
+contract blocks the order. Only a missing OCC claim permits a ticker lookup. An unknown
+symbol without a security ID retains the existing fallback where the identity gate allows
+it. When the master is connected, an expired symbol cannot carry a supplied security ID
+into the book. Confirm the current listing and submit a newly sized order.
 If a resting order is rejected, review the report and current terms before resubmitting.
 
 In the brokerage position review select **Check contract multipliers**. Compare any

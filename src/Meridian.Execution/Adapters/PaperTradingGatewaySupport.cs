@@ -36,6 +36,8 @@ internal sealed class PaperTradingGatewayTradingParameters
         _lookupFailureLogLevel = lookupFailureLogLevel;
     }
 
+    public bool HasIdentityLookup => _securityIdentity is not null || _resolver is not null;
+
     public async Task<string?> ValidateLotSizeAsync(OrderRequest request, CancellationToken ct)
     {
         var tradingParams = await TryGetTradingParamsAsync(request.Symbol, ct, request.PaperConvention?.SecurityId).ConfigureAwait(false);
@@ -69,43 +71,50 @@ internal sealed class PaperTradingGatewayTradingParameters
     public async Task<(string AssetClass, SecurityLotUnitKind UnitKind, decimal Multiplier, Guid SecurityId)?> ResolveLotConventionAsync(
         string symbol, CancellationToken ct)
     {
-        if (_securityIdentity is null)
-            return null;
-        // Adjusted contracts can have an OCC identifier but no ticker. A missing OCC
-        // claim falls back to the ticker, while an ambiguous or retired one must refuse.
-        var optionSymbol = SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _);
-        var detail = optionSymbol ? await FindSecurityAsync(SecurityIdentifierKind.OccOptionSymbol, symbol, ct).ConfigureAwait(false) : null;
-        detail ??= await FindSecurityAsync(SecurityIdentifierKind.Ticker, symbol, ct).ConfigureAwait(false);
+        var detail = await FindSecurityAsync(symbol, ct).ConfigureAwait(false);
         if (detail is null)
             return null;
         if (detail.Status != SecurityStatusDto.Active)
             throw new PaperLotRefusalException("The Security Master record is inactive or has an unsupported status.");
         if (!string.Equals(detail.Currency, "USD", StringComparison.OrdinalIgnoreCase))
             throw new PaperLotRefusalException("Paper settlement requires USD. The security currency cannot be booked without FX conversion.");
-        if (optionSymbol && (!SecurityAssetClassCatalog.TryGet(detail.AssetClass, out var descriptor) || !descriptor.UsesOccOptionSymbols))
+        if (SecurityMasterGate.IsOccSymbol(symbol) && (!SecurityAssetClassCatalog.TryGet(detail.AssetClass, out var descriptor) || !descriptor.UsesOccOptionSymbols))
             throw new PaperLotRefusalException("The option symbol resolves to a different asset class. Review the listed contract.");
         var (unitKind, multiplier) = LotQuantity.UnitFor(detail.AssetClass, detail.AssetSpecificTerms);
         return (detail.AssetClass, unitKind, multiplier, detail.SecurityId);
     }
 
-    private async Task<SecurityDetailDto?> FindSecurityAsync(SecurityIdentifierKind kind, string symbol, CancellationToken ct)
+    private async Task<SecurityDetailDto?> FindSecurityAsync(string symbol, CancellationToken ct)
     {
-        // A provider-specific point lookup can choose a stale claimant of a recycled ticker.
-        // Production uses the same ambiguity and merge-redirect rules as the order gate.
-        if (_resolver is null || _securityIdentity is not ISecurityMasterQueryService master)
-            return _securityIdentity is null ? null : await _securityIdentity.GetByIdentifierAsync(
-                kind, symbol, provider: null, ct).ConfigureAwait(false);
+        if (_resolver is null)
+            return await FindBySymbolAsync(symbol, ct).ConfigureAwait(false);
 
-        var result = await _resolver.ResolveCanonicalAsync(
-            new ResolveSecurityRequest(kind, symbol, null, null, ActiveOnly: true), ct).ConfigureAwait(false);
+        var result = await SecurityMasterGate.ResolveActiveSymbolAsync(_resolver, symbol, ct).ConfigureAwait(false);
         if (result.Status == SecurityResolutionStatus.NotFound)
             return null;
         if (result.Status != SecurityResolutionStatus.Resolved || result.SecurityId is not { } id || id == Guid.Empty)
             throw new PaperLotRefusalException("The Security Master ticker is ambiguous or inactive. Review the listing before trading.");
-        var detail = await master.GetByIdAsync(id, ct).ConfigureAwait(false);
+        var detail = _securityIdentity is ISecurityMasterQueryService master
+            ? await master.GetByIdAsync(id, ct).ConfigureAwait(false)
+            : await FindBySymbolAsync(symbol, ct).ConfigureAwait(false);
         if (detail is null || detail.SecurityId != id)
             throw new PaperLotRefusalException("The Security Master could not load the resolved security. Review the listing before trading.");
         return detail;
+    }
+
+    private async Task<SecurityDetailDto?> FindBySymbolAsync(string symbol, CancellationToken ct)
+    {
+        if (_securityIdentity is null)
+            return null;
+        if (SecurityMasterGate.IsOccSymbol(symbol))
+        {
+            var contract = await _securityIdentity.GetByIdentifierAsync(
+                SecurityIdentifierKind.OccOptionSymbol, symbol, provider: null, ct).ConfigureAwait(false);
+            if (contract is not null)
+                return contract;
+        }
+        return await _securityIdentity.GetByIdentifierAsync(
+            SecurityIdentifierKind.Ticker, symbol, provider: null, ct).ConfigureAwait(false);
     }
 
     private async Task<TradingParametersDto?> TryGetTradingParamsAsync(string symbol, CancellationToken ct, Guid? admittedId = null)
@@ -123,7 +132,7 @@ internal sealed class PaperTradingGatewayTradingParameters
 
         try
         {
-            var securityId = admittedId ?? (await FindSecurityAsync(SecurityIdentifierKind.Ticker, symbol, ct).ConfigureAwait(false))?.SecurityId;
+            var securityId = admittedId ?? (await FindSecurityAsync(symbol, ct).ConfigureAwait(false))?.SecurityId;
             if (securityId is null)
                 return null;
 

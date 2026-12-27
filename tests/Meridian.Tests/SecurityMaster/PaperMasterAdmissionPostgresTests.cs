@@ -91,6 +91,33 @@ public sealed class PaperMasterAdmissionPostgresTests : IClassFixture<SecurityMa
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task ExpiredTickerCannotBookAFutureAtUnitValueUnderTheObservingGate()
+    {
+        var live = Unique("ES");
+        var expired = Unique("OLD");
+        var future = await CreateAsync(live, "Future", new
+        {
+            rootSymbol = "ES",
+            contractMonth = "2029-12",
+            expiry = "2029-12-21",
+            multiplier = 50m,
+            isRollTarget = false
+        });
+        var now = DateTimeOffset.UtcNow;
+        await _store.UpsertAliasAsync(new(Guid.NewGuid(), future, "Ticker", expired, null,
+            SecurityAliasScope.Collector, "former symbol", "test", now, now.AddDays(-1), now.AddHours(-1), true));
+        var observe = new ObserveOnlySecurityMasterGate(_gate, NullLogger<ObserveOnlySecurityMasterGate>.Instance);
+        Assert.True((await observe.CheckAsync(expired)).IsApproved);
+        var policy = new OrderAdmissionPolicy(_gateway, NullLogger.Instance, _configuration, observe);
+        var request = Buy(expired, 1, 5000) with { SecurityId = future };
+        var decision = await policy.EvaluatePreflightAsync(policy.Prepare(request, request.ClientOrderId!), default);
+        Assert.Contains("identity", decision.Refusal?.Reason);
+        Assert.Null(decision.ResolvedOrder);
+        Assert.Null(decision.AccountingSecurityId);
+        await CheckRiskAsync(Buy(live, 1, 5000) with { SecurityId = future }, future, 250_000m);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task RestingCommodityCrossMovesContractValueInBothBooks()
     {
         var metal = Unique("CM");

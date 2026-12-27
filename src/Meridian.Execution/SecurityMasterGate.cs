@@ -19,6 +19,28 @@ public sealed class SecurityMasterGate : ISecurityMasterGate
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    internal static bool IsOccSymbol(string symbol) =>
+        SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _);
+
+    // One effective instant for both kinds. An inactive or disputed contract must never be
+    // replaced by a matching ticker, even if the ticker itself has just one active owner.
+    internal static async Task<SecurityCanonicalResolution> ResolveActiveSymbolAsync(
+        ISecurityResolver resolver, string symbol, CancellationToken ct)
+    {
+        var at = DateTimeOffset.UtcNow;
+        if (IsOccSymbol(symbol))
+        {
+            var contract = await ResolveAsync(SecurityIdentifierKind.OccOptionSymbol).ConfigureAwait(false);
+            if (contract.Status != SecurityResolutionStatus.NotFound)
+                return contract;
+        }
+
+        return await ResolveAsync(SecurityIdentifierKind.Ticker).ConfigureAwait(false);
+
+        Task<SecurityCanonicalResolution> ResolveAsync(SecurityIdentifierKind kind) =>
+            resolver.ResolveCanonicalAsync(new ResolveSecurityRequest(kind, symbol, null, at, ActiveOnly: true), ct);
+    }
+
     /// <inheritdoc />
     public async Task<SecurityMasterGateResult> CheckAsync(string symbol, CancellationToken ct = default)
     {
@@ -27,17 +49,7 @@ public sealed class SecurityMasterGate : ISecurityMasterGate
             return new SecurityMasterGateResult(false, "Symbol must not be empty.");
         }
 
-        // Canonical resolution: provider is identity only for provider-scoped kinds, so a ticker
-        // mastered by a provider ingest (Polygon, EDGAR) is admitted, and a ticker claimed by more
-        // than one active security is refused by name rather than resolved to an arbitrary one.
-        var resolution = await _resolver.ResolveCanonicalAsync(
-            new ResolveSecurityRequest(
-                IdentifierKind: SecurityIdentifierKind.Ticker,
-                IdentifierValue: symbol,
-                Provider: null,
-                AsOfUtc: DateTimeOffset.UtcNow,
-                ActiveOnly: true),
-            ct).ConfigureAwait(false);
+        var resolution = await ResolveActiveSymbolAsync(_resolver, symbol, ct).ConfigureAwait(false);
 
         switch (resolution.Status)
         {
