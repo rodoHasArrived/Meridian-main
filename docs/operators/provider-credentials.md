@@ -861,8 +861,12 @@ provider's documentation before relying on a custom REST source.
 An OpenAPI import declares cursor paging only when the description shows both a cursor query parameter
 and a next-cursor response field. Otherwise it warns with `openapi.pagination.unconfirmed` and leaves
 the cursor blank, so the endpoint cannot run until you state how it pages. Manifests imported earlier
-kept a guessed `$.nextCursor`; check those by hand. A path in the description's server address, such
-as `https://api.example.com/v2`, is now added to each endpoint path that does not already carry it.
+kept a guessed `$.nextCursor`; check those by hand.
+
+A path in `baseUrl`, such as `/v2` in `https://api.example.com/v2`, is added to each endpoint path that
+starts with `/` and does not already begin with it. This applies to manifests written by hand as well as
+to imported ones. If a hand-written manifest has a path in `baseUrl` but its endpoints need a different
+one, remove the path from `baseUrl` and write the full path in each endpoint.
 
 ### Signing in to a custom REST source
 
@@ -894,7 +898,7 @@ reference.
 | `OAuth2`, `ClientCredentials`, `Certificate` | Not supported; no credential is sent |
 
 A header the manifest already declares is not replaced. When no credential could be sent and the source
-answers 401 or 403, the run's issue says why.
+answers 401 or 403, the run's issue says why, even if the answer is empty or not JSON.
 
 ## Quick credential validation checklist
 
