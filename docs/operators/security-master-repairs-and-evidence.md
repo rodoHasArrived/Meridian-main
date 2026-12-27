@@ -124,6 +124,12 @@ staging action. Check the count before proceeding. This option rechecks all rows
 those hidden by filters. Each staged creation needs a separate submission and approval.
 No action on this page approves an amendment.
 
+Both staging actions check pending creations across the full queue. A secondary identifier
+can block a row even if its primary is new. A refusal can omit the conflicting draft ID when
+the other proposal belongs to a fund or a batch. Ask a steward to check the pending claim
+before retrying. Closing a draft releases its claim. A published listing still owns its
+identifiers, so use the passport for any further edits.
+
 ## Duplicate identifiers, retirement and existing lots
 
 Open **Review duplicate**. Verify both IDs, versions and the exact overlapping assignment.

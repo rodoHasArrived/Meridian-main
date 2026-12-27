@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Workstation;
 
 namespace Meridian.Application.SecurityMaster;
 
@@ -47,10 +48,13 @@ public static class SecurityMasterSecurityCreation
 
     /// <summary>The proposed security, or null when the recorded payload cannot be read.</summary>
     internal static CreateSecurityRequest? TryRead(SecurityMasterRevisionRecord revision)
+        => revision.FieldValueRecorded ? TryRead(revision.RevisionId, revision.FieldValue) : null;
+
+    internal static CreateSecurityRequest? TryRead(Guid revisionId, string? recorded)
     {
         try
         {
-            return revision.FieldValueRecorded ? Parse(revision.RevisionId, revision.FieldValue).Security : null;
+            return Parse(revisionId, recorded).Security;
         }
         catch (InvalidOperationException)
         {
@@ -82,6 +86,65 @@ public static class SecurityMasterSecurityCreation
         }
 
         return payload;
+    }
+}
+
+/// <summary>
+/// One sequential file plan can reuse the identifier comparisons for unchanged proposals.
+/// Only known nonmatches can be omitted. The store rechecks all possible matches, new rows and
+/// changed versions on each call, including drafts submitted or discarded during the import.
+/// </summary>
+internal sealed class OpenCreationChecks
+{
+    private readonly record struct Key(SecurityIdentifierKind Kind, string Value, string Scope)
+    {
+        internal static Key From(SecurityIdentifierDto identifier) => new(identifier.Kind,
+            SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value),
+            SecurityIdentifierNormalizer.IsProviderScoped(identifier.Kind)
+                ? SecurityIdentifierNormalizer.NormalizeProvider(identifier.Provider) : string.Empty);
+    }
+
+    private readonly Dictionary<Guid, (string Stamp, HashSet<Key> Keys)> _seen = [];
+
+    internal static async Task CheckAsync(ISecurityMasterRevisionStore revisions, SecurityIdentifierDto[] identifiers,
+        OpenCreationChecks? plan, CancellationToken ct)
+    {
+        var requested = identifiers.Select(Key.From).ToHashSet();
+        if (revisions is PostgresSecurityMasterRevisionStore postgres)
+        {
+            var distinct = plan?._seen.Where(pair => !pair.Value.Keys.Overlaps(requested))
+                .Select(pair => (pair.Key, pair.Value.Stamp)).ToArray() ?? [];
+            await foreach (var (id, stamp, proposal, scoped) in postgres.ReadOpenCreationsAsync(distinct, ct).ConfigureAwait(false))
+            {
+                if (proposal.Identifiers is not { } proposed)
+                    continue;
+
+                Check(id, proposed, scoped);
+                if (plan is not null)
+                    plan._seen[id] = (stamp, proposed.Select(Key.From).ToHashSet());
+            }
+            return;
+        }
+
+        // A display limit on the inbox must never limit a duplicate check.
+        var open = await revisions.ListByStatesAsync(
+            [SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved],
+            int.MaxValue, ct).ConfigureAwait(false);
+        foreach (var revision in open.Where(SecurityMasterSecurityCreation.IsCreationRevision))
+            Check(revision.RevisionId, SecurityMasterSecurityCreation.TryRead(revision)?.Identifiers ?? [],
+                revision.FundProfileId is not null || revision.ImportMember is not null);
+
+        void Check(Guid revisionId, IEnumerable<SecurityIdentifierDto> staged, bool scoped)
+        {
+            var clash = staged.FirstOrDefault(identifier => requested.Contains(Key.From(identifier)));
+            if (clash is not null)
+            {
+                // A global identity check must not disclose another fund's draft via the row error.
+                var reference = scoped ? "an open creation revision" : $"open creation revision '{revisionId:D}'";
+                throw new ArgumentException(
+                    $"Security creation refused. The {clash.Kind} matches {reference}. Review pending listings first.");
+            }
+        }
     }
 }
 

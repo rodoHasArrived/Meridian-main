@@ -122,6 +122,22 @@ public sealed class SecurityCreationGovernanceTests
     }
 
     [Fact]
+    public async Task Creation_ChecksForDuplicateDraftsBeyondTheFirstThousandOpenRevisions()
+    {
+        var harness = new Harness();
+        for (var i = 0; i < 1_000; i++)
+            await harness.Revisions.CreateDraftAsync(Guid.NewGuid(), Proposer);
+
+        var proposal = Proposal();
+        var first = await harness.Workbench.ProposeSecurityCreationAsync(proposal);
+        var other = proposal with { Security = proposal.Security with { SecurityId = Guid.NewGuid() } };
+
+        await harness.Workbench.Invoking(s => s.ProposeSecurityCreationAsync(other))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*open creation revision '{first.RevisionId:D}'*");
+        (await harness.Revisions.ListBySecurityAsync(other.Security.SecurityId)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ExistingSecurity_AJustificationlessProposal_AndTheFieldEditRoute_AreRefused()
     {
         var harness = new Harness();

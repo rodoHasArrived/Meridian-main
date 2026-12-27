@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using NpgsqlTypes;
@@ -7,6 +9,38 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class PostgresSecurityMasterRevisionStore
 {
+    // The incoming pairs belong to just this plan. xmin is the version of this row visible
+    // to the statement, never a durable identifier or a substitute for publication checks.
+    internal async IAsyncEnumerable<(Guid Id, string Stamp, CreateSecurityRequest Proposal, bool Scoped)> ReadOpenCreationsAsync(
+        (Guid Id, string Stamp)[] distinct, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
+        command.CommandText = $"""
+            select r.revision_id, r.xmin::text, r.field_path, r.field_value,
+                r.fund_profile_id is not null or r.import_member is not null as scoped
+            from {Qualified(RevisionsTable)} r
+            where r.state in ('Draft', 'Submitted', 'Approved')
+              and r.field_value_recorded and r.field_value is not null
+              and r.field_path collate "C" ilike @path
+              and not exists (
+                  select 1 from unnest(@ids, @stamps) k(id, stamp)
+                  where k.id = r.revision_id and k.stamp = r.xmin::text)
+            order by r.updated_at, r.revision_id;
+            """;
+        command.Parameters.AddWithValue("path", $"%{SecurityMasterSecurityCreation.FieldPath}%");
+        command.Parameters.AddWithValue("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid, distinct.Select(pair => pair.Id).ToArray());
+        command.Parameters.AddWithValue("stamps", NpgsqlDbType.Array | NpgsqlDbType.Text, distinct.Select(pair => pair.Stamp).ToArray());
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var id = reader.GetGuid(0);
+            if (SecurityMasterSecurityCreation.IsCreationPath(reader.GetString(2))
+                && SecurityMasterSecurityCreation.TryRead(id, reader.GetString(3)) is { } proposal)
+                yield return (id, reader.GetString(1), proposal, reader.GetBoolean(4));
+        }
+    }
+
     internal async Task<SecurityImportManifest> RetainImportAsync(
         SecurityImportManifest manifest, SecurityMasterImpactScope scope, CancellationToken ct)
     {

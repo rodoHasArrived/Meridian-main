@@ -1,5 +1,6 @@
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
@@ -15,17 +16,29 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 {
     private const string SecurityCreationProposedEventType = "security-creation-proposed";
 
-    /// <summary>The most open revisions read when looking for another draft of the same security.</summary>
-    private const int OpenRevisionScanLimit = 1000;
-
     private readonly ISecurityMasterCreateValidator? _createValidator;
 
     public Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
         ProposeSecurityCreationRequest request, CancellationToken ct = default)
         => ProposeCreationCoreAsync(request, null, ct);
 
+    /// <summary>One callback for the sequential rows of one import plan.</summary>
+    internal static Func<CreateSecurityRequest, CancellationToken, Task<Guid>> CreateDraftStager(
+        ISecurityMasterWorkbenchCommandService workbench, string justification, string actor)
+    {
+        var checks = new OpenCreationChecks();
+        return async (security, ct) =>
+        {
+            var request = new ProposeSecurityCreationRequest(security, null, justification, actor);
+            var draft = workbench is SecurityMasterWorkbenchCommandService service
+                ? await service.ProposeCreationCoreAsync(request, null, ct, checks).ConfigureAwait(false)
+                : await workbench.ProposeSecurityCreationAsync(request, ct).ConfigureAwait(false);
+            return draft.RevisionId;
+        };
+    }
+
     internal async Task<SecurityMasterEditResultDto> ProposeCreationCoreAsync(
-        ProposeSecurityCreationRequest request, SecurityImportMember? import, CancellationToken ct)
+        ProposeSecurityCreationRequest request, SecurityImportMember? import, CancellationToken ct, OpenCreationChecks? checks = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Security);
@@ -38,41 +51,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         var securityId = request.Security.SecurityId == Guid.Empty ? Guid.NewGuid() : request.Security.SecurityId;
         var security = request.Security with { SecurityId = securityId, UpdatedBy = request.Actor.Trim() };
 
-        if (await GetCurrentVersionAsync(securityId, ct).ConfigureAwait(false) != 0
-            || (_projectionStore is not null
-                && await _projectionStore.GetProjectionAsync(securityId, ct).ConfigureAwait(false) is not null))
-        {
-            throw new ArgumentException(
-                $"Security creation refused: security '{securityId:D}' already exists; edit it through the passport instead.",
-                nameof(request));
-        }
-
-        var staged = (await _revisions.ListBySecurityAsync(securityId, ct).ConfigureAwait(false))
-            .FirstOrDefault(static revision => revision.State is SecurityMasterRevisionStateDto.Draft
-                or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved);
-        if (staged is not null)
-        {
-            throw new ArgumentException(
-                $"Security creation refused: revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
-                nameof(request));
-        }
-
-        await EnsureIdentifiersHaveNoOwnerAsync(security, ct).ConfigureAwait(false);
-
-        // Validate as the create itself would, so an operator is not asked to approve a security that
-        // publish would refuse.
-        if (_createValidator is not null)
-        {
-            var blocking = (await _createValidator.ValidateAsync(security, ct).ConfigureAwait(false))
-                .Where(static issue => issue.Severity is SecurityValidationSeverityDto.Error or SecurityValidationSeverityDto.Critical)
-                .ToArray();
-            if (blocking.Length > 0)
-            {
-                throw new ArgumentException(
-                    "Security creation refused: " + string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")),
-                    nameof(request));
-            }
-        }
+        // Validate terms before reserving identifiers. Report an existing owner or pending
+        // proposal first, even when the proposed terms would also be refused.
+        var blocking = _createValidator is null ? [] :
+            (await _createValidator.ValidateAsync(security, ct).ConfigureAwait(false))
+            .Where(static issue => issue.Severity is SecurityValidationSeverityDto.Error or SecurityValidationSeverityDto.Critical)
+            .ToArray();
 
         var payload = new SecurityMasterSecurityCreationPayload(
             security,
@@ -84,7 +68,16 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         SecurityMasterRevisionRecord revision;
         try
         {
-            revision = await ExecuteMutationAsync(securityId, () => _revisions.CreateDraftAsync(
+            revision = await ExecuteMutationAsync(securityId, async () =>
+            {
+                await VerifyCreationIsNewAsync(security, checks, ct).ConfigureAwait(false);
+                if (blocking.Length > 0)
+                {
+                    throw new ArgumentException(
+                        "Security creation refused: " + string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")),
+                        nameof(request));
+                }
+                return await _revisions.CreateDraftAsync(
                     securityId,
                     request.Actor,
                     SecurityMasterSecurityCreation.FieldPath,
@@ -92,8 +85,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                     payload.Justification,
                     request.FundProfileId,
                     new SecurityMasterRevisionFieldValue(SecurityMasterSecurityCreation.Serialize(payload)) { ImportMember = import },
-                    ct), ct)
-                .ConfigureAwait(false);
+                    ct).ConfigureAwait(false);
+            }, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -118,13 +111,49 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         return new SecurityMasterEditResultDto(securityId, revision.RevisionId, 0, SecurityMasterRevisionStateDto.Draft, changeEntry);
     }
 
+    private async Task VerifyCreationIsNewAsync(CreateSecurityRequest security, OpenCreationChecks? checks, CancellationToken ct)
+    {
+        var securityId = security.SecurityId;
+        // Two files can propose the same listing under different newly allocated IDs. Share
+        // publication's ordered identifier locks until the draft commits, then the next writer's
+        // READ COMMITTED check can see this proposal or a newer canonical owner.
+        if (_revisions is PostgresSecurityMasterRevisionStore)
+        {
+            if (_projectionStore is not ISecurityIdentityClaimGuard guard)
+                throw new InvalidOperationException("Durable creation drafts require the Security Master identity guard.");
+            await guard.LockIdentityClaimsAsync(securityId, security.Identifiers ?? [], ct).ConfigureAwait(false);
+        }
+
+        if (await GetCurrentVersionAsync(securityId, ct).ConfigureAwait(false) != 0
+            || (_projectionStore is not null
+                && await _projectionStore.GetProjectionAsync(securityId, ct).ConfigureAwait(false) is not null))
+        {
+            throw new ArgumentException(
+                $"Security creation refused: security '{securityId:D}' already exists; edit it through the passport instead.",
+                nameof(security));
+        }
+
+        var staged = (await _revisions.ListBySecurityAsync(securityId, ct).ConfigureAwait(false))
+            .FirstOrDefault(static revision => revision.State is SecurityMasterRevisionStateDto.Draft
+                or SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved);
+        if (staged is not null)
+        {
+            throw new ArgumentException(
+                $"Security creation refused: a revision is already staged for security '{securityId:D}'.",
+                nameof(security));
+        }
+
+        await EnsureIdentifiersHaveNoOwnerAsync(security, checks, ct).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Refuses a creation naming an identifier another security, or another open creation draft, already
     /// carries, so a duplicate is stopped before a reviewer is asked to approve it. Tickers and provider
     /// symbols are reassigned over time, so only an active holder counts for them; every other kind keeps
     /// its owner after the security matures.
     /// </summary>
-    private async Task EnsureIdentifiersHaveNoOwnerAsync(CreateSecurityRequest security, CancellationToken ct)
+    private async Task EnsureIdentifiersHaveNoOwnerAsync(
+        CreateSecurityRequest security, OpenCreationChecks? checks, CancellationToken ct)
     {
         var identifiers = (security.Identifiers ?? [])
             .Where(static identifier => !string.IsNullOrWhiteSpace(identifier.Value)
@@ -155,25 +184,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             }
         }
 
-        var open = await _revisions.ListByStatesAsync(
-            [SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved],
-            OpenRevisionScanLimit, ct).ConfigureAwait(false);
-        foreach (var revision in open.Where(SecurityMasterSecurityCreation.IsCreationRevision))
-        {
-            var clash = SecurityMasterSecurityCreation.TryRead(revision)?.Identifiers?.FirstOrDefault(staged =>
-                identifiers.Any(identifier => identifier.Kind == staged.Kind
-                    && string.Equals(SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value),
-                        SecurityIdentifierNormalizer.NormalizeValue(staged.Kind, staged.Value), StringComparison.Ordinal)
-                    && string.Equals(SecurityIdentifierNormalizer.GetIdentityScope(identifier),
-                        SecurityIdentifierNormalizer.GetIdentityScope(staged), StringComparison.Ordinal)));
-            if (clash is not null)
-            {
-                throw new ArgumentException(
-                    $"Security creation refused: {clash.Kind} '{clash.Value}' is already proposed by open creation revision "
-                    + $"'{revision.RevisionId:D}'; review or discard that draft first.",
-                    nameof(security));
-            }
-        }
+        await OpenCreationChecks.CheckAsync(_revisions, identifiers, checks, ct).ConfigureAwait(false);
     }
 
     /// <summary>The creation path is reserved for <see cref="ProposeSecurityCreationAsync"/>.</summary>

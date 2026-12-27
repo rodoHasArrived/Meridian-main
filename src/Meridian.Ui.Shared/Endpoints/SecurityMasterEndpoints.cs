@@ -1298,9 +1298,8 @@ public static partial class SecurityMasterEndpoints
                     return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
                 }
 
-                stageDraft = async (row, token) => (await workbench.ProposeSecurityCreationAsync(
-                    new ProposeSecurityCreationRequest(row, null, $"Import of {request.FileExtension} file", actor), token)
-                    .ConfigureAwait(false)).RevisionId;
+                stageDraft = AppSecurityMaster.SecurityMasterWorkbenchCommandService.CreateDraftStager(
+                    workbench, $"Import of {request.FileExtension} file", actor);
             }
 
             var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, stageDraft, ct).ConfigureAwait(false);

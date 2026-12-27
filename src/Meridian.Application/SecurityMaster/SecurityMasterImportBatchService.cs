@@ -59,6 +59,7 @@ public sealed partial class SecurityMasterImportBatchService(
             request.EligibleRows.Order().ToArray()), scope, ct).ConfigureAwait(false);
         var staged = (await revisions.ListImportAsync(request.BatchId, scope, ct).ConfigureAwait(false))
             .ToDictionary(r => r.ImportMember!.SourceRowNumber);
+        var checks = new OpenCreationChecks();
         var plan = await planner.PlanWithSourceAsync(request.FileContent, extension, actor.Actor, async (security, row, token) =>
         {
             if (!manifest.Rows.Contains(row.SourceRowNumber))
@@ -78,7 +79,7 @@ public sealed partial class SecurityMasterImportBatchService(
             {
                 var draft = await workbench.ProposeCreationCoreAsync(new(security, member.EvidenceId,
                     $"Reviewed {extension} import, source row {member.SourceRowNumber}.", actor.Actor, accounting.FundProfileId),
-                    member, token).ConfigureAwait(false);
+                    member, token, checks).ConfigureAwait(false);
                 return draft.RevisionId;
             }
             catch (PostgresException error) when (error is
