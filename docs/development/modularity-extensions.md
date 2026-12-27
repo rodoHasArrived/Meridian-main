@@ -20,12 +20,12 @@ such as the Designer's `options-payoff` revision 1. The generator writes
 four new files and refuses to replace an existing one, including a case variant.
 It leaves the running workstation unchanged.
 
-| Output | What to review |
-| --- | --- |
-| `src/Meridian.Strategies/Services/SampleIncomeStrategyDefinitionProvider.cs` | Stable ID, opaque version, owner, required data and review mode. |
-| `src/Meridian.Ui.Shared/Services/SampleIncomeStrategyRegistration.cs` | One opt-in DI registration. It can be called twice. |
-| `tests/Meridian.Tests/Extensibility/SampleIncomeStrategyTests.cs` | Fixed dates and a synthetic completed-bars input, with the built-in registry. |
-| `docs/development/strategy-sample-income.md` | The example's test, adoption and removal instructions. |
+| Directory | New file after generation | What to review |
+| --- | --- | --- |
+| [`src/Meridian.Strategies/Services`](../../src/Meridian.Strategies/Services/) | `SampleIncomeStrategyDefinitionProvider.cs` | Stable ID, opaque version, owner, required data and review mode. |
+| [`src/Meridian.Ui.Shared/Services`](../../src/Meridian.Ui.Shared/Services/) | `SampleIncomeStrategyRegistration.cs` | One opt-in DI registration. It can be called twice. |
+| [`tests/Meridian.Tests/Extensibility`](../../tests/Meridian.Tests/Extensibility/) | `SampleIncomeStrategyTests.cs` | Fixed dates and a synthetic completed-bars input, with the built-in registry. |
+| [`docs/development`](./) | `strategy-sample-income.md` | The example's test, adoption and removal instructions. |
 
 The inherited cases inject a duplicate provider and require an exception naming
 the ID and revision. They remove each blocking input and check the exact
