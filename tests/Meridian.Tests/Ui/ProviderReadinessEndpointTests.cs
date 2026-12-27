@@ -646,6 +646,12 @@ public sealed class ProviderReadinessEndpointTests
         public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
             => Task.CompletedTask;
 
+        public Task UpdateConsentExpiryAsync(string itemId, DateTimeOffset expiresAt, CancellationToken ct = default)
+            => Task.CompletedTask;
+
+        public Task RestoreItemAccessAsync(string itemId, DateTimeOffset? consentExpiresAt, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
         public Task<PlaidTransferResult?> AppendTransferAsync(Guid pendingPaymentId, Func<IReadOnlyList<PlaidTransferResult>, PlaidTransferResult?> next, CancellationToken ct = default)
             => throw new NotSupportedException();
 

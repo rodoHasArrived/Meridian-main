@@ -4,13 +4,15 @@ import {
   ACTIVATION_OUTCOME_KEYS,
   primeActivationProgress,
   recordActivationOutcome,
+  refreshFirstSyncProgress,
   resetActivationProgressForTests,
   subscribeToActivationProgress
 } from "./activation";
 import type { FirstRunStatus } from "@/features/first-run/types";
 
 const postJson = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ apiPostJson: postJson }));
+const getJson = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ apiGetJson: getJson, apiPostJson: postJson }));
 
 function status(dataImported: boolean): FirstRunStatus {
   return {
@@ -34,6 +36,32 @@ function status(dataImported: boolean): FirstRunStatus {
     sampleWorkspace: null
   };
 }
+
+describe("refreshFirstSyncProgress", () => {
+  const withFirstSync = (isComplete: boolean): FirstRunStatus => ({ ...status(true), outcomes: [
+    { key: "first-sync", label: "First sync", actionLabel: "Open connections", route: "/settings/providers", isComplete, completedAtUtc: null }
+  ] });
+
+  beforeEach(() => { resetActivationProgressForTests(); getJson.mockReset(); postJson.mockReset(); });
+
+  it("asks the host and never reports the sync itself", async () => {
+    getJson.mockResolvedValue(withFirstSync(true));
+    primeActivationProgress(withFirstSync(false));
+    const seen: FirstRunStatus[] = [];
+    subscribeToActivationProgress((value) => seen.push(value));
+    await refreshFirstSyncProgress();
+    await refreshFirstSyncProgress();
+    expect(getJson).toHaveBeenCalledTimes(1);
+    expect(postJson).not.toHaveBeenCalled();
+    expect(seen).toEqual([withFirstSync(true)]);
+  });
+
+  it("stays quiet when the checklist does not offer the step", async () => {
+    primeActivationProgress(status(false));
+    await refreshFirstSyncProgress();
+    expect(getJson).not.toHaveBeenCalled();
+  });
+});
 
 describe("recordActivationOutcome", () => {
   beforeEach(() => {

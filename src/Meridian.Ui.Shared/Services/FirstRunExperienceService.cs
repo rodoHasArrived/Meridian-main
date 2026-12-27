@@ -24,6 +24,12 @@ public sealed class FirstRunExperienceService(
     Func<bool>? sampleHoldingsLoaded = null)
 {
     public const string SamplePackVersion = "2026.1";
+
+    /// <summary>
+    /// The one outcome no caller may report as done. It is recorded only by
+    /// <see cref="RecordFirstSyncAsync"/>, from a sync the host retained.
+    /// </summary>
+    public const string FirstSyncOutcomeKey = "first-sync";
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -40,6 +46,7 @@ public sealed class FirstRunExperienceService(
     [
         ("workspace-opened", "Open or create a workspace", "Open workspace", "/portfolio"),
         ("data-imported", "Import sample or real data", "Import data", "/accounting/statement-import"),
+        (FirstSyncOutcomeKey, "Connect an account or data source and finish a first sync", "Open connections", "/settings/providers"),
         ("validation-resolved", "Resolve one validation issue", "Review breaks", "/accounting/reconciliation/match"),
         ("report-run", "Run one report", "Run report", "/reporting/run"),
         ("result-saved", "Save or export one useful result", "Review results", "/reporting/library")
@@ -92,7 +99,8 @@ public sealed class FirstRunExperienceService(
                 previous.CompletedAtUtc ?? now,
                 ReconciliationLoaded: provisioning?.ReconciliationLoaded == true,
                 StrategyLoaded: provisioning?.StrategyRunLoaded == true,
-                HasProvisioningEvidence: true);
+                HasProvisioningEvidence: true,
+                TracksFirstSync: TracksFirstSync(previous));
 
             if (useSample)
             {
@@ -114,14 +122,39 @@ public sealed class FirstRunExperienceService(
             throw new ArgumentException("Unknown activation outcome.", nameof(key));
         }
 
+        if (key.Equals(FirstSyncOutcomeKey, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("A first sync is recorded only when a sync finishes.", nameof(key));
+        }
+
+        return await RecordOutcomeAsync(username, key.ToLowerInvariant(), DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// True when the checklist shows the first sync as still to do, so the caller should look for a
+    /// finished one. A sample workspace never does: its records did not come from a connection.
+    /// </summary>
+    public static bool AwaitsFirstSync(FirstRunStatusDto status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        return status.IsComplete && !status.Workspace.IsSample
+            && status.Outcomes.Any(static item => item.Key == FirstSyncOutcomeKey && !item.IsComplete);
+    }
+
+    /// <summary>Records the first sync at the time the source reported, from evidence the host retained.</summary>
+    public Task<FirstRunStatusDto> RecordFirstSyncAsync(string username, DateTimeOffset syncedAt, CancellationToken ct = default) =>
+        RecordOutcomeAsync(username, FirstSyncOutcomeKey, syncedAt, ct);
+
+    private async Task<FirstRunStatusDto> RecordOutcomeAsync(string username, string key, DateTimeOffset completedAt, CancellationToken ct)
+    {
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             var state = await ReadAsync(username, ct).ConfigureAwait(false);
             var outcomes = new Dictionary<string, DateTimeOffset>(state.CompletedOutcomes, StringComparer.OrdinalIgnoreCase);
-            if (outcomes.TryAdd(key.ToLowerInvariant(), DateTimeOffset.UtcNow))
+            if (outcomes.TryAdd(key, completedAt))
             {
-                state = state with { CompletedOutcomes = outcomes };
+                state = state with { CompletedOutcomes = outcomes, TracksFirstSync = TracksFirstSync(state) };
                 await WriteAsync(username, state, ct).ConfigureAwait(false);
             }
             return ToDto(state);
@@ -131,6 +164,14 @@ public sealed class FirstRunExperienceService(
             _writeGate.Release();
         }
     }
+
+    /// <summary>
+    /// Whether the first sync belongs on this checklist. A checklist finished before the step
+    /// existed stays finished: the step is added only to one that still had something to do.
+    /// </summary>
+    private static bool TracksFirstSync(FirstRunState state) =>
+        state.TracksFirstSync
+        || OutcomeCatalog.Any(item => item.Key != FirstSyncOutcomeKey && !state.CompletedOutcomes.ContainsKey(item.Key));
 
     private FirstRunStatusDto ToDto(FirstRunState state)
     {
@@ -142,7 +183,8 @@ public sealed class FirstRunExperienceService(
             sample ? "SAMPLE · PAPER" : "LOCAL",
             sample ? "Sample data only. No live trading or production accounting." : "Local workspace data.",
             sample ? SamplePackVersion : string.Empty);
-        var outcomes = OutcomeCatalog.Select(item =>
+        var offersFirstSync = state.CompletedOutcomes.ContainsKey(FirstSyncOutcomeKey) || (!sample && TracksFirstSync(state));
+        var outcomes = OutcomeCatalog.Where(item => item.Key != FirstSyncOutcomeKey || offersFirstSync).Select(item =>
         {
             state.CompletedOutcomes.TryGetValue(item.Key, out var completedAt);
             return new ActivationOutcomeDto(item.Key, item.Label, item.Action, item.Route, completedAt != default, completedAt == default ? null : completedAt);
@@ -171,6 +213,19 @@ public sealed class FirstRunExperienceService(
 
         return dataChoice?.Trim().ToLowerInvariant() switch
         {
+            "broker" => new[]
+            {
+                new RecommendedActionDto("Connect a broker", "/settings/providers", "Choose Connect, then Broker. Reading accounts and permission to trade are set separately."),
+                openDesk,
+                runReport
+            },
+            "market-data" => new[]
+            {
+                new RecommendedActionDto("Connect market data", "/settings/providers/data/setup", "Add a price source and check that it answers. Some sources need no key."),
+                openDesk,
+                runReport
+            },
+            // Saved by a version that did not ask which kind of connection was wanted.
             "provider" => new[]
             {
                 new RecommendedActionDto("Connect a data provider", "/settings/providers", "Add provider credentials so your desk shows your own data. Paper and read-only options come first."),
@@ -252,10 +307,12 @@ public sealed class FirstRunExperienceService(
     private static string NormalizeDataChoice(string value) => value?.Trim().ToLowerInvariant() switch
     {
         "upload" => "upload",
+        "broker" => "broker",
+        "market-data" => "market-data",
         "provider" => "provider",
         "sample" => "sample",
         "skip" => "skip",
-        _ => throw new ArgumentException("Choose upload, provider, sample, or skip.", nameof(value))
+        _ => throw new ArgumentException("Choose upload, broker, market-data, provider, sample, or skip.", nameof(value))
     };
 
     private sealed record FirstRunState(
@@ -270,7 +327,9 @@ public sealed class FirstRunExperienceService(
         bool? ReconciliationLoaded = null,
         bool? StrategyLoaded = null,
         // Older writers asserted success even when no provisioner was registered.
-        bool HasProvisioningEvidence = false)
+        bool HasProvisioningEvidence = false,
+        // Absent on files written before the first-sync step existed.
+        bool TracksFirstSync = false)
     {
         public static FirstRunState Empty { get; } = new(false, null, null, null, false, "primary", new Dictionary<string, DateTimeOffset>(), null);
     }

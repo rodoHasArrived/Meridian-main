@@ -76,6 +76,13 @@ public sealed record StrategyBuilderBacktestEvidence(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BiasDisclosureItem>? BiasWarnings { get; init; }
+
+    /// <summary>
+    /// Content identity of the sealed working set the run read. Null when it read the data root as is,
+    /// or when the record predates this field.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DatasetIdentity { get; init; }
 }
 
 /// <summary>Direct numeric projections supported for retained expression lineage.</summary>
