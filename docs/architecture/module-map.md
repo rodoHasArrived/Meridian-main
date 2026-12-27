@@ -78,10 +78,26 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 
 ## Feature composition and workflow projections
 
-`ServiceCompositionRoot` pairs market-data registration modules with activation predicates in one
-ordered plan. Host presets and custom flags select entries without changing the plan's order;
-configuration, coordination, storage, and ledger remain unconditional. Production composition and
-startup guards run after registration.
+`ServiceCompositionRoot` pairs market-data registration modules with activation
+predicates in one ordered plan. Configuration, coordination, storage and ledger
+are unconditional. Other modules use the existing host switches. Startup checks
+validate the final graph after registration. The [capability catalog](modularity-capabilities.md)
+describes registrations without starting workers. Authorization and financial
+readiness stay with the endpoint and the service that performs each action.
+
+| Change | Owner and authority |
+| --- | --- |
+| Workflow or strategy version | [Explicit providers](modularity-registration.md) feed a validated action registry and exact strategy lookup. Use the [contract fixtures and template](../development/modularity-extensions.md) for extensions. |
+| Reconciliation check | [Strategies](modularity-domain.md) orders normalized contributors. The run service retains history. [Storage capabilities](modularity-persistence.md) distinguish the two run stores from transactional break casework. |
+| Statement file | [Financial Operations](modularity-ingestion.md) selects a parser and records its executed mapping. The workflow retains approval and commit. |
+| Security Master | Application owns conflict policy, conditional command and refresh queue. Composition selects the vendor adapter. [Workstation readers](modularity-workspace.md) assemble the scoped view. |
+| Bond and pricing | Instrument modules select calculated treatments. [Economic evidence](modularity-economics.md) pins the principal inputs, price freshness and comparison policies. |
+| Workstation | `SecurityMasterWorkstationEndpoints` and `ReconciliationWorkstationEndpoints` map their own groups. [Browser and desktop](modularity-presentation.md) own selection and cancellation and display shared decisions. |
+| Report and release | Reporting owns declared formats. Reporting.ReadModels projects downloads and shared grid checks. [Scheduling and distribution](modularity-reporting.md) check the retained release and lease before relay. |
+
+Review [migration evidence and compatibility owners](modularity-migration.md)
+before retiring an adapter. The [extension packaging decision](modularity-extension-decision.md)
+records the conditions for an external publisher or a generator.
 
 Within Financial Operations, `OperationsContinuityWorkflowService` owns governed transitions and
 persistence coordination. Its internal `OperationsReviewedAutomationProjection` builds reviewed-
