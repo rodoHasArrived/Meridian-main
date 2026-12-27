@@ -2161,6 +2161,15 @@
       "sha256": "c90b08327d7559bc0cc1906df5ea9b3b7daff8ab45cffd9780eb9d6ba968c7e5"
     },
     {
+      "filename": "010_payment_company_scope.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/010_payment_company_scope.sql",
+      "schema": "banking",
+      "sha256": "dcf0480a5d7fd9ac8341f6e428879009f9fc6631a4c52a2fa56a8c05d3bfdaa3"
+    },
+    {
       "filename": "001_money_market.sql",
       "immutable": true,
       "migration_set_id": "money-market",

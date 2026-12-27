@@ -63,5 +63,5 @@ erDiagram
 | Relation | Kind | Columns | Primary key | Foreign keys | Indexes | Comment |
 | --- | --- | ---: | --- | ---: | ---: | --- |
 | `bank_transactions` | table | 15 | `bank_transaction_id` | 1 | 5 | - |
-| `pending_payments` | table | 22 | `pending_payment_id` | 0 | 5 | - |
+| `pending_payments` | table | 22 | `pending_payment_id` | 0 | 6 | - |
 | `schema_migrations` | table | 3 | `filename` | 0 | 1 | - |

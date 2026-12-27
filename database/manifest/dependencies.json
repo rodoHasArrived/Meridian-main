@@ -81908,19 +81908,19 @@
     {
       "kind": "normal",
       "label": "",
-      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "database:banking.ck_pending_payments_company_scope on banking.pending_payments",
       "target": "database:banking.pending_payments.company_id"
     },
     {
       "kind": "normal",
       "label": "",
-      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "database:banking.ck_pending_payments_company_scope on banking.pending_payments",
       "target": "database:banking.pending_payments.ledger_book_id"
     },
     {
       "kind": "normal",
       "label": "",
-      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "database:banking.ck_pending_payments_company_scope on banking.pending_payments",
       "target": "database:banking.pending_payments.tenant_id"
     },
     {
@@ -128608,9 +128608,9 @@
       "label": "banking.ck_pending_payments_amount_positive on banking.pending_payments"
     },
     {
-      "id": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "id": "database:banking.ck_pending_payments_company_scope on banking.pending_payments",
       "kind": "database-object",
-      "label": "banking.ck_pending_payments_book_binding on banking.pending_payments"
+      "label": "banking.ck_pending_payments_company_scope on banking.pending_payments"
     },
     {
       "id": "database:banking.ck_pending_payments_currency on banking.pending_payments",
