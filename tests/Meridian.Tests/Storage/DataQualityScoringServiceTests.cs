@@ -147,6 +147,55 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         result.Best.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(".gz")]
+    [InlineData(".zst")]
+    public async Task ScoreFileAsync_ACompressedFile_ScoresAsItsContentDoes(string extension)
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var plain = Path.Combine(dir, "2024-01-15.jsonl");
+        var lines = Enumerable.Range(1, 2_000)
+            .Select(i => i % 500 == 0 ? "not json" : i % 700 == 0 ? "" : $"{{\"Symbol\":\"AAPL\",\"Price\":150.{i:D4},\"Sequence\":{(i > 1_000 ? i + 5 : i)}}}");
+        await File.WriteAllLinesAsync(plain, lines);
+        await using (var source = File.OpenRead(plain))
+        await using (var target = File.Create(plain + extension))
+        await using (Stream compressed = extension == ".gz"
+            ? new System.IO.Compression.GZipStream(target, System.IO.Compression.CompressionLevel.Fastest)
+            : new ZstdSharp.CompressionStream(target))
+            await source.CopyToAsync(compressed);
+
+        var expected = (await _service.ScoreFileAsync(plain)).Dimensions;
+        var actual = (await _service.ScoreFileAsync(plain + extension)).Dimensions;
+
+        expected["format_quality"].Should().BeInRange(0.99, 0.999);
+        expected["completeness"].Should().BeLessThan(1.0);
+        expected["sequence_integrity"].Should().BeLessThan(1.0);
+        actual.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task GenerateReportAsync_ReadsAFileAgainOnlyWhenItChanged_ButAgesItEveryTime()
+    {
+        var dir = Path.Combine(_tempDir, "AAPL", "Trade");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "2024-01-15.jsonl");
+        await File.WriteAllTextAsync(path, "{\"Sequence\":1}\n{\"Sequence\":2}\n");
+        var written = DateTime.UtcNow.AddDays(-10);
+        File.SetLastWriteTimeUtc(path, written);
+        (await _service.GenerateReportAsync()).Assessments.Single().Dimensions["format_quality"].Should().Be(1.0);
+
+        // Same length and time: not read, so the damage is not seen.
+        await File.WriteAllTextAsync(path, "{\"Sequence\":1}\nnot json......\n");
+        File.SetLastWriteTimeUtc(path, written);
+        (await _service.GenerateReportAsync()).Assessments.Single().Dimensions["format_quality"].Should().Be(1.0);
+
+        File.SetLastWriteTimeUtc(path, written.AddDays(-90));
+        var changed = (await _service.GenerateReportAsync()).Assessments.Single().Dimensions;
+        changed["format_quality"].Should().Be(0.5);
+        changed["freshness"].Should().Be(0.6);
+    }
+
     [Fact]
     public async Task GenerateReportAsync_ShouldSummarizeAllFiles()
     {

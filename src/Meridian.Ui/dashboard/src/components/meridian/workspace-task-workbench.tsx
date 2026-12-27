@@ -13,6 +13,7 @@ export interface WorkspaceTaskItem {
   title: string;
   description: string;
   href: string;
+  replaceQuery?: boolean;
   actionLabel: string;
   status?: string;
   facts?: { label: string; value: string }[];
@@ -27,9 +28,9 @@ const columns: DenseDataTableColumn<WorkspaceTaskItem>[] = [
 function TaskLink({ item }: { item: WorkspaceTaskItem }) {
   const location = useLocation();
   const [pathname, targetSearch = ""] = item.href.split("?");
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(item.replaceQuery ? "" : location.search);
   new URLSearchParams(targetSearch).forEach((value, key) => params.set(key, value));
-  return <Button asChild size="sm" variant="outline"><Link to={{ pathname, search: params.toString(), hash: location.hash }} aria-label={`${item.actionLabel}: ${item.title}`}>{item.actionLabel}</Link></Button>;
+  return <Button asChild size="sm" variant="outline"><Link to={{ pathname, search: params.toString(), hash: item.replaceQuery ? "" : location.hash }} aria-label={`${item.actionLabel}: ${item.title}`}>{item.actionLabel}</Link></Button>;
 }
 
 /** Presentation-only browsing: selection is never permission, readiness, or approval. */

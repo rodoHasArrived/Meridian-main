@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_041__current_basis_disposal.sql",
+      "reason": "Requires human schema/storage review. The cost check is dropped and immediately recreated transactionally as a superset: canonical discrete disposals retain current basis in their pre-relief acquisition and governed-adjustment snapshot, while acquisition-cost, AverageCost and PR #3048 amortization cases remain admitted. No columns or data are removed. Follows PR #3048's ordinal 040 amortization migration.",
+      "review_after": "2027-04-02",
+      "rule_id": "migration-drop-table-member"
+    }
+  ],
+  "version": 1
+}

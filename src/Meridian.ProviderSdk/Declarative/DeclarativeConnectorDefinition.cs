@@ -61,8 +61,8 @@ public sealed record DeclarativeConnectorDefinition
     public DeclarativeSymbolRules? Symbol { get; init; }
 
     /// <summary>
-    /// The daily historical-bar capability. Optional when <see cref="FxFixings"/> is declared, so a
-    /// publisher that only fixes exchange rates never becomes a price source.
+    /// The daily historical-bar capability. Optional when <see cref="FxFixings"/> or
+    /// <see cref="RateFixings"/> is declared, so a publisher that only fixes rates never becomes a price source.
     /// </summary>
     public DeclarativeHistoricalBarsCapability? HistoricalBars { get; init; }
 
@@ -77,6 +77,13 @@ public sealed record DeclarativeConnectorDefinition
     /// observations offered to an operator, never accounting rates by themselves.
     /// </summary>
     public DeclarativeFxFixingsCapability? FxFixings { get; init; }
+
+    /// <summary>
+    /// Optional read-only capability: a publisher's interest-rate fixings. They are observations
+    /// offered to an operator; recording one as a loan or bond index fixing stays a separate,
+    /// permissioned step.
+    /// </summary>
+    public DeclarativeRateFixingsCapability? RateFixings { get; init; }
 
     /// <summary>
     /// Identifier of the upstream source this provider redistributes (lower-case letters, digits
@@ -275,4 +282,5 @@ public sealed record DeclarativeConnectorDiagnostic(string Path, string Code, st
 [JsonSerializable(typeof(DeclarativeConnectorDefinition))]
 [JsonSerializable(typeof(DeclarativeCorporateActionsCapability))]
 [JsonSerializable(typeof(DeclarativeFxFixingsCapability))]
+[JsonSerializable(typeof(DeclarativeRateFixingsCapability))]
 internal sealed partial class DeclarativeConnectorJsonContext : JsonSerializerContext;

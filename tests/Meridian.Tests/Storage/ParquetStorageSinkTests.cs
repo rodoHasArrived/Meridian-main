@@ -98,6 +98,64 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     }
 
     [Fact]
+    public async Task OneSidedMarkets_StoreNoSpreadOrBestPrice_AndReadTogetherWithEarlierFiles()
+    {
+        // DL-09: a missing best price was stored as zero, which became the day's lowest price.
+        var at = new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero);
+        MarketEvent Quote(decimal bid, decimal ask, decimal? spread, long sequence) => MarketEvent.BboQuote(at, "SPY",
+            new BboQuotePayload(at, "SPY", bid, 1, ask, ask == 0 ? 0 : 1, null, spread, sequence), "test", sequence);
+        MarketEvent Book(bool asks, long sequence) => MarketEvent.L2Snapshot(at, "SPY", new LOBSnapshot(at, "SPY",
+            [new OrderBookLevel(OrderBookSide.Bid, 0, 100m, 1m, "MM")],
+            asks ? [new OrderBookLevel(OrderBookSide.Ask, 0, 101m, 1m, "MM")] : [],
+            SequenceNumber: sequence), "test", sequence);
+        await WriteUnversionedFileAsync("SPY_bboquote_20260105.parquet", "Spread");
+        await WriteUnversionedFileAsync("SPY_l2snapshot_20260105.parquet", "BestAsk");
+        var earlier = Directory.GetFiles(TestDataRoot).ToDictionary(static path => path, File.ReadAllBytes);
+
+        await using (var sink = CreateSink())
+        {
+            foreach (var item in new[] { Quote(100m, 101m, 1m, 1), Quote(100m, 0m, null, 2), Book(true, 3), Book(false, 4) })
+                await sink.AppendAsync(item);
+        }
+
+        var quotes = Directory.GetFiles(TestDataRoot, "*_bboquote_v3_20260105.parquet", SearchOption.AllDirectories).Single();
+        var books = Directory.GetFiles(TestDataRoot, "*_l2snapshot_v3_20260105.parquet", SearchOption.AllDirectories).Single();
+        (await ReadNumbersAsync(quotes, "Spread")).Should().Equal(1m, null);
+        (await ReadNumbersAsync(books, "BestBid")).Should().Equal(100m, 100m);
+        (await ReadNumbersAsync(books, "BestAsk")).Should().Equal(101m, null);
+        foreach (var (path, bytes) in earlier)
+            (await File.ReadAllBytesAsync(path)).Should().Equal(bytes, "earlier files are never rewritten");
+        Directory.GetFiles(TestDataRoot, "*.corrupt-*", SearchOption.AllDirectories).Should().BeEmpty();
+
+        await using var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"select count(*), count(BestAsk), max(BestAsk) from read_parquet('{TestDataRoot}/**/*l2snapshot*.parquet', union_by_name = true)";
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).Should().BeTrue();
+        (reader.GetInt64(0), reader.GetInt64(1), reader.GetDecimal(2)).Should().Be((3L, 2L, 101m));
+    }
+
+    private async Task WriteUnversionedFileAsync(string name, string column)
+    {
+        var schema = new ParquetSchema(new DataField<string>("Symbol"), new DataField<decimal>(column));
+        await using var stream = File.Create(Path.Combine(TestDataRoot, name));
+        await using var writer = await ParquetWriter.CreateAsync(schema, stream);
+        using var rowGroup = writer.CreateRowGroup();
+        await rowGroup.WriteColumnAsync(new ParquetDataColumn(schema.DataFields[0], new[] { "SPY" }));
+        await rowGroup.WriteColumnAsync(new ParquetDataColumn(schema.DataFields[1], new[] { 0m }));
+    }
+
+    private static async Task<decimal?[]> ReadNumbersAsync(string path, string column)
+    {
+        await using var stream = File.OpenRead(path);
+        await using var reader = await ParquetReader.CreateAsync(stream);
+        using var rowGroup = reader.OpenRowGroupReader(0);
+        var field = reader.Schema.GetDataFields().Single(field => field.Name == column);
+        return (await rowGroup.ReadColumnAsync(field)).Data.Should().BeOfType<decimal?[]>().Subject;
+    }
+
+    [Fact]
     public async Task FlushAsync_NewHistoricalBarSchema_PreservesExistingLegacyFile()
     {
         _sink = CreateSink();

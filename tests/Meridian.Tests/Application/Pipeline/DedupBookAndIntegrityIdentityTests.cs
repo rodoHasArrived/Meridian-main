@@ -111,6 +111,44 @@ public sealed class DedupBookAndIntegrityIdentityTests : IDisposable
         string Key(MarketEvent evt) => ledger.ComputeKeyForBenchmark(evt);
     }
 
+    [Fact]
+    public async Task ReplayOfOldBooks_AfterTheLedgerIsReloaded_IsStillSuppressed()
+    {
+        var old = Enumerable.Range(1, 5).Select(i => Book(Start.AddMilliseconds(i), i, 100m + i, 3m, null)).ToArray();
+        await using (var before = new PersistentDedupLedger(Path.Combine(_root, "reload")))
+        {
+            await before.InitializeAsync();
+            foreach (var book in old)
+                (await before.IsDuplicateAsync(book, CancellationToken.None)).Should().BeFalse();
+            await before.FlushAsync(CancellationToken.None);
+        }
+
+        await using var after = new PersistentDedupLedger(Path.Combine(_root, "reload"));
+        await after.InitializeAsync();
+        foreach (var i in Enumerable.Range(1, 5))
+            (await after.IsDuplicateAsync(Book(Start.AddMinutes(1), i, 100m + i, 3m, null), CancellationToken.None)).Should().BeFalse();
+        foreach (var book in old)
+            (await after.IsDuplicateAsync(book, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task BookKey_OfTheWidestDeepBook_IsComputedAndStillSeesItsLastLevel()
+    {
+        await using var ledger = new PersistentDedupLedger(Path.Combine(_root, "keys"));
+        var key = Key(decimal.MaxValue);
+
+        Key(decimal.MaxValue).Should().Be(key);
+        Key(decimal.MaxValue - 1m).Should().NotBe(key);
+
+        string Key(decimal lastSize)
+        {
+            var levels = Enumerable.Range(0, 500).Select(i => new OrderBookLevel(OrderBookSide.Ask, (ushort)(65_000 + i),
+                7.9228162514264337593543950335m, i == 499 ? lastSize : decimal.MaxValue, "\u20ac\u20ac\u20ac\u20ac")).ToArray();
+            return ledger.ComputeKeyForBenchmark(MarketEvent.L2Snapshot(Start, "SPY",
+                new LOBSnapshot(Start, "SPY", levels, levels, SequenceNumber: long.MaxValue), "TEST"));
+        }
+    }
+
     private static MarketEvent Book(DateTimeOffset at, long sequence, decimal price, decimal size, string? maker,
         OrderBookSide side = OrderBookSide.Bid)
     {

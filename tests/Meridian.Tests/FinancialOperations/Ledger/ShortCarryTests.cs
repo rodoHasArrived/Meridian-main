@@ -35,6 +35,14 @@ public sealed class ShortCarryTests
         amount.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData("USD", 41.63)]
+    [InlineData("JPY", 42)]
+    [InlineData("KWD", 41.625)]
+    public void Charge_RoundsToTheBookCurrencysOwnUnit(string currency, decimal expected)
+        => ShortCarryProjector.TryComputeAmount(InLieu(quantity: 333m, perUnit: 0.125m) with { Currency = currency, FunctionalCurrency = currency }, out _)
+            .Should().Be(expected);
+
     [Fact]
     public void BorrowFee_LinesDebitScopedExpenseAndCreditScopedCash_WithoutTouchingTheLiability()
     {

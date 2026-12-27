@@ -41,6 +41,17 @@ public sealed record ThreeWaySourceSnapshotDto(
     public bool TransactionIdentityCoverageComplete { get; init; }
     public long? AccountingPeriodVersion { get; init; }
 
+    /// <summary>First day of the ledger's accounting period. Null for other sources and older receipts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AccountingPeriodStart { get; init; }
+
+    /// <summary>
+    /// When the account's opening balances were declared. Cash activity stamped at or before this is
+    /// listed only when the broker gave it a date without a time, so it may already be in the opening cash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? OpeningDeclaredAtUtc { get; init; }
+
     /// <summary>
     /// Fill-level operands within the comparison period. Empty with
     /// <see cref="FillCoverageComplete"/> false means fill evidence is unavailable, never "no fills".
@@ -55,6 +66,13 @@ public sealed record ThreeWaySourceSnapshotDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ThreeWayCorporateActionDto>? CorporateActions { get; init; }
+
+    /// <summary>
+    /// Why this source does not exist for the account, so it is left out of the comparison instead of
+    /// blocking it. Null for a source that is expected, including one that could not be read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotApplicableReason { get; init; }
 }
 
 public sealed record ThreeWayReconciliationCheckDto(
@@ -156,4 +174,12 @@ public sealed record ThreeWayFeeCorrectionEvidenceDto(string EconomicKey, string
     string ProviderId, string ExternalAccountId, string FeeTransactionId, Guid FinancialAccountId, Guid LedgerBookId,
     string SourceRunId, string SourceEvidenceHash,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount,
-    string Currency, DateTimeOffset FeePostedAtUtc);
+    string Currency, DateTimeOffset FeePostedAtUtc)
+{
+    /// <summary>
+    /// The day the correction posts when the fee belongs to an earlier period than the one it is
+    /// corrected in. Null means it posts on the fee's own date.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? LaterPeriodPostingDate { get; init; }
+}

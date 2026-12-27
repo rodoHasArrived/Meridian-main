@@ -58,21 +58,38 @@ the same event identities during recovery.
 
 ## Progress
 
-As of `main` `a9599a0f5`, 2026-12-24 21:00 UTC. "Open" means a pull request exists, not that it was reviewed here.
+As of `main` `eb3176e2b`, 2026-12-27.
 
 | Finding | State |
 | --- | --- |
+| DL-01, DL-02, DL-04, DL-34 | **Merged** in #4762, which carried #4765 and #4784 |
+| DL-03, DL-20 | **Merged** in #4730 and #4732 |
+| DL-05, DL-15 | **Merged** in #4755 and #4785 |
 | DL-06, DL-07 | **Merged** in #4769 |
-| DL-01, DL-34 | Open: #4762 |
-| DL-04, then DL-02 | Open: #4765, then #4784 (stacked on #4762) |
-| DL-05, DL-15 | Open: #4755, also carried by #4770; #4785 follows |
-| DL-03, DL-20 | #4730 **merged**; #4732 open |
-| DL-11 | Open: #4759 |
-| DL-43, part of DL-36 and DL-37 | Open: #4788 |
-| DL-32 | Open draft: #4794 |
-| DL-42 | Open draft: #4789 |
-| DL-08 | **Partly** open: #4751 refuses amounts finer than a cent only for payments sent as bank transfers. Other payments are still rounded |
-| All others, including DL-45 to DL-47 | No pull request found |
+| DL-08, DL-42 | **Merged** in #4825 and #4841 |
+| DL-10 | **Merged** in #4813 and #4820 |
+| DL-11 | **Merged** in #4759 |
+| DL-12 | **Merged** in #4798 |
+| DL-13, DL-26 | **Merged** in #4797 and #4814 |
+| DL-17 | **Merged** in #4823 |
+| DL-18 | **Merged** per calculation: #4813, #4831, #4833, #4834, #4835, #4837, #4839, #4844 |
+| DL-21, DL-22, DL-24 | **Merged** in #4817, #4821 with #4840, and #4827 |
+| DL-32 | **Merged** in #4794 |
+| DL-40 | **Merged** in #4819 and #4824 |
+| DL-43 | **Merged** in #4788 |
+| DL-45 | **Merged** in #4809, #4866, #4868 and #4872 |
+| DL-09 | **Merged** in #4889 |
+| DL-27 | **Merged** in #4877. Scripts that must run outside a transaction are not covered |
+| DL-28 | **Merged** in #4881 |
+| DL-29 | **Merged** in #4878 |
+| DL-30 | **Merged** in #4888 |
+| DL-31 | **Merged** in #4884, #4882 and #4886. Lending journals are not covered: they change while they are drafts |
+| DL-33 | **Partly merged** in #4885, which covers lending codes. Free-text statuses and other currencies remain |
+| DL-36, DL-37, DL-44 | **Partly merged** in #4788, #4852, #4893 (inserts in batches) and #4894 (repeated reads). Unlimited journal reads and cash-transfer tracing remain |
+| DL-38 | **Merged** in #4887 |
+| DL-46, DL-47 | **Merged** in #4873 and #4880 |
+| DL-23 | Needs a decision: exact volume changes a public contract |
+| DL-14, DL-16, DL-19, DL-25, DL-35, DL-39, DL-41 | Not started here |
 
 ## Findings
 
@@ -136,12 +153,12 @@ Effort: S under a day, M a few days, L longer. Migration risk covers stored data
 | ID | Severity | Location | Evidence | Fix | Effort | Migration risk |
 | --- | --- | --- | --- | --- | --- | --- |
 | DL-20 | High, **Confirmed**; **fix open in #4730 and #4732** | `src/Meridian.Application/Pipeline/EventPipeline.cs:1324-1331` | Every batch forces a sink flush, so the sinks' own batch sizes are rarely reached. #4730 still flushes per batch when Parquet is on | Choose #4730's version, after DL-01 and DL-02 | L | Medium: recovery behavior |
-| DL-36 | Medium, **Confirmed**; impact **Needs measurement** | `PostgresLedgerJournalStore.cs:291,432,446`; `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs:259` | Journal reads have no limit. An automated fill loads the account's whole cash history to compute one balance. Reconciliation (`PostgresFundAccountService.cs:259`) and cash-transfer tracing load every bank line an account ever had | `EXISTS` and SQL sums first, then keyset paging. Never cut an accounting read short silently. Bank lines need a query that keeps superseding statements: a plain date window would drop corrections (`WorkstationEndpoints.CashTransfers.cs:202`) | M | None |
+| DL-36 | Medium, **Confirmed**; **fill cash check and account reconciliation fixed** ([measured](../../benchmarks/results/bounded-reads-2026-12-25/README.md)), the rest **Needs measurement** | `PostgresLedgerJournalStore.cs:291,432,446`; `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs:259` | Journal reads have no limit. An automated fill loaded the account's whole cash history to compute one balance, and reconciliation loaded every bank line an account ever had; both now read only what they use. Cash-transfer tracing still loads every bank line | `EXISTS` and SQL sums first, then keyset paging. Never cut an accounting read short silently. Bank lines need a query that keeps superseding statements: a plain date window would drop corrections (`WorkstationEndpoints.CashTransfers.cs:202`) | M | None |
 | DL-37 | Medium, **Confirmed**; **statement lines fixed**, the rest **Needs measurement** | `PostgresFundAccountStore.StatementLines.cs` (fixed); `PostgresLedgerJournalStore.cs:1197-1320`; lending `Operations.cs:213,927,980` | One insert per row; `COPY` is never used | Statement lines now take one command per 1,000 ([measured](../../benchmarks/results/bank-statement-storage-2026-12-24/README.md)); `COPY` cannot apply their conflict rules. `NpgsqlBatch` for journal legs, which are too few for `COPY` | M | None |
 | DL-38 | Medium, **Confirmed**, measured here | `V_ledger_030__journal_immutability.sql:156` | The balance trigger re-adds the whole journal for every leg: 100 legs took 5 ms, 1,000 took 210 ms, 4,000 took 3,222 ms. The seal trigger checks the same total once | Make it run once per journal. Do not simply drop it | S | Medium: a posting guard |
 | DL-39 | Medium, **Confirmed** | `PostgresLedgerJournalStore.Serialization.cs:203-216`; also `Consolidation.cs:60,82` and `OpeningCutover.cs:64,90` | The effective date is filtered through a JSON expression that cannot be indexed | See [JSON columns](#json-columns) | M | Medium: journals are immutable |
 | DL-43 | Medium, **Fixed** by `022_bank_statement_line_batch_index.sql` ([measured](../../benchmarks/results/bank-statement-storage-2026-12-24/README.md)) | `PostgresFundAccountStore.cs` (membership check in `InsertBankStatementBatchAsync`); `PostgresFundAccountStore.BankReconciliation.cs:70` | These read `bank_statement_line` by `batch_id` alone. The only index on it is partial (`line_sequence IS NOT NULL`), which PostgreSQL cannot use here. With 200,000 synthetic rows the plan was a sequential scan of 2,858 buffers; with a plain index, 4 | Plain index on `batch_id` | S | Low. Building it blocks writes to the table |
-| DL-44 | Medium, **Confirmed** pattern; cost **Needs measurement** | `SecurityMasterClassificationDriftReportService.cs:57`; `SecurityMasterRebuildOrchestrator.cs:151,263`; `PostgresFundAccountService.cs:518`; `LedgerAmountProvenanceService.cs:64` | One query per active security, per replayed event, per account, and a full break-queue read per evidence pointer | Batch reads by ID list. The drift report first: it grows with the whole security universe | M | None |
+| DL-44 | Medium, **Confirmed** pattern; **drift report fixed** ([measured](../../benchmarks/results/bounded-reads-2026-12-25/README.md)), other costs **Needs measurement** | `SecurityMasterClassificationDriftReportService.cs:57`; `SecurityMasterRebuildOrchestrator.cs:151,263`; `PostgresFundAccountService.cs:518`; `LedgerAmountProvenanceService.cs:64` | One query per active security (now one per 256), per replayed event, per account, and a full break-queue read per evidence pointer | Batch reads by ID list | M | None |
 | DL-40 | Low, **Confirmed** | About 12 exact-duplicate and 6 prefix-duplicate indexes, mostly in lending, reporting and Security Master | Slower writes for no benefit | Drop exact duplicates in one migration per set | S | Low. Recreate to roll back |
 | DL-41 | **Needs measurement** | `L3OrderBookCollector.cs:285-345`; `PersistentDedupLedger.cs:126,1035`; `PostgresReportingScheduleStore.cs` | The L3 book is rebuilt for each snapshot. The dedup "maximum" is not a limit: every key from 24 hours stays in memory. The reporting schedule store blocks threads on database calls | Measure first | M | None |
 
@@ -357,7 +374,7 @@ The owner decided A to F on 2026-12-25.
 | **C** Ingest | Keep #4730 (merged) and finish the reduced #4732 | #4732 |
 | **D** Recovery (DL-32) | Before go-live: at most 5 minutes of data lost, a copy on another machine, and a rehearsed point-in-time recovery. Row-level security waits until a second tenant is planned | #4794 |
 | **E** Payment request key (DL-42) | Add the optional key | #4789 |
-| **F** Re-downloaded bars (DL-45) | Keep every version. New backtests use the latest version of as-traded prices, and record their data cutoff so they can be rerun. Restated adjusted series switch as a set, never session by session | Step 1 stores versions and picks one. Step 2 adds choosing, comparing and rerunning at a cutoff |
+| **F** Re-downloaded bars (DL-45) | Keep every version. New backtests use the latest version of as-traded prices, and record their data cutoff so they can be rerun. Restated adjusted series switch as a set, never session by session | Done: #4809 stores versions, #4866 reruns at a cutoff, #4868 switches an adjusted series as a whole, and the Strategy Builder backtest shows both |
 
 ## Checks
 

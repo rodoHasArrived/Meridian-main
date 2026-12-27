@@ -83,6 +83,10 @@ public sealed record TradeExecutedEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BrokerActivityId { get; init; }
 
+    /// <summary>Set only while a broker fill is posted. The lot book retains it, not the handoff.</summary>
+    [JsonIgnore]
+    internal BrokerFillLedgerScope? LedgerScope { get; init; }
+
     internal TradeExecutedEvent FreezeFees() => this with
     {
         MarketDataEvidence = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(MarketDataEvidence),

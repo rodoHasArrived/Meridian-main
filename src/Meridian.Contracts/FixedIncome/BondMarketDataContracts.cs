@@ -207,5 +207,7 @@ public static class BondMarketDataRules
 [JsonSerializable(typeof(BondMarketImportRequest))]
 [JsonSerializable(typeof(BondMarketImportResult))]
 [JsonSerializable(typeof(BondMarketDataQuery))]
+[JsonSerializable(typeof(BondMarketCsvImportRequest))]
+[JsonSerializable(typeof(BondMarketCsvImportResult))]
 [JsonSerializable(typeof(BondConnectionCapabilityDto[]))]
 public partial class BondMarketDataJsonContext : JsonSerializerContext;

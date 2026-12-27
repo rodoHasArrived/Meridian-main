@@ -19,7 +19,7 @@ import type {
   ProviderConnectionEntitlementReport
 } from "@/types/provider-ownership.types";
 import { BANK_SETUP_ROUTE } from "./data-screen.bank-setup-link";
-import { capabilityLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel } from "@/lib/provider-capability-label";
 
 export type ConnectionKind = "Broker" | "Custodian" | "Bank" | "Market data" | "Accounting system" | "Scheduled statements" | "Other";
 export type ConnectionTone = "success" | "warning" | "danger" | "outline";

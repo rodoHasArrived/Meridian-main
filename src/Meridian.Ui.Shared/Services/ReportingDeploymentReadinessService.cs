@@ -155,11 +155,13 @@ public sealed class ReportingDeploymentReadinessService(
                 ["governance"] = new(
                     [
                         "reporting_governed_runs",
+                        "reporting_financial_impact_revisions",
                         "reporting_restatement_requests",
                         "reporting_governance_audit"
                     ],
                     [
                         "trg_reporting_governed_runs_guard",
+                        "trg_reporting_financial_impact_guard",
                         "trg_reporting_restatement_requests_guard",
                         "trg_reporting_governance_audit_append",
                         "trg_reporting_governance_audit_immutable"
@@ -167,6 +169,7 @@ public sealed class ReportingDeploymentReadinessService(
                     UniqueKeys:
                     [
                         "reporting_governed_runs(tenant_id,run_id)",
+                        "reporting_financial_impact_revisions(tenant_id,impact_id,version)",
                         "reporting_governed_runs(tenant_id,series_id,revision)",
                         "reporting_restatement_requests(tenant_id,request_id)",
                         "reporting_governance_audit(tenant_id,aggregate_kind,aggregate_id,aggregate_version)",

@@ -50,6 +50,9 @@ public sealed record PartnershipWaterfallAllocationInput
 
     public string? Description { get; }
 
+    /// <summary>Currency of the allocated profit. Investor shares round to its minor unit; null means 2 decimals.</summary>
+    public string? Currency { get; init; }
+
     /// <summary>
     /// The retained-earnings account the allocated profit is taken from. Defaults to the fund-scoped
     /// retained earnings for <see cref="FundId"/>; a governed caller sets the account the book's period
