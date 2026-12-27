@@ -27,6 +27,9 @@ public sealed partial class PostgresLedgerJournalStore :
     /// <remarks>journal_entries.created_at defaults to now(), no insert supplies it, and V_ledger_030 blocks edits.</remarks>
     public bool StampsRecordingTime => true;
 
+    // PostgreSQL now() is the transaction start. A write can commit on a later UTC day.
+    public bool ProvesCommitVisibility => false;
+
     // SEC-005 slice 4c-ii: ambient caller-tenant resolver. Optional so existing construction sites
     // (tests, in-memory wiring) keep compiling and stay fail-open; the workstation host injects an
     // IHttpContextAccessor-backed implementation. When it resolves null (no tenant in scope — a

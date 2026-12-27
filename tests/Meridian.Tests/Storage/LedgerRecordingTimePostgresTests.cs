@@ -5,12 +5,12 @@ using Meridian.Storage.Ledger;
 
 namespace Meridian.Tests.Storage;
 
-/// <summary>"As known on" reads rest on created_at being the insert time, never the accounting date.</summary>
+/// <summary>The transaction timestamp is distinct from both the accounting date and commit visibility.</summary>
 [Trait("Category", "Integration")]
 public sealed class LedgerRecordingTimePostgresTests
 {
     [LedgerDatabaseFact]
-    public async Task ABackDatedJournal_IsKnownFromWhenItWasInserted()
+    public async Task ABackDatedJournal_HasARecordingTimeWithoutProofOfCommitVisibility()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var ct = timeout.Token;
@@ -33,6 +33,7 @@ public sealed class LedgerRecordingTimePostgresTests
         var records = (await store.LoadFundJournalsAsOfAsync("known-on-fund", accountingAt.AddHours(1), ct: ct)).Records;
 
         store.StampsRecordingTime.Should().BeTrue();
+        store.ProvesCommitVisibility.Should().BeFalse();
         records.Should().ContainSingle().Which.CreatedAt.Should().BeCloseTo(now, TimeSpan.FromMinutes(2));
         LedgerJournalStoreHydrationExtensions.HydrateRecordedBy(records, accountingAt.AddDays(1)).Journal.Should().BeEmpty();
         LedgerJournalStoreHydrationExtensions.HydrateRecordedBy(records, DateTimeOffset.UtcNow.AddMinutes(2)).Journal.Should().ContainSingle();

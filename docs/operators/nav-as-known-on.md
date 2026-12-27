@@ -1,13 +1,18 @@
 # NAV as Known on an Earlier Date
 
-**Status:** draft operator procedure; independent human acceptance pending
+**Status:** On hold for PostgreSQL pending proof of commit visibility.
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-12-25
 
 Use this to find out how much a fund's ledger NAV for one date has moved because journals were
 recorded late, and which journals they were. It is in the browser workstation only.
 
-## Steps
+The comparison requires proof of which journals had committed by the end of the selected UTC day
+and a consistent read across the fund's books. PostgreSQL currently records the transaction start.
+A journal started before midnight can commit the next day. The comparison therefore returns
+**Unavailable** with no figures, journal counts or export. Ordinary ledger and NAV reads are unchanged.
+
+## Steps for a store with verified commit visibility
 
 1. Open **Portfolio → NAV vs prior period** and choose the fund profile.
 2. In **NAV as known on an earlier date**, choose the **NAV date** and the **As known on** date.
@@ -20,8 +25,7 @@ recorded late, and which journals they were. It is in the browser workstation on
 Figures are in the ledger books' own currency, named beside **Currency**. Nothing is converted. If the
 NAV date is today, both sides are marked not final.
 
-The two figures come from one read of the posted ledger, so a journal posted while you look cannot
-appear as a difference.
+Both figures must come from one consistent view of the posted ledger.
 
 ## What it does not tell you
 

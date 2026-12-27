@@ -71,6 +71,12 @@ public sealed partial class FundOperationsWorkspaceReadService
                 "This ledger store does not keep a reliable time for when each journal was recorded.", [], [NavLedgerSourceNote]);
         }
 
+        if (!_ledgerJournalStore.ProvesCommitVisibility)
+        {
+            return Result(PeriodComparisonStatus.Unavailable,
+                "Historical NAV is unavailable because this ledger cannot verify which journals had committed by the cutoff.", [], [NavLedgerSourceNote]);
+        }
+
         var notes = new List<string>
         {
             NavLedgerSourceNote,
