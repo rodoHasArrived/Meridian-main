@@ -102,8 +102,11 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
     private readonly Queue<(string symbol, long tradeId, string? venue, string? tape, decimal price, long size, DateTimeOffset ts)> _recentTradeOrder = new();
     private const int MaxDedupWindowSize = 2048;
 
-    public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt, ProviderValidationProfile? validationProfile = null)
-        : this(tradeCollector, quoteCollector, opt, WebSocketConnectionConfig.Default, validationProfile) { }
+    public AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector, AlpacaOptions opt, ProviderValidationProfile? validationProfile = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
+        : this(tradeCollector, quoteCollector, opt,
+            WebSocketConnectionConfig.Default with { MaxReconnectAttempts = maxReconnectAttempts }, validationProfile)
+    { }
 
     protected AlpacaMarketDataClient(TradeDataCollector tradeCollector, QuoteCollector quoteCollector,
         AlpacaOptions opt, WebSocketConnectionConfig connectionConfig, ProviderValidationProfile? validationProfile = null)
@@ -283,11 +286,13 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
         {
             lock (_controlSync)
                 _pendingSubscription?.Completion.TrySetException(ex);
+            RecordParseFailure();
             // A malformed frame can end inside a credential. Never log its raw contents.
             Log.Warning(ex, "Failed to parse Alpaca WebSocket message ({Length} characters)", message.Length);
         }
         catch (Exception ex)
         {
+            RecordParseFailure();
             Log.Error(ex, "Unexpected error processing Alpaca WebSocket message");
         }
 
@@ -839,6 +844,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             // Substituting UtcNow silently corrupts time-series integrity.
             if (!DateTimeOffset.TryParse(ts, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
             {
+                RecordParseFailure();
                 Log.Warning("Alpaca trade message for {Symbol} has unparseable timestamp {Timestamp}, skipping", sym, ts);
                 return;
             }
@@ -918,6 +924,7 @@ public partial class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAsse
             // Reject events with unparseable timestamps rather than recording the wrong time.
             if (!DateTimeOffset.TryParse(ts, null, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
             {
+                RecordParseFailure();
                 Log.Warning("Alpaca quote message for {Symbol} has unparseable timestamp {Timestamp}, skipping", sym, ts);
                 return;
             }

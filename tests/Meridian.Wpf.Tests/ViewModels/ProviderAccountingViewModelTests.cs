@@ -118,6 +118,24 @@ public sealed class ProviderAccountingViewModelTests
         row.ConnectionPosture.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(true, "Failed — feed is down after 24 attempts; still retrying.")]
+    [InlineData(false, "Failed — runtime connection could not recover.")]
+    public void BuildRateLimitPresentation_FailedFeed_SaysWhetherItIsStillRetried(bool isReconnecting, string expected)
+    {
+        var connection = BuildConnectionHealth(isConnected: false).Providers[0] with
+        {
+            IsEnabled = true,
+            ConnectionState = "failed",
+            LastFailureKind = null,
+            ReconnectAttempts = 24,
+            IsReconnecting = isReconnecting
+        };
+
+        ProviderAccountingViewModel.BuildRateLimitPresentation(BuildRateLimits().Providers[0], Now, connection)
+            .ConnectionPosture.Should().Be(expected);
+    }
+
     [Fact]
     public void ProviderPageSource_BindsTruthfulRuntimeAccountingFields()
     {
