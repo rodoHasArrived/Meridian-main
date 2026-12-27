@@ -1548,7 +1548,8 @@ export interface BrokerageWiringStatus {
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;
-  notes: string;
+  /** The workstation host returns a list. Older snapshots and fixtures may carry a single note. */
+  notes: string[] | string;
 }
 
 export interface TradingWorkspaceResponse {

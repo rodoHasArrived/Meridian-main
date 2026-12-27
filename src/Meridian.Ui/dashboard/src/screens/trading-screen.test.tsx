@@ -769,6 +769,19 @@ describe("TradingScreen", () => {
     expect(within(controls).getByText("Bypass order controls (AAPL)")).toBeInTheDocument();
   });
 
+  it("keeps the kill switch reachable when the trading host sends a list of brokerage notes", async () => {
+    await renderTradingScreen({
+      ...data,
+      brokerage: {
+        ...data.brokerage,
+        notes: [" Portfolio balances are reported by the selected book. ", "", "Live promotion remains blocked."]
+      }
+    }, "/trading/risk");
+
+    expect(screen.getByText("Portfolio balances are reported by the selected book. Live promotion remains blocked.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /open the execution circuit breaker to halt submission/i })).toBeEnabled();
+  });
+
   it("exposes a reachable kill switch on the browser lane and routes it through the confirmation gate", async () => {
     const user = userEvent.setup();
     await renderTradingScreen(data, "/trading/risk");

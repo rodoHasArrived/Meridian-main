@@ -3,6 +3,7 @@ import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import type {
   ExecutionCircuitBreakerActivationResponse,
   ExecutionControlSnapshot,
+  KillSwitchSweepOutcome,
   TradingActionResult
 } from "@/types";
 import type { ExecutionControlsPanel } from "@/screens/trading-screen.view-model";
@@ -70,6 +71,20 @@ function formatExecutionManualOverrides(overrides: ExecutionControlSnapshot["man
     .join(", ");
 }
 
+// The host's default serializer emits the SDK enum as a number. Keep named receipts
+// readable and never infer success from an unrecognised outcome.
+function readSweepOutcome(value: unknown): KillSwitchSweepOutcome | "Unknown" {
+  switch (value) {
+    case 0:
+    case "Completed": return "Completed";
+    case 1:
+    case "Partial": return "Partial";
+    case 2:
+    case "Failed": return "Failed";
+    default: return "Unknown";
+  }
+}
+
 /**
  * Derives the operator verdict from the state the server returned and the sweep it ran, never from
  * the fact that the request succeeded. A 200 that does not confirm the requested breaker state, or
@@ -121,9 +136,12 @@ export function buildCircuitBreakerActionResult(
     };
   }
 
+  const outcome = readSweepOutcome(sweep.outcome);
   const stillWorking = sweep.stillWorking ?? [];
   const sentences = [
-    `Circuit breaker opened. Cancelled ${sweep.cancelled} of ${sweep.requested} open ${sweep.requested === 1 ? "order" : "orders"}.`
+    outcome === "Unknown"
+      ? "Circuit breaker opened. The cancellation outcome is unknown. Verify at the broker."
+      : `Circuit breaker opened. Cancelled ${sweep.cancelled} of ${sweep.requested} open ${sweep.requested === 1 ? "order" : "orders"}.`
   ];
 
   if (stillWorking.length > 0) {
@@ -148,7 +166,7 @@ export function buildCircuitBreakerActionResult(
 
   return {
     actionId,
-    status: persistenceWarning && sweep.outcome === "Completed" ? "Partial" : sweep.outcome,
+    status: persistenceWarning && outcome === "Completed" ? "Partial" : outcome,
     message: sentences.join(" "),
     occurredAt,
     stillWorking: stillWorking.length > 0 ? stillWorking : null,

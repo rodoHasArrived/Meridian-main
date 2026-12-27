@@ -1199,7 +1199,8 @@ export interface KillSwitchSweepFailure {
 }
 
 export interface KillSwitchSweepResult {
-  outcome: KillSwitchSweepOutcome;
+  /** The host can serialize KillSwitchSweepOutcome by its .NET ordinal or by name. */
+  outcome: KillSwitchSweepOutcome | 0 | 1 | 2;
   requested: number;
   cancelled: number;
   stillWorking: KillSwitchSweepFailure[];

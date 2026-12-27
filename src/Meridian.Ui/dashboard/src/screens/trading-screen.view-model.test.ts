@@ -3655,6 +3655,33 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Verify the book at the broker");
   });
 
+  it.each([
+    { code: 0, status: "Completed", tone: "success" },
+    { code: 1, status: "Partial", tone: "warning" },
+    { code: 2, status: "Failed", tone: "warning" },
+    { code: 99, status: "Unknown", tone: "warning" }
+  ])("renders the host's numeric sweep outcome $code as $status", async ({ code, status, tone }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: true,
+      sweep: {
+        outcome: code,
+        requested: code === 0 ? 0 : code === 1 ? 2 : 1,
+        cancelled: code === 1 ? 1 : 0,
+        stillWorking: code === 0 ? [] : [{ orderId: "PO-9", symbol: "SPY", reason: "Not cancelled." }],
+        localBookOnly: true
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toMatchObject({ status, tone });
+    expect(vm.resultPanel?.ariaLabel).toContain(`Action ${status.toLowerCase()}`);
+    if (code !== 0) expect(vm.resultPanel?.message).toContain("PO-9");
+    if (status === "Unknown") expect(vm.resultPanel?.message).toContain("Verify at the broker");
+  });
+
   it("passes a Partial sweep through and names the orders still working", async () => {
     const services = breakerServices(vi.fn().mockResolvedValue({
       ...executionControlsSnapshot,
