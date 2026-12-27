@@ -55,11 +55,11 @@ describe("TimeSeriesChart", () => {
   it("reports a clicked marker by id only when asked to, and keeps markers hidden from assistive technology", () => {
     const onMarkerActivate = vi.fn();
     const marker = { id: "m", index: 2, value: 3, shape: "up" as const, color: "red", title: "t" };
-    const { container, rerender } = render(<TimeSeriesChart labels={labels} series={[line]} markers={[marker]} />);
+    const { container, rerender } = render(<TimeSeriesChart accessibleData="shown-in-page" labels={labels} series={[line]} markers={[marker]} />);
     fireEvent.click(container.querySelector("[data-chart-markers] polygon")!);
     expect(container.querySelector("[data-chart-markers] polygon")!.getAttribute("style")).toBeNull();
 
-    rerender(<TimeSeriesChart labels={labels} series={[line]} markers={[marker]} onMarkerActivate={onMarkerActivate} />);
+    rerender(<TimeSeriesChart accessibleData="shown-in-page" labels={labels} series={[line]} markers={[marker]} onMarkerActivate={onMarkerActivate} />);
     fireEvent.click(container.querySelector("[data-chart-markers] polygon")!);
 
     expect(onMarkerActivate).toHaveBeenCalledExactlyOnceWith("m");
