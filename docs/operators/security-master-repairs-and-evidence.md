@@ -146,7 +146,9 @@ cannot be dismissed as a win for either provider.
 
 If a new owner claims the replacement before approval, review the submitted proposal again.
 If a collision or retirement prevents publication after approval, the approving reviewer can
-select **Withdraw blocked change** in the review inbox. Record the reason and confirm the withdrawal. A change already
+select **Withdraw blocked change** in the review inbox. If the decision was recorded but the
+revision still shows **Submitted**, the same reviewer can use **Withdraw change**. Record
+the reason and confirm withdrawal. An unblocked approval can be retried. A change already
 recorded on the canonical security must finish publication. Verify the other claim separately.
 
 Retirements take effect when recorded or on the reviewed historical effective date. A

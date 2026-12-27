@@ -26,11 +26,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             : null;
         if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.Actor)
             || !string.Equals(request.Actor.Trim(), reviewer?.Trim(), StringComparison.OrdinalIgnoreCase)
-            || string.Equals(request.Actor.Trim(), change.ProposedBy.Trim(), StringComparison.OrdinalIgnoreCase))
+            || string.Equals(request.Actor.Trim(), change.ProposedBy.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), revision.DraftedBy?.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Actor.Trim(), revision.SubmittedBy?.Trim(), StringComparison.OrdinalIgnoreCase))
             throw new SecurityMasterRevisionStateException(revision.RevisionId,
                 "only the independent approving reviewer may withdraw a blocked identifier change, with a reason.");
 
-        if (_revisions is PostgresSecurityMasterRevisionStore durable)
+        // A Submitted revision cannot publish. If a concurrent retry promotes it, the withdrawal's
+        // compare-and-set on Submitted fails. An Approved revision can publish and must be locked.
+        if (revision.State == SecurityMasterRevisionStateDto.Approved && _revisions is PostgresSecurityMasterRevisionStore durable)
             await durable.LockApprovedRevisionAsync(request.SecurityId, request.RevisionId, ct).ConfigureAwait(false);
         var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
         var store = _projectionStore ?? throw new InvalidOperationException("Security Master unavailable.");
@@ -84,17 +88,22 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         // submission must not leave its workflow approvable, or the generic operations-continuity
         // approval endpoint (which does not consult the revision) could later record approval
         // evidence for an abandoned change. Fail closed — a workflow that cannot be retired keeps
-        // the revision Submitted. An already-Approved workflow refuses the discard outright: that
-        // is the stranded half-approval, and its remedy is the approve-side reconciliation.
+        // the revision Submitted. An already approved workflow normally requires approval
+        // reconciliation. Only an unapplied and blocked identifier replacement can be withdrawn.
         if (revision.State == SecurityMasterRevisionStateDto.Submitted && revision.WorkflowId is Guid boundWorkflowId)
         {
             var boundWorkflow = await _approvalWorkflow.GetAsync(boundWorkflowId, ct).ConfigureAwait(false);
             if (boundWorkflow is { ApprovalState: OperationsApprovalStateDto.Approved })
             {
-                throw new SecurityMasterRevisionStateException(
-                    request.RevisionId,
-                    "its bound approval workflow is already Approved; retry the approval to reconcile the revision " +
-                    "instead of discarding it.");
+                // A collision or retirement between the gate decision and the revision transition
+                // can make an approval retry impossible. Permit only the same narrowly checked
+                // withdrawal as for a completed approval. Never create a publishable intermediate state.
+                if (!SecurityMasterIdentifierChange.IsChangeRevision(revision))
+                    throw new SecurityMasterRevisionStateException(
+                        request.RevisionId,
+                        "its bound approval workflow is already Approved; retry the approval to reconcile the revision " +
+                        "instead of discarding it.");
+                withdrawBlockedChange = true;
             }
 
             if (boundWorkflow is { ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned })
@@ -239,7 +248,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 if (withdrawBlockedChange)
                 {
                     await VerifyBlockedIdentifierWithdrawalAsync(revision, request, ct).ConfigureAwait(false);
-                    await _revisions.WithdrawBlockedIdentifierAsync(request.RevisionId, request.Actor, request.Reason!, ct)
+                    await _revisions.WithdrawBlockedIdentifierAsync(request.RevisionId, request.Actor, request.Reason!, revision.State, ct)
                         .ConfigureAwait(false);
                 }
                 else if (revision.State is SecurityMasterRevisionStateDto.Draft or SecurityMasterRevisionStateDto.Submitted)

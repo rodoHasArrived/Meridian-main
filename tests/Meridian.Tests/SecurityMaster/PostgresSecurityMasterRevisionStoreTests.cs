@@ -34,6 +34,10 @@ public sealed class PostgresSecurityMasterRevisionStoreTests : IClassFixture<Sec
         await NewStore().TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted,
             SecurityMasterRevisionStateDto.Approved, "retry.operator");
         var reason = "A second owner claimed the replacement";
+        await FluentActions.Invoking(() => NewStore().WithdrawBlockedIdentifierAsync(
+                draft.RevisionId, "reviewer", reason, SecurityMasterRevisionStateDto.Submitted))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await NewStore().GetAsync(draft.RevisionId))!.IdentifierWithdrawalReason.Should().BeNull();
         await NewStore().WithdrawBlockedIdentifierAsync(draft.RevisionId, "reviewer", reason);
         var stored = await NewStore().GetAsync(draft.RevisionId);
         stored!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);

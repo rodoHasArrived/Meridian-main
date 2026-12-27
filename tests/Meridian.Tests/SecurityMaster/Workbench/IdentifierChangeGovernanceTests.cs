@@ -97,6 +97,40 @@ public sealed class IdentifierChangeGovernanceTests
             .Should().ThrowAsync<ArgumentException>().WithMessage("*active security*");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedGateDecisionCanOnlyBeWithdrawnByItsReviewerWhenBlocked(bool retired)
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var renamedAt = harness.Current.EffectiveFrom.AddMinutes(5);
+        var draft = await harness.Workbench.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, renamedAt));
+        await harness.SubmitAsync(draft.RevisionId, Proposer, Reviewer);
+        // Approval committed in the workflow, but the revision store still has Submitted.
+        harness.BindDecision(Reviewer);
+        var withdrawal = new DiscardSecurityMasterRevisionRequest(TheSecurityId, draft.RevisionId, Reviewer,
+            retired ? "Source retired" : "Replacement now claimed");
+        await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(withdrawal))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        if (retired)
+            harness.RetireProjection();
+        else
+            harness.ReserveReplacement(renamedAt);
+        foreach (var invalid in new[] { withdrawal with { Actor = "other" }, withdrawal with { Reason = " " } })
+            await FluentActions.Invoking(() => harness.Workbench.DiscardRevisionAsync(invalid))
+                .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+        (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
+
+        await harness.Workbench.DiscardRevisionAsync(withdrawal);
+        var decision = await harness.Revisions.GetAsync(draft.RevisionId);
+        decision!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        decision.Actor.Should().Be(Reviewer);
+        decision.IdentifierWithdrawalReason.Should().Be(withdrawal.Reason);
+        await FluentActions.Invoking(() => harness.PublishAsync(draft.RevisionId))
+            .Should().ThrowAsync<SecurityMasterRevisionStateException>();
+    }
+
     [Fact]
     public async Task WithdrawalUsesBoundWorkflowReviewerAfterALegacyHalfApprovalRetry()
     {

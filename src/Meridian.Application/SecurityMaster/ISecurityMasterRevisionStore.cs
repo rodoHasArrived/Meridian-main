@@ -13,7 +13,8 @@ public interface ISecurityMasterRevisionStore
 {
     /// <summary>Retain withdrawal evidence separately from the proposal and original approval.</summary>
     Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
-        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+        Guid revisionId, string actor, string reason,
+        SecurityMasterRevisionStateDto expected = SecurityMasterRevisionStateDto.Approved, CancellationToken ct = default)
         => throw new SecurityMasterRevisionStateException(revisionId, "withdrawals require an audit-capable revision store.");
 
     /// <summary>Creates a new <see cref="SecurityMasterRevisionStateDto.Draft"/> revision for a security.</summary>
@@ -282,10 +283,13 @@ public sealed class InMemorySecurityMasterRevisionStore(TimeProvider? timeProvid
                 .ToArray());
 
     public Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
-        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+        Guid revisionId, string actor, string reason,
+        SecurityMasterRevisionStateDto expected = SecurityMasterRevisionStateDto.Approved, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        return TransitionCore(revisionId, SecurityMasterRevisionStateDto.Approved, SecurityMasterRevisionStateDto.Rejected,
+        if (expected is not (SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved))
+            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change can be withdrawn.");
+        return TransitionCore(revisionId, expected, SecurityMasterRevisionStateDto.Rejected,
             actor, null, reason.Trim());
     }
 

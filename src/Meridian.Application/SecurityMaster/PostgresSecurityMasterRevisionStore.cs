@@ -279,14 +279,17 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
     }
 
     public async Task<SecurityMasterRevisionRecord> WithdrawBlockedIdentifierAsync(
-        Guid revisionId, string actor, string reason, CancellationToken ct = default)
+        Guid revisionId, string actor, string reason,
+        SecurityMasterRevisionStateDto expected = SecurityMasterRevisionStateDto.Approved, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (expected is not (SecurityMasterRevisionStateDto.Submitted or SecurityMasterRevisionStateDto.Approved))
+            throw new SecurityMasterRevisionStateException(revisionId, "only a pending identifier change can be withdrawn.");
         var revision = await GetAsync(revisionId, ct).ConfigureAwait(false);
         if (revision is null || !SecurityMasterIdentifierChange.IsChangeRevision(revision))
             throw new SecurityMasterRevisionStateException(revisionId, "only identifier changes can be withdrawn.");
         return await PostgresSecurityMasterMutation.ExecuteAsync(_options, revision.SecurityId,
-            () => TransitionCoreAsync(revisionId, SecurityMasterRevisionStateDto.Approved, SecurityMasterRevisionStateDto.Rejected,
+            () => TransitionCoreAsync(revisionId, expected, SecurityMasterRevisionStateDto.Rejected,
                 actor, null, ct, reason.Trim()), ct).ConfigureAwait(false);
     }
 

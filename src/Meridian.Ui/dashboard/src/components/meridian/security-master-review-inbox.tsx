@@ -156,13 +156,13 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
                         Open security
                       </Button>
                     )}
-                    {row.state === "Approved" && row.fieldPath === "identifiers.change" && (
+                    {(row.state === "Approved" || row.state === "Submitted") && row.fieldPath === "identifiers.change" && (
                       <Button size="sm" variant="ghost" disabled={busyRevisionId !== null}
                         onClick={() => { setWithdrawing(row); setWithdrawalReason(""); setNotice(null); }}>
-                        Withdraw blocked change
+                        {row.state === "Submitted" ? "Withdraw change" : "Withdraw blocked change"}
                       </Button>
                     )}
-                    {(row.state === "Draft" || row.state === "Submitted") && (
+                    {(row.state === "Draft" || (row.state === "Submitted" && row.fieldPath !== "identifiers.change")) && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -180,10 +180,11 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
         )}
         {withdrawing && (
           <fieldset disabled={busyRevisionId !== null} className="grid gap-2 rounded-md border border-border p-3 text-sm">
-            <legend>Withdraw an approved identifier change</legend>
+            <legend>Withdraw an identifier change</legend>
             <p className="break-words">{withdrawing.proposedSummary ?? withdrawing.fieldPath} · {withdrawing.securityId}</p>
-            <p>Only the approving reviewer can withdraw this change, if the security was retired or another security has claimed the replacement.
-              If the change already took effect, retry publication.</p>
+            {withdrawing.state === "Submitted" && <p>A pending submission will be rejected by its assigned reviewer.</p>}
+            <p>After approval, only the approving reviewer can withdraw this change, and only if the security was retired or
+              another security claimed the replacement. If the change already took effect, retry publication.</p>
             <label>Reason for withdrawal
               <Input value={withdrawalReason} onChange={event => setWithdrawalReason(event.target.value)} />
             </label>

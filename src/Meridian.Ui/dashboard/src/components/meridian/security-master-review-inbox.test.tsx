@@ -53,13 +53,15 @@ describe("SecurityMasterReviewInboxPanel", () => {
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
   });
 
-  it("withdraws a blocked approved identifier change only with an explicit reason", async () => {
-    const row = { ...submitted, state: "Approved" as const, fieldPath: "identifiers.change", proposedSummary: "ABC to XYZ" };
+  it.each(["Submitted", "Approved"] as const)("requires a reason to withdraw a %s identifier change", async state => {
+    const row = { ...submitted, state, fieldPath: "identifiers.change", proposedSummary: "ABC to XYZ" };
     const load = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
     const discard = vi.fn().mockResolvedValue({});
     const user = userEvent.setup();
     render(<SecurityMasterReviewInboxPanel load={load} discard={discard} />);
-    await user.click(await screen.findByRole("button", { name: "Withdraw blocked change" }));
+    const name = state === "Submitted" ? "Withdraw change" : "Withdraw blocked change";
+    await user.click(await screen.findByRole("button", { name }));
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
     const confirm = screen.getByRole("button", { name: "Confirm withdrawal" });
     expect(confirm).toBeDisabled();
     expect(discard).not.toHaveBeenCalled();
