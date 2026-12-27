@@ -1,3 +1,4 @@
+import { formatNumber, formatTimestamp } from "@/lib/format";
 import type { RunPortfolioDrillInSummary } from "@/types/run-portfolio-drill-in";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
@@ -13,9 +14,8 @@ import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { EquityCurveSummary, StrategyRunReviewPacket } from "@/types";
 import "./run-investigation.css";
 
-const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8 });
-const amount = (value?: number | null) => typeof value === "number" && Number.isFinite(value) ? number.format(value) : "Unavailable";
-const timestamp = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "UTC", timeZoneName: "short" });
+const amount = (value?: number | null) => formatNumber(value, { maximumFractionDigits: 8, fallback: "Unavailable" });
+const timestamp = (value: string) => formatTimestamp(value, { timeZone: "UTC", precision: "second" });
 const sections = { activity: "Attribution & fills", curve: "Equity & drawdown", cash: "Cash flows", review: "Review evidence" };
 type Chart = ComponentType<{ profile: EquityCurveSummary; runTitle: string }>;
 

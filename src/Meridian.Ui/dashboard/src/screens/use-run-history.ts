@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { getRunHistory } from "@/lib/api";
 import type { StrategyRunRecord, StrategyRunSummary, StrategyWorkspaceResponse } from "@/types";
@@ -8,7 +9,7 @@ function runRow(row: StrategyRunSummary): StrategyRunRecord {
     mode: row.mode.toLowerCase() as StrategyRunRecord["mode"], status: row.status,
     dataset: row.datasetReference ?? row.feedReference ?? "Unavailable",
     window: [row.startedAt, row.completedAt].filter(Boolean).join(" – "),
-    pnl: row.netPnl == null ? "Unavailable" : row.netPnl.toLocaleString("en-US", { maximumFractionDigits: 8 }),
+    pnl: formatNumber(row.netPnl, { maximumFractionDigits: 8, fallback: "Unavailable" }),
     netPnlValue: row.netPnlValue, totalReturnValue: row.totalReturnValue, reproducibility: row.reproducibility,
     sharpeMethodology: row.sharpeMethodology, sharpe: row.sharpeRatio == null ? "Unavailable" : String(row.sharpeRatio), lastUpdated: row.lastUpdatedAt,
     notes: row.portfolioId ?? "", netPnl: row.netPnl, totalReturn: row.totalReturn, finalEquity: row.finalEquity
