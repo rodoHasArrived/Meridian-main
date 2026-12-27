@@ -110,10 +110,10 @@ export const OFFLINE_DRAFTS_NOTICE =
   "Changes are kept on this browser as you make them; edits to the JSON text are kept once you apply them. Checking, saving and backtesting need the host. When it returns your drafts sync, but none is saved over a definition until you choose Save.";
 
 export const EXPRESSION_SEMANTICS_LEGACY_DETAIL =
-  "builder-v1: the original builder rules. Arithmetic is in double precision, any non-zero number counts as true, and a known answer on either side of && or || decides it. Saved research on this definition was computed under these rules.";
+  "Arithmetic is in double precision, any non-zero number counts as true, and a known answer on either side of && or || decides it. Saved research on this definition was computed under these rules.";
 
 export const EXPRESSION_SEMANTICS_ALIGNED_DETAIL =
-  "aligned-v2: the Strategy Designer's rules for everything the two share. Arithmetic is decimal, a number is not a condition, and && and || read left to right, so a missing left side makes the result missing. Exponent literals, true/false and function calls are builder-only and are flagged as not portable.";
+  "Arithmetic is decimal, a number is not a condition, and && and || read left to right, so a missing left side makes the result missing. Exponent literals, true/false and function calls are builder-only and are flagged as not portable.";
 
 export const EXPRESSION_SEMANTICS_UPGRADE_HINT =
-  "Upgrading changes how the expressions are evaluated, so saving it creates a new revision with its own research history; the builder-v1 revision's results stay as they were. Validate after upgrading: a number used as a condition must become a comparison such as X.traded == 1. A halt or exit written as a || b no longer fires on a day a is missing, even when b is true; validation warns about each one, the run journals those days as Gate unavailable, and coalesce(a, false) || b restores the old firing.";
+  "Saving after an upgrade creates a new revision. Earlier results stay with the original revision. Validate each rule after upgrading. Replace numeric conditions with comparisons such as X.traded == 1. If a is missing, a || b will defer a halt or exit even when b is true. The journal records Gate unavailable. Use coalesce(a, false) || b to keep the original behavior.";
