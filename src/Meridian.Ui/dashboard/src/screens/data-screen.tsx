@@ -1,4 +1,5 @@
 import { FinancialSyncPanel } from "./data-screen.financial-sync";
+import { PlaidLinkEvidence } from "./data-screen.plaid-link-evidence";
 import { ProviderRecovery } from "./data-screen.provider-recovery";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
@@ -1267,21 +1268,56 @@ function ProviderSetupEntry({ vm, connections, onSaved }: {
 
 function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
   const draftRejected = vm.providerDraftTest.result !== null && vm.providerDraftTest.result.status !== "Verified";
+  const bankSearch = vm.providerSetupDialogState.institutionSearch;
+  const connection = bankSearch && vm.plaidConnections.find(item => item.connectionId === vm.plaidConnectionId);
+  const linking = Boolean(bankSearch?.linkTokenAction.busy);
+  const pending = bankSearch?.linkedEvidence?.pendingMapping ? bankSearch.linkedEvidence : null;
+  const bankOnly = Boolean(connection || linking || pending);
+  const bankSetup = bankSearch && (
+    <>
+      {vm.plaidConnections.length > 0 ? (
+        <label className="grid gap-1 text-sm">
+          Plaid connection for a new bank
+          <Select value={vm.plaidConnectionId} onChange={event => vm.selectPlaidConnection(event.currentTarget.value)}
+            disabled={bankSearch.linkTokenAction.busy || vm.providerPhase === "submitting"}>
+            <option value="">Use host settings</option>
+            {vm.plaidConnections.map(item => (
+              <option key={item.connectionId} value={item.connectionId}>
+                {item.displayName} ({item.connectionId}) · {item.credentialEnvironment ?? "Unknown environment"}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : null}
+      <ProviderSetupInstitutionSearch
+        state={bankSearch}
+        onQueryChange={vm.updatePlaidInstitutionQuery}
+        onSearch={vm.searchPlaidInstitutions}
+        onSelect={vm.selectPlaidInstitution}
+        onCreateLinkToken={vm.createPlaidLinkToken}
+      />
+    </>
+  );
   return (
-    <Dialog open={vm.providerSetupOpen} onOpenChange={(open) => { if (!open) vm.closeProviderSetup(); }}>
+    <Dialog open={vm.providerSetupOpen} onOpenChange={(open) => { if (!open && !linking) vm.closeProviderSetup(); }}>
       <DialogContent aria-labelledby={vm.providerSetupDialogState.titleId} aria-describedby={vm.providerSetupDialogState.descriptionId}>
         <div className="flex items-start justify-between gap-4">
           <DialogHeader className="mb-0">
             <div className="eyebrow-label">Data providers</div>
-            <DialogTitle id={vm.providerSetupDialogState.titleId}>Configure provider</DialogTitle>
+            <DialogTitle id={vm.providerSetupDialogState.titleId}>
+              {pending ? "Review bank accounts" : bankOnly ? "Link a bank" : "Configure provider"}
+            </DialogTitle>
             <DialogDescription id={vm.providerSetupDialogState.descriptionId}>
-              Register a data or brokerage provider with Meridian and seed routing for selected capabilities.
+              {pending ? bankSearch?.linkTokenStatusLabel : connection
+                ? `Plaid Link uses the credentials saved for ${connection.displayName} (${connection.credentialEnvironment ?? "unknown environment"}).`
+                : linking ? "Complete the secure bank connection in Plaid Link."
+                : "Register a data or brokerage provider with Meridian and seed routing for selected capabilities."}
             </DialogDescription>
           </DialogHeader>
           <DialogCloseButton
             label={vm.providerSetupDialogState.closeButtonLabel}
-            disabled={vm.providerPhase === "submitting"}
-            disabledReason={vm.providerSetupDialogState.closeButtonDisabledReason}
+            disabled={vm.providerPhase === "submitting" || linking}
+            disabledReason={linking ? "Finish or exit Plaid Link first." : vm.providerSetupDialogState.closeButtonDisabledReason}
             onClick={vm.closeProviderSetup}
           />
         </div>
@@ -1344,6 +1380,22 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
               <Button onClick={vm.openProviderSetup}>Configure another</Button>
             </div>
           </div>
+        ) : bankOnly ? (
+          <div className="mt-5 grid gap-4">
+            {pending ? (
+              <div>
+                {connection ? (
+                  <p className="break-words text-sm text-muted-foreground">
+                    {connection.displayName} ({connection.connectionId}) · {connection.credentialEnvironment ?? "Unknown environment"}
+                  </p>
+                ) : null}
+                <PlaidLinkEvidence evidence={pending} />
+              </div>
+            ) : bankSetup}
+            <div className="flex justify-end">
+              <Button onClick={vm.closeProviderSetup} disabled={linking}>{bankSearch?.linkedEvidence ? "Done" : "Close"}</Button>
+            </div>
+          </div>
         ) : (
           <>
             <div className="mt-5 grid gap-4" role="group" aria-label={vm.providerSetupDialogState.formLabel}>
@@ -1402,15 +1454,7 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                 ) : null}
               </div>
 
-              {vm.providerSetupDialogState.institutionSearch ? (
-                <ProviderSetupInstitutionSearch
-                  state={vm.providerSetupDialogState.institutionSearch}
-                  onQueryChange={vm.updatePlaidInstitutionQuery}
-                  onSearch={vm.searchPlaidInstitutions}
-                  onSelect={vm.selectPlaidInstitution}
-                  onCreateLinkToken={vm.createPlaidLinkToken}
-                />
-              ) : null}
+              {bankSetup}
 
               <ProviderSetupWorkflowSteps steps={vm.providerSetupDialogState.workflowSteps} />
 
@@ -1703,7 +1747,7 @@ function ProviderSetupInstitutionSearch({
       <div
         className="mt-3 rounded-md border border-border/70 bg-background/55 px-3 py-3"
         role="region"
-        aria-label="Plaid sandbox bank connection"
+        aria-label={state.sandboxGuide ? "Plaid sandbox bank connection" : "Plaid bank connection"}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
@@ -1725,40 +1769,12 @@ function ProviderSetupInstitutionSearch({
         {state.linkTokenResult ? (
           <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
             <FieldTile field={{ id: "plaid-link-token", label: "Link token", value: state.linkTokenResult.linkTokenPreview }} />
-            <FieldTile field={{ id: "plaid-link-environment", label: "Environment", value: state.linkTokenResult.environmentLabel ?? "Sandbox" }} />
+            <FieldTile field={{ id: "plaid-link-environment", label: "Environment", value: state.linkTokenResult.environmentLabel ?? "Unknown" }} />
             <FieldTile field={{ id: "plaid-link-institution", label: "Institution", value: state.linkTokenResult.institutionLabel ?? "Selected bank" }} />
             <FieldTile field={{ id: "plaid-link-expiration", label: "Expires", value: state.linkTokenResult.expirationLabel ?? "Temporary" }} />
           </div>
         ) : null}
-        {state.linkedEvidence ? (
-          <div
-            className="mt-3 rounded-md border border-success/30 bg-success/10 px-3 py-3 text-xs leading-5 text-[var(--severity-ready-fg)]"
-            role="status"
-            aria-label="Plaid linked account evidence"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-medium">
-                {state.linkedEvidence.institutionName} linked
-              </div>
-              <Badge variant="success">{state.linkedEvidence.accountCountLabel}</Badge>
-            </div>
-            <div className="mt-2 grid gap-2 sm:grid-cols-3">
-              <FieldTile field={{ id: "plaid-linked-item", label: "Item", value: state.linkedEvidence.itemId }} />
-              <FieldTile field={{ id: "plaid-linked-status", label: "Status", value: state.linkedEvidence.status }} />
-              <FieldTile field={{ id: "plaid-linked-request", label: "Request", value: state.linkedEvidence.requestId ?? "Recorded" }} />
-            </div>
-            {state.linkedEvidence.accounts.length > 0 ? (
-              <ul className="mt-3 grid gap-2" aria-label="Linked Plaid accounts">
-                {state.linkedEvidence.accounts.map((account) => (
-                  <li key={account.id} className="rounded-md border border-success/25 bg-background/65 px-3 py-2 text-foreground">
-                    <div className="font-medium">{account.name}</div>
-                    <div className="mt-1 text-muted-foreground">{account.detail || account.id}</div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
+        {state.linkedEvidence ? <PlaidLinkEvidence evidence={state.linkedEvidence} /> : null}
         {state.sandboxGuide ? (
           <div className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-5 text-[var(--severity-action-fg)]">
             <div className="font-medium">{state.sandboxGuide.title}</div>

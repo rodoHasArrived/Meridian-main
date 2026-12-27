@@ -50,6 +50,7 @@ public static class PlaidEndpoints
             string query,
             string? products,
             string? countryCodes,
+            string? connectionId,
             HttpContext context,
             IPlaidIngestionService service) =>
         {
@@ -64,6 +65,7 @@ public static class PlaidEndpoints
                         query,
                         ParseProducts(products),
                         ParseCsv(countryCodes),
+                        connectionId,
                         context.RequestAborted)
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
@@ -137,6 +139,24 @@ public static class PlaidEndpoints
         .WithName("ExchangePlaidPublicToken").RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidPublicTokenExchangeResult>(StatusCodes.Status201Created);
+
+        group.MapPost(UiApiRoutes.PlaidApproveMapping, async (
+            string itemId, HttpContext context, IPlaidIngestionService service) =>
+        {
+            try
+            {
+                var item = await service.ApproveMappingAsync(itemId, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(PublicItem(item), jsonOptions);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return EndpointHelpers.Forbidden();
+            }
+        })
+        .WithName("ApprovePlaidMapping").RequireWorkstationTenantCompanyScope().RequireAuthenticatedSession()
+        .RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<PlaidItemDto>(StatusCodes.Status200OK);
 
         group.MapPost(UiApiRoutes.PlaidItemSync, async (
             string itemId,
@@ -421,5 +441,5 @@ public static class PlaidEndpoints
     }
 
     private static PlaidItemDto PublicItem(PlaidItemDto item) =>
-        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, LastError = null };
+        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, PendingExternalAccountId = null, LastError = null };
 }
