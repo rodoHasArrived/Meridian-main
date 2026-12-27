@@ -181,6 +181,13 @@ public sealed record ReconciliationBreakDto(
     public DateTimeOffset? FirstObservedAt { get; init; }
 
     /// <summary>
+    /// Original observation when continuity carried an earlier time into this row.
+    /// A late match can separate the two episodes. Older rows preserve their recorded age.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SourceFirstObservedAt { get; init; }
+
+    /// <summary>
     /// Canonical identity used to carry first-observation continuity across retries. The identity
     /// excludes variance, category, reason, and status so those attributes may evolve without
     /// creating a new logical break.

@@ -11,6 +11,8 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains how the catalog reports workstation prerequisites. The endpoint still checks permissions on every action.
+
 The [reporting guide](../../docs/architecture/modularity-reporting.md) follows a scheduled run through preparation, approval, release checks, leased delivery attempts and retained receipts. It also documents how to reopen older report packs.
 
 Security Master and fund casework capture the caller, selection and time once. The close command center still owns the close decision. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).

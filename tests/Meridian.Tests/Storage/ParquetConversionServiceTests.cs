@@ -90,6 +90,36 @@ public class ParquetConversionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Conversion_KeepsPricesExact_AndMissingValuesEmpty()
+    {
+        // DL-09: numbers became doubles, and a value that was absent or null became zero, false or "".
+        var name = $"SPY.Trade.{DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}";
+        await File.WriteAllLinesAsync(Path.Combine(_testDataRoot, name + ".jsonl"),
+        [
+            """{"Price":0.1234567890123456789,"Exact":1234567890.123456789012345678,"Size":5,"Open":true,"Venue":"XNAS","Never":null}""",
+            """{"Price":2,"Exact":3,"Size":null,"Open":null,"Venue":null,"Never":null}""",
+            """{"Exact":-0.5}"""
+        ]);
+
+        (await _service.ConvertCompletedDaysAsync()).FilesConverted.Should().Be(1);
+
+        await using var stream = File.OpenRead(Path.Combine(_testDataRoot, "_parquet", name + ".parquet"));
+        await using var reader = await ParquetReader.CreateAsync(stream);
+        using var rowGroup = reader.OpenRowGroupReader(0);
+        async Task<Array> ReadAsync(string column) =>
+            (await rowGroup.ReadColumnAsync(reader.Schema.GetDataFields().Single(field => field.Name == column))).Data;
+        (await ReadAsync("Exact")).Should().BeEquivalentTo(
+            new decimal?[] { 1234567890.123456789012345678m, 3m, -0.5m }, options => options.WithStrictOrdering());
+        (await ReadAsync("Price")).Should().BeEquivalentTo(
+            new double?[] { 0.1234567890123456789, 2, null }, options => options.WithStrictOrdering(),
+            "19 decimals do not fit the column, and cutting one off silently is worse than a double");
+        (await ReadAsync("Size")).Should().BeEquivalentTo(new long?[] { 5, null, null }, options => options.WithStrictOrdering());
+        (await ReadAsync("Open")).Should().BeEquivalentTo(new bool?[] { true, null, null }, options => options.WithStrictOrdering());
+        (await ReadAsync("Venue")).Should().BeEquivalentTo(new[] { "XNAS", null, null }, options => options.WithStrictOrdering());
+        (await ReadAsync("Never")).Should().BeEquivalentTo(new string?[] { null, null, null }, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
     public async Task ConvertCompletedDaysAsync_ShouldSkipAlreadyConvertedFiles()
     {
         // Arrange - create a JSONL file and run conversion once

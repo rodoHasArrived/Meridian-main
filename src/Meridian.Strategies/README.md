@@ -11,6 +11,11 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Follow the [extension guide](../../docs/development/modularity-extensions.md) to generate a review-only strategy or register a test reconciliation contributor.
+
+The [reconciliation persistence contract](../../docs/architecture/modularity-persistence.md)
+covers identity, retry order, durable composition and recovery after an interrupted write.
+
 Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
 
 Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
