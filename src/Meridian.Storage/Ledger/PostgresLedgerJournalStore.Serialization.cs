@@ -197,13 +197,7 @@ public sealed partial class PostgresLedgerJournalStore
             sql += " and je_filter.source_journal_entry_id = @source_journal_entry_id";
         }
 
-        // JournalEntryMetadata.EffectiveDate is serialized as an ISO yyyy-MM-dd JSON string. Use
-        // that accounting date when it is present and fall back to the UTC posting date for legacy
-        // journals. Comparing the canonical ISO representation keeps malformed legacy metadata
-        // from turning one reconciliation read into a database cast failure.
-        const string effectiveDateExpression =
-            "coalesce(nullif(btrim(je_filter.metadata ->> 'effectiveDate'), ''), " +
-            "to_char(je_filter.occurred_at at time zone 'UTC', 'YYYY-MM-DD'))";
+        var effectiveDateExpression = EffectiveDateSql("je_filter");
         if (query?.EffectiveFrom.HasValue == true)
         {
             sql += $" and {effectiveDateExpression} >= @effective_from";
@@ -216,6 +210,14 @@ public sealed partial class PostgresLedgerJournalStore
 
         return sql;
     }
+
+    // JournalEntryMetadata.EffectiveDate is serialized as an ISO yyyy-MM-dd JSON string. Use
+    // that accounting date when it is present and fall back to the UTC posting date for legacy
+    // journals. Comparing the canonical ISO representation keeps malformed legacy metadata
+    // from turning one reconciliation read into a database cast failure.
+    private static string EffectiveDateSql(string entryAlias)
+        => $"coalesce(nullif(btrim({entryAlias}.metadata ->> 'effectiveDate'), ''), " +
+           $"to_char({entryAlias}.occurred_at at time zone 'UTC', 'YYYY-MM-DD'))";
 
     private static void AddDimension(IDictionary<string, object> values, string name, string? value)
     {

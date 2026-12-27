@@ -83,14 +83,16 @@ public sealed class HoldingsScenarioRecordService(HoldingsScenarioService scenar
     /// <summary>Kept scenarios of one account, newest first.</summary>
     public async Task<HoldingsScenarioRecordListDto> ListAsync(Guid? fundAccountId, CancellationToken ct = default)
     {
-        var (studies, unreadable, notShown) = await _files.ListAsync(fundAccountId, MaximumListed, ct).ConfigureAwait(false);
+        var (summaries, unreadable, notShown) = await _files.ListAsync(fundAccountId, MaximumListed, static study => Summarize(study.Record), ct).ConfigureAwait(false);
         return new HoldingsScenarioRecordListDto(
-            [.. studies.Select(static study => study.Record).OrderByDescending(static record => record.KeptAt).Select(static record => new HoldingsScenarioRecordSummaryDto(
-                record.RecordId, record.Name, record.Note, record.KeptAt, record.KeptBy, record.Source, record.Result.Assumptions, record.Result.Currency,
-                record.Result.Current?.Change, record.Result.Current?.OfPortfolio,
-                record.Result.Holdings.Count(static holding => holding.Quantity != 0m && holding.Excluded is not null)))],
-            unreadable, notShown);
+            [.. summaries.OrderByDescending(static summary => summary.KeptAt)], unreadable, notShown);
     }
+
+    // Takes only small values and the assumptions, so the closes and the path can be let go.
+    private static HoldingsScenarioRecordSummaryDto Summarize(HoldingsScenarioRecordDto record) => new(
+        record.RecordId, record.Name, record.Note, record.KeptAt, record.KeptBy, record.Source, record.Result.Assumptions, record.Result.Currency,
+        record.Result.Current?.Change, record.Result.Current?.OfPortfolio,
+        record.Result.Holdings.Count(static holding => holding.Quantity != 0m && holding.Excluded is not null));
 
     /// <summary>The record exactly as kept, or null when this account has none with that id.</summary>
     /// <exception cref="InvalidDataException">It is damaged, was edited, or has a format this version cannot read.</exception>

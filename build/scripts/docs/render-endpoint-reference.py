@@ -301,7 +301,7 @@ def render(declarations: list[EndpointDeclaration]) -> str:
         "",
         "This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`, `MapPatch`, `MapHead`, and `MapOptions` declarations. "
         "It preserves separate HTTP methods on the same path. Group prefixes declared locally are composed and route constraints are normalized "
-        "(`{id:guid}` becomes `{id}`); inspect the linked source for the original constraints.",
+        "(`{id:guid}` becomes `{id}`); inspect the source file linked above each table for the original constraints.",
         "",
         "**Relative declaration** means a mapping method receives its group from a caller. Its displayed path is a fragment, not a standalone URL. "
         "Where local mapping-method calls can be followed, caller-derived paths are shown as mounts; versioned aliases are preserved. "
@@ -320,8 +320,8 @@ def render(declarations: list[EndpointDeclaration]) -> str:
             lines.extend([
                 "", f"### {Path(item.source).stem}", "",
                 f"Source: [{item.source}](../../{quote(item.source)})", "",
-                "| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |",
-                "| --- | --- | --- | --- | --- | --- |",
+                "| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |",
+                "| --- | --- | --- | --- | --- |",
             ])
             previous_source = item.source
         route = _code(item.route)
@@ -334,8 +334,9 @@ def render(declarations: list[EndpointDeclaration]) -> str:
             handler += "<br>Body reads: " + "; ".join(_code(value) for value in item.inputs)
         responses = "; ".join(_code(value) for value in item.responses) or "—"
         metadata = "; ".join(_code(value) for value in item.metadata) or "—"
-        source = f"[L{item.line}](../../{quote(item.source)}#L{item.line})"
-        lines.append(f"| {route} | {item.method} | {handler} | {responses} | {metadata} | {source} |")
+        # No line number: any edit above a route moved it, which rewrote rows for routes nobody
+        # changed and made most open pull requests conflict here. The heading links the file.
+        lines.append(f"| {route} | {item.method} | {handler} | {responses} | {metadata} |")
     lines.extend(["", END])
     return "\n".join(lines)
 

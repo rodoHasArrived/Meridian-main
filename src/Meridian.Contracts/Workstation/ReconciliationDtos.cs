@@ -118,6 +118,13 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    /// <summary>
+    /// True when the projection resolved the bank entity on every row using declared
+    /// check metadata. Older snapshots require the historical check ID mapping.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasExplicitCheckScopes { get; init; }
+
     public bool StrictHistoricalPreview { get; init; }
     public int UnsupportedHistoricalPreviewCount { get; init; }
 }
@@ -744,7 +751,8 @@ public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string Reason,
     decimal? Amount = null,
     string? EntityId = null,
-    string? ProposalFingerprint = null);
+    string? ProposalFingerprint = null,
+    string? SettlementId = null);
 
 /// <summary>The prepared draft and the break as linked to it.</summary>
 public sealed record ReconciliationBreakAdjustmentResult(

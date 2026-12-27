@@ -846,7 +846,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
         financialAccountId: "gl-6100-management-fees",
         isArchived: false
       })
-    }));
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(result.current.metricRows.find((row) => row.id === "chart")?.value).toBe("3");
     expect(result.current.chartAccountEditor.statusText).toBe("Saved chart account Expenses:Management Fees.");
     expect(result.current.selectedRule?.conditionRows.join("\n")).toContain("group-trade-source: Any (required)");

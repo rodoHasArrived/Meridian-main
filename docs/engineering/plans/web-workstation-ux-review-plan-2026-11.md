@@ -1067,7 +1067,7 @@ only; they do not reuse the 2026-11-10 numbering.
 
 ### Phase F: not done
 
-- Server-built age strings (`ActivityFeedService`, `IntegrityEventsService`, WPF view models) still
+- Server-built age strings (`ActivityFeedService`, WPF view models) still
   use unbounded hours and days. Aligning them changes WPF output and is a `W8-WPF-PARITY-001` item.
 - The provider evidence-age chart still uses a months unit ("4.2mo") for very old evidence.
 - Native date inputs remain on the bond, quant, settings, consolidation and entity panels.

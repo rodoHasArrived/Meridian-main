@@ -31,16 +31,20 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
         return new(head.NextSequence - 1, head.GenesisFacts, head.GenesisAtUtc);
     }
 
-    private async Task<LedgerAuditHead> LockAndVerifyLedgerAuditAsync(
+    private Task<LedgerAuditHead> LockAndVerifyLedgerAuditAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
-    {
         // Always lock after the period lock, matching journal, atomic-lot and period-save paths.
         // Serializable callers retain their existing serialization-retry contract.
+        => VerifyLedgerAuditAsync(connection, transaction, lockHead: true, commandTimeoutSeconds: null, ct);
+
+    private async Task<(LedgerAuditHead Head, string GenesisHash)> ReadLedgerAuditHeadAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, bool lockHead, CancellationToken ct)
+    {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""
             select schema_version, next_sequence, last_hash, genesis_at_utc, genesis_hash
-            from {Qualified("ledger_event_audit_head")} where chain_id = 1 for update;
+            from {Qualified("ledger_event_audit_head")} where chain_id = 1 {(lockHead ? "for update" : string.Empty)};
             """;
         long nextSequence;
         string? lastHash;
@@ -65,6 +69,16 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
             genesisHash = reader.GetString(4);
         }
 
+        return (new LedgerAuditHead(nextSequence, lastHash, genesisAtUtc, GenesisFacts: 0), genesisHash);
+    }
+
+    private async Task<LedgerAuditHead> VerifyLedgerAuditAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        bool lockHead, int? commandTimeoutSeconds, CancellationToken ct)
+    {
+        var (retainedHead, genesisHash) = await ReadLedgerAuditHeadAsync(connection, transaction, lockHead, ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandTimeout = commandTimeoutSeconds ?? command.CommandTimeout;
         command.CommandText = $"""
             select encode(sha256(convert_to(coalesce(string_agg(
                 subject_kind || ':' || subject_id::text || ':' || subject_version::text || E'\n',
@@ -82,7 +96,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
         if (!string.Equals(genesisHash, retainedGenesisHash, StringComparison.Ordinal))
             throw AuditIntegrityFailure("The retained ledger audit genesis inventory has changed.", chainedEventsVerified: 0,
                 kind: LedgerEventAuditFailureKinds.GenesisInventoryChanged);
-        var head = new LedgerAuditHead(nextSequence, lastHash, genesisAtUtc, genesisFacts);
+        var head = retainedHead with { GenesisFacts = genesisFacts };
 
         command.CommandText = $"""
             select chain_sequence, subject_kind, subject_id, subject_version, action, actor,
@@ -124,7 +138,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
         }
         try
         {
-            await VerifyLedgerAuditCoverageAsync(connection, transaction, ct).ConfigureAwait(false);
+            await VerifyLedgerAuditCoverageAsync(connection, transaction, ct, commandTimeoutSeconds).ConfigureAwait(false);
         }
         catch (LedgerValidationException ex) when (!ex.Data.Contains(LedgerEventAuditFailureData.ChainedEventsVerified))
         {
@@ -244,10 +258,12 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerEventAuditVerifi
             ?? throw AuditIntegrityFailure($"Ledger {kind} '{id}' disappeared before audit capture.");
     }
 
-    private async Task VerifyLedgerAuditCoverageAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    private async Task VerifyLedgerAuditCoverageAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct,
+        int? commandTimeoutSeconds = null)
     {
         await SetLedgerAuditFormatAsync(connection, transaction, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = commandTimeoutSeconds ?? command.CommandTimeout;
         command.Transaction = transaction;
         var events = Qualified("ledger_event_audit_events");
         var genesis = Qualified("ledger_event_audit_genesis");

@@ -29,6 +29,13 @@ public static class ThreeWayReconciliationComparer
             var candidates = sources.Where(source => source.Source == name).ToArray();
             var source = candidates.Length == 1 ? candidates[0]
                 : new ThreeWaySourceSnapshotDto(name, cutoffUtc, "unavailable", null, [], "Unknown", ["Exactly one independent source snapshot is required."]);
+            if (source.NotApplicableReason is { } notApplicable)
+            {
+                normalized.Add(source);
+                checks.Add(new($"coverage:{name}", "coverage", null, null, name, name,
+                    null, null, 0m, ThreeWayFillMatcher.NotComparedStatus, notApplicable));
+                continue;
+            }
             var issues = source.CoverageFailures.ToList();
             if (source.AsOfUtc > cutoffUtc || cutoffUtc - source.AsOfUtc > maximumAge)
                 issues.Add("Source timestamp is after the cutoff or older than the declared maximum age.");
@@ -45,6 +52,8 @@ public static class ThreeWayReconciliationComparer
         {
             var left = normalized[leftIndex];
             var right = normalized[rightIndex];
+            if (left.NotApplicableReason is not null || right.NotApplicableReason is not null)
+                continue;
             var complete = left.CoverageFailures.Count == 0 && right.CoverageFailures.Count == 0;
             if ((left.AsOfUtc - right.AsOfUtc).Duration() > maximumDrift)
             {
@@ -65,6 +74,15 @@ public static class ThreeWayReconciliationComparer
                 var comparable = complete &&
                     left.CostBasisConvention == ThreeWayReconciliationOptions.SupportedBasisConvention &&
                     right.CostBasisConvention == left.CostBasisConvention;
+                // A broker's average cost need not follow FIFO. With no trading book to hold the run to,
+                // that leaves cost uncompared; shares and cash are still compared.
+                if (complete && !comparable && normalized[1].NotApplicableReason is not null)
+                {
+                    checks.Add(new($"cost-basis:{id:N}:{left.Source}:{right.Source}", "cost-basis", id, symbol, left.Source, right.Source,
+                        leftPosition is null ? 0m : leftPosition.CostBasis, rightPosition is null ? 0m : rightPosition.CostBasis, options.CostBasisTolerance, ThreeWayFillMatcher.NotComparedStatus,
+                        "The broker's cost convention is not declared comparable with the ledger's, so the amounts are shown but not compared."));
+                    continue;
+                }
                 Add("cost-basis", id, symbol, comparable ? leftPosition is null ? 0m : leftPosition.CostBasis : null,
                     comparable ? rightPosition is null ? 0m : rightPosition.CostBasis : null, options.CostBasisTolerance);
             }

@@ -73,6 +73,12 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(unnamed)).toBe("Open review queue");
   });
 
+  it("opens a failed restore check in diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workspace: "Settings", targetRoute: "/settings/diagnostics", targetPageTag: "Diagnostics" });
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
+  });
+
   it("requires the brokerage gap target to match its retained account", () => {
     const account = "10000000-0000-0000-0000-000000000001";
     for (const targetRoute of ["/api/fund-accounts/10000000-0000-0000-0000-000000000002/brokerage-sync/status", "/api/workstation/runs/paper-1/fills"]) {

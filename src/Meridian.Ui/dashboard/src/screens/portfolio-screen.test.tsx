@@ -10,6 +10,7 @@ import { WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
 import { FundScopeNarrowingProvider, type FundScopeNarrowingContextValue } from "@/lib/operating-scope/fund-scope-context";
 import { collectScopeStructureOptions, UNAVAILABLE_SCOPE_STRUCTURE } from "@/lib/operating-scope/structure-options";
 import * as api from "@/lib/api";
+import * as brokerageLinkApi from "@/lib/api/brokerage-link.api";
 import type {
   BrokerageConnectionStatus,
   BrokerageHouseholdPortfolio,
@@ -1367,6 +1368,30 @@ describe("PortfolioScreen", () => {
     expect(loadPortfolio).toHaveBeenCalledWith("alpaca", {
       fundAccountId: "fund-taxable", signal: expect.any(AbortSignal), allowDevelopmentFallback: false
     });
+  });
+
+  it("keeps the sync result on screen while the linked account reloads", async () => {
+    let finishReload: (value: BrokerageHouseholdPortfolio) => void = () => {};
+    const loadPortfolio = vi.spyOn(api, "getBrokerageHouseholdPortfolio").mockResolvedValueOnce(brokeragePortfolio)
+      .mockReturnValueOnce(new Promise((resolve) => { finishReload = resolve; }));
+    vi.spyOn(brokerageLinkApi, "runBrokerageSync").mockResolvedValue({
+      fundAccountId: "fund-taxable", providerId: "ibkr", externalAccountId: "U-1", health: "Failed", isLinked: true, isStale: true,
+      lastAttemptedSyncAt: "2026-12-24T10:00:00Z", lastSuccessfulSyncAt: null, lastError: "Synthetic broker failure.", positionCount: 0,
+      openOrderCount: 0, fillCount: 0, cashTransactionCount: 0, securityMissingCount: 0, warnings: [], portfolioReceived: false, activityReceived: false
+    });
+    await renderPortfolioScreen(<PortfolioScreen trading={trading} strategy={strategy} accounting={accounting}
+      brokerageConnection={brokerageConnection} brokeragePortfolio={brokeragePortfolio} />, {
+      initialEntries: ["/portfolio/brokerage-sync?positionProvider=ibkr&fundAccountId=fund-taxable"]
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Sync now:/ }));
+    await waitForAsyncEffects();
+
+    expect(loadPortfolio).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("group", { name: "Sync result" })).toHaveTextContent("Synthetic broker failure.");
+    finishReload(brokeragePortfolio);
+    await waitForAsyncEffects();
+    expect(screen.getByRole("group", { name: "Sync result" })).toHaveTextContent("Synthetic broker failure.");
   });
 
   it("keeps the raw multi-asset coverage endpoint behind technical disclosure", async () => {
