@@ -72,6 +72,26 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
             .ConfigureAwait(false);
     }
 
+    public async Task<Guid> BeginLinkAttemptAsync(string tenantId, string companyId, string connectionId, CancellationToken ct)
+    {
+        var id = Guid.NewGuid();
+        await MutateStateAsync(state => state.UnresolvedLinkAttempts.Add(id,
+            new(tenantId, companyId, connectionId, DateTimeOffset.UtcNow)), ct).ConfigureAwait(false);
+        return id;
+    }
+
+    public Task RetainExchangedItemAsync(Guid attemptId, PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts,
+        CancellationToken ct) => MutateStateAsync(state =>
+    {
+        if (!state.UnresolvedLinkAttempts.Remove(attemptId) || item.Status != PlaidItemStatusDto.ExchangeIncomplete ||
+            item.FinancialOwnerKey is null || item.PendingExternalAccountId is null ||
+            state.Items.Keys.Contains(item.ItemId, StringComparer.OrdinalIgnoreCase) ||
+            accounts.Any(a => a.EntityId.HasValue || a.MeridianAccountId.HasValue))
+            throw new InvalidOperationException("The Plaid exchange could not be retained. Review unresolved link attempts.");
+        state.Items.Add(item.ItemId, item);
+        StoreAccounts(state, item.ItemId, accounts);
+    }, ct);
+
     public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -83,6 +103,17 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
                     throw new UnauthorizedAccessException("The Plaid item belongs to another financial scope.");
                 if (prior.Environment != item.Environment)
                     throw new InvalidOperationException("A Plaid item cannot move between environments.");
+
+                if (prior.PendingExternalAccountId is not null && item.Status == PlaidItemStatusDto.Linked)
+                {
+                    // Check under the shared state lock. A legacy item may own a bank account
+                    // even if it no longer appears in the host's configured bindings.
+                    var ids = accounts.Select(a => a.MeridianAccountId).ToHashSet();
+                    if (prior.Status != PlaidItemStatusDto.PendingMapping || item.PendingExternalAccountId is not null ||
+                        ids.Contains(null) || ids.Count != accounts.Count ||
+                        state.Accounts.Values.Any(a => a.ItemId != item.ItemId && ids.Contains(a.MeridianAccountId)))
+                        throw new UnauthorizedAccessException("The Plaid account mapping is unavailable.");
+                }
 
                 item = item with
                 {
@@ -172,6 +203,8 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
         {
             if (state.Items.TryGetValue(itemId, out var item))
             {
+                if (item.PendingExternalAccountId is not null && status is not (PlaidItemStatusDto.Revoked or PlaidItemStatusDto.RequiresUpdate))
+                    return;
                 state.Items[itemId] = item with
                 {
                     Status = status,
@@ -342,8 +375,11 @@ public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepo
                 ? PlaidItemStatusDto.RequiresUpdate
                 : PlaidItemStatusDto.Linked;
 
+    private sealed record LinkAttempt(string TenantId, string CompanyId, string ConnectionId, DateTimeOffset StartedAt);
+
     private sealed class PlaidRepositoryState
     {
+        public Dictionary<Guid, LinkAttempt> UnresolvedLinkAttempts { get; set; } = new();
         public Dictionary<string, WindowPointer> PendingTransactions { get; set; } = new();
         public Dictionary<string, string> CompletedTransactions { get; set; } = new();
         public Dictionary<string, PlaidItemDto> Items { get; set; } = new(StringComparer.Ordinal);

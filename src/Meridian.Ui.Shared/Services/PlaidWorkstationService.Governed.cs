@@ -28,13 +28,13 @@ public sealed partial class PlaidWorkstationService
         }));
         var command = new FinancialSyncRequest(scope, request.CommandId ?? Guid.NewGuid(), access.Actor,
             fingerprint, access.Version, access.Accounts);
-        await _syncStore.VerifyAccountsAsync(command, ct).ConfigureAwait(false);
         await using var itemLease = await _repository.AcquireItemSyncLeaseAsync(scope.ItemId, ct).ConfigureAwait(false);
         // Ownership may change while another item operation holds the file lease.
         using (await _scopes.RecheckAsync(access, background, ct).ConfigureAwait(false))
         { }
         var item = await _repository.GetItemAsync(scope.ItemId, ct).ConfigureAwait(false) ?? throw PlaidSyncScopeResolver.Denied();
         var token = access.AccessToken(item);
+        await _syncStore.VerifyAccountsAsync(command, ct).ConfigureAwait(false);
         var accounts = await _repository.ListAccountsAsync(scope.ItemId, ct).ConfigureAwait(false);
         var mapped = new List<PlaidAccountDto>();
         foreach (var binding in access.Accounts)
