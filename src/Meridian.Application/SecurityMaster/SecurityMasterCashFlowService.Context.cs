@@ -8,7 +8,9 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class SecurityMasterCashFlowService
 {
-    public const string ContextCalculationVersion = "bond-cash-flow-context-v7";
+    // Version 7 is reserved for floating scenario fixings. Never replay that contract
+    // with the revised pool and stepped-notional schedules.
+    public const string ContextCalculationVersion = "bond-cash-flow-context-v8";
     private const string FactorContextCalculationVersion = "bond-cash-flow-context-v5";
     public const string ReviewedAccrualContextCalculationVersion = SecurityRecurringAccrualPolicies.FixedBulletReceiptModelVersion;
     public const string PreviousContextCalculationVersion = "bond-cash-flow-context-v4";

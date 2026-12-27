@@ -186,8 +186,10 @@ with declared conventions that would skip factor changes stop for review.
 
 Daily discounted cash flow uses closing values. Inspect `CashDueToday` separately when
 matching a payment. The value excludes cash due on that date. Retained receipts continue
-to use their captured calculation versions. Convertibles and fixed-to-reset structures
-without sufficient terms need separate analysis.
+to use their captured calculation versions. The revised schedule uses cash-flow context
+v8. The reviewed accrual profile keeps v6. Version 7 is reserved for a separate floating
+scenario calculation. Use a compatible host to replay a version this host refuses.
+Convertibles and fixed-to-reset structures without sufficient terms need separate analysis.
 
 ## Paper trading and broker checks
 

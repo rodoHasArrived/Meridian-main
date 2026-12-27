@@ -18,8 +18,9 @@ independent identity repair, file approvals, dated valuation and outbox recovery
 proposals retain both versions for merges. A dedicated workflow binds each import row to its
 reviewed file, book and maker. The close workflow used to select the scope remains unchanged.
 The change dispatcher proposes closed-period review and records the delivery decision before
-acknowledgement. Quote and DCF models use v3. New cash-flow contexts use v7 and earlier
-contexts retain their original schedule rules.
+acknowledgement. Quote and DCF models use v3. The revised pool and swap schedules use
+cash-flow context v8. Version 7 is reserved for floating scenario fixings. The existing
+reviewed accrual profile still uses v6. Historical contexts retain their schedule rules.
 
 `SecurityMasterMoneyMarketFundDirectory` joins the typed fund projection to the lifecycle
 record and reads event histories in a batch. Its dated response uses the current economic
@@ -567,7 +568,7 @@ With a ledger connection string, storage composition also selects `PostgresOnboa
 for onboarding and shadow-mode workspaces, and `PostgresRecurringJournalStore` for recurring journal
 definitions and occurrence claims, replacing the workstation's file fallbacks.
 
-Bond cash-flow context receipts now use `bond-cash-flow-context-v5`, retaining fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
+Bond cash-flow context `bond-cash-flow-context-v5` introduced fixed-rate interest-principal segments alongside existing declared/floating evidence. Replay dispatches v1–v4 through their original row contracts and arithmetic. Declared observed rates must match the exact supported period reset; an explicit missing or empty fixing schedule cannot revive an older observation. A scalar current rate requires its reset date and source. Future resets use retained forward inputs; other instrument families keep their existing fixing behavior.
 
 Current unsigned Security Master cash-flow readers return `NegativeInterestUnsupported` with no
 schedule when effective interest is negative, after contractual caps and floors. Ledger gates reject
