@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { AsOfText } from "@/components/ui/as-of-text";
 import type { SecurityMasterPendingRevision } from "@/lib/api/security-master-workbench.api";
 
@@ -54,7 +55,7 @@ export function SecurityIdentityReview({ revision }: { revision: SecurityMasterP
       </dl>
       {!replacement && <p className="text-muted-foreground">The change takes effect at publication. Existing lots keep their original security ID.</p>}
       <details><summary className="cursor-pointer">Inspect the retained proposal</summary>
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{revision.fieldValue ?? "Unavailable"}</pre>
+        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{revision.fieldValue ?? VALUE_STATE_LABELS.unavailable}</pre>
       </details>
     </div>
   );

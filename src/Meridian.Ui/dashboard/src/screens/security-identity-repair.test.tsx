@@ -17,6 +17,9 @@ vi.mock("@/lib/api/security-master.api", async importOriginal => ({
         validFrom: "2020-01-01", validTo: null, isEnabled: false }
     ] : [],
     identifiers: securityId === "alias-holder" ? [] : [{
+      kind: "Isin", value: "US-0378331005", normalizedValue: "US0378331005", provider: "XNAS",
+      isPrimary: securityId === "two", validFrom: "2020-01-01", validTo: null
+    }, {
       kind: "Ticker", value: "TEST", provider: "NYSE", isPrimary: securityId === "two",
       validFrom: "2020-01-01", validTo: null
     }, {
@@ -87,6 +90,24 @@ describe("duplicate security review", () => {
       securityId: "two", expectedVersion: 7, kind: "Ticker", oldValue: "TEST", newValue: "OTHER", provider: "NYSE",
       effectiveAt: "2025-01-03T06:00:00.000Z", evidenceReference: "vault-1", justification: "Exchange notice", fundProfileId: "fund-1"
     });
+  });
+
+  it("matches the canonical identifier while retaining the displayed assignment and provider for review", async () => {
+    const isin = { ...conflict, fieldPath: "Identifiers.Isin", contestedIdentifier: "US0378331005" };
+    render(<SecurityIdentityRepair conflict={isin} fundProfileId="fund-1" />);
+    fireEvent.click(screen.getByText("Review duplicate"));
+    const first = await screen.findByRole("radio", { name: /Merge one into two/ });
+    const end = screen.getByRole("radio", { name: /End Isin US-0378331005 on one.*XNAS/ });
+    expect(screen.getByRole("radiogroup", { name: "Repair to propose" })).toBeVisible();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(end).toHaveFocus();
+    expect(end).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Reason for repair"), { target: { value: "Duplicate feed mapping" } });
+    fireEvent.click(screen.getByText("Stage draft"));
+    await waitFor(() => expect(proposeSecurityLifecycle).toHaveBeenCalledWith(expect.objectContaining({
+      securityId: "one", action: "EndIdentifier", identifierKind: "Isin", identifierValue: "US-0378331005",
+      provider: "XNAS", conflictId: "test", fundProfileId: "fund-1"
+    })));
   });
 
   it("replaces provider decisions with versioned drafts, and never expires a primary identifier", async () => {

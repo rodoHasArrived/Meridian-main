@@ -119,8 +119,10 @@ process; a local mocked browser test or source documentation is not production a
    work before preparing a new file containing any unstaged rows. Never use a second
    batch to resubmit the same pending revisions.
 
-Individual staging remains available without a batch. Each staged creation still needs
-its own governed decision. No action on this page approves an amendment.
+For a file with several new rows, **Stage drafts for individual review** opens the separate
+staging action. Check the count before proceeding. This option rechecks all rows, including
+those hidden by filters. Each staged creation needs a separate submission and approval.
+No action on this page approves an amendment.
 
 ## Duplicate identifiers, retirement and existing lots
 

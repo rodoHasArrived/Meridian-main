@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -122,6 +123,8 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
   }
 
   const counts = (state: string) => review?.rows.filter(row => row.state === state).length ?? 0;
+  const draftCount = counts("Draft");
+  const draftLabel = draftCount === 1 ? "draft" : "drafts";
   const errors = review?.rows.filter(row => row.error).length ?? 0;
   const advisories = new Map<string, number>();
   for (const row of review?.rows ?? []) for (const issue of row.advisories ?? []) {
@@ -129,7 +132,7 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
   }
   const rows = review?.rows.filter(row => !onlyErrors || row.error) ?? [];
   const link = "/workstation/accounting/security-master?securityImportBatch=" + batchId;
-  if (!show) return <Button size="sm" variant="outline" type="button" disabled={locked} onClick={chooseSource}>
+  if (!show) return <Button size="sm" variant={canStage && eligibleRows.length > 1 ? "default" : "outline"} type="button" disabled={locked} onClick={chooseSource}>
     {canStage ? "Review new securities as a batch" : "Open an import batch"}
   </Button>;
 
@@ -138,7 +141,7 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
     {busy && <p role="status">{busy}</p>}
     {notice && <p role="alert">{notice}</p>}
     {canStage && (!review || (!!retryId && !!review.unstagedRows.length)) && <div className="space-y-2">
-      <p>{eligibleRows.length} new rows qualify. Changes, conflicts and blocking issues need individual review. The close workflow supplies the account and period only.</p>
+      <p>{eligibleRows.length} new {eligibleRows.length === 1 ? "row qualifies" : "rows qualify"}. Changes, conflicts and blocking issues need individual review. The close workflow supplies the account and period only.</p>
       {sources?.length === 0 && <p role="alert">No close workflow with a book and accounting period is available. You can still stage individual drafts.</p>}
       {!sources && !busy && <Button variant="outline" size="sm" type="button" onClick={chooseSource}>Retry account lookup</Button>}
       {!!sources?.length && <div className="flex flex-wrap items-end gap-2">
@@ -172,10 +175,10 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
         <p className="font-mono text-xs">File SHA-256 {review.fileSha256}</p>
         <a className="underline" href={link}>Link for the independent reviewer</a>
       </div>
-      <p role="status">{review.rows.length} revisions · {counts("Draft")} drafts · {counts("Submitted")} submitted · {counts("Approved")} approved · {counts("Published")} published</p>
+      <p role="status">{review.rows.length} {review.rows.length === 1 ? "revision" : "revisions"} · {draftCount} {draftLabel} · {counts("Submitted")} submitted · {counts("Approved")} approved · {counts("Published")} published</p>
       {advisories.size > 0 && <div role="note" className="space-y-1">
         <p>Check before valuation or posting</p>
-        {Array.from(advisories).map(([issue, count]) => <p key={issue}>{issue} · {count} rows</p>)}
+        {Array.from(advisories).map(([issue, count]) => <p key={issue}>{issue} · {count} {count === 1 ? "row" : "rows"}</p>)}
       </div>}
       {!!review.unstagedRows.length && <p role="alert">No draft for source rows {review.unstagedRows.join(", ")}. Review these separately.</p>}
       {!!errors && <div className="flex flex-wrap items-center gap-3">
@@ -199,7 +202,7 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
                 <pre className="max-w-xl whitespace-pre-wrap break-words">{JSON.stringify(security, null, 2)}</pre>
               </details> },
             { id: "class", label: "Class", render: row => row.security.assetClass },
-            { id: "currency", label: "Currency", render: row => row.security.commonTerms.currency || "Unavailable" },
+            { id: "currency", label: "Currency", render: row => row.security.commonTerms.currency || VALUE_STATE_LABELS.unavailable },
             { id: "state", label: "Decision", render: row => <>{row.state}{row.error && <p>{row.error}</p>}</> },
             { id: "actor", label: "Last actor", className: "break-all", render: row => row.actor }
           ]}
@@ -208,9 +211,9 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
       {counts("Draft") + counts("Submitted") + counts("Approved") > 0 && <>
         <p>Each action applies to every row in the stated status, including rows outside the current view.</p>
         <div className="flex flex-wrap items-end gap-3">
-          {!!counts("Draft") && <label>Independent reviewer<Input value={reviewer} maxLength={128} disabled={locked} onChange={e => setReviewer(e.target.value)} /></label>}
-          {!!(counts("Draft") + counts("Submitted")) && <label className="min-w-0 flex-1">Review reason<Input value={reason} maxLength={4000} disabled={locked} onChange={e => setReason(e.target.value)} /></label>}
-          {!!counts("Draft") && <Button type="button" size="sm" disabled={locked || stale || !reviewer.trim() || !reason.trim()} onClick={() => decide("submit")}>Submit {counts("Draft")} drafts</Button>}
+          {!!draftCount && <label>Independent reviewer<Input value={reviewer} maxLength={128} disabled={locked} onChange={e => setReviewer(e.target.value)} /></label>}
+          {!!(draftCount + counts("Submitted")) && <label className="min-w-0 flex-1">Review reason<Input value={reason} maxLength={4000} disabled={locked} onChange={e => setReason(e.target.value)} /></label>}
+          {!!draftCount && <Button type="button" size="sm" disabled={locked || stale || !reviewer.trim() || !reason.trim()} onClick={() => decide("submit")}>Submit {draftCount} {draftLabel}</Button>}
           {!!counts("Submitted") && <Button type="button" size="sm" disabled={locked || stale || !reason.trim()} onClick={() => decide("approve")}>Approve {counts("Submitted")} submitted</Button>}
           {!!counts("Approved") && <Button type="button" size="sm" disabled={locked || stale} onClick={() => decide("publish")}>Publish {counts("Approved")} approved</Button>}
         </div>

@@ -129,7 +129,9 @@ try {
       assert.equal(await button("Needs review").getAttribute("aria-pressed"), "true");
       assert.equal(await page.getByRole("table", { name: "Import results" }).getByRole("rowheader").count(), 1);
       await snapshot("import-preview");
-      await button("Stage drafts for new securities").press("Enter");
+      assert.equal(await button("Stage 500 individual drafts").count(), 0);
+      await page.getByText("Stage drafts for individual review", { exact: true }).press("Enter");
+      await button("Stage 500 individual drafts").press("Enter");
       await page.getByText(/500 drafts staged/).waitFor();
       assert.equal(writes.filter(write => write.path === plan + "?stageDrafts=true").length, 1);
       await page.getByLabel("Security file").setInputFiles({ name: "listings.csv", mimeType: "text/csv",
@@ -161,7 +163,9 @@ try {
       assert.equal(writes.filter(write => write.path.startsWith(batches)).length, 4);
       await page.getByText("Import securities from CSV or JSON", { exact: true }).click();
       await button("Review duplicate").click();
-      await page.getByLabel(/End Ticker POOL/).check();
+      const endListing = page.getByRole("radio", { name: /End Ticker POOL/ });
+      await endListing.press("Space");
+      assert.equal(await endListing.isChecked(), true);
       await page.getByLabel("Fund profile ID for impact review").fill("sample-fund");
       await page.getByLabel("Reason for repair").fill("Duplicate vendor listing");
       await button("Stage draft").scrollIntoViewIfNeeded();

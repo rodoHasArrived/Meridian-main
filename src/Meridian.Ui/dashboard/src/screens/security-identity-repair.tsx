@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { Input } from "@/components/ui/input";
 import { getSecurityIdentity, proposeSecurityIdentifierChange, proposeSecurityLifecycle, type LifecycleDraft } from "@/lib/api/security-master.api";
 import type { SecurityIdentityDrillIn, SecurityMasterConflict } from "@/types";
@@ -8,11 +9,11 @@ type Identifier = SecurityIdentityDrillIn["identifiers"][number];
 type Choice = { label: string; draft: LifecycleDraft } | { label: string; identity: SecurityIdentityDrillIn; identifier: Identifier };
 
 function matchesClaim(conflict: SecurityMasterConflict, now: number,
-  id: Pick<Identifier, "kind" | "value" | "provider" | "validFrom" | "validTo">) {
+  id: Pick<Identifier, "kind" | "value" | "provider" | "validFrom" | "validTo" | "normalizedValue" | "normalizedProvider">) {
   const normalized = (text?: string | null) => text?.trim().toUpperCase();
   return normalized(id.kind) === normalized(conflict.fieldPath.split(".").at(-1)) &&
-    normalized(id.value) === normalized(conflict.contestedIdentifier) &&
-    (!conflict.contestedProvider || normalized(id.provider) === normalized(conflict.contestedProvider)) &&
+    normalized(id.normalizedValue || id.value) === normalized(conflict.contestedIdentifier) &&
+    (!conflict.contestedProvider || normalized(id.normalizedProvider || id.provider) === normalized(conflict.contestedProvider)) &&
     Date.parse(id.validFrom) <= now && (!id.validTo || now < Date.parse(id.validTo));
 }
 
@@ -41,13 +42,13 @@ function choicesFor(source: SecurityIdentityDrillIn, target: SecurityIdentityDri
   for (const id of claimants) {
     if (id.isPrimary) {
       if (!id.validTo) result.push({
-        label: `Replace ${id.kind} ${id.value} on ${source.displayName} (${source.securityId})`,
+        label: `Replace ${id.kind} ${id.value} on ${source.displayName} (${source.securityId}) · ${id.provider?.trim() || "No provider"}`,
         identity: source, identifier: id
       });
       continue;
     }
     result.push({
-      label: `End ${id.kind} ${id.value} on ${source.displayName} (${source.securityId})`,
+      label: `End ${id.kind} ${id.value} on ${source.displayName} (${source.securityId}) · ${id.provider?.trim() || "No provider"}`,
       draft: { ...base, action: "EndIdentifier", identifierKind: id.kind, identifierValue: id.value, provider: id.provider }
     });
   }
@@ -247,12 +248,20 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
               </p>)}
             </div>
           )}
-          {choices.map((item, index) => (
-            <label key={index} className="flex items-start gap-2 break-words">
-              <input type="radio" name={conflict.conflictId} checked={choice === item} onChange={() => { setChoice(item); setReason(""); setError(""); }} />
-              {item.label}
-            </label>
-          ))}
+          {choices.length > 0 && <RadioGroup
+            aria-label="Repair to propose"
+            name={conflict.conflictId}
+            disabled={busy}
+            value={choice ? String(choices.indexOf(choice)) : undefined}
+            options={choices.map((item, index) => ({ value: String(index), label: <span className="break-words">{item.label}</span> }))}
+            onChange={value => {
+              const next = choices[Number(value)];
+              if (!next || next === choice) return;
+              setChoice(next);
+              setReason("");
+              setError("");
+            }}
+          />}
           {choices.length === 0 && <p>No current repair matches both records. Refresh the queue and check both identifiers in the workbench.</p>}
           {choice && "identifier" in choice && <IdentifierReplacement
             key={[choice.identity.securityId, choice.identifier.kind, choice.identifier.provider, choice.identifier.value].join("/")} identity={choice.identity} identifier={choice.identifier}

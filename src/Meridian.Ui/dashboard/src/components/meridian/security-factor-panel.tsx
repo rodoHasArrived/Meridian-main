@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { LocalDateText } from "@/components/ui/local-date-text";
+import { TimeText } from "@/components/ui/time-text";
+import { formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import {
@@ -9,7 +12,7 @@ import {
 } from "@/lib/api/security-factors.api";
 
 const empty: FactorInput = { effectiveDate: "", factor: "", source: "", evidenceRef: "" };
-const display = (factor: number) => factor.toFixed(12).replace(/0+$/, "").replace(/\.$/, "");
+const display = (factor: number) => formatNumber(factor, { maximumFractionDigits: 12 });
 type Receipt = Awaited<ReturnType<typeof recordPoolFactor>>;
 
 export const supportsPoolFactors = (assetClass: string) =>
@@ -105,7 +108,7 @@ function FactorHistory({ securityId }: { securityId: string }) {
   return <div className="space-y-3 text-sm">
     <p className="break-all font-mono">Security {securityId}</p>
     {receipt && <div role="status" className="space-y-1 break-words">
-      <p>Recorded {display(receipt.observation.factor)} for {receipt.observation.effectiveDate}. Observation {receipt.observation.observationId}.</p>
+      <p>Recorded {display(receipt.observation.factor)} for <LocalDateText value={receipt.observation.effectiveDate} />. Observation {receipt.observation.observationId}.</p>
       <p>{pending ? "Review case unconfirmed. The factor is saved. Do not submit it again."
         : receipt.caseStatus === "NotRequired" ? "No restatement case required."
         : receipt.caseStatus === "Opened" ? "Restatement case opened." : "Restatement case already recorded."}</p>
@@ -121,12 +124,12 @@ function FactorHistory({ securityId }: { securityId: string }) {
           getRowId={row => row.observationId}
           emptyText="No reported factors for this security."
           columns={[
-            { id: "effective", label: "Effective", rowHeader: true, render: row => row.effectiveDate },
+            { id: "effective", label: "Effective", rowHeader: true, render: row => <LocalDateText value={row.effectiveDate} /> },
             { id: "factor", label: "Factor", numeric: true, align: "right", render: row => display(row.factor) },
             { id: "source", label: "Source", className: "break-all", render: row => row.source },
-            { id: "evidence", label: "Evidence", className: "break-all", render: row => row.evidenceRef || "Not supplied" },
+            { id: "evidence", label: "Evidence", className: "break-all", render: row => row.evidenceRef || VALUE_STATE_LABELS.unavailable },
             { id: "recorded", label: "Recorded at", render: row => <>
-              <time dateTime={row.recordedAt}>{row.recordedAt}</time>
+              <TimeText value={row.recordedAt} precision="millisecond" fallback={VALUE_STATE_LABELS.unavailable} />
               <p className="break-all font-mono">{row.observationId}</p>
             </> },
             { id: "actor", label: "Recorded by", className: "break-all", render: row => row.recordedBy }
@@ -148,7 +151,7 @@ function FactorHistory({ securityId }: { securityId: string }) {
         <label>Evidence reference (optional)<Input value={input.evidenceRef} onChange={e => change("evidenceRef", e.target.value)} /></label>
       </fieldset>
       {draft ? <div className="space-y-2">
-        <p role="status" className="break-words">Record {draft.factor} for {draft.effectiveDate} from {draft.source}.
+        <p role="status" className="break-words">Record {draft.factor} for <LocalDateText value={draft.effectiveDate} /> from {draft.source}.
           {prior ? ` The latest factor for this date is ${display(prior.factor)}. A change opens a restatement review.` : ""}
           {" "}This adds a permanent observation and does not post a paydown.</p>
         <div className="flex gap-2"><Button type="button" size="sm" disabled={busy} onClick={() => void submit()}>

@@ -41,13 +41,20 @@ describe("Security file review", () => {
     click("Needs review");
     const invalid = screen.getByRole("row", { name: /Missing currency/ });
     expect(within(invalid).getByText("502")).toBeInTheDocument();
-    click("Stage drafts for new securities");
+    expect(screen.getByRole("button", { name: "Review new securities as a batch" })).toBeVisible();
+    const alternative = screen.getByText("Stage drafts for individual review");
+    expect(alternative.parentElement).not.toHaveAttribute("open");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fireEvent.click(alternative);
+    expect(screen.getByText(/Each new security needs a separate submission and approval/)).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    click("Stage 500 individual drafts");
     expect(await screen.findByText(/500 drafts staged/)).toBeInTheDocument();
     expect(screen.getByText("draft-2")).toBeInTheDocument();
     expect(file.text).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[1][0]).toBe(endpoint + "?stageDrafts=true");
     expect(fetch.mock.calls[1][1].body).toBe(fetch.mock.calls[0][1].body);
-    expect(screen.queryByRole("button", { name: "Stage drafts for new securities" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Stage (\d+ )?individual draft/ })).toBeNull();
   });
 
   it("shows individual changes, owner IDs and warnings without a staging action", async () => {
@@ -57,15 +64,15 @@ describe("Security file review", () => {
     select();
     expect(await screen.findByText(/Changed fields couponRate.*existing-id/)).toBeInTheDocument();
     expect(screen.getByText(/owner-A.*owner-B/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Stage drafts for new securities" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Stage (\d+ )?individual draft/ })).toBeNull();
   });
 
   it("does not repeat a possibly partial staging request", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...preview, rows: [row(2)] })).mockRejectedValueOnce(new Error("timeout")));
     select();
-    fireEvent.click(await screen.findByRole("button", { name: "Stage drafts for new securities" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stage individual draft" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Some drafts may already exist");
-    expect(screen.queryByRole("button", { name: "Stage drafts for new securities" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Stage (\d+ )?individual draft/ })).toBeNull();
   });
 });
 
@@ -82,6 +89,25 @@ const review = (state: string, id = batchId) => ({
 });
 
 describe("Import batch review", () => {
+  it("keeps individual staging opt-in if there is no accounting close for the file", async () => {
+    const plan = { ...preview, rows: [row(2), row(3)], parseErrors: [], parseRefusals: [] };
+    const fetch = vi.fn().mockResolvedValueOnce(json(plan)).mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(json({ ...plan, rows: plan.rows.map(r => ({ ...r, pendingRevisionId: "draft-" + r.sourceRowNumber })) }));
+    vi.stubGlobal("fetch", fetch);
+    select();
+    fireEvent.click(await screen.findByRole("button", { name: "Review new securities as a batch" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No close workflow");
+    expect(screen.queryByRole("button", { name: "Stage batch" })).toBeNull();
+    const individual = screen.getByText("Stage drafts for individual review");
+    expect(individual.parentElement).not.toHaveAttribute("open");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fireEvent.click(individual);
+    click("Stage 2 individual drafts");
+    expect(await screen.findByText(/2 drafts staged/)).toBeInTheDocument();
+    expect(fetch.mock.calls[2][0]).toBe(endpoint + "?stageDrafts=true");
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("binds the exact file to a book, excludes warnings and changes, then submits only the reviewed drafts", async () => {
     const plan = { ...preview, rows: [row(2), { ...row(3), issues: [{ severity: "Warning", code: "Check", message: "Confirm manually" }] },
       { ...row(4), disposition: "AmendProposal" }] };
@@ -95,16 +121,16 @@ describe("Import batch review", () => {
     const file = select();
     fireEvent.click(await screen.findByRole("button", { name: "Review new securities as a batch" }));
     fireEvent.click(await screen.findByRole("button", { name: "Stage batch" }));
-    expect(await screen.findByText(/1 revisions · 1 drafts/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 revision · 1 draft/)).toBeInTheDocument();
     const { batchId: id, ...body } = JSON.parse(fetch.mock.calls[2][1].body);
     expect(body).toEqual({ sourceWorkflowId: source.workflowId, fileContent: "ticker\nBOND", fileExtension: ".csv", eligibleRows: [2] });
     expect(file.text).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[2][0]).toEqual(batchEndpoint);
-    expect(screen.queryByRole("button", { name: "Stage drafts for new securities" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Stage (\d+ )?individual draft/ })).toBeNull();
     expect(screen.getByRole("link", { name: /Link for the independent reviewer/ })).toHaveAttribute("href", expect.stringContaining(id));
     fireEvent.change(screen.getByLabelText("Independent reviewer"), { target: { value: "checker" } });
     fireEvent.change(screen.getByLabelText("Review reason"), { target: { value: "Verified issue" } });
-    click("Submit 1 drafts");
+    click("Submit 1 draft");
     expect(await screen.findByText(/1 submitted · 0 approved/)).toBeInTheDocument();
     expect(fetch.mock.calls[3][0]).toBe(batchEndpoint + "/" + id + "/submit");
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ reviewer: "checker", rationale: "Verified issue", expectedReviewSha256: "b".repeat(64) });

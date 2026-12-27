@@ -277,7 +277,7 @@ function RevisionReview({ revision, service, onChanged, onClose }: SecurityRevis
                     <div key={label}>
                       <dt className="text-muted-foreground">{label}</dt>
                       {name && <dd>{name}</dd>}
-                      <dd className="break-all font-mono text-xs">{id || "Unavailable"}</dd>
+                      <dd className="break-all font-mono text-xs">{id || VALUE_STATE_LABELS.unavailable}</dd>
                     </div>
                   ))}
                 </dl>

@@ -1,3 +1,4 @@
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -107,6 +108,10 @@ export function SecurityImportPanel() {
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">{attempted ? "Staging creation drafts…" : "Checking file…"}</p>}
       {plan?.fileError && <div role="alert">{[...new Set([plan.fileError, ...plan.parseErrors])].map(message => <p key={message}>{message}</p>)}</div>}
+      {plan && !plan.fileError && (
+        <p role="status" className="break-words">{file?.name} · {results.length} {results.length === 1 ? "row" : "rows"} · {newRows.length} new · {needsReview.length} {needsReview.length === 1 ? "needs" : "need"} review
+          {staged ? ` · ${drafts} ${drafts === 1 ? "draft" : "drafts"} staged. Review and publication are still required.` : " · Preview only."}</p>
+      )}
       <SecurityImportBatch key={generation} initialId={initialId} disabled={busy} start={setBatchBusy}
         file={attempted ? undefined : reviewed} eligibleRows={eligible.map(row => row.sourceRowNumber)}
         reserve={() => setReserved(true)} staged={result => {
@@ -118,12 +123,22 @@ export function SecurityImportPanel() {
         }} />
       {eligible.length > 500 && <p>Batch review supports up to 500 eligible rows. Split this file to use it.</p>}
       {plan && !plan.fileError && <>
-        <p role="status" className="break-words">{file?.name} · {results.length} rows · {newRows.length} new · {needsReview.length} {needsReview.length === 1 ? "needs" : "need"} review
-          {staged ? ` · ${drafts} drafts staged. Each draft still requires review and publication.` : " · Preview only."}</p>
-        {newRows.length > 0 && !attempted && !reserved && <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" size="sm" disabled={busy || batchBusy} onClick={() => void execute(true)}>Stage drafts for new securities</Button>
-          <span>Rechecks the whole file, including filtered rows. No records will be published.</span>
-        </div>}
+        {newRows.length > 0 && !attempted && !reserved && (newRows.length > 1 ? (
+          <details>
+            <summary className="w-fit cursor-pointer">Stage drafts for individual review</summary>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <p>Each new security needs a separate submission and approval. This rechecks every row, including hidden rows.</p>
+              <Button type="button" size="sm" variant="outline" disabled={busy || batchBusy} onClick={() => void execute(true)}>
+                Stage {newRows.length} individual drafts
+              </Button>
+            </div>
+          </details>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" size="sm" disabled={busy || batchBusy} onClick={() => void execute(true)}>Stage individual draft</Button>
+            <span>Rechecks the whole file, including hidden rows. No records will be published.</span>
+          </div>
+        ))}
         {staged && drafts !== newRows.length && <p role="alert">Some new rows have no confirmed draft. Check the row results.</p>}
         {results.length > 0 && <div role="group" aria-label="Show import rows" className="flex flex-wrap gap-2">
           {(["all", "new", "review"] as const).map(mode => <Button key={mode} size="sm" variant={filter === mode ? "default" : "outline"} type="button"
@@ -141,10 +156,10 @@ export function SecurityImportPanel() {
               columns={[
                 { id: "line", label: plan.sourceRowKind === "csvLine" ? "CSV line" : "JSON item",
                   rowHeader: true, className: "font-mono", render: row => row.number },
-                { id: "identifier", label: "Identifier", className: "break-all font-mono", render: row => row.identifier || "Unavailable" },
+                { id: "identifier", label: "Identifier", className: "break-all font-mono", render: row => row.identifier || VALUE_STATE_LABELS.unavailable },
                 { id: "outcome", label: "Outcome", render: row => row.outcome },
-                { id: "details", label: "Details", className: "break-words", render: row => row.details || "—" },
-                { id: "draft", label: "Draft revision", className: "break-all font-mono", render: row => row.draft || "—" }
+                { id: "details", label: "Details", className: "break-words", render: row => row.details || VALUE_STATE_LABELS.notApplicable },
+                { id: "draft", label: "Draft revision", className: "break-all font-mono", render: row => row.draft || VALUE_STATE_LABELS.notApplicable }
               ]}
             />
           </div>}

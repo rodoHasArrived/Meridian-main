@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { SecurityFactorPanel } from "./security-factor-panel";
 
 const securityId = "bdb6ef39-f184-4203-926d-b6d608fd22d2";
@@ -38,6 +39,10 @@ describe("Reported pool factors", () => {
     expect(fetch.mock.calls[1][1]).toMatchObject({ method: "POST" });
     expect(fetch.mock.calls[1][1].body).toContain('"factor":0.861000000001');
     expect(await screen.findByText(observation.observationId)).toBeInTheDocument();
+    expect(screen.getByText("0.861000000001")).toBeVisible();
+    expect(screen.getByText(VALUE_STATE_LABELS.unavailable)).toBeVisible();
+    expect(screen.getByText(formatTimestamp(observation.recordedAt, { precision: "millisecond" })))
+      .toHaveAttribute("datetime", observation.recordedAt);
   });
 
   it("accepts zero, preserves an unconfirmed write across collapse, and recovers by ID without resubmitting", async () => {
@@ -84,6 +89,10 @@ describe("Reported pool factors", () => {
     click("Confirm observation");
     expect(await screen.findByRole("alert")).toHaveTextContent("result is unknown");
     expect(await screen.findByText(observation.observationId)).toBeInTheDocument();
+    expect(screen.getByText("0.861000000001")).toBeVisible();
+    expect(screen.getByText(VALUE_STATE_LABELS.unavailable)).toBeVisible();
+    expect(screen.getByText(formatTimestamp(observation.recordedAt, { precision: "millisecond" })))
+      .toHaveAttribute("datetime", observation.recordedAt);
     expect(screen.queryByRole("button", { name: "Confirm observation" })).toBeNull();
   });
 
