@@ -1391,6 +1391,15 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         var tied = await store.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now, includeInactive: false);
         tied.Should().NotBeNull();
         tied!.SecurityId.Should().Be(tieBreakerLow, "equal claims fall back to the lowest security id");
+
+        // A ranked projection alone cannot establish ownership for a public lookup or trade.
+        var query = new SecurityMasterQueryService(eventStore, store, rebuilder);
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, sharedTicker, null, now, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        (await resolver.ResolveAsync(request)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, sharedTicker, null)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now)).Should().BeNull();
     }
 
     private static async Task CreateWithTickersAsync(

@@ -62,6 +62,13 @@ public interface ISecurityMasterStore
     Task DeactivateProjectionAsync(Guid securityId, DateTimeOffset effectiveTo, long version, CancellationToken ct = default);
     Task<SecurityDetailDto?> GetDetailAsync(Guid securityId, CancellationToken ct = default);
     Task<SecurityProjectionRecord?> GetProjectionAsync(Guid securityId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Compatibility read for one ranked projection. PostgreSQL prefers identifiers to aliases,
+    /// then primary status, latest effective start and lowest security ID. A result does not
+    /// establish uniqueness. Resolvers use <see cref="FindIdentityClaimsAsync"/> or
+    /// <see cref="FindExactIdentityClaimsAsync"/> to check every eligible owner.
+    /// </summary>
     Task<SecurityProjectionRecord?> GetByIdentifierAsync(SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOfUtc, bool includeInactive, CancellationToken ct = default);
 
     /// <summary>

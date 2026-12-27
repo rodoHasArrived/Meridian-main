@@ -42,7 +42,11 @@ public sealed class SecurityProviderIdentityPostgresTests(SecurityMasterDatabase
         var overlap = DateTimeOffset.UtcNow;
         (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
         (await resolver.ResolveAsync(request)).Should().BeNull("the feed reports two owners");
-        (await store.GetByIdentifierAsync(kind, symbol, "XNAS", overlap, includeInactive: true)).Should().BeNull();
+        (await resolver.ResolveAsync(request with { ActiveOnly = false })).Should().BeNull();
+        var claims = await store.FindExactIdentityClaimsAsync(kind, symbol, "XNAS", overlap);
+        claims.Select(claim => claim.SecurityId).Should().BeEquivalentTo([first, second]);
+        var ranked = await store.GetByIdentifierAsync(kind, symbol, "XNAS", overlap, includeInactive: true);
+        ranked!.SecurityId.Should().Be(first, "the legacy projection reader ranks an identifier above an alias");
         (await query.GetByIdentifierAsync(kind, symbol, "XNAS")).Should().BeNull();
         (await query.GetByIdentifierAsync(kind, symbol, "XNAS", asOfUtc: overlap)).Should().BeNull();
 

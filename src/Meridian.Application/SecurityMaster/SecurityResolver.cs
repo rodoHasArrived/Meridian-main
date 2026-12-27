@@ -8,8 +8,8 @@ namespace Meridian.Application.SecurityMaster;
 /// Resolves security identifiers against canonical Security Master records.
 /// </summary>
 /// <remarks>
-/// A request with a <see cref="ResolveSecurityRequest.Provider"/> keeps the exact-provider contract of
-/// <see cref="ISecurityMasterStore.GetByIdentifierAsync"/>. A provider-less request resolves
+/// A request with a <see cref="ResolveSecurityRequest.Provider"/> requires one eligible owner
+/// for that exact feed when the store exposes all claims. A provider-less request resolves
 /// canonically: provider is identity only for provider-scoped kinds, so a ticker mastered by the
 /// Polygon or EDGAR ingest (which records its feed as provider) still resolves, and an identifier
 /// claimed by several securities resolves to none of them instead of an arbitrary one.
@@ -32,6 +32,15 @@ public sealed class SecurityResolver : ISecurityResolver
         if (UsesCanonicalPath(request))
         {
             var resolution = await ResolveCanonicalAsync(request, ct).ConfigureAwait(false);
+            return resolution.Status == SecurityResolutionStatus.Resolved ? resolution.SecurityId : null;
+        }
+
+        if (_store.HasCompleteIdentityClaims)
+        {
+            var claims = await _store.FindExactIdentityClaimsAsync(
+                request.IdentifierKind, request.IdentifierValue, request.Provider,
+                request.AsOfUtc ?? DateTimeOffset.UtcNow, ct: ct).ConfigureAwait(false);
+            var resolution = SecurityCanonicalResolution.FromClaims(claims, request.ActiveOnly);
             return resolution.Status == SecurityResolutionStatus.Resolved ? resolution.SecurityId : null;
         }
 

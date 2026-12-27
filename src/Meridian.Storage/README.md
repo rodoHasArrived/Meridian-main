@@ -70,6 +70,11 @@ identifier before its first recorded assignment only when the assignment has beg
 entire claim history identifies a single owner. It cannot extend a closed interval or fill
 a gap between assignments.
 
+The storage method `GetByIdentifierAsync` preserves the ranked projection lookup for legacy
+callers. It prefers identifiers over aliases, primary assignments over secondary ones and
+newer start dates over older ones. The lowest security ID breaks ties. Public resolution
+and trading check all eligible owners before accepting an identity.
+
 Retiring a security preserves existing lot keys. A disposal, paydown, capital return or
 predecessor relief can reduce an existing position after the identity, version, book and
 remaining lot checks pass. Purchases and new successor lots still require an active security.
