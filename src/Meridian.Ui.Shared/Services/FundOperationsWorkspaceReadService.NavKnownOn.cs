@@ -34,7 +34,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         var today = DateOnly.FromDateTime(generatedAt.UtcDateTime);
         var asOf = EndOfUtcDay(navDate);
         var cutoff = EndOfUtcDay(knownOn);
-        var runs = await LoadRunsAsync(fund, ct).ConfigureAwait(false);
+        var runs = await LoadRunsAsync(CaptureContext(fund, asOf), ct).ConfigureAwait(false);
         var subject = ResolveDisplayName(fund, runs);
         string? ledgerCurrency = null; // Unknown until the books are read.
         // Both sides value the same day, so an unfinished day is unfinished on both.
