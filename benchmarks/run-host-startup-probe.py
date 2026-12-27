@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import contextlib
 import http.client
+import json
 import os
 from pathlib import Path
 import re
@@ -145,12 +146,41 @@ def run_once(host: Path, database: str, first_request_after: float) -> dict[str,
                         process.wait()
 
 
+def under_load(workflow: Path, host: Path, database: str, delay: float) -> dict[str, float]:
+    """Start only after the mixed probe has prepared fixtures and reached its workload barrier."""
+    with subprocess.Popen(
+        ["dotnet", "exec", "--runtimeconfig", str(host.with_suffix(".runtimeconfig.json")),
+         str(workflow.resolve()), "--workflow", "--signal"],
+        stdout=subprocess.PIPE, text=True,
+    ) as process:
+        assert process.stdout is not None
+        try:
+            for line in process.stdout:
+                if line.strip() == "workflow-started":
+                    break
+            else:
+                raise SystemExit("Workflow did not reach the load barrier")
+            result = run_once(host, database, delay)
+            output, _ = process.communicate(timeout=180)
+            print(output, end="")
+            if process.returncode not in (0, 1) or not output.strip():
+                raise SystemExit("Competing workflow failed")
+            report = json.loads(output.strip().splitlines()[-1])
+            result["workflow failures"] = len(report["failures"])
+            result["mixed load ms"] = report["overlapMs"]
+            return result
+        finally:
+            if process.poll() is None:
+                process.terminate()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("host", type=Path, help="built Meridian.dll")
     parser.add_argument("--database", required=True, help="disposable database on this machine")
     parser.add_argument("--user", required=True)
     parser.add_argument("--port", type=int, default=5432, help="PostgreSQL port on 127.0.0.1")
+    parser.add_argument("--workflow", type=Path, help="run competing Meridian.Benchmarks.dll workflow during startup")
     parser.add_argument("--label", default="host")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--round-trip-ms", type=float, default=0)
@@ -164,11 +194,17 @@ def main() -> None:
     if password := os.environ.get("PGPASSWORD"):
         database += f";Password={password}"
 
-    results = [run_once(args.host.resolve(), database, args.first_request_after) for _ in range(args.runs)]
+    results = [
+        under_load(args.workflow, args.host.resolve(), database, args.first_request_after)
+        if args.workflow else run_once(args.host.resolve(), database, args.first_request_after)
+        for _ in range(args.runs)
+    ]
     print(f"{args.label}: {args.runs} runs, round trip +{args.round_trip_ms:g} ms")
     for name in results[0]:
         values = [result[name] for result in results]
         print(f"  {name:18} median {statistics.median(values):8.0f}  min {min(values):8.0f}  max {max(values):8.0f}")
+    if any(result.get("workflow failures") for result in results):
+        raise SystemExit("Competing workflow exceeded its budget")
 
 
 if __name__ == "__main__":
