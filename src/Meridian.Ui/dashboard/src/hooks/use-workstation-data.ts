@@ -38,6 +38,8 @@ import {
 import { getCrossScreenCounts } from "@/lib/api/operator-workstation.api";
 import { describeApiError, isApiError } from "@/lib/api-errors";
 import { accountForRead, portfolioAccountKey, FundAccountScopeError } from "@/lib/fund-account-scope";
+import { getSignedInOperator } from "@/lib/api/auth.api";
+import { confirmSameOperator, OperatorChangedError, ReadRefusedError, recheckSession } from "@/lib/session-recheck";
 import { FIGURE_SOURCE_KEYS, type FigureSourceKey } from "@/lib/workspace-figure-context";
 import type {
   BrokerageConnectionStatus,
@@ -125,6 +127,10 @@ interface SettledRefreshEntry {
 export interface UseWorkstationDataOptions {
   /** Opaque authenticated identity supplied by the shell. Never a bearer token. */
   sessionKey?: string | null;
+  /** Who the workspace was opened for (null: no one signed in). Omit it only where no one is verified. */
+  operatorIdentity?: string | null;
+  /** Called after another user's sign-in cleared the workspace, so the shell can open theirs. */
+  onOperatorChanged?: () => unknown;
   activeWorkspace?: WorkspaceKey;
   workflowSummaryScope?: {
     hasOperatingContext?: boolean;
@@ -270,6 +276,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
   const workflowSummaryFundAccountId = options.workflowSummaryScope?.fundAccountId ?? null;
   const workflowSummaryFundDisplayName = options.workflowSummaryScope?.fundDisplayName ?? null;
   const sessionKey = options.sessionKey ?? null;
+  const { operatorIdentity, onOperatorChanged } = options;
   const [authorityRevision, setAuthorityRevision] = useState(0);
   const scope: ReadScope = useMemo(() => ({
     sessionKey, authorityRevision,
@@ -420,6 +427,70 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     succeedFullRefresh
   ]);
 
+  /** Withdraws every figure: the session is gone, or the host could not confirm it still exists. */
+  const quarantineSession = useCallback((reason: unknown) => {
+    expired.current = true;
+    owners.current.clear();
+    hasPublishedBootstrapRef.current = false;
+    const message = formatRequestError(reason, "Session unavailable.");
+    setState(current => ({
+      ...resetSession(current, scope), error: message, loading: false,
+      reads: { session: { status: "denied", message, pending: false } }
+    }));
+    invalidatePolls(true);
+    invalidateFullRefresh({ resetStatus: true });
+  }, [scope, invalidatePolls, invalidateFullRefresh]);
+
+  /** Siblings may have left before a change of permissions: discard them and restart under the new authority. */
+  const restartIfAuthorityChanged = useCallback((next: SessionInfo) => {
+    const previous = stateRef.current.session;
+    if (!previous || (next.role === previous.role && next.environment === previous.environment)) return;
+    owners.current.clear();
+    invalidatePolls(true);
+    invalidateFullRefresh({ resetStatus: true });
+    setAuthorityRevision(revision => revision + 1);
+  }, [invalidatePolls, invalidateFullRefresh]);
+
+  // The recheck outlives the read that started it, so it needs the current page's quarantine.
+  const mounted = useRef(true);
+  const quarantineLatest = useRef(quarantineSession);
+  const operatorChanged = useRef(onOperatorChanged);
+  useLayoutEffect(() => {
+    quarantineLatest.current = quarantineSession;
+    operatorChanged.current = onOperatorChanged;
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, [quarantineSession, onOperatorChanged]);
+
+  // One data route can answer 401 to a caller whose session is fine. Ask the session itself before
+  // clearing the workspace. Reads refused together share one question.
+  const sessionRecheck = useRef<{ scope: ReadScope; standing: Promise<boolean> } | null>(null);
+  const isSessionStanding = useCallback((refusal: unknown): Promise<boolean> => {
+    const running = sessionRecheck.current;
+    if (running && sameSession(running.scope, scope)) return running.standing;
+    const standing = recheckSession(getSession, undefined, operatorIdentity === undefined
+      ? undefined
+      : signal => confirmSameOperator(operatorIdentity, getSignedInOperator, signal)).then(
+      next => {
+        if (mounted.current && sameSession(currentScope.current, scope)) restartIfAuthorityChanged(next);
+        return true;
+      },
+      (reason: unknown) => {
+        // This holds even when the operator has moved to another page or account meanwhile.
+        if (mounted.current && sameSession(currentScope.current, scope)) {
+          const changed = reason instanceof OperatorChangedError;
+          quarantineLatest.current(changed || (isApiError(reason) && isAccessLost(reason)) ? reason : refusal);
+          // The shell then verifies the caller and opens a fresh workspace for them.
+          if (changed) operatorChanged.current?.();
+        }
+        return false;
+      }
+    ).finally(() => {
+      if (sessionRecheck.current?.standing === standing) sessionRecheck.current = null;
+    });
+    sessionRecheck.current = { scope, standing };
+    return standing;
+  }, [scope, operatorIdentity, restartIfAuthorityChanged]);
   // A denied Trading poll also revokes the order figure in older, still-pending batches.
   const orderAccessRevision = useRef(0);
   const readBatch = useCallback(async (
@@ -442,37 +513,24 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
       try {
         const value = await entry.start({ signal: token.signal });
         if (entry.key === "session" && owns(entry)) {
-          const previous = stateRef.current.session;
           const next = value as SessionInfo | null;
           if (!next) throw new FundAccountScopeError("Session unavailable.");
-          if (previous && (next.role !== previous.role || next.environment !== previous.environment)) {
-            // Siblings in this batch may have left before a change of permissions.
-            // Discard the batch and restart under the new authority.
-            owners.current.clear();
-            invalidatePolls(true);
-            invalidateFullRefresh({ resetStatus: true });
-            setAuthorityRevision(revision => revision + 1);
-          }
+          restartIfAuthorityChanged(next);
         }
         if (value == null) throw new Error(getRefreshEntryLabel(entry) + " data unavailable.");
         return value;
       } catch (reason) {
         if (owns(entry) && isAccessLost(reason)) {
           // Never wait for slow siblings to settle before quarantining a denied read.
-          if (entry.key === "session" || (isApiError(reason) && reason.status === 401)) {
-            expired.current = true;
-            owners.current.clear();
-            hasPublishedBootstrapRef.current = false;
-            const message = formatRequestError(reason, "Session unavailable.");
-            setState(current => ({
-              ...resetSession(current, scope), error: message, loading: false,
-              reads: { session: { status: "denied", message, pending: false } }
-            }));
-            invalidatePolls(true);
-            invalidateFullRefresh({ resetStatus: true });
+          if (entry.key === "session") {
+            quarantineSession(reason);
           } else {
             if (entry.key === "trading") orderAccessRevision.current++;
-            token.safeSetState(setState, current => discardRead(current, entry.key, reason));
+            const signedOut = isApiError(reason) && reason.status === 401;
+            const refusal = signedOut ? new ReadRefusedError({ cause: reason }) : reason;
+            // Withdraw the refused read at once; the others wait only for the session's answer.
+            token.safeSetState(setState, current => discardRead(current, entry.key, refusal));
+            if (signedOut && await isSessionStanding(reason)) throw refusal;
           }
         }
         throw reason;
@@ -503,7 +561,7 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
       ? current
       : mergeRefreshSettlements(current, entries, settlements, loadedAt, ordersRevoked));
     return settlements;
-  }, [entries, scope, invalidatePolls, invalidateFullRefresh]);
+  }, [entries, scope, invalidatePolls, quarantineSession, restartIfAuthorityChanged, isSessionStanding]);
 
   const refresh = useCallback(async (
     options: { includeDeferred?: boolean } = {}
@@ -526,7 +584,12 @@ export function useWorkstationData(options: UseWorkstationDataOptions = {}) {
     const primaryResults = await readBatch(primaryEntries, token);
     if (!token.isCurrent()) return;
 
-    if (hasSuccessfulBootstrapEvidence(primaryResults)) hasPublishedBootstrapRef.current = true;
+    // The session read is what establishes this load. A status or count read that failed is asked
+    // for again on the next visit by itself; treating it as "never loaded" made every workspace
+    // change reload all seven workspaces.
+    if (primaryResults.some(({ entry, result }) => entry.key === "session" && result.status === "fulfilled")) {
+      hasPublishedBootstrapRef.current = true;
+    }
     const deferred = !expired.current && shouldFetchDeferred && deferredEntries.length > 0
       ? await readBatch(deferredEntries, token) : [];
     if (token.isCurrent()) settleFullRefresh(token, [...primaryResults, ...deferred]);
@@ -686,7 +749,7 @@ const ROUTING_KEYS: RefreshDataKey[] = ["providerConnections", "providerReadines
 const PORTFOLIO_KEYS: RefreshDataKey[] = ["portfolio", "portfolioMultiAssetCoverage", "brokeragePortfolio", "reporting"];
 
 function isAccessLost(reason: unknown) {
-  return reason instanceof FundAccountScopeError || (isApiError(reason) && (reason.status === 401 || reason.status === 403));
+  return reason instanceof FundAccountScopeError || reason instanceof ReadRefusedError || (isApiError(reason) && (reason.status === 401 || reason.status === 403));
 }
 
 function clearPending(reads: WorkstationDataState["reads"], keepPolls = false) {
@@ -897,12 +960,6 @@ function summarizeRefreshSettlements(settlements: SettledRefreshEntry[]) {
       `${getRefreshEntryLabel(entry)} request failed.`
     ))
   };
-}
-
-function hasSuccessfulBootstrapEvidence(settlements: SettledRefreshEntry[]) {
-  const bootstrapSettlements = settlements.filter((settlement) => settlement.entry.category === "bootstrap");
-  return bootstrapSettlements.length > 0
-    && bootstrapSettlements.every((settlement) => settlement.result.status === "fulfilled");
 }
 
 function asFigureSource(key: RefreshDataKey): FigureSourceKey | null {

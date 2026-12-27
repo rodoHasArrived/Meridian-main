@@ -860,7 +860,7 @@ export interface StrategyRunRecord {
   strategyName: string;
   engine: string;
   mode: "backtest" | "paper" | "live";
-  status: "Running" | "Queued" | "Needs Review" | "Completed";
+  status: import("./workstation-6").StrategyRunStatus | "Queued" | "Needs Review" | "Completed";
   dataset: string;
   window: string;
   pnl: string;
@@ -1185,6 +1185,8 @@ export interface UpdateExecutionCircuitBreakerRequest {
   isOpen: boolean;
   reason?: string | null;
   correlationId?: string | null;
+  /** Reset only: the operator verified the broker book after an unresolved kill-switch sweep. */
+  acknowledgeUnresolvedSweep?: boolean | null;
 }
 
 export type KillSwitchSweepOutcome = "Completed" | "Partial" | "Failed";
@@ -1214,6 +1216,10 @@ export interface KillSwitchSweepResult {
  */
 export interface ExecutionCircuitBreakerActivationResponse extends ExecutionControlSnapshot {
   sweep?: KillSwitchSweepResult | null;
+  /** False when the halt is in force but could not be saved. */
+  haltPersisted?: boolean | null;
+  /** Set only when haltPersisted is false: whether a restart will still come up halted. */
+  haltPendingTripMarkerWritten?: boolean | null;
 }
 
 export interface RiskRuleStatus {

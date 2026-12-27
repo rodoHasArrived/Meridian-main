@@ -1,6 +1,8 @@
+import { Select } from "@/components/ui/select";
+import { investigationPath, runContext } from "@/lib/run-context";
 import { strategyPerformance } from "@/lib/strategy-performance";
 import { WorkspaceTaskWorkbench } from "@/components/meridian/workspace-task-workbench";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { Sparkline } from "@/components/charts/Sparkline";
@@ -96,15 +98,20 @@ export function RunLeaderboard({ runs }: { runs: StrategyRunLibraryState["runs"]
 }
 
 export function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
-  const runs = vm.runs.map((run) => {
+  const { search, pathname } = useLocation();
+  const navigate = useNavigate();
+  const context = runContext(search);
+  const mode = context.get("modeFilter");
+  const runs = vm.runs.filter(run => !mode || run.mode === mode).map((run) => {
     const performance = strategyPerformance(run);
     return {
       id: run.id,
       title: run.strategyName,
-      description: `${run.engine} · ${run.mode} · ${run.dataset}`,
+      description: `${run.id} · ${run.engine} · ${run.mode} · ${run.dataset}`,
       status: run.status,
-      href: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
-      actionLabel: "Review run",
+      href: investigationPath(run.id, search),
+      replaceQuery: true,
+      actionLabel: "Investigate result",
       facts: [
         { label: "Run", value: run.id },
         { label: "Engine", value: run.engine },
@@ -122,6 +129,16 @@ export function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
   return (
     <section className="space-y-3" aria-label="Strategy run workbench">
       <RunLeaderboard runs={vm.runs} />
+      <div className="flex flex-wrap items-center gap-3">
+        <label>Run mode <Select value={mode ?? ""} onChange={event => {
+          const next = new URLSearchParams(search);
+          next.delete("strategyRun");
+          if (event.target.value) next.set("modeFilter", event.target.value);
+          else next.delete("modeFilter");
+          navigate({ pathname, search: next.toString() });
+        }}><option value="">All modes</option>{["backtest", "paper", "live"].map(value => <option key={value}>{value}</option>)}</Select></label>
+        <Link className="text-primary underline" to={{ pathname: "/strategy/promotions", search }}>Compare runs and review promotions →</Link>
+      </div>
       <WorkspaceTaskWorkbench title="Retained strategy runs" description="Select a run to inspect its source, results, and next review action. Comparison and promotion controls remain in the run library." items={runs} stateKey="strategyRun" emptyText="No retained runs are available yet. Open a focused lab to create or inspect strategy evidence." />
       <div className="workspace-task-health" role="status">
         <strong>PlotTool analytics</strong>

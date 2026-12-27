@@ -179,6 +179,9 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
   const freshness = source.freshness && active && source.freshness.investigationId === active.id ? source.freshness : null;
   const freshnessByRoute = new Map((freshness?.pages ?? []).map((page) => [page.route, page]));
 
+  const localReason = source.signInRequired
+    ? "no one is signed in."
+    : "this host does not keep investigations.";
   const storageText = mode === "host"
     ? "Saved on this host for you only. The desktop workstation and read-only assistant tools can read them."
     : mode === "loading"
@@ -186,8 +189,8 @@ export function InvestigationsDialog({ open, onOpenChange, currentPage, source }
       : owner === null
         ? "You are not signed in, so these are not saved and last only until this page reloads."
         : list.unsaved
-          ? "For you only, in this browser, because this host does not keep investigations."
-          : "Saved in this browser for you only, because this host does not keep investigations.";
+          ? `For you only, in this browser, because ${localReason}`
+          : `Saved in this browser for you only, because ${localReason}`;
 
   const freshnessSummary = source.freshnessError
     ? `Changes could not be checked: ${source.freshnessError}`

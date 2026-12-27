@@ -106,6 +106,7 @@ public sealed partial class WorkstationEndpointsTests
             $"/api/workstation/runs/{foreign.RunId}/continuity",
             $"/api/workstation/runs/{foreign.RunId}/review-packet",
             $"/api/workstation/runs/{foreign.RunId}/equity-curve",
+            $"/api/workstation/runs/{foreign.RunId}/portfolio-drill-in",
             $"/api/workstation/runs/{foreign.RunId}/fills",
             $"/api/workstation/runs/{foreign.RunId}/attribution",
             $"/api/workstation/runs/{foreign.RunId}/attribution/period-comparison",

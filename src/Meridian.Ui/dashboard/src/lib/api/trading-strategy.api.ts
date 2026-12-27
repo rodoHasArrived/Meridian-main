@@ -1,3 +1,6 @@
+import type { RunPortfolioDrillInSummary } from "@/types/run-portfolio-drill-in";
+import type { StrategyRunSummary } from "@/types/workstation-6";
+import { workstationRunPortfolioDrillInEndpoint } from "@/lib/workstation-endpoints";
 // Promotion, order, paper session, strategy lifecycle, replay, and strategy run endpoints.
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
@@ -35,7 +38,7 @@ export function rejectPromotion(request: RejectPromotionRequest) {
 }
 
 export function getPromotionHistory() {
-  return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history);
+  return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history, { allowDevelopmentFallback: false });
 }
 
 /** Reports retained for a run, and the backtests of its exact revision that a new report can use. */
@@ -279,7 +282,7 @@ export function getRunReviewPacketPath(runId: string, fundAccountId?: string) {
 }
 
 export function getRunReviewPacket(runId: string, fundAccountId?: string) {
-  return getJson<StrategyRunReviewPacket>(getRunReviewPacketPath(runId, fundAccountId));
+  return getJson<StrategyRunReviewPacket>(getRunReviewPacketPath(runId, fundAccountId), { allowDevelopmentFallback: false });
 }
 
 export function getRunReconciliation(runId: string) {
@@ -291,7 +294,7 @@ export function getRunReconciliationHistory(runId: string) {
 }
 
 export function getRunHistory(options: { mode?: string; status?: string; limit?: number } = {}) {
-  return getJson<unknown>(workstationRunHistoryEndpoint(options));
+  return getJson<StrategyRunSummary[]>(workstationRunHistoryEndpoint(options), { allowDevelopmentFallback: false });
 }
 
 export function getRunTimeline(options: { mode?: string; status?: string; strategyId?: string; limit?: number } = {}) {
@@ -300,4 +303,10 @@ export function getRunTimeline(options: { mode?: string; status?: string; strate
 
 export function getRunSweeps(limit?: number) {
   return getJson<StrategySweepResultGroup[]>(workstationRunSweepsEndpoint(limit), { allowDevelopmentFallback: false });
+}
+
+export function getRunPortfolioDrillIn(runId: string, signal?: AbortSignal) {
+  return getJson<RunPortfolioDrillInSummary>(workstationRunPortfolioDrillInEndpoint(runId), {
+    signal, allowDevelopmentFallback: false
+  });
 }

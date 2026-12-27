@@ -1,3 +1,5 @@
+import { investigationPath, runContext } from "@/lib/run-context";
+import { useRunHistory } from "./use-run-history";
 import { StrategyPaperReplay } from "./strategy-paper-replay";
 import { ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -74,7 +76,7 @@ import {
   Network,
   Sigma
 } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StrategyOverviewHub } from "./strategy-overview-hub";
 import { toSeverity } from "@/design-system/status-styles";
@@ -265,12 +267,14 @@ const strategyRouteViewCopy: Record<StrategyRouteViewId, { title: string; descri
 export function StrategyScreen(props: StrategyScreenProps) {
   return (
     <KpiProvider models={{ strategy: props.data }}>
-      <StrategyScreenContent {...props} />
+      <StrategyScreenContent key={props.fundAccountId} {...props} />
     </KpiProvider>
   );
 }
 
-function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
+function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenProps) {
+  const history = useRunHistory(recent, fundAccountId);
+  const data = history.data;
   const vm = useStrategyRunLibraryViewModel(data);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -282,9 +286,19 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
-  useRunComparisonNavigation(search, showRuns, vm.compareLinkedRuns);
+  useRunComparisonNavigation(search, showRuns, ids =>
+    vm.compareLinkedRuns(ids, runContext(search).get("diff") === "1"));
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
+  const investigate = useCallback((id: string) => {
+    const next = runContext(search);
+    next.set("origin", "library");
+    next.delete("compare");
+    next.delete("diff");
+    if (vm.showDiffPanel) next.set("diff", "1");
+    if (vm.selectedIds.length >= 2) next.set("compare", vm.selectedIds.join(","));
+    return <Link className="underline" to={investigationPath(id, next)} aria-label={"Investigate result " + id}>Investigate result</Link>;
+  }, [search, vm.selectedIds, vm.showDiffPanel]);
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
     {
       id: "compare",
@@ -304,10 +318,10 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       id: "strategy",
       label: "Strategy",
       exportValue: run => run.strategyName,
-      render: (run) => <EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
+      render: (run) => <div><EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
         workspaceHref: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
         summary: [{ label: "Mode", value: run.modeLabel }, { label: "Status", value: run.statusText },
-          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} />
+          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} /><p>{investigate(run.id)}</p></div>
     },
     {
       id: "mode",
@@ -398,7 +412,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         />
       )
     }
-  ], [vm]);
+  ], [investigate, vm]);
 
   const promotionHistoryColumns = useMemo<DenseDataTableColumn<StrategyPromotionHistoryRow>[]>(() => [
     {
@@ -436,7 +450,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       id: "strategy",
       label: "Strategy",
       render: (row) => (
-        <span className="font-semibold text-foreground">{row.strategyName}</span>
+        <div><strong>{row.strategyName}</strong><p>{investigate(row.runId)}</p></div>
       )
     },
     {
@@ -484,10 +498,13 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       className: "font-mono",
       render: (row) => row.fillCountText
     }
-  ], []);
+  ], [investigate]);
 
   // Keep this after every hook call: an early return before the useMemo columns would
   // change the hook order when the strategy slice arrives and crash the mounted screen.
+  if (!data && history.failed) {
+    return <p role="alert">Run history unavailable. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>;
+  }
   if (!data) {
     return (
       <Card
@@ -536,6 +553,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       </KpiProvider>
       {showLab && vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Development example · Simulated observations</p> : null}
 
+      {history.failed && <p role="status">Run history unavailable. Showing loaded results. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>}
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
 
       {showLab ? <StrategyPaperReplay /> : null}
@@ -726,7 +744,14 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                     aria-label={vm.promotionPanel.approval.actionAriaLabel}
                     onClick={() => {
                       if (vm.promotionPanel.approval) {
-                        navigate(vm.promotionPanel.approval.actionHref);
+                        const link = new URL(vm.promotionPanel.approval.actionHref, window.location.origin);
+                        const scope = runContext(search);
+                        for (const key of ["fundAccountId", "from", "to", "date", "asOf"]) {
+                          const value = scope.get(key);
+                          if (value) link.searchParams.set(key, value);
+                        }
+                        link.searchParams.set("origin", "library");
+                        navigate(link.pathname + link.search + link.hash);
                       }
                     }}
                   >
@@ -802,7 +827,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               workbenchId="strategy-runs"
               columns={[...runColumns].sort((left, right) => Number(right.id === "strategy") - Number(left.id === "strategy"))}
               rows={vm.runTable.rows}
-              getSearchText={run => run.raw.searchText ?? `${run.strategyName} ${run.mode} ${run.engineText} ${run.statusText}`}
+              getSearchText={run => [run.id, run.raw.searchText, run.strategyName, run.mode, run.engineText, run.statusText].join(" ")}
               sourceDescription="Retained run summaries. Export queries the complete authorized run history, including matches beyond the current workspace snapshot."
               sourceKey={search}
               onExportAll={(columns, search, currentSort, signal) => exportTableQuery("strategy-runs", columns, search, currentSort?.columnId, currentSort?.direction, signal)}
@@ -935,7 +960,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         <Card role="region" aria-label={vm.diffPanel.ariaLabel}>
           <CardHeader>
             <CardTitle>{vm.diffPanel.title}</CardTitle>
-            <CardDescription>{vm.diffPanel.description}</CardDescription>
+            <CardDescription>{vm.diffPanel.description} Monetary amounts use unverified run units. Confirm a common currency before interpreting differences.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {vm.diffPanel.metrics.length > 0 && (
