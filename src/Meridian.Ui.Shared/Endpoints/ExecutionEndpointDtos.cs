@@ -259,6 +259,9 @@ public sealed record UpdateExecutionCircuitBreakerRequest(
     /// recorded as made over an unresolved sweep. Ignored when opening.
     /// </summary>
     public bool? AcknowledgeUnresolvedSweep { get; init; }
+
+    /// <summary>Echo the halt identifier supplied with the unresolved-sweep 409.</summary>
+    public string? ReviewedHalt { get; init; }
 }
 
 /// <summary>Request to update the default execution position limit.</summary>

@@ -13,6 +13,7 @@ using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Robinhood;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.Risk;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Meridian.Tests.TestHelpers;
@@ -227,6 +228,8 @@ public sealed class ExecutionGovernanceEndpointsTests
         var tempRoot = CreateTempRoot();
         var oms = Substitute.For<IOrderManager>();
         oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(KillSwitchSweepResult.Empty with { BrokerVerified = true });
 
         await using var app = await CreateAppAsync(services =>
         {
@@ -364,14 +367,59 @@ public sealed class ExecutionGovernanceEndpointsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CircuitBreakerReset_AutomatedTripUsesTheSweepForThatHalt(bool verified)
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot(),
+            sweep: KillSwitchSweepResult.Empty with { BrokerVerified = verified });
+        await using var __ = app;
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        var audit = app.Services.GetRequiredService<ExecutionAuditTrailService>();
+        var handler = new KillSwitchSweepTripHandler(() => oms, NullLogger<KillSwitchSweepTripHandler>.Instance, audit);
+        var breach = Substitute.For<IRiskRule>();
+        breach.RuleName.Returns("exposure");
+        breach.Severity.Returns(RiskRuleSeverity.Critical);
+        breach.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Exposure exceeded"));
+        var validator = new CompositeRiskValidator([breach], NullLogger<CompositeRiskValidator>.Instance,
+            operatorControls: controls, tripHandler: handler);
+
+        var decision = await validator.ValidateOrderAsync(new OrderRequest
+        {
+            Symbol = "SPY",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 1m
+        });
+
+        decision.IsApproved.Should().BeFalse();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+        using var client = app.GetTestClient();
+        var response = await client.PostAsync("/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "reviewed the critical breach" }));
+        response.StatusCode.Should().Be(verified ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().Be(!verified);
+    }
+
+    [Theory]
     [InlineData("partial")]
     [InlineData("uncertified")]
+    [InlineData("no-evidence")]
+    [InlineData("conflicting-evidence")]
+    [InlineData("inconsistent-count")]
     public async Task CircuitBreakerReset_AfterAnUnresolvedSweep_NeedsAnExplicitAcknowledgement(string shape)
     {
         var tempRoot = CreateTempRoot();
-        var sweep = shape == "partial"
-            ? KillSwitchSweepResult.From(2, 1, [new KillSwitchSweepFailure("ord-2", "AAPL", "broker refused")])
-            : KillSwitchSweepResult.From(1, 1, []) with { BrokerListingUncertified = true };
+        var sweep = shape switch
+        {
+            "partial" => KillSwitchSweepResult.From(2, 1, [new KillSwitchSweepFailure("ord-2", "AAPL", "broker refused")]),
+            "uncertified" => KillSwitchSweepResult.From(1, 1, []) with { BrokerListingUncertified = true },
+            "conflicting-evidence" => KillSwitchSweepResult.Empty with { BrokerVerified = true, LocalBookOnly = true },
+            "inconsistent-count" => KillSwitchSweepResult.Empty with { BrokerVerified = true, Requested = 1 },
+            _ => KillSwitchSweepResult.Empty
+        };
         var (app, _) = await CreateBreakerAppAsync(tempRoot, sweep: sweep);
         await using var __ = app;
         var client = app.GetTestClient();
@@ -386,15 +434,68 @@ public sealed class ExecutionGovernanceEndpointsTests
         (await refused.Content.ReadAsStringAsync()).Should().Contain("without establishing an empty broker book");
         controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
 
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        var reviewedHalt = problem.RootElement.GetProperty("reviewedHalt").GetString();
         var acknowledged = await client.PostAsync(
             "/api/execution/controls/circuit-breaker",
-            JsonContent(new { isOpen = false, reason = "verified at the broker", acknowledgeUnresolvedSweep = true }));
+            JsonContent(new { isOpen = false, reason = "verified at the broker", acknowledgeUnresolvedSweep = true, reviewedHalt }));
 
         acknowledged.StatusCode.Should().Be(HttpStatusCode.OK);
         controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
         var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetAllAsync();
         retained.Should().ContainSingle(entry =>
             entry.Action == "CircuitBreakerClosedOverUnresolvedSweep" && entry.Actor == "ops-user" && entry.Reason == "verified at the broker");
+    }
+
+    [Fact]
+    public async Task CircuitBreakerOpen_BrokenLocalOrderListingCannotPreventTheSweep()
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot(),
+            sweep: KillSwitchSweepResult.From(2, 2, []) with { BrokerVerified = true });
+        await using var __ = app;
+        oms.GetOpenOrders().Returns(_ => throw new InvalidOperationException("Local order listing failed"));
+        using var client = app.GetTestClient();
+        var response = await client.PostAsync("/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = true, reason = "halt" }));
+        response.EnsureSuccessStatusCode();
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("sweep").GetProperty("cancelled").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_NullSweepAndLateSuccessFromEarlierHaltCannotClearNewHalt()
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot());
+        await using var __ = app;
+        var client = app.GetTestClient();
+        const string url = "/api/execution/controls/circuit-breaker";
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        var trail = app.Services.GetRequiredService<ExecutionAuditTrailService>();
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<KillSwitchSweepResult>(null!));
+        (await client.PostAsync(url, JsonContent(new { isOpen = true, reason = "first" }))).EnsureSuccessStatusCode();
+        var earlier = controls.GetSnapshot().CircuitBreaker;
+        var first = await client.PostAsync(url, JsonContent(new { isOpen = false, reason = "resume" }));
+        first.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        var reviewedHalt = problem.RootElement.GetProperty("reviewedHalt").GetString();
+
+        (await client.PostAsync(url, JsonContent(new { isOpen = true, reason = "second" }))).EnsureSuccessStatusCode();
+        await trail.RecordAsync("controls", ExecutionAuditTrailService.CircuitBreakerSweepAction, "Completed",
+            metadata: ExecutionAuditTrailService.CircuitBreakerSweepMetadata(false, earlier.ChangedAt));
+
+        var reset = await client.PostAsync(url, JsonContent(new { isOpen = false, reason = "resume" }));
+        reset.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var stale = await client.PostAsync(url, JsonContent(new
+        {
+            isOpen = false,
+            reason = "verified first",
+            acknowledgeUnresolvedSweep = true,
+            reviewedHalt
+        }));
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
     }
 
     [Fact]
