@@ -31181,6 +31181,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/workstation/runs/{runId}/portfolio-drill-in",
+      "method": "GET",
+      "constant": "RunsPortfolioDrillIn",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/workstation/runs/{runId}/reconciliation",
       "method": "GET",
       "constant": "RunsReconciliation",

@@ -29,8 +29,8 @@ remaining routes are counted as actionable gaps.
 
 | Metric | Count |
 | --- | ---: |
-| Mapped backend routes (path + verb) | 2078 |
-| Wired — called by a dashboard module | 1167 |
+| Mapped backend routes (path + verb) | 2079 |
+| Wired — called by a dashboard module | 1168 |
 | Registry-only — declared in the endpoint registry, no caller | 90 |
 | Unwired — no dashboard reference at all | 821 |
 | Served by another client only (WPF, desktop services or MCP) | 180 |
