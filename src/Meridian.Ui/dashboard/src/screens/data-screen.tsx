@@ -1293,6 +1293,19 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
           </Select>
         </label>
       ) : null}
+      {connection && !pending && (
+        <label className="grid gap-1 text-sm">
+          Account access
+          <Select value={vm.investmentOnly ? "investments" : "bank"} disabled={linking}
+            onChange={event => vm.selectInvestmentOnly(event.currentTarget.value === "investments")}>
+            <option value="bank">Bank balances, activity and identity</option>
+            <option value="investments">Investment holdings only</option>
+          </Select>
+          {vm.investmentOnly && <span className="text-xs text-muted-foreground">
+            Select one investment account in Plaid. Review its mapping and consent in Your connections before reading holdings.
+          </span>}
+        </label>
+      )}
       <ProviderSetupInstitutionSearch
         state={bankSearch}
         onQueryChange={vm.updatePlaidInstitutionQuery}
@@ -1309,7 +1322,8 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
           <DialogHeader className="mb-0">
             <div className="eyebrow-label">Data providers</div>
             <DialogTitle id={vm.providerSetupDialogState.titleId}>
-              {pending ? "Review bank accounts" : bankOnly ? "Link a bank" : "Configure provider"}
+              {vm.investmentOnly ? (pending ? "Review investment account" : "Link an investment account")
+                : pending ? "Review bank accounts" : bankOnly ? "Link a bank" : "Configure provider"}
             </DialogTitle>
             <DialogDescription id={vm.providerSetupDialogState.descriptionId}>
               {pending ? bankSearch?.linkTokenStatusLabel : connection

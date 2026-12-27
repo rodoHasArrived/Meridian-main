@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
+using Meridian.Contracts.Tenancy;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Plaid;
@@ -18,6 +19,7 @@ public interface IFinancialSyncCaller
 {
     (string TenantId, string CompanyId, string Actor) RequireIdentity();
     bool CanManageLinks => false;
+    Task<bool> CanViewHoldingsAsync(Guid id) => Task.FromResult(false);
     Task<bool> CanAccessAsync(Guid id, CancellationToken ct, bool mutation = false);
 }
 
@@ -78,7 +80,7 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
     {
         var key = FilePlaidConnectionRepository.BuildAccessTokenKey(binding.ItemId);
         if (item.ItemId != binding.ItemId || item.AccessTokenKey != key || item.Environment != credentials.Environment ||
-            item.PendingExternalAccountId is not null ||
+            item.PendingExternalAccountId is not null || item.InvestmentBindingKey is not null ||
             (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key) ||
             string.IsNullOrWhiteSpace(read.Get(key)))
             throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
@@ -89,8 +91,20 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
 /// <summary>Looks up retained authority on each use. A guarded connection never tries provider-wide credentials.</summary>
 public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
     IFinancialSyncCaller callerContext, IFundAccountService? accounts, PlaidOptions options, IReadOnlyList<PlaidConnectionBinding> bindings,
-    ProviderCredentialOwnershipPolicy? policy = null, IReadOnlyList<PlaidLinkTarget>? linkTargets = null)
+    ProviderCredentialOwnershipPolicy? policy = null, IReadOnlyList<PlaidLinkTarget>? linkTargets = null,
+    IReadOnlyList<PlaidConfirmedRemoval>? confirmedRemovals = null,
+    IFundProfileTenancyRegistry? tenancy = null) : IFinancialActivityDelivery
 {
+    IReadOnlyList<FinancialSyncScope> IFinancialActivityDelivery.Streams => bindings.Select(b => b.Scope).ToArray();
+
+    Task<Meridian.Storage.FundAccounts.FinancialMonitorScope> IFinancialActivityDelivery.ResolveDeliveryAsync(
+        FinancialSyncScope stream, CancellationToken ct)
+    {
+        if (RequireBinding(stream.ItemId).Scope != stream)
+            throw Denied();
+        return DeliveryScopeAsync(stream.ItemId, ct);
+    }
+
     internal IReadOnlyList<PlaidConnectionBinding> Bindings => bindings;
     internal bool Governed => LinkTargets.Count != 0 || bindings.Count != 0 ||
         (policy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment()).ProhibitsLegacy("plaid") ||
@@ -247,6 +261,17 @@ public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProv
                 target.OperationalStatus != AccountOperationalStatusDto.Active || target.EntityId is not Guid entity ||
                 string.IsNullOrWhiteSpace(external))
                 throw Denied();
+            // Entity-only bank accounts retain their explicit host binding. A fund-owned
+            // account additionally requires a positive ownership check, including for admins
+            // and background jobs. An unavailable registry cannot authorize that fund.
+            if (target.FundId is { } fund)
+            {
+                if (tenancy is null || fund == Guid.Empty)
+                    throw Denied();
+                var owner = await tenancy.ResolveAsync(fund.ToString("D"), ct).ConfigureAwait(false);
+                if (owner is null || !owner.IsHeldBy(binding.TenantId) || owner.CompanyId != binding.CompanyId)
+                    throw Denied();
+            }
             targets.Add(new(external, id, entity, target.BaseCurrency));
             names[id] = target.DisplayName;
         }

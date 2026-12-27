@@ -1038,6 +1038,10 @@ governed flow if the decision still matters; the new version records the signed-
 
 ## Governed Plaid synchronization
 
+Use [Plaid provider operations](plaid-provider-operations.md) for the initial link,
+pending item recovery and confirmed removal. [Investment comparisons](plaid-provider-operations.md#investment-holdings)
+require an explicit scoped investment mapping and separate consent for each read.
+
 A host can authorize a financial connection through `Plaid:FinancialSync:Bindings`.
 Each entry pins `TenantId`, `CompanyId`, `ConnectionId`, `ExternalAccountId`,
 `Environment`, `ItemId` and an `Accounts` array of external account IDs and Meridian

@@ -1087,7 +1087,7 @@ describe("DataScreen", () => {
       linkToken: "link-sandbox-1234567890abcdef",
       expiration: "2026-06-01T18:00:00Z",
       requestId: "req-link-token",
-      products: ["Transactions", "Auth", "Identity", "Investments"],
+      products: ["Transactions", "Auth", "Identity"],
       institutionId: "ins_3",
       institutionName: "Chase",
       environment: status === "PendingMapping" ? "Production" : "Sandbox"
@@ -1160,6 +1160,9 @@ describe("DataScreen", () => {
     if (target) {
       await user.selectOptions(screen.getByLabelText("Plaid connection for a new bank"), target.connectionId);
       expect(screen.getByRole("dialog", { name: "Link a bank" })).toHaveTextContent("credentials saved for Bank (production)");
+      await user.selectOptions(screen.getByLabelText(/Account access/), "investments");
+      expect(screen.getByRole("dialog", { name: "Link an investment account" })).toHaveTextContent("Select one investment account");
+      await user.selectOptions(screen.getByLabelText(/Account access/), "bank");
       expect(screen.queryByLabelText("Plaid client ID")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Plaid secret")).not.toBeInTheDocument();
       await user.click(screen.getByLabelText("Acknowledge live Plaid access for this connection"));
@@ -1203,7 +1206,7 @@ describe("DataScreen", () => {
       ...target,
       institutionId: "ins_3",
       institutionName: "Chase",
-      products: ["Transactions", "Auth", "Identity", "Investments"],
+      products: ["Transactions", "Auth", "Identity"],
       countryCodes: ["US"]
     })));
     await waitFor(() => expect(openPlaidLink).toHaveBeenCalledWith("link-sandbox-1234567890abcdef"));

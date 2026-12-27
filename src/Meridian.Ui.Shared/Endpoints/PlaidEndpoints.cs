@@ -14,7 +14,7 @@ namespace Meridian.Ui.Shared.Endpoints;
 /// <summary>
 /// Maps Plaid linking, account discovery, and synchronization operations to HTTP endpoints.
 /// </summary>
-public static class PlaidEndpoints
+public static partial class PlaidEndpoints
 {
     public static void MapPlaidEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
@@ -145,13 +145,25 @@ public static class PlaidEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidPublicTokenExchangeResult>(StatusCodes.Status201Created);
 
+        MapPendingLinks(group, jsonOptions);
+        MapInvestmentReviews(group, jsonOptions);
+
         group.MapPost(UiApiRoutes.PlaidApproveMapping, async (
             string itemId, HttpContext context, IPlaidIngestionService service) =>
         {
             try
             {
-                var item = await service.ApproveMappingAsync(itemId, context.RequestAborted).ConfigureAwait(false);
+                if (service is not IPlaidPendingLinkService links ||
+                    !context.Request.Query.TryGetValue("mappingVersion", out var version) ||
+                    version.Count != 1 || string.IsNullOrWhiteSpace(version[0]))
+                    return EndpointHelpers.Forbidden();
+                var item = await links.ApproveReviewedMappingAsync(itemId, version[0], context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(PublicItem(item), jsonOptions);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or InvalidDataException or
+                JsonException or TimeoutException or OperationCanceledException)
+            {
+                return Results.Conflict(new { error = "The mapping changed or is unavailable. Review the latest link." });
             }
             catch (UnauthorizedAccessException)
             {
@@ -476,5 +488,15 @@ public static class PlaidEndpoints
     }
 
     private static PlaidItemDto PublicItem(PlaidItemDto item) =>
-        item with { AccessTokenKey = string.Empty, TransactionsCursor = null, FinancialOwnerKey = null, PendingExternalAccountId = null, LastError = null };
+        item with
+        {
+            AccessTokenKey = string.Empty,
+            TransactionsCursor = null,
+            FinancialOwnerKey = null,
+            MappingPending = item.PendingExternalAccountId is not null,
+            PendingExternalAccountId = null,
+            InvestmentBindingKey = null,
+            InvestmentRevision = null,
+            LastError = null
+        };
 }

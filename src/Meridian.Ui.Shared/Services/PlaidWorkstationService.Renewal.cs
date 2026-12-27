@@ -53,8 +53,11 @@ public sealed partial class PlaidWorkstationService
     }
 
     /// <summary>Marks a linked item as needing a new sign-in. The caller holds the item lease.</summary>
-    private async Task RecordAccessLostAsync(string itemId, CancellationToken ct)
+    private async Task RecordAccessLostAsync(string itemId)
     {
+        // Losing the browser connection must not discard an explicit loss of consent.
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = cleanup.Token;
         // A webhook may have recorded a more exact loss while the sync ran.
         if (await _repository.GetItemAsync(itemId, ct).ConfigureAwait(false) is { Status: PlaidItemStatusDto.Linked })
             await _repository.UpdateItemStatusAsync(itemId, PlaidItemStatusDto.RequiresUpdate, null, null, null, ct).ConfigureAwait(false);

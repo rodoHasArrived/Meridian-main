@@ -17902,6 +17902,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidBankAccountVerifier"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.IPlaidClient"
     },
     {
@@ -17920,13 +17926,55 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidHoldingReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.IPlaidIngestionService"
     },
     {
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidInvestmentRepository"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidItemRemovalClient"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidPendingLinkRepository"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.IPlaidPendingLinkService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.IPlaidTransferService"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.InvestmentComparisonRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.InvestmentHoldingObservation"
     },
     {
       "kind": "contract-set-member",
@@ -17968,6 +18016,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidConfirmedRemoval"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidDepositVerification"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto"
     },
     {
@@ -17975,6 +18035,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidFailureKind"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidHoldingRead"
     },
     {
       "kind": "contract-set-member",
@@ -17998,7 +18064,25 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidInvestmentAction"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidInvestmentCapture"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidInvestmentHoldingDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidInvestmentReview"
     },
     {
       "kind": "contract-set-member",
@@ -18047,6 +18131,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidOptions"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingAccount"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingActionResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingLink"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingLinks"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingRemovalRequest"
     },
     {
       "kind": "contract-set-member",
@@ -18191,6 +18305,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransferStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidUnresolvedExchange"
     },
     {
       "kind": "contract-set-member",
@@ -66063,6 +66183,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.InvestmentComparisonRow",
+      "target": "contract:Meridian.Contracts.Plaid.InvestmentHoldingObservation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeDto",
       "target": "contract:Meridian.Contracts.Plaid.PlaidBalanceOutcomeStatusDto"
     },
@@ -66075,6 +66201,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidHoldingRead",
+      "target": "contract:Meridian.Contracts.Plaid.InvestmentHoldingObservation"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidInstitutionDto",
       "target": "contract:Meridian.Contracts.Plaid.PlaidProductDto"
     },
@@ -66083,6 +66215,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidInstitutionSearchResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidInstitutionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidInvestmentCapture",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidHoldingRead"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidInvestmentReview",
+      "target": "contract:Meridian.Contracts.Plaid.InvestmentComparisonRow"
     },
     {
       "kind": "contract-reference",
@@ -66137,6 +66281,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidOptions",
       "target": "contract:Meridian.Contracts.Plaid.PlaidProductDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidPendingLink",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingAccount"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidPendingLinks",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidPendingLink"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidPendingLinks",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidUnresolvedExchange"
     },
     {
       "kind": "contract-reference",
@@ -113321,6 +113483,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidBankAccountVerifier",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidBankAccountVerifier"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Plaid.IPlaidClient",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.IPlaidClient"
@@ -113339,15 +113507,57 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidHoldingReader",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidHoldingReader"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Plaid.IPlaidIngestionService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.IPlaidIngestionService"
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidInvestmentRepository",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidInvestmentRepository"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidItemRemovalClient",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidItemRemovalClient"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidPendingLinkRepository",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidPendingLinkRepository"
+    },
+    {
+      "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Plaid.IPlaidPendingLinkService",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.IPlaidPendingLinkService"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Plaid.IPlaidTransferService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.IPlaidTransferService"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.InvestmentComparisonRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.InvestmentComparisonRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.InvestmentHoldingObservation",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.InvestmentHoldingObservation"
     },
     {
       "classification": "dto",
@@ -113386,6 +113596,18 @@
       "label": "Meridian.Contracts.Plaid.PlaidClientCredentials"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidConfirmedRemoval",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidConfirmedRemoval"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidDepositVerification",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidDepositVerification"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto",
       "kind": "contract-type",
@@ -113396,6 +113618,12 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidFailureKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidFailureKind"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidHoldingRead",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidHoldingRead"
     },
     {
       "classification": "record",
@@ -113416,10 +113644,28 @@
       "label": "Meridian.Contracts.Plaid.PlaidInstitutionSearchResult"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidInvestmentAction",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidInvestmentAction"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidInvestmentCapture",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidInvestmentCapture"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Plaid.PlaidInvestmentHoldingDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidInvestmentHoldingDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidInvestmentReview",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidInvestmentReview"
     },
     {
       "classification": "dto",
@@ -113468,6 +113714,36 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidOptions",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidOptions"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidPendingAccount",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidPendingAccount"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidPendingActionResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidPendingActionResult"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidPendingLink",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidPendingLink"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidPendingLinks",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidPendingLinks"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidPendingRemovalRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidPendingRemovalRequest"
     },
     {
       "classification": "enum",
@@ -113612,6 +113888,12 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransferStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidTransferStatusDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidUnresolvedExchange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidUnresolvedExchange"
     },
     {
       "classification": "dto",

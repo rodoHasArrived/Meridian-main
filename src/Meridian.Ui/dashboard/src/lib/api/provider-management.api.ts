@@ -61,10 +61,10 @@ export function setupProvider(request: import("@/types").ProviderSetupRequest) {
   return postJson<import("@/types").ProviderSetupResult>(PROVIDER_API_ENDPOINTS.configure, request);
 }
 
-export function searchPlaidInstitutions(query: string, { connectionId, ...options }: ApiRequestOptions & { connectionId?: string } = {}) {
+export function searchPlaidInstitutions(query: string, { connectionId, investmentOnly, ...options }: ApiRequestOptions & { connectionId?: string; investmentOnly?: boolean } = {}) {
   const params = new URLSearchParams({
     query,
-    products: "transactions,auth,identity,investments",
+    products: investmentOnly ? "investments" : "transactions,auth,identity",
     countryCodes: "US"
   });
   if (connectionId) params.set("connectionId", connectionId);

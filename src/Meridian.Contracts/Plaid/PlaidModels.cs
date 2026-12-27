@@ -29,7 +29,10 @@ public enum PlaidItemStatusDto
     Revoked,
     Error,
     PendingMapping,
-    ExchangeIncomplete
+    ExchangeIncomplete,
+    RemovalUncertain,
+    RemovedAtProvider,
+    InvestmentOnly
 }
 
 public enum PlaidTransferStatusDto
@@ -73,8 +76,7 @@ public sealed record PlaidOptions(
         [
             PlaidProductDto.Transactions,
             PlaidProductDto.Auth,
-            PlaidProductDto.Identity,
-            PlaidProductDto.Investments
+            PlaidProductDto.Identity
         ]);
 
     /// <summary>
@@ -187,9 +189,12 @@ public sealed record PlaidItemDto(
     // Retained in the connection repository. Workstation responses strip this marker and credential fields.
     public string? FinancialOwnerKey { get; init; }
     public string? PendingExternalAccountId { get; init; }
+    public string? InvestmentBindingKey { get; init; }
+    public Guid? InvestmentRevision { get; init; }
 
     // Preserve the numeric status contract while exposing names to workstation clients.
     public string StatusName => Status.ToString();
+    public bool MappingPending { get; init; }
 }
 
 /// <summary>
@@ -285,7 +290,7 @@ public sealed record PlaidInvestmentHoldingDto(
     string? Name,
     decimal Quantity,
     decimal? MarketValue,
-    string Currency,
+    string? Currency,
     DateTimeOffset AsOf);
 
 public sealed record PlaidInvestmentTransactionDto(
@@ -297,7 +302,7 @@ public sealed record PlaidInvestmentTransactionDto(
     string Type,
     decimal Quantity,
     decimal Amount,
-    string Currency);
+    string? Currency);
 
 public sealed record PlaidInvestmentsSnapshot(
     IReadOnlyList<PlaidInvestmentHoldingDto> Holdings,

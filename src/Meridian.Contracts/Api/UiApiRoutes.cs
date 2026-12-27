@@ -194,6 +194,12 @@ public static class UiApiRoutes
     public const string PlaidInstitutionSearch = "/api/plaid/institutions/search";
     public const string PlaidLinkToken = "/api/plaid/link-token";
     public const string PlaidPublicTokenExchange = "/api/plaid/public-token/exchange";
+    public const string PlaidInvestmentReviews = "/api/plaid/investment-reviews";
+    public const string PlaidInvestmentReview = "/api/plaid/items/{itemId}/investment-review";
+    public const string PlaidForgetInvestmentReview = "/api/plaid/items/{itemId}/forget-investment-review";
+    public const string PlaidPendingLinks = "/api/plaid/pending-links";
+    public const string PlaidRecoverPending = "/api/plaid/items/{itemId}/recover-pending";
+    public const string PlaidRemovePending = "/api/plaid/items/{itemId}/remove-pending";
     public const string PlaidApproveMapping = "/api/plaid/items/{itemId}/approve-mapping";
     public const string PlaidItemSync = "/api/plaid/items/{itemId}/sync";
     public const string PlaidItemRestoreAccess = "/api/plaid/items/{itemId}/restore-access";
