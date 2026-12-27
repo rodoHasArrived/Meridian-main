@@ -9,3 +9,9 @@ public interface IExtensibilityCatalogProvider
 {
     IReadOnlyList<ExtensibilityRegistrationDto> GetRegistrations();
 }
+
+/// <summary>Supplies host registration facts to the permission-protected catalog.</summary>
+public interface IExtensionCapabilityProvider
+{
+    IReadOnlyList<ExtensionCapabilityDto> GetCapabilities();
+}

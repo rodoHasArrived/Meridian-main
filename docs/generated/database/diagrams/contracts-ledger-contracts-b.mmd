@@ -1,0 +1,57 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_BookFxSettlementAmountsDto["BookFxSettlementAmountsDto"] {
+        +decimal CashMarketResult
+        +decimal FunctionalCash
+        +decimal GaapMarketResult
+        +decimal GaapOutstandingReceivable
+        +decimal GaapTradeReceivable
+        +decimal ReceivableRelieved
+        +decimal SettlementFxResult
+    }
+    class Meridian_Contracts_Ledger_BookFxSettlementJournalDto["BookFxSettlementJournalDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +Guid JournalEntryId
+        +Guid PeriodId
+        +long PeriodVersion
+    }
+    class Meridian_Contracts_Ledger_BookFxSettlementLegDto["BookFxSettlementLegDto"] {
+    }
+    class Meridian_Contracts_Ledger_BookFxSettlementLegReceiptDto["BookFxSettlementLegReceiptDto"] {
+        +DateTimeOffset CapturedAt
+        +string CapturedBy
+        +Guid CommandId
+        +Guid JournalEntryId
+        +long JournalSequence
+        +Guid LedgerBookId
+        +BookFxSettlementLegDto Leg
+        +Guid? LotMutationBatchId
+        +Guid PeriodId
+        +string PlanHashSha256
+    }
+    class Meridian_Contracts_Ledger_BookFxSettlementSetDto["BookFxSettlementSetDto"] {
+        +IReadOnlyList~BookFxSettlementLegDto~ InvalidatedLegs
+        +IReadOnlyList~BookFxSettlementLegDto~ MissingLegs
+        +BookFxSettlementSetPlanDto Plan
+        +IReadOnlyList~BookFxSettlementLegReceiptDto~ Receipts
+    }
+    class Meridian_Contracts_Ledger_BookFxSettlementSetPlanDto["BookFxSettlementSetPlanDto"] {
+        +BookFxSettlementAmountsDto Amounts
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +DateTimeOffset CashBookRevision
+        +string ControllerRole
+        +Guid EntityId
+        +string FunctionalCurrency
+        +string FundProfileId
+        +DateTimeOffset GaapBookRevision
+        +RetainBookFxSettlementSetRequestDto Input
+        +string PlanHashSha256
+        +string RateSetHashSha256
+    }
+    Meridian_Contracts_Ledger_BookFxSettlementLegReceiptDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
+    Meridian_Contracts_Ledger_BookFxSettlementSetDto --> Meridian_Contracts_Ledger_BookFxSettlementLegDto
+    Meridian_Contracts_Ledger_BookFxSettlementSetDto --> Meridian_Contracts_Ledger_BookFxSettlementLegReceiptDto
+    Meridian_Contracts_Ledger_BookFxSettlementSetDto --> Meridian_Contracts_Ledger_BookFxSettlementSetPlanDto
+    Meridian_Contracts_Ledger_BookFxSettlementSetPlanDto --> Meridian_Contracts_Ledger_BookFxSettlementAmountsDto

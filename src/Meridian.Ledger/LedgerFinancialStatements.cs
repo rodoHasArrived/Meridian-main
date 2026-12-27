@@ -1,3 +1,5 @@
+using Meridian.FSharp.Ledger;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -24,9 +26,16 @@ public sealed record LedgerFinancialStatements(
     public decimal EndingEquity => TotalEquity + NetIncome;
 
     /// <summary>
+    /// Book net assets: assets less liabilities. Left out of JSON so retained report packs keep the
+    /// bytes their hashes were taken over.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal NetAssets => PortfolioValuation.NetAssets(TotalAssets, TotalLiabilities);
+
+    /// <summary>
     /// Difference between assets and liabilities plus ending equity.
     /// A balanced statement has a zero variance.
     /// </summary>
-    public decimal AccountingEquationVariance => TotalAssets - TotalLiabilities - EndingEquity;
+    public decimal AccountingEquationVariance => NetAssets - EndingEquity;
 }
 

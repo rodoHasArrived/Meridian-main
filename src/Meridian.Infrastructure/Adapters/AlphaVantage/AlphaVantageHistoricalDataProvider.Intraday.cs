@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.DataSources;
 
 namespace Meridian.Infrastructure.Adapters.AlphaVantage;
@@ -148,6 +149,8 @@ public sealed partial class AlphaVantageHistoricalDataProvider
             throw Invalid("expected an object");
 
         var info = Field(root, "Information") ?? "";
+        if (IsPremiumRefusal(info))
+            RecordHistoricalAccess("intraday bars", HistoricalAccessRefusal.PlanLimit);
         if (root.TryGetProperty("Note", out _) || info.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
             || info.Contains("call frequency", StringComparison.OrdinalIgnoreCase))
             throw CreateRateLimitException($"Alpha Vantage rate limit exceeded for {symbol}", symbol);
@@ -163,6 +166,7 @@ public sealed partial class AlphaVantageHistoricalDataProvider
 
         if (!root.TryGetProperty($"Time Series ({interval})", out var series) || series.ValueKind != JsonValueKind.Object)
             throw Invalid("missing or malformed interval series");
+        RecordHistoricalAccess("intraday bars", refusal: null);
 
         var received = 0;
         var start = bars.Count;

@@ -240,6 +240,43 @@ public sealed partial class DirectLendingPrecisionContractTests
         accrual.AnnualRateApplied.Should().Be(expectedRate);
     }
 
+    [Fact]
+    public Task Local_YenLoanChargesWholeYen_ButAccruesDailyInterestExactly() =>
+        AssertYenAmountsAsync(new InMemoryDirectLendingService());
+
+    [DirectLendingDatabaseFact]
+    [Trait("Category", "Integration")]
+    public async Task Postgres_YenLoanChargesWholeYen_ButAccruesDailyInterestExactly()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        db.Should().NotBeNull();
+        await AssertYenAmountsAsync(db!.Service);
+    }
+
+    private static async Task AssertYenAmountsAsync(IDirectLendingService service)
+    {
+        var date = new DateOnly(2026, 3, 22);
+        foreach (var (currency, penalty, fractionalFlows) in new[] { (CurrencyCode.USD, 2_469.14m, true), (CurrencyCode.JPY, 2_469m, false) })
+        {
+            var terms = Terms(currency, date) with { CommitmentAmount = 1_000_000m, PrepaymentPenaltyRate = 0.02m };
+            var loan = await service.CreateLoanAsync(new CreateLoanRequest(Guid.NewGuid(), $"Facility {currency}",
+                new BorrowerInfoDto(Guid.NewGuid(), "Borrower", null), date, terms));
+            await service.ActivateLoanAsync(loan.LoanId, new ActivateLoanRequest(date));
+            await service.BookDrawdownAsync(loan.LoanId, new BookDrawdownRequest(123_457m, date, date, $"draw-{currency}"));
+
+            await service.PostDailyAccrualAsync(loan.LoanId, new PostDailyAccrualRequest(date));
+            var charged = await service.ChargePrepaymentPenaltyAsync(loan.LoanId,
+                new ChargePrepaymentPenaltyRequest(123_457m, date, $"penalty-{currency}"));
+            var run = await service.RequestProjectionAsync(loan.LoanId, date.AddMonths(6));
+            var interest = (await service.GetProjectedCashFlowsAsync(run.ProjectionRunId)).Where(flow => flow.FlowType == "Interest").ToArray();
+
+            charged!.Balances.PenaltyAccruedUnpaid.Should().Be(penalty);
+            charged.Balances.InterestAccruedUnpaid.Should().Be(27.43m, "whole-yen days would repeat one error every day");
+            interest.Should().NotBeEmpty();
+            interest.Any(flow => flow.Amount != decimal.Truncate(flow.Amount)).Should().Be(fractionalFlows, "{0} projections", currency);
+        }
+    }
+
     private static async Task AssertPrepaymentPenaltyAsync(IDirectLendingService service)
     {
         var date = new DateOnly(2026, 3, 22);

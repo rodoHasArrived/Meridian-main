@@ -55,6 +55,15 @@ public static class StrategyDeploymentDraftTokens
     public const string FindingRevisedAfterApproval = "revised-after-approval";
     public const string FindingNotEnforced = "not-enforced";
 
+    /// <summary>The draft asks for a pause and the promoted run's own fall could not be measured.</summary>
+    public const string FindingPauseCannotAct = "pause-cannot-act";
+
+    /// <summary>A passed loss tolerance is reported and the run goes on. Applies when nothing was chosen.</summary>
+    public const string LossToleranceActionWarn = "warn";
+
+    /// <summary>A passed loss tolerance is reported and the trading engine's host pauses the run.</summary>
+    public const string LossToleranceActionPause = "pause";
+
     public const string ResultRefused = "refused";
 }
 
@@ -74,6 +83,10 @@ public static class StrategyDeploymentDraftTokens
 /// <param name="SourceStrategyArtifactId">The strategy version the source run retained when this wording was written.</param>
 /// <param name="SourceInputHashSha256">The source run's input hash when this wording was written.</param>
 /// <param name="SourceParameterDigest">Digest of the source run's parameters when this wording was written.</param>
+/// <param name="LossToleranceAction">
+/// What happens when the deployed run passes the tolerance: <see cref="StrategyDeploymentDraftTokens.LossToleranceActionWarn"/>
+/// or <see cref="StrategyDeploymentDraftTokens.LossToleranceActionPause"/>. Null when nothing was chosen, which warns.
+/// </param>
 public sealed record StrategyDeploymentDraftRevisionDto(
     int Revision,
     string Name,
@@ -90,7 +103,8 @@ public sealed record StrategyDeploymentDraftRevisionDto(
     string? SourceInputHashSha256,
     string SourceParameterDigest,
     string RevisedBy,
-    DateTimeOffset RevisedAt);
+    DateTimeOffset RevisedAt,
+    string? LossToleranceAction = null);
 
 /// <summary>One thing the draft's reading found. <c>Severity</c> says whether it refuses a citation.</summary>
 public sealed record StrategyDeploymentDraftFindingDto(string Code, string Severity, string Summary, string? Detail = null);
@@ -194,12 +208,17 @@ public sealed record StrategyRunApprovedDeploymentDto(
 /// The deployment drafts that concern a run: the wording its own promotion cited, and the drafts
 /// that name it as their source.
 /// </summary>
+/// <param name="ApprovalUnreadable">
+/// True when a promotion created the run and its decision, or the wording it cited, can no longer be
+/// read. What the run was approved under is then unknown, which is not the same as nothing.
+/// </param>
 public sealed record StrategyRunDeploymentDraftsDto(
     string RunId,
     string RunMode,
     StrategyRunApprovedDeploymentDto? ApprovedUnder,
     IReadOnlyList<StrategyDeploymentDraftSummaryDto> DraftsFromThisRun,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    bool ApprovalUnreadable = false);
 
 public sealed record CreateStrategyDeploymentDraftRequest(
     string? SourceRunId,
@@ -211,7 +230,8 @@ public sealed record CreateStrategyDeploymentDraftRequest(
     string? FeedReference = null,
     string? EvaluationSchedule = null,
     IReadOnlyDictionary<string, string>? ParameterOverrides = null,
-    string? Notes = null);
+    string? Notes = null,
+    string? LossToleranceAction = null);
 
 /// <summary>
 /// <paramref name="ExpectedRevision"/> is the revision the caller read. A revision is refused when
@@ -228,6 +248,7 @@ public sealed record ReviseStrategyDeploymentDraftRequest(
     string? FeedReference = null,
     string? EvaluationSchedule = null,
     IReadOnlyDictionary<string, string>? ParameterOverrides = null,
-    string? Notes = null);
+    string? Notes = null,
+    string? LossToleranceAction = null);
 
 public sealed record WithdrawStrategyDeploymentDraftRequest(string? Reason);

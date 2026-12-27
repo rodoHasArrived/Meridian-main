@@ -210,7 +210,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         {
             CaseMatchEvidence = v5.Breaks.ToDictionary(item => item.Record.BreakId, item => item.MatchEvidence),
             SourceComparisonPolicyFingerprint = fingerprint,
-            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint, Aggregate = null }
         };
         await WriteRetainedArtifactAsync(runId, retained, timeout.Token);
 
@@ -221,6 +221,61 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         recovered.Breaks.Should().ContainSingle();
         (await CreateWorkflow(populations: blankBook).PreviewMatchingAsync(recovered, timeout.Token))
             .Should().Be(new StatementMatchingPreviewDto(1, 0, false), "today's rules have no book value to compare");
+    }
+
+    [Fact]
+    public async Task Workflow_ForeignBookDecisionFailsEvenWhenTheCheckpointMatchesItsArtifact()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("foreign-book.csv"));
+        var result = await CreateWorkflow().CreateAsync(request, timeout.Token);
+        var runId = result.Import.ImportId;
+        var artifacts = new FileStatementRunMatchArtifactStore(_root, new AtomicFileWriterAdapter());
+        var original = (await artifacts.GetAsync(runId, timeout.Token))!;
+        var policy = original.ExecutedTolerancePolicy!;
+        var decision = policy.Aggregate!;
+        var mismatched = original with
+        {
+            ExecutedTolerancePolicy = policy with
+            {
+                Aggregate = decision with { Scope = decision.Scope! with { LedgerBookId = Guid.NewGuid() } }
+            }
+        };
+
+        // Simulate a producer that retained a consistent digest over another book's decision.
+        await WriteRetainedArtifactAsync(runId, mismatched, timeout.Token);
+        var checkpoint = (await new FileStatementRunRecoveryRepository(_root).GetAsync(runId, timeout.Token))!;
+        var path = Directory.EnumerateFiles(Path.Combine(_root, "reconciliation", "statement-runs"),
+            "workflow-checkpoint.json", SearchOption.AllDirectories).Should().ContainSingle().Which;
+        await StatementRunRecoveryJson.WriteAsync(path, checkpoint with
+        {
+            MatchArtifact = new StatementRunStageArtifact(StatementDurabilityHashing.Hash(
+                mismatched, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact),
+                mismatched.MatchCount + mismatched.Breaks.Count)
+        }, timeout.Token);
+
+        var open = () => CreateWorkflow().GetAsync(runId, timeout.Token);
+        var replay = () => CreateWorkflow().CreateAsync(request, timeout.Token);
+        await open.Should().ThrowAsync<InvalidDataException>().WithMessage("*variance assessment*");
+        await replay.Should().ThrowAsync<InvalidDataException>().WithMessage("*variance assessment*");
+    }
+
+    [Fact]
+    public async Task Workflow_ExistingV7PolicyReopensWithItsOriginalHashAndNoInventedAggregate()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var request = Request(await WriteStatementAsync("pre-aggregate.csv", "EUR"));
+        var (runId, current) = await InterruptAfterMatchAsync(request, Rates("r1"), timeout.Token);
+        current.ExecutedTolerancePolicy!.Aggregate.Should().NotBeNull();
+        var retained = current with { ExecutedTolerancePolicy = current.ExecutedTolerancePolicy with { Aggregate = null } };
+        await WriteRetainedArtifactAsync(runId, retained, timeout.Token);
+
+        var recovered = await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r1")).CreateAsync(request, timeout.Token);
+        recovered.ExecutedTolerancePolicy.Should().Be(retained.ExecutedTolerancePolicy);
+        (await CreateWorkflow(populations: ForeignPosition(), rates: Rates("r1")).PreviewMatchingAsync(recovered, timeout.Token))
+            .Should().Be(new StatementMatchingPreviewDto(1, 0, true), "optional policy detail must not create a false divergence");
+        recovered.MatchArtifactSha256.Should().Be(StatementDurabilityHashing.Hash(
+            retained, StatementRunRecoveryJsonContext.Default.StatementRunMatchArtifact));
     }
 
     [Fact]
@@ -237,7 +292,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
         var retained = current with
         {
             SourceComparisonPolicyFingerprint = fingerprint,
-            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint, Aggregate = null }
         };
         await WriteRetainedArtifactAsync(runId, retained, timeout.Token);
         var populations = await ForeignPosition().GetPopulationsAsync(null!, timeout.Token);
@@ -356,7 +411,7 @@ public sealed class StatementRunMatchArtifactUpgradeTests : IDisposable
             CaseMatchEvidence = new Dictionary<string, Meridian.Contracts.Reconciliation.RetainedStatementMatchEvidence>(),
             MatchGroupAllocations = matched.GroupAllocations,
             SourceComparisonPolicyFingerprint = fingerprint,
-            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint }
+            ExecutedTolerancePolicy = current.ExecutedTolerancePolicy! with { ComparisonPolicyFingerprint = fingerprint, Aggregate = null }
         };
         return hasNotes ? earlier : StatementRunComparisonEvidence.WithoutSkippedValueNotes(earlier);
     }

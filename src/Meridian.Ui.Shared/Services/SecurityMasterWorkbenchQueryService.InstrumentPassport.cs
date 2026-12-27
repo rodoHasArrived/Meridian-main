@@ -1,20 +1,7 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
 using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -25,10 +12,11 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     private async Task<InstrumentPassportDto> BuildInstrumentPassportAsync(
         SecurityMasterTrustSnapshotDto snapshot,
         TradingParametersDto? tradingParameters,
-        string? fundProfileId,
+        WorkspaceReadContext context,
+        SecurityCashFlowSourceDto? cashFlowSource,
         CancellationToken ct)
     {
-        var identifierSummary = snapshot.IdentifierSummary ?? BuildFallbackIdentifierSummary(snapshot.Identity);
+        var identifierSummary = snapshot.IdentifierSummary ?? BuildFallbackIdentifierSummary(snapshot.Identity, snapshot.RetrievedAtUtc);
         var lifecycleEvents = snapshot.ChangeHistory
             ?? snapshot.History
                 .OrderByDescending(static item => item.EventTimestamp)
@@ -38,12 +26,14 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         var providerConfidence = BuildProviderConfidence(snapshot, identifierSummary, lifecycleEvents);
         var referenceDataEvidence = await BuildReferenceDataEvidenceAsync(
             snapshot.SecurityId,
-            fundProfileId,
+            context,
+            ResolveDominantAccountId(snapshot),
+            cashFlowSource,
             ct).ConfigureAwait(false);
         var operatingModel = BuildOperatingModel(
             snapshot,
             identifierSummary,
-            fundProfileId,
+            context.FundProfileId,
             providerConfidence,
             lifecycleEvents,
             referenceDataEvidence);
@@ -190,7 +180,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         InstrumentPassportClassificationProfileDto? classificationProfile)
     {
         var handoffs = referenceDataWorkbench.OperationsHandoffs;
-        var readiness = BuildOperationsReadiness(snapshot, identifierSummary, providerConfidence, pricing, handoffs);
+        var readiness = BuildOperationsReadiness(snapshot, identifierSummary, providerConfidence, pricing, handoffs, referenceDataWorkbench.Sections);
         var panels = new List<InstrumentPassportOperationsWorkbenchPanelDto>
         {
             BuildIdentityPanel(snapshot, identifierSummary, providerConfidence),
@@ -480,7 +470,8 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         SecurityMasterIdentifierSummaryDto identifierSummary,
         IReadOnlyList<InstrumentPassportProviderConfidenceDto> providerConfidence,
         InstrumentPassportPricingDto pricing,
-        IReadOnlyList<InstrumentPassportOperationsHandoffDto> handoffs)
+        IReadOnlyList<InstrumentPassportOperationsHandoffDto> handoffs,
+        IReadOnlyList<InstrumentPassportReferenceDataWorkbenchSectionDto> controls)
     {
         var identifierConflictCount = providerConfidence.Sum(static row => row.IdentifierConflictIds.Count);
         var activeProviderCount = providerConfidence.Count(static row => row.IsActive);
@@ -502,20 +493,35 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             || snapshot.ScheduleSummary?.HasEconomicScheduleTerms == true
             || snapshot.CorporateActions.Count > 0
             || pricing.TradingParameters is not null);
-        var valuationReady = identityReady && IsReadyStatus(pricing.Status);
-        var reconciliationReady = identityReady && classificationReady && !snapshot.TrustPosture.HasOpenConflicts;
-        var ledgerReady = identityReady && classificationReady && snapshot.DownstreamImpact.LedgerExposureCount > 0
+        var priceControl = controls.SingleOrDefault(item => item.SectionId == "pricing-hierarchy");
+        var licenses = controls.SingleOrDefault(item => item.SectionId == "vendor-entitlements");
+        var priceReady = priceControl is { Status: "Ready", BlockingIssueCount: 0 };
+        var licensesReady = licenses is { Status: "Ready", BlockingIssueCount: 0 };
+        var valuationReady = identityReady && IsReadyStatus(pricing.Status) && priceReady && licensesReady;
+        var valuationSummary = !priceReady
+            ? priceControl?.Summary ?? "No pricing evidence is available."
+            : !licensesReady ? licenses?.Summary ?? "No licensing evidence is available." : pricing.Summary;
+        var impactKnown = snapshot.DownstreamImpact.IsScoped
+            && snapshot.DownstreamImpact.Severity != SecurityMasterImpactSeverity.Unknown;
+        var reconciliationReady = impactKnown && identityReady && classificationReady && !snapshot.TrustPosture.HasOpenConflicts;
+        var ledgerReady = impactKnown && identityReady && classificationReady && snapshot.DownstreamImpact.LedgerExposureCount > 0
             && snapshot.CashFlowBlocker is null;
-        var closeReady = reconciliationReady && ledgerReady && termsReady;
-        var reportReady = identityReady && snapshot.DownstreamImpact.ReportPackExposureCount > 0 && !snapshot.TrustPosture.HasOpenConflicts;
+        // A passport has no book, account, entity or period. Never infer a close decision from
+        // identity or exposure. The command center is the sole authority for that exact scope.
+        const string closeScope = "Select the fund, book, account, entity and period in the close command center.";
+        var reportReady = impactKnown && identityReady && snapshot.DownstreamImpact.ReportPackExposureCount > 0 && !snapshot.TrustPosture.HasOpenConflicts;
         var nextAction = handoffs.FirstOrDefault(static handoff => handoff.IsEnabled);
 
         return
         [
-            BuildReadiness("valuation", "Valuation-ready", valuationReady, pricing.Summary, activeProviderCount + (pricing.TradingParameters is null ? 0 : 1), identifierConflictCount, "Review pricing source, identifier confidence, and active provider evidence.", nextAction?.Target),
+            BuildReadiness("valuation", "Valuation-ready", valuationReady, valuationSummary,
+                activeProviderCount + (pricing.TradingParameters is null ? 0 : 1) + (priceControl?.EvidenceCount ?? 0) + (licenses?.EvidenceCount ?? 0),
+                identifierConflictCount + (priceControl?.BlockingIssueCount ?? 1) + (licenses?.BlockingIssueCount ?? 1), "Review pricing source, identifier confidence, and active provider evidence.", nextAction?.Target),
             BuildReadiness("reconciliation", "Reconciliation-ready", reconciliationReady, snapshot.DownstreamImpact.ReconciliationExposureSummary, snapshot.DownstreamImpact.ReconciliationExposureCount + activeProviderCount, snapshot.TrustPosture.OpenConflictCount, "Resolve identifier, classification, maturity, coupon, currency, or factor conflicts.", nextAction?.Target),
             BuildReadiness("ledger", "Ledger-ready", ledgerReady, snapshot.DownstreamImpact.LedgerExposureSummary, snapshot.DownstreamImpact.LedgerExposureCount + (classificationReady ? 1 : 0), ledgerReady ? 0 : 1, snapshot.CashFlowBlocker is { } blocker ? $"Resolve cash-flow calculation blocker ({blocker.Code}) before accrual posting." : "Confirm ledger classification and retained Security Master provenance.", nextAction?.Target),
-            BuildReadiness("close", "Close-ready", closeReady, snapshot.DownstreamImpact.Summary, snapshot.DownstreamImpact.Links.Count + (termsReady ? 1 : 0), closeReady ? 0 : Math.Max(1, declaredExerciseBlockers.Count), closeBlockedAction, nextAction?.Target),
+            BuildReadiness("close", "Close-ready", false, closeScope,
+                snapshot.DownstreamImpact.Links.Count + (termsReady ? 1 : 0), 1 + declaredExerciseBlockers.Count,
+                declaredExerciseBlockers.Count > 0 ? closeBlockedAction : closeScope, nextAction?.Target),
             BuildReadiness("report", "Report-ready", reportReady, snapshot.DownstreamImpact.ReportPackExposureSummary, snapshot.DownstreamImpact.ReportPackExposureCount, reportReady ? 0 : 1, "Link report-line provenance and resolve open definition conflicts.", nextAction?.Target)
         ];
     }
@@ -813,13 +819,13 @@ public sealed partial class SecurityMasterWorkbenchQueryService
             CircuitBreakerThresholdPct: tradingParameters.CircuitBreakerThresholdPct);
     }
 
-    private static SecurityMasterIdentifierSummaryDto BuildFallbackIdentifierSummary(SecurityIdentityDrillInDto identity)
+    private static SecurityMasterIdentifierSummaryDto BuildFallbackIdentifierSummary(SecurityIdentityDrillInDto identity, DateTimeOffset asOfUtc)
     {
         var activeIdentifiers = identity.Identifiers
-            .Where(static identifier => !identifier.ValidTo.HasValue || identifier.ValidTo.Value > DateTimeOffset.UtcNow)
+            .Where(identifier => !identifier.ValidTo.HasValue || identifier.ValidTo.Value > asOfUtc)
             .ToArray();
         var activeAliases = identity.Aliases
-            .Where(static alias => alias.IsEnabled && (!alias.ValidTo.HasValue || alias.ValidTo.Value > DateTimeOffset.UtcNow))
+            .Where(alias => alias.IsEnabled && (!alias.ValidTo.HasValue || alias.ValidTo.Value > asOfUtc))
             .ToArray();
         var providerMappings = activeIdentifiers
             .Where(static identifier => !string.IsNullOrWhiteSpace(identifier.Provider))

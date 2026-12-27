@@ -10,23 +10,26 @@ namespace Meridian.Reporting;
 /// Owns the canonical reporting lifecycle. Rendering/execution and governance are intentionally
 /// separate state machines, and every governed change is optimistic, transactional, and audited.
 /// </summary>
-public sealed class ReportingGovernanceService
+public sealed partial class ReportingGovernanceService
 {
     private readonly IReportingGovernanceRepository _repository;
     private readonly TimeProvider _timeProvider;
     private readonly Func<string, string> _idFactory;
     private readonly IBookOfRecordGuard? _bookOfRecordGuard;
+    private readonly IReportingReviewMaterialityPolicyProvider? _impactPolicies;
 
     public ReportingGovernanceService(
         IReportingGovernanceRepository repository,
         TimeProvider? timeProvider = null,
         Func<string, string>? idFactory = null,
-        IBookOfRecordGuard? bookOfRecordGuard = null)
+        IBookOfRecordGuard? bookOfRecordGuard = null,
+        IReportingReviewMaterialityPolicyProvider? impactPolicies = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _idFactory = idFactory ?? (prefix => $"{prefix}_{Guid.NewGuid():N}");
         _bookOfRecordGuard = bookOfRecordGuard;
+        _impactPolicies = impactPolicies;
     }
 
     public ValueTask<GovernedReportingRun> CreateRunAsync(
@@ -688,6 +691,10 @@ public sealed class ReportingGovernanceService
             EnsureAccess(run.Access, authority);
             if (precheck is not null)
                 await precheck(run, ct).ConfigureAwait(false);
+
+            if (permission == ReportingGovernancePermission.ReleaseRun && run.RestatementOfRunId is not null
+                && transaction is IFinancialRestatementTransaction register)
+                await VerifyImpactReviewsAsync(register, run, ct).ConfigureAwait(false);
 
             var result = mutation(run);
             var now = result.OccurredAtUtc ?? _timeProvider.GetUtcNow();

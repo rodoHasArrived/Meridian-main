@@ -1,5 +1,4 @@
 using Meridian.Ledger;
-using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 
 namespace Meridian.Storage.Ledger;
 
@@ -50,10 +49,16 @@ public sealed partial class PostgresLedgerJournalStore
             // This checks the economic allocator, not a fabricated deferral outcome. The report
             // later reconciles its actual retained deferrals to the journal's recognized result.
             proceeds - basis, [], 0m,
-            LedgerTaxLotReliefProjector.CurrentProceedsAllocationVersion, command.DisposalSalePrice);
+            LedgerTaxLotReliefProjector.CurrentProceedsAllocationVersion, command.DisposalSalePrice, ResolveProceedsDecimals(command));
         if (LedgerTaxLotReliefHistoryProjector.Project(retained) is null)
             throw new LedgerValidationException("Disposal cannot retain a reconstructable sign-preserving proceeds allocation.");
     }
+
+    // Short covers keep 2 decimals: ShortLotJournalProjector prices their cost without a currency.
+    private static int? ResolveProceedsDecimals(AtomicTaxLotJournalCommand command)
+        => command.Direction == Meridian.Contracts.Accounting.Lots.OpenLotDirection.Short
+            ? null
+            : LedgerTaxLotReliefProjector.ProceedsDecimalsFor(ResolveAtomicFunctionalCurrency(command.Journal));
 
     private static decimal ValidateExplicitDisposalPrice(
         AtomicTaxLotJournalCommand command, LedgerAccount assetAccount, decimal salePrice)
@@ -67,7 +72,7 @@ public sealed partial class PostgresLedgerJournalStore
         var entry = command.Journal.Entry;
         var cashLines = entry.Lines.Where(IsCash).ToArray();
         var quantity = command.DisposalSelections!.Sum(static selection => selection.Quantity);
-        var quotedProceeds = RoundCurrency(quantity * salePrice);
+        var quotedProceeds = LedgerTaxLotReliefProjector.RoundProceeds(quantity * salePrice, ResolveProceedsDecimals(command));
 
         // An explicit quote is an opt-in source assertion. Support the defined cash/asset/realized
         // result posting shape, including a sibling replacement-basis debit, without guessing that

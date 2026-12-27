@@ -34,6 +34,10 @@ public interface ISecurityMasterConflictService
     /// <summary>Resolves or dismisses a conflict. Returns the updated record, or null if not found.</summary>
     Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct);
 
+    /// <summary>Conditionally closes exactly the assessed record. Writers without this capability decline bulk updates.</summary>
+    Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => Task.FromResult<SecurityMasterConflict?>(null);
+
     /// <summary>
     /// Checks a freshly written projection for identifier conflicts with existing securities
     /// and records any newly found conflicts in the in-memory store.
@@ -179,8 +183,15 @@ public sealed class SecurityMasterConflictService : ISecurityMasterConflictServi
     }
 
     public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, null, ct);
+
+    public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+        => ResolveCoreAsync(request, expected ?? throw new ArgumentNullException(nameof(expected)), ct);
+
+    private Task<SecurityMasterConflict?> ResolveCoreAsync(ResolveConflictRequest request, SecurityMasterConflict? expected, CancellationToken ct)
     {
-        if (!_conflicts.TryGetValue(request.ConflictId, out var existing))
+        ct.ThrowIfCancellationRequested();
+        if (!_conflicts.TryGetValue(request.ConflictId, out var existing) || (expected is not null && existing != expected))
             return Task.FromResult<SecurityMasterConflict?>(null);
 
         // Only an Open conflict can be resolved. Returning null when the conflict was already

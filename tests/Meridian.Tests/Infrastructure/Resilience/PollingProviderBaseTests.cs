@@ -155,6 +155,27 @@ public sealed class PollingProviderBaseTests
         }
     }
 
+    [Fact]
+    public async Task FirstPollFailure_BeforeConnectCompletes_StillStartsRecovery()
+    {
+        // With no interval the first poll runs as soon as the loop starts, inside ConnectAsync.
+        var recoveryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var provider = new TestPollingProvider(
+            TimeSpan.Zero,
+            _ => Task.FromResult(false),
+            async ct =>
+            {
+                recoveryStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return true;
+            });
+
+        await provider.ConnectAsync();
+
+        await recoveryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        provider.GetConnectionDiagnosticsSnapshot().IsReconnecting.Should().BeTrue();
+    }
+
     private static async Task WaitUntilAsync(Func<bool> predicate)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -168,10 +189,15 @@ public sealed class PollingProviderBaseTests
         private int _pollCount;
 
         public TestPollingProvider(params Func<CancellationToken, Task<bool>>[] polls)
+            : this(TimeSpan.FromMilliseconds(1), polls)
+        {
+        }
+
+        public TestPollingProvider(TimeSpan pollInterval, params Func<CancellationToken, Task<bool>>[] polls)
             : base(
                 "test-polling",
                 NullLogger.Instance,
-                TimeSpan.FromMilliseconds(1),
+                pollInterval,
                 maxReconnectAttempts: 3,
                 retryBaseDelay: TimeSpan.Zero,
                 maxRetryDelay: TimeSpan.Zero)

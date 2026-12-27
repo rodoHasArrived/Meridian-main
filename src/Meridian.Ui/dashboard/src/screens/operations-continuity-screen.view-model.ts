@@ -652,6 +652,8 @@ export interface OperationsContinuityScreenViewModel {
   errorText: string | null;
   detailErrorText: string | null;
   hasWorkflowDetail: boolean;
+  closeDetail: OperationsContinuityWorkflow | null;
+  sharedReadiness: FinancialOperationsCommandCenter["closeReadiness"] | null;
   reloadLabel: string;
   reloadAriaLabel: string;
   reloadBusy: boolean;
@@ -731,6 +733,8 @@ export interface OperationsContinuityScreenServices {
 export interface BuildOperationsContinuityScreenViewModelOptions {
   commandCenter?: FinancialOperationsCommandCenter | null;
   expectedCloseScope?: PrivateCapitalCloseCockpitQuery;
+  expectedWorkflowVersion?: string | null;
+  expectedAsOfDate?: string | null;
   workflows: OperationsContinuityWorkflowSummary[];
   /** How `workflows` was narrowed by the scope's entity/fund before it got here. */
   workflowsFundScopeStatus?: FundScopeNarrowingStatus;
@@ -1086,6 +1090,8 @@ export function useOperationsContinuityScreenViewModel(
   return useMemo(() => buildOperationsContinuityScreenViewModel({
     commandCenter,
     expectedCloseScope: closeScope,
+    expectedWorkflowVersion: selection.initialWorkflowVersion,
+    expectedAsOfDate: selection.initialAsOfDate,
     workflows,
     workflowsFundScopeStatus: workflowsFundScope.status,
     workflowsFundScopeNote: workflowsFundScope.note,
@@ -1104,12 +1110,14 @@ export function useOperationsContinuityScreenViewModel(
     selectionBlocked: selectionError !== null,
     refresh,
     selectWorkflow
-  }), [commandCenter, closeScope, closeCalendar, closeCalendarError, closeCalendarLoading, closeCockpit, closeCockpitError, closeCockpitLoading, detail, detailError, detailLoading, error, loading, refresh, selectWorkflow, selectedWorkflowId, selectionError, workflows, workflowsFundScope.status, workflowsFundScope.note]);
+  }), [selection.initialWorkflowVersion, selection.initialAsOfDate, commandCenter, closeScope, closeCalendar, closeCalendarError, closeCalendarLoading, closeCockpit, closeCockpitError, closeCockpitLoading, detail, detailError, detailLoading, error, loading, refresh, selectWorkflow, selectedWorkflowId, selectionError, workflows, workflowsFundScope.status, workflowsFundScope.note]);
 }
 
 export function buildOperationsContinuityScreenViewModel({
   commandCenter = null,
   expectedCloseScope = emptyCloseScope,
+  expectedWorkflowVersion,
+  expectedAsOfDate,
   workflows,
   workflowsFundScopeStatus = "inactive",
   workflowsFundScopeNote = null,
@@ -1153,13 +1161,16 @@ export function buildOperationsContinuityScreenViewModel({
   const scopeMatches = (["fundProfileId", "ledgerBookId", "fundAccountId", "entityId", "periodId"] as const)
     .every((key) => typeof expectedCloseScope[key] === "string" && expectedCloseScope[key]!.trim().length > 0
       && decisionScope?.[key] === expectedCloseScope[key]);
-  const publicationSnapshotMatches = workflowMatchesPublicationSnapshot(effectiveDetail, commandCenter?.activeWorkflow);
+  const pinnedScopeMatches = (expectedWorkflowVersion == null || expectedWorkflowVersion === String(effectiveDetail?.version))
+    && (expectedAsOfDate == null || expectedAsOfDate === effectiveDetail?.closeSubject?.asOfDate);
+  const publicationSnapshotMatches = pinnedScopeMatches && workflowMatchesPublicationSnapshot(effectiveDetail, commandCenter?.activeWorkflow);
   const sharedCloseReady = commandCenter?.closeReadiness?.isComplete === true
     && scopeMatches
     && commandCenter.closeReadiness.isReadyToClose
     && publicationSnapshotMatches
     && !loading && !detailLoading && !closeCockpitLoading && !detailError && !closeCockpitError;
-  const sharedCloseBlocker = commandCenter?.closeReadiness?.blockers[0]?.message
+  const sharedCloseBlocker = !pinnedScopeMatches ? "The selected workflow or period changed. Confirm the current version before publishing."
+    : commandCenter?.closeReadiness?.blockers[0]?.message
     ?? (scopeMatches && effectiveDetail && commandCenter?.activeWorkflow && !publicationSnapshotMatches
       ? "Close evidence no longer matches this workflow. Refresh workflows before publishing a close package."
       : "Select the complete close scope and refresh shared close readiness before publishing a close package.");
@@ -1224,6 +1235,9 @@ export function buildOperationsContinuityScreenViewModel({
     statusAnnouncement: buildStatusAnnouncement({ loading, rows, selectedSummary, detailLoading, detailError }),
     errorText: error,
     detailErrorText: detailError,
+    closeDetail: !loading && !detailLoading && !detailError && !error ? effectiveDetail : null,
+    sharedReadiness: scopeMatches && publicationSnapshotMatches && !closeCockpitLoading && !closeCockpitError
+      ? commandCenter?.closeReadiness ?? null : null,
     hasWorkflowDetail: Boolean(effectiveDetail && !detailError && !loading && !detailLoading && !error),
     reloadLabel: loading ? "Retrying" : "Retry workflows",
     reloadAriaLabel: loading ? "Loading operations continuity workflows" : "Retry loading operations continuity workflows",

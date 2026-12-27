@@ -30,14 +30,14 @@ export function getIncomeContributionSupport(comparisonId: string, contributionI
   });
 }
 
-function validRun(run: IncomeComparisonRun | null | undefined): run is IncomeComparisonRun {
+export function validRun(run: IncomeComparisonRun | null | undefined): run is IncomeComparisonRun {
   return !!run && typeof run.runId === "string" && typeof run.publicationLabel === "string"
     && typeof run.currency === "string" && typeof run.periodId === "string"
     && Array.isArray(run.grids) && run.grids.every((grid) => !!grid && typeof grid.gridId === "string"
       && Array.isArray(grid.metrics) && grid.metrics.every((metric) => !!metric && typeof metric.column === "string"));
 }
 
-function validAmount(value: unknown): value is IncomeComparisonAmount {
+export function validAmount(value: unknown): value is IncomeComparisonAmount {
   // JSON numbers have already lost decimal precision before this boundary; refuse to coerce them.
   return typeof value === "string" && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value);
 }

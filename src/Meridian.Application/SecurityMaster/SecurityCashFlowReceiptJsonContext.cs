@@ -6,6 +6,7 @@ namespace Meridian.Application.SecurityMaster;
 [JsonSourceGenerationOptions(Converters = new[] { typeof(SecurityCashFlowScheduleRowJsonConverter) })]
 [JsonSerializable(typeof(SecurityCashFlowCalculationReceipt))]
 [JsonSerializable(typeof(SecurityDetailDto))]
+[JsonSerializable(typeof(CashFlow.OpeningPrincipalInputs))]
 [JsonSerializable(typeof(SecurityCashFlowSourceDto))]
 [JsonSerializable(typeof(SecurityForwardCurve))]
 [JsonSerializable(typeof(StructuredFactorScheduleEntry[]))]

@@ -1027,6 +1027,7 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                             Role: controllerRole!,
                             CorrelationId: request.CorrelationId)
                         {
+                            RecheckFinancialEvidenceAsync = BindFinancialEvidenceCheck(request.CloseScope, coverage, tenantId, companyId),
                             ConsistencyLeaseHeld = consistencyLeaseHeld
                         },
                         ct)

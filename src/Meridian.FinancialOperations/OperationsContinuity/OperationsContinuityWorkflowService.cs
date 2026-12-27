@@ -865,13 +865,22 @@ public sealed partial class OperationsContinuityWorkflowService : IOperationsCon
             command: (workflow, evidence, now) =>
             {
                 var links = evidence.Where(link => !link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase)
-                    && !link.EvidenceId.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase))
-                    .Concat(coverage.Select(id => new OperationsEvidenceLinkDto(id, "Source coverage", null, "Reconciliation", now)));
+                    && !link.EvidenceId.StartsWith("coverage-disposition:", StringComparison.OrdinalIgnoreCase)
+                    && !link.EvidenceId.StartsWith("close-controls:", StringComparison.OrdinalIgnoreCase))
+                    .Concat(coverage.Select(id => id.StartsWith("close-controls:", StringComparison.Ordinal)
+                        ? new OperationsEvidenceLinkDto(id, "Financial close controls", null, "Accounting", now)
+                        : new OperationsEvidenceLinkDto(id, "Source coverage", null, "Reconciliation", now)));
                 var pinned = evidence.Where(link => link.EvidenceId.StartsWith("coverage:", StringComparison.OrdinalIgnoreCase))
                     .Select(link => link.EvidenceId).ToArray();
                 if (pinned.Length > 0 && (pinned.Length != 1 || !coverage.Contains(pinned[0])))
                     return new OperationsWorkflowBlockerDto("SOURCE_COVERAGE_CHANGED",
                         "Coverage changed after the period lock review. Refresh close evidence.", null, "Critical", []);
+                var financialEvidence = evidence.Where(link => link.EvidenceId.StartsWith("close-controls:", StringComparison.OrdinalIgnoreCase))
+                    .Select(link => link.EvidenceId).ToArray();
+                if ((pinned.Length > 0 || financialEvidence.Length > 0) && !financialEvidence.SequenceEqual(
+                        coverage.Where(id => id.StartsWith("close-controls:", StringComparison.Ordinal)), StringComparer.Ordinal))
+                    return new OperationsWorkflowBlockerDto("FINANCIAL_CONTROLS_CHANGED",
+                        "Financial evidence changed after lock review. Refresh the selected period.", null, "Critical", []);
                 workflow.MarkClosed(request, links.ToArray(), now);
                 return null;
             },

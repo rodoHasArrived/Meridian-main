@@ -193,6 +193,22 @@ public sealed class PostgresSecurityMasterPricingHistoryTests(SecurityMasterData
         (await service.GetGoldenCopySelectionAsync(id, "account-b", original.SelectionReceiptId.Value)).Should().BeNull();
         (await service.GetGoldenCopySelectionAsync(Guid.NewGuid(), "account-a", original.SelectionReceiptId.Value)).Should().BeNull();
         (await service.GetGoldenCopySelectionAsync(id, "account-a", Guid.NewGuid())).Should().BeNull();
+        original.Freshness.Should().NotBeNull();
+        replay!.Freshness.Should().Be(original.Freshness);
+        StaleMarkPolicy.MatchesReceipt(replay, "account-a").Should().BeTrue();
+        var reopenedStore = new PostgresSecurityMasterPricingStore(fixture.Options);
+        var legacy = original with { SelectionReceiptId = Guid.NewGuid(), Freshness = null };
+        await store.RetainPriceSelectionAsync(legacy, "account-a");
+        (await reopenedStore.GetPriceSelectionAsync(id, "account-a", legacy.SelectionReceiptId.Value))!
+            .Should().BeEquivalentTo(legacy);
+        var inconsistent = original with
+        {
+            SelectionReceiptId = Guid.NewGuid(),
+            Freshness = original.Freshness! with { Version = StaleMarkPolicy.Version + 1 }
+        };
+        await store.Invoking(s => s.RetainPriceSelectionAsync(inconsistent, "account-a"))
+            .Should().ThrowAsync<ArgumentException>();
+        (await reopenedStore.GetPriceSelectionAsync(id, "account-a", inconsistent.SelectionReceiptId.Value)).Should().BeNull();
         await store.RetainPriceSelectionAsync(original, "account-a");
         await store.Invoking(s => s.RetainPriceSelectionAsync(original with { GoldenCopyPrice = 97m }, "account-a"))
             .Should().ThrowAsync<InvalidOperationException>();
