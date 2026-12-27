@@ -26,7 +26,7 @@ public sealed class ParquetConversionService
     /// Raise when a fix changes what a copy holds, so copies written before it are converted again.
     /// Version 2 stopped converting only one half of an archive stored both plain and compressed.
     /// </summary>
-    internal const string ConverterVersion = "2";
+    internal const string ConverterVersion = "3";
     internal const string ConverterVersionKey = "meridian.converter.version";
 
     /// <summary>
@@ -295,7 +295,7 @@ public sealed class ParquetConversionService
 
     private async Task<DataField[]> DiscoverSchemaAsync(string path, CancellationToken ct)
     {
-        var fieldTypes = new Dictionary<string, Type>(StringComparer.Ordinal);
+        var fieldTypes = new Dictionary<string, Type?>(StringComparer.Ordinal);
 
         // The form named here may be compressed or removed meanwhile; the capture reads whichever remains.
         await using var capture = await JsonlCapture.OpenSharedAsync(path, ct).ConfigureAwait(false);
@@ -312,8 +312,15 @@ public sealed class ParquetConversionService
 
             foreach (var (name, value) in record)
             {
+                // A null says nothing about the type; as text it would turn a number column into strings.
+                if (value.ValueKind == JsonValueKind.Null)
+                {
+                    fieldTypes.TryAdd(name, null);
+                    continue;
+                }
+
                 var inferredType = InferClrType(value);
-                if (fieldTypes.TryGetValue(name, out var existingType))
+                if (fieldTypes.TryGetValue(name, out var existingType) && existingType is not null)
                 {
                     fieldTypes[name] = MergeClrTypes(existingType, inferredType);
                 }
@@ -326,7 +333,7 @@ public sealed class ParquetConversionService
 
         return fieldTypes
             .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
-            .Select(kvp => CreateDataField(kvp.Key, kvp.Value))
+            .Select(kvp => CreateDataField(kvp.Key, kvp.Value ?? typeof(string)))
             .ToArray();
     }
 
@@ -366,88 +373,88 @@ public sealed class ParquetConversionService
         }
     }
 
+    // Every column is nullable. A missing value written as zero, false or "" changes averages and minimums.
     private static ParquetDataColumn BuildColumn(DataField field, IReadOnlyList<Dictionary<string, JsonElement>> records)
     {
         if (field.ClrType == typeof(long))
-        {
-            var data = records.Select(r =>
-                r.TryGetValue(field.Name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var value)
-                    ? value
-                    : 0L).ToArray();
-            return new ParquetDataColumn(field, data);
-        }
-
+            return new ParquetDataColumn(field, Values(static v => v.GetInt64()));
+        if (field.ClrType == typeof(decimal))
+            return new ParquetDataColumn(field, Values(static v => v.GetDecimal()));
         if (field.ClrType == typeof(double))
-        {
-            var data = records.Select(r =>
-                r.TryGetValue(field.Name, out var v) && v.ValueKind == JsonValueKind.Number
-                    ? v.GetDouble()
-                    : 0.0).ToArray();
-            return new ParquetDataColumn(field, data);
-        }
-
+            return new ParquetDataColumn(field, Values(static v => v.GetDouble()));
         if (field.ClrType == typeof(bool))
-        {
-            var data = records.Select(r =>
-                r.TryGetValue(field.Name, out var v) &&
-                (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
-                    ? v.GetBoolean()
-                    : false).ToArray();
-            return new ParquetDataColumn(field, data);
-        }
+            return new ParquetDataColumn(field, Values(static v => v.GetBoolean()));
 
-        var strings = records.Select(r =>
-            r.TryGetValue(field.Name, out var v) ? JsonElementToString(v) : string.Empty).ToArray();
-        return new ParquetDataColumn(field, strings);
+        return new ParquetDataColumn(field, records.Select(record => Present(record) is { } value
+            ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString()
+            : null).ToArray());
+
+        // Schema discovery read every record, so a present value always has the column's type.
+        T?[] Values<T>(Func<JsonElement, T> read) where T : struct
+            => records.Select(record => Present(record) is { } value ? read(value) : (T?)null).ToArray();
+
+        JsonElement? Present(Dictionary<string, JsonElement> record)
+            => record.TryGetValue(field.Name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
     }
 
-    private static Type InferClrType(JsonElement value)
+    private static Type InferClrType(JsonElement value) => value.ValueKind switch
     {
-        return value.ValueKind switch
+        JsonValueKind.Number when value.TryGetInt64(out _) => typeof(long),
+        JsonValueKind.Number => IsExactDecimal(value) ? typeof(decimal) : typeof(double),
+        JsonValueKind.True or JsonValueKind.False => typeof(bool),
+        _ => typeof(string)
+    };
+
+    /// <summary>
+    /// Whether the number fits a DECIMAL(38,18) column without losing a digit. Reading it as a decimal
+    /// is not proof: a number with more than 28 digits is rounded without an error.
+    /// </summary>
+    private static bool IsExactDecimal(JsonElement value)
+    {
+        const int exactDigits = 28;
+        const int columnScale = 18;
+        const decimal columnLimit = 1e20m;
+        var mantissa = value.GetRawText().AsSpan();
+        var exponent = mantissa.IndexOfAny('e', 'E');
+        if (exponent >= 0)
+            mantissa = mantissa[..exponent];
+        var digits = 0;
+        foreach (var character in mantissa)
         {
-            JsonValueKind.Number when value.TryGetInt64(out _) => typeof(long),
-            JsonValueKind.Number => typeof(double),
-            JsonValueKind.True or JsonValueKind.False => typeof(bool),
-            _ => typeof(string)
-        };
+            if (char.IsAsciiDigit(character) && (digits > 0 || character != '0'))
+                digits++;
+        }
+
+        return digits <= exactDigits
+            && value.TryGetDecimal(out var number)
+            && number.Scale <= columnScale
+            && Math.Abs(number) < columnLimit;
     }
 
     private static Type MergeClrTypes(Type existing, Type incoming)
     {
         if (existing == incoming)
             return existing;
+        if (!IsNumber(existing) || !IsNumber(incoming))
+            return typeof(string);
 
-        if ((existing == typeof(long) && incoming == typeof(double)) ||
-            (existing == typeof(double) && incoming == typeof(long)))
-        {
-            return typeof(double);
-        }
+        return existing == typeof(double) || incoming == typeof(double) ? typeof(double) : typeof(decimal);
 
-        return typeof(string);
+        static bool IsNumber(Type type) => type == typeof(long) || type == typeof(decimal) || type == typeof(double);
     }
 
     private static DataField CreateDataField(string name, Type clrType)
     {
         if (clrType == typeof(long))
-            return new DataField<long>(name);
-
+            return new DataField<long?>(name);
+        if (clrType == typeof(decimal))
+            return new DataField<decimal?>(name);
         if (clrType == typeof(double))
-            return new DataField<double>(name);
-
+            return new DataField<double?>(name);
         if (clrType == typeof(bool))
-            return new DataField<bool>(name);
+            return new DataField<bool?>(name);
 
         return new DataField<string>(name);
-    }
-
-    private static string JsonElementToString(JsonElement value)
-    {
-        return value.ValueKind switch
-        {
-            JsonValueKind.Null => string.Empty,
-            JsonValueKind.String => value.GetString() ?? string.Empty,
-            _ => value.ToString()
-        };
     }
 }
 
