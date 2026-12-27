@@ -1,8 +1,12 @@
+using System.IO.Compression;
 using FluentAssertions;
 using Meridian.Contracts.Catalog;
 using Meridian.Storage;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Policies;
 using Meridian.Storage.Query;
+using Meridian.Storage.Services;
+using Meridian.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -81,6 +85,7 @@ public sealed class DuckDbQueryServiceTests
     private sealed class StubCatalogService : IStorageCatalogService
     {
         public List<IndexedFileEntry> Files { get; } = [];
+        public Exception? SearchError { get; set; }
 
         public StorageCatalog GetCatalog() => new();
         public Task InitializeAsync(CancellationToken ct = default) => Task.CompletedTask;
@@ -95,7 +100,8 @@ public sealed class DuckDbQueryServiceTests
         public IEnumerable<IndexedFileEntry> GetFilesForSymbol(string symbol) => Files;
         public IEnumerable<IndexedFileEntry> GetFilesForDateRange(DateTime start, DateTime end) => Files;
         public IEnumerable<IndexedFileEntry> GetFilesForEventType(string eventType) => Files;
-        public IEnumerable<IndexedFileEntry> SearchFiles(CatalogSearchCriteria criteria) => Files;
+        public IEnumerable<IndexedFileEntry> SearchFiles(CatalogSearchCriteria criteria) =>
+            SearchError is null ? Files : throw SearchError;
         public Task SaveCatalogAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task ExportCatalogAsync(string outputPath, CatalogExportFormat format = CatalogExportFormat.Json, CancellationToken ct = default) => Task.CompletedTask;
     }
@@ -181,6 +187,41 @@ public sealed class DuckDbQueryServiceTests
         result.Rows[0][1].Should().Be("x");
     }
 
+    private static void MaterializeCatalogEntries(string root, StubCatalogService catalog)
+    {
+        foreach (var entry in catalog.Files)
+        {
+            var file = new FileInfo(Path.Combine(root, entry.RelativePath));
+            file.Directory!.Create();
+            File.WriteAllBytes(file.FullName, new byte[entry.SizeBytes]);
+            entry.LastModified = file.LastWriteTimeUtc;
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsIndexedParquetWithAnApostropheInItsPath()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_ReadsIndexedParquetWithAnApostropheInItsPath));
+        var root = Directory.CreateDirectory(Path.Combine(artifacts.RootPath, "desk's data")).FullName;
+        var path = Path.Combine(root, "SPY_Trade_2026-06-15.parquet").Replace("'", "''", StringComparison.Ordinal);
+        using (var connection = new DuckDB.NET.Data.DuckDBConnection("Data Source=:memory:"))
+        {
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"COPY (SELECT 'SPY' AS symbol, 400 AS price) TO '{path}' (FORMAT PARQUET)";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var storage = new StorageOptions { RootPath = root };
+        var catalog = new StorageCatalogService(root, storage);
+        await catalog.InitializeAsync();
+        (await catalog.ScanDirectoryAsync(root)).Success.Should().BeTrue();
+        var result = await new DuckDbQueryService(catalog, storage).ExecuteAsync(
+            $"SELECT symbol, price FROM read_parquet('{path}')", new());
+        result.Success.Should().BeTrue(result.Error);
+        result.Rows.Single().Should().Equal("SPY", "400");
+    }
+
     [Fact]
     public async Task ExecuteAsync_ExposesCatalogAsMeridianFilesView()
     {
@@ -208,7 +249,10 @@ public sealed class DuckDbQueryServiceTests
             EventCount = 9_000
         });
 
-        var result = await MakeService(catalog).ExecuteAsync(
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_ExposesCatalogAsMeridianFilesView));
+        MaterializeCatalogEntries(artifacts.RootPath, catalog);
+
+        var result = await MakeService(catalog, artifacts.RootPath).ExecuteAsync(
             "SELECT symbol, event_type, format, event_count FROM meridian_files ORDER BY symbol",
             new DataQueryOptions());
 
@@ -279,25 +323,153 @@ public sealed class DuckDbQueryServiceTests
         }
     }
 
-    [Fact]
-    public async Task ExecuteAsync_AllowsReadingFilesInsideStorageRoot()
+    [Theory]
+    [InlineData(FileNamingConvention.ByAssetClass, "equity/SPY/Trade/2026-06-15.jsonl")]
+    [InlineData(FileNamingConvention.Canonical, "2026/06/15/demo/SPY/Trade.jsonl")]
+    [InlineData(FileNamingConvention.Canonical, "warm/2026/06/15/demo/SPY/Trade.jsonl.gz")]
+    [InlineData(FileNamingConvention.Flat, "SPY_Trade.jsonl")]
+    public async Task ExecuteAsync_RecognizesIndexedStorageLayouts(FileNamingConvention convention, string relative)
     {
-        var root = Directory.CreateTempSubdirectory("meridian-duckdb-root").FullName;
-        var inside = Path.Combine(root, "sample.csv");
-        await File.WriteAllTextAsync(inside, "symbol,price\nSPY,400\n");
-        try
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_RecognizesIndexedStorageLayouts));
+        var storage = new StorageOptions
         {
-            var result = await MakeService(rootPath: root).ExecuteAsync(
-                $"SELECT symbol, price FROM read_csv_auto('{inside.Replace("'", "''")}')",
-                new DataQueryOptions());
+            RootPath = artifacts.RootPath,
+            NamingConvention = convention,
+            Tiering = new TieringOptions
+            {
+                Enabled = true,
+                Tiers = [new TierConfig { Name = "Warm", Path = Path.Combine(artifacts.RootPath, "warm") }]
+            },
+            DatePartition = convention == FileNamingConvention.Flat ? DatePartition.None : DatePartition.Daily
+        };
+        var catalog = new StorageCatalogService(storage.RootPath, storage);
+        await catalog.InitializeAsync();
+        var file = WriteFixture(storage.RootPath, relative);
+        if (relative.EndsWith(".gz", StringComparison.Ordinal))
+        {
+            var path = Path.Combine(storage.RootPath, relative);
+            var json = await File.ReadAllBytesAsync(path);
+            await using var output = new GZipStream(File.Create(path), CompressionLevel.Fastest);
+            await output.WriteAsync(json);
+        }
 
-            result.Success.Should().BeTrue();
-            result.Rows[0].Should().Equal("SPY", "400");
-        }
-        finally
+        var directory = Path.GetDirectoryName(Path.Combine(storage.RootPath, relative))!;
+        (await catalog.ScanDirectoryAsync(directory)).Success.Should().BeTrue();
+        var service = new DuckDbQueryService(catalog, storage);
+        var listing = await service.ExecuteAsync("SELECT symbol, event_type FROM meridian_files", new());
+        listing.Rows.Single().Should().Equal("SPY", "Trade");
+        var result = await service.ExecuteAsync($"SELECT price FROM read_json_auto({SqlPath(storage.RootPath, file)})", new());
+        result.Success.Should().BeTrue(result.Error);
+        result.Rows.Single().Should().Equal("400");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AllowsOnlyCurrentCataloguedMarketFiles()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_AllowsOnlyCurrentCataloguedMarketFiles));
+        var root = artifacts.RootPath;
+        var catalog = new StubCatalogService();
+        var service = MakeService(catalog, root);
+        var market = WriteFixture(root, "SPY/Trade/2026-06-15.jsonl");
+        var sibling = WriteFixture(root, "SPY/Trade/2026-06-16.jsonl");
+        var read = $"SELECT price FROM read_json_auto({SqlPath(root, market)})";
+
+        (await service.ExecuteAsync(read, new())).Success.Should().BeFalse();
+        catalog.Files.Add(market);
+        var allowed = await service.ExecuteAsync(read, new());
+        allowed.Success.Should().BeTrue(allowed.Error);
+        allowed.Rows.Single().Should().Equal("400");
+
+        var mixed = await service.ExecuteAsync(
+            $"SELECT price FROM read_json_auto([{SqlPath(root, market)}, {SqlPath(root, sibling)}])", new());
+        mixed.Success.Should().BeFalse();
+        mixed.Rows.Should().BeEmpty();
+        File.AppendAllText(Path.Combine(root, market.RelativePath), "\n");
+        (await service.ExecuteAsync(read, new())).Success.Should().BeFalse();
+        (await service.ExecuteAsync("SELECT path FROM meridian_files", new())).Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RechecksTheCatalogAndDoesNotDiscloseAStorageFailure()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_RechecksTheCatalogAndDoesNotDiscloseAStorageFailure));
+        var root = artifacts.RootPath;
+        var catalog = new StubCatalogService();
+        var service = MakeService(catalog, root);
+        var file = WriteFixture(root, "SPY/Trade/2026-06-15.jsonl");
+        catalog.Files.Add(file);
+        var sql = $"SELECT price FROM read_json_auto({SqlPath(root, file)})";
+        (await service.ExecuteAsync(sql, new())).Success.Should().BeTrue();
+
+        catalog.SearchError = new UnauthorizedAccessException(root);
+        var unavailable = await service.ExecuteAsync(sql, new());
+        unavailable.Success.Should().BeFalse();
+        unavailable.Rows.Should().BeEmpty();
+        unavailable.Error.Should().Contain("catalog").And.NotContain(root);
+
+        catalog.SearchError = null;
+        catalog.Files.Clear();
+        (await service.ExecuteAsync(sql, new())).Success.Should().BeFalse();
+        (await service.ExecuteAsync("SELECT 42", new())).Rows.Single().Should().Equal("42");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExcludesProtectedRecordsEvenWhenIndexed()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_ExcludesProtectedRecordsEvenWhenIndexed));
+        var root = artifacts.RootPath;
+        var catalog = new StubCatalogService();
+        foreach (var folder in MarketDataRetentionScope.ProtectedTopLevelDirectories.Concat(["_system", ".private"]))
+            catalog.Files.Add(WriteFixture(root, $"{folder}/Trade/2026-06-15.jsonl"));
+        catalog.Files.Add(WriteFixture(root, "manual-journal-drafts.json"));
+        catalog.Files.Add(WriteFixture(root, "reconciliation-break-queue.json"));
+        catalog.Files.Add(WriteFixture(root, "SPY/Trade/2026-06-16.jsonl", "Unknown"));
+        var service = MakeService(catalog, root);
+        var listing = await service.ExecuteAsync("SELECT path FROM meridian_files", new());
+        listing.Success.Should().BeTrue(listing.Error);
+        listing.Rows.Should().BeEmpty();
+        foreach (var file in catalog.Files)
         {
-            Directory.Delete(root, recursive: true);
+            var denied = await service.ExecuteAsync($"SELECT price FROM read_json_auto({SqlPath(root, file)})", new());
+            denied.Success.Should().BeFalse(file.RelativePath);
+            denied.Error.Should().Contain("market data").And.NotContain(root);
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoesNotAllowAnIndexedLinkToARecordStore()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Creating symbolic links requires an elevated Windows test process.
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_DoesNotAllowAnIndexedLinkToARecordStore));
+        var root = artifacts.RootPath;
+        var file = WriteFixture(root, "governance/Trade/2026-06-15.jsonl");
+        Directory.CreateSymbolicLink(Path.Combine(root, "SPY"), Path.Combine(root, "governance"));
+        file.RelativePath = "SPY/Trade/2026-06-15.jsonl";
+        var catalog = new StubCatalogService();
+        catalog.Files.Add(file);
+        var service = MakeService(catalog, root);
+        (await service.ExecuteAsync($"SELECT price FROM read_json_auto({SqlPath(root, file)})", new())).Success.Should().BeFalse();
+    }
+
+    private static string SqlPath(string root, IndexedFileEntry file) =>
+        "'" + Path.GetFullPath(file.RelativePath, root).Replace("'", "''", StringComparison.Ordinal) + "'";
+
+    private static IndexedFileEntry WriteFixture(string root, string relativePath, string eventType = "Trade")
+    {
+        var file = new FileInfo(Path.Combine(root, relativePath));
+        file.Directory!.Create();
+        File.WriteAllText(file.FullName, "{\"price\":400}\n");
+        return new IndexedFileEntry
+        {
+            FileName = file.Name,
+            RelativePath = relativePath,
+            Format = "jsonl",
+            Symbol = "SPY",
+            EventType = eventType,
+            SizeBytes = file.Length,
+            LastModified = file.LastWriteTimeUtc
+        };
     }
 
     [Fact]
@@ -315,7 +487,10 @@ public sealed class DuckDbQueryServiceTests
             EventCount = 1
         });
 
-        var result = await MakeService(catalog).ExecuteAsync(
+        using var artifacts = TestArtifactDirectory.Create(nameof(ExecuteAsync_EscapesQuotesInCatalogValues));
+        MaterializeCatalogEntries(artifacts.RootPath, catalog);
+
+        var result = await MakeService(catalog, artifacts.RootPath).ExecuteAsync(
             "SELECT symbol FROM meridian_files",
             new DataQueryOptions());
 

@@ -245,53 +245,73 @@ public sealed class ReportingDeploymentReadinessPostgresIntegrationTests
             app.MapWorkstationEndpoints(
                 new JsonSerializerOptions(JsonSerializerDefaults.Web));
             await app.StartAsync();
-            await WaitUntilAsync(
-                () => app.Services.GetRequiredService<ReportingScheduleWorkerReadinessState>().IsReady
-                      && app.Services.GetRequiredService<ReportingDeliveryWorkerReadinessState>().IsReady,
-                () => DescribeWorkerReadiness(app.Services));
+            try
+            {
+                await AssertReadyReportingHostAsync(app);
+            }
+            finally
+            {
+                await app.StopAsync();
+            }
 
-            var capability = app.Services
-                .GetRequiredService<IReportingDeploymentReadinessService>()
-                .Evaluate();
-            capability.IsReady.Should().BeTrue(
-                string.Join("; ", capability.BlockingReasons));
-            capability.DurableGovernance.Should().BeTrue();
-            capability.DurableArtifacts.Should().BeTrue();
-            capability.DurableReconciliationEvidence.Should().BeTrue();
-            capability.DurableRuns.Should().BeTrue();
-            capability.DurableScheduling.Should().BeTrue();
-            capability.DurableDelivery.Should().BeTrue();
-            capability.RecipientDestinationsConfigured.Should().BeTrue();
-            capability.ClientDocumentsConfigured.Should().BeTrue();
-            capability.MigrationsManaged.Should().BeTrue();
-            capability.Components.Should().OnlyContain(static component => component.IsReady);
-            capability.Components
-                .Single(static component => component.ComponentId == "reconciliation-casework")
-                .IsReady.Should().BeTrue();
-            capability.Components
-                .Single(static component => component.ComponentId == "scheduling-worker")
-                .IsReady.Should().BeTrue();
-            capability.Components
-                .Single(static component => component.ComponentId == "delivery-worker")
-                .IsReady.Should().BeTrue();
-
-            using var response = await app.GetTestClient()
-                .GetAsync("/api/workstation/reporting");
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-            var payload = await response.Content
-                .ReadFromJsonAsync<WorkstationReportingPayload>();
-            payload.Should().NotBeNull();
-            payload!.DeploymentCapability.Should().NotBeNull();
-            payload.DeploymentCapability!.IsReady.Should().BeTrue();
-            payload.DeploymentCapability.Components
-                .Should()
-                .OnlyContain(static component => component.IsReady);
+            app.Services.GetRequiredService<ReportingScheduleWorkerReadinessState>()
+                .IsReady.Should().BeFalse();
+            var delivery = app.Services.GetRequiredService<ReportingDeliveryWorkerReadinessState>();
+            delivery.IsReady.Should().BeFalse();
+            delivery.IsInitialStartInProgress.Should().BeFalse();
+            app.Services.GetRequiredService<IReportingDeploymentReadinessService>()
+                .Evaluate().IsReady.Should().BeFalse();
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static async Task AssertReadyReportingHostAsync(WebApplication app)
+    {
+        await WaitUntilAsync(
+            () => app.Services.GetRequiredService<ReportingScheduleWorkerReadinessState>().IsReady
+                  && app.Services.GetRequiredService<ReportingDeliveryWorkerReadinessState>().IsReady,
+            () => DescribeWorkerReadiness(app.Services));
+
+        var capability = app.Services
+            .GetRequiredService<IReportingDeploymentReadinessService>()
+            .Evaluate();
+        capability.IsReady.Should().BeTrue(
+            string.Join("; ", capability.BlockingReasons));
+        capability.DurableGovernance.Should().BeTrue();
+        capability.DurableArtifacts.Should().BeTrue();
+        capability.DurableReconciliationEvidence.Should().BeTrue();
+        capability.DurableRuns.Should().BeTrue();
+        capability.DurableScheduling.Should().BeTrue();
+        capability.DurableDelivery.Should().BeTrue();
+        capability.RecipientDestinationsConfigured.Should().BeTrue();
+        capability.ClientDocumentsConfigured.Should().BeTrue();
+        capability.MigrationsManaged.Should().BeTrue();
+        capability.Components.Should().OnlyContain(static component => component.IsReady);
+        capability.Components
+            .Single(static component => component.ComponentId == "reconciliation-casework")
+            .IsReady.Should().BeTrue();
+        capability.Components
+            .Single(static component => component.ComponentId == "scheduling-worker")
+            .IsReady.Should().BeTrue();
+        capability.Components
+            .Single(static component => component.ComponentId == "delivery-worker")
+            .IsReady.Should().BeTrue();
+
+        using var response = await app.GetTestClient()
+            .GetAsync("/api/workstation/reporting");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var payload = await response.Content
+            .ReadFromJsonAsync<WorkstationReportingPayload>();
+        payload.Should().NotBeNull();
+        payload!.DeploymentCapability.Should().NotBeNull();
+        payload.DeploymentCapability!.IsReady.Should().BeTrue();
+        payload.DeploymentCapability.Components
+            .Should()
+            .OnlyContain(static component => component.IsReady);
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate, Func<string> describeState)

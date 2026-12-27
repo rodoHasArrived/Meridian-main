@@ -1,0 +1,440 @@
+{
+  "listing": [
+    {
+      "count": 100,
+      "readers": 1,
+      "baseline": true,
+      "ms": 333.8842,
+      "memory": {
+        "PeakManagedBytes": 6610912,
+        "PeakWorkingSetBytes": 60305408,
+        "AllocatedBytes": 5429624,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 100,
+      "readers": 1,
+      "baseline": false,
+      "ms": 178.462,
+      "memory": {
+        "PeakManagedBytes": 9287640,
+        "PeakWorkingSetBytes": 65159168,
+        "AllocatedBytes": 5219704,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 100,
+      "readers": 2,
+      "baseline": true,
+      "ms": 250.0801,
+      "memory": {
+        "PeakManagedBytes": 11626152,
+        "PeakWorkingSetBytes": 66973696,
+        "AllocatedBytes": 10118392,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 100,
+      "readers": 2,
+      "baseline": false,
+      "ms": 209.952,
+      "memory": {
+        "PeakManagedBytes": 14255272,
+        "PeakWorkingSetBytes": 69677056,
+        "AllocatedBytes": 10114408,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 1000,
+      "readers": 1,
+      "baseline": true,
+      "ms": 1327.722,
+      "memory": {
+        "PeakManagedBytes": 51475056,
+        "PeakWorkingSetBytes": 112742400,
+        "AllocatedBytes": 50164952,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 1000,
+      "readers": 1,
+      "baseline": false,
+      "ms": 1818.2375,
+      "memory": {
+        "PeakManagedBytes": 80922992,
+        "PeakWorkingSetBytes": 145821696,
+        "AllocatedBytes": 51413912,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 1000,
+      "readers": 2,
+      "baseline": true,
+      "ms": 1148.5482,
+      "memory": {
+        "PeakManagedBytes": 101508872,
+        "PeakWorkingSetBytes": 166158336,
+        "AllocatedBytes": 98150736,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 1000,
+      "readers": 2,
+      "baseline": false,
+      "ms": 534.1664,
+      "memory": {
+        "PeakManagedBytes": 127868720,
+        "PeakWorkingSetBytes": 194371584,
+        "AllocatedBytes": 97732376,
+        "Collections": [
+          0,
+          0,
+          0
+        ],
+        "PauseMs": 0
+      }
+    },
+    {
+      "count": 5000,
+      "readers": 1,
+      "baseline": true,
+      "ms": 4377.976,
+      "memory": {
+        "PeakManagedBytes": 188917624,
+        "PeakWorkingSetBytes": 315179008,
+        "AllocatedBytes": 246919600,
+        "Collections": [
+          1,
+          0,
+          0
+        ],
+        "PauseMs": 299.241
+      }
+    },
+    {
+      "count": 5000,
+      "readers": 1,
+      "baseline": false,
+      "ms": 2391.0643,
+      "memory": {
+        "PeakManagedBytes": 273109072,
+        "PeakWorkingSetBytes": 345088000,
+        "AllocatedBytes": 246186960,
+        "Collections": [
+          1,
+          0,
+          0
+        ],
+        "PauseMs": 92.292
+      }
+    },
+    {
+      "count": 5000,
+      "readers": 2,
+      "baseline": true,
+      "ms": 4337.2058,
+      "memory": {
+        "PeakManagedBytes": 395277664,
+        "PeakWorkingSetBytes": 442507264,
+        "AllocatedBytes": 485584232,
+        "Collections": [
+          4,
+          3,
+          1
+        ],
+        "PauseMs": 1191.192
+      }
+    },
+    {
+      "count": 5000,
+      "readers": 2,
+      "baseline": false,
+      "ms": 2537.3069,
+      "memory": {
+        "PeakManagedBytes": 282299312,
+        "PeakWorkingSetBytes": 402935808,
+        "AllocatedBytes": 488074616,
+        "Collections": [
+          3,
+          1,
+          0
+        ],
+        "PauseMs": 350.509
+      }
+    }
+  ],
+  "mixed": [
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 32024.6509,
+      "studyMs": [
+        27093.1405,
+        27092.9167
+      ],
+      "firstMs": 846.0293,
+      "p95Ms": 3470.476,
+      "overlapMs": 27048.4145,
+      "samples": 34,
+      "Events": 100000,
+      "EventsPerSecond": 3161.240900352262,
+      "FlushesPerEvent": 0.00679,
+      "memory": {
+        "PeakManagedBytes": 397383808,
+        "PeakWorkingSetBytes": 568614912,
+        "AllocatedBytes": 2724993144,
+        "Collections": [
+          24,
+          20,
+          4
+        ],
+        "PauseMs": 6031.056
+      },
+      "failures": [
+        "response latency",
+        "GC pause fraction"
+      ]
+    },
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 33916.201,
+      "studyMs": [
+        29086.1193,
+        27265.6479
+      ],
+      "firstMs": 661.6579,
+      "p95Ms": 2805.5361,
+      "overlapMs": 27204.2885,
+      "samples": 35,
+      "Events": 100000,
+      "EventsPerSecond": 2991.5817368577896,
+      "FlushesPerEvent": 0.0085,
+      "memory": {
+        "PeakManagedBytes": 451117296,
+        "PeakWorkingSetBytes": 597925888,
+        "AllocatedBytes": 2735186728,
+        "Collections": [
+          24,
+          20,
+          4
+        ],
+        "PauseMs": 6996.022
+      },
+      "failures": [
+        "response latency",
+        "GC pause fraction"
+      ]
+    },
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 34038.5636,
+      "studyMs": [
+        28530.5711,
+        27458.4771
+      ],
+      "firstMs": 390.0244,
+      "p95Ms": 2975.9753,
+      "overlapMs": 27117.3154,
+      "samples": 38,
+      "Events": 100000,
+      "EventsPerSecond": 3017.349375706944,
+      "FlushesPerEvent": 0.00779,
+      "memory": {
+        "PeakManagedBytes": 432698360,
+        "PeakWorkingSetBytes": 590876672,
+        "AllocatedBytes": 2750778328,
+        "Collections": [
+          24,
+          21,
+          4
+        ],
+        "PauseMs": 6372.409
+      },
+      "failures": [
+        "response latency",
+        "GC pause fraction"
+      ]
+    }
+  ],
+  "server": [
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 36109.214,
+      "studyMs": [
+        30579.4997,
+        30596.6124
+      ],
+      "firstMs": 737.5825,
+      "p95Ms": 2241.3825,
+      "overlapMs": 30395.8398,
+      "samples": 53,
+      "Events": 100000,
+      "EventsPerSecond": 2837.1562344398826,
+      "FlushesPerEvent": 0.0105,
+      "memory": {
+        "PeakManagedBytes": 464213568,
+        "PeakWorkingSetBytes": 652570624,
+        "AllocatedBytes": 2846028992,
+        "Collections": [
+          30,
+          13,
+          7
+        ],
+        "PauseMs": 4557.78
+      },
+      "failures": [
+        "response latency"
+      ]
+    },
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 28380.6469,
+      "studyMs": [
+        24618.4785,
+        24736.5939
+      ],
+      "firstMs": 560.0916,
+      "p95Ms": 1840.3278,
+      "overlapMs": 24375.4289,
+      "samples": 44,
+      "Events": 100000,
+      "EventsPerSecond": 3592.5836929644333,
+      "FlushesPerEvent": 0.0075,
+      "memory": {
+        "PeakManagedBytes": 489296808,
+        "PeakWorkingSetBytes": 675352576,
+        "AllocatedBytes": 2785625304,
+        "Collections": [
+          24,
+          10,
+          5
+        ],
+        "PauseMs": 3022.784
+      },
+      "failures": [
+        "response latency"
+      ]
+    },
+    {
+      "count": 100,
+      "processors": 4,
+      "elapsed": 30616.4137,
+      "studyMs": [
+        25428.3326,
+        25390.3748
+      ],
+      "firstMs": 544.2928,
+      "p95Ms": 1841.1302,
+      "overlapMs": 25307.3818,
+      "samples": 44,
+      "Events": 100000,
+      "EventsPerSecond": 3318.2264107707533,
+      "FlushesPerEvent": 0.0085,
+      "memory": {
+        "PeakManagedBytes": 497160568,
+        "PeakWorkingSetBytes": 701685760,
+        "AllocatedBytes": 2793961104,
+        "Collections": [
+          27,
+          12,
+          5
+        ],
+        "PauseMs": 3197.967
+      },
+      "failures": [
+        "response latency"
+      ]
+    }
+  ],
+  "chart": {
+    "scanMs": 4387.5994,
+    "buildMs": 5518.2286,
+    "restartMs": 310.3673
+  },
+  "liveSet": {
+    "count": 5000,
+    "projectedBytes": 4835232,
+    "fullBytes": 136663008
+  },
+  "startup": {
+    "isolatedHealthyMs": 18233,
+    "loadedHealthyMs": 44568,
+    "competing": {
+      "count": 100,
+      "processors": 4,
+      "serverGc": true,
+      "elapsed": 41017.6652,
+      "studyMs": [
+        36399.7821,
+        34791.7262
+      ],
+      "firstMs": 947.2327,
+      "p95Ms": 1804.726,
+      "overlapMs": 34118.7646,
+      "samples": 45,
+      "Events": 100000,
+      "EventsPerSecond": 2472.218866940511,
+      "FlushesPerEvent": 0.0095,
+      "memory": {
+        "PeakManagedBytes": 453059888,
+        "PeakWorkingSetBytes": 644661248,
+        "AllocatedBytes": 2802327960,
+        "Collections": [
+          28,
+          13,
+          7
+        ],
+        "PauseMs": 5034.041
+      },
+      "failures": [
+        "response latency"
+      ]
+    }
+  }
+}

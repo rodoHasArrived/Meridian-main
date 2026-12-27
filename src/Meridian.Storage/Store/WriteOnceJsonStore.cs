@@ -105,11 +105,17 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
     /// <param name="maximum">Most files to read.</param>
     /// <returns>The records, how many files could not be read, and how many exist in all.</returns>
     public async Task<(IReadOnlyList<T> Records, int UnreadableCount, int Total)> ListAsync(int maximum, CancellationToken ct = default)
+        => await ListProjectedAsync(maximum, static record => record, ct).ConfigureAwait(false);
+
+    /// <summary>Fully deserialize and validate each file, keeping only its detached projection.</summary>
+    public async Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
+        int maximum, Func<T, TResult> project, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(project);
         if (!Directory.Exists(directory))
             return ([], 0, 0);
         var files = new DirectoryInfo(directory).GetFiles("*.json");
-        var records = new List<T>();
+        var records = new List<TResult>();
         var unreadable = 0;
         foreach (var file in files.OrderByDescending(static file => file.LastWriteTimeUtc).Take(maximum))
         {
@@ -117,7 +123,7 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
             try
             {
                 if (await ReadAsync(file.FullName, ct).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
-                    records.Add(record);
+                    records.Add(project(record));
                 else
                     unreadable++;
             }

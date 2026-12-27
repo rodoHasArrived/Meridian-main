@@ -14,7 +14,9 @@ read-only assistant tools can read them. On a host that does not, they stay in t
 separately for each sign-in name and company, so the next person to sign in there does not see yours.
 Browser-kept investigations are not encrypted: anyone who can open that browser profile's stored data
 can read them. If you are not signed in, nothing is saved and an investigation lasts only until the
-page reloads or someone signs in. Either way they are not a record, an approval or shared state, and
+page reloads or someone signs in. On a host that lets a local operator work without signing in, such
+as the seeded demo, investigations stay in that browser. Signing in there starts your own separate
+list. Either way they are not a record, an approval or shared state, and
 they cannot change anything.
 
 ## Start and return
