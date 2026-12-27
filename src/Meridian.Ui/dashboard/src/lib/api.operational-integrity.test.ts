@@ -43,6 +43,21 @@ describe("operational evidence and command receipts", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["", "  ", "null"])("distinguishes missing evidence (%j) from an empty collection", async (body) => {
+    fetchMock.mockResolvedValueOnce(new Response(body)).mockResolvedValueOnce(new Response(body));
+    await expect(getSymbols({ requireCompleteResponse: true })).rejects.toBeInstanceOf(ApiResponseFormatError);
+    await expect(getSymbols()).resolves.toBeNull();
+    expect(hasDevelopmentFixtureUsage()).toBe(false);
+  });
+
+  it("rejects redirected evidence even when the final endpoint returned a valid collection", async () => {
+    const response = Response.json([]);
+    Object.defineProperty(response, "redirected", { value: true });
+    fetchMock.mockResolvedValueOnce(response);
+    await expect(getSymbols({ requireCompleteResponse: true })).rejects.toBeInstanceOf(ApiResponseFormatError);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ redirect: "error" }));
+  });
+
   it("bypasses cached responses for both monitoring verification and the retained coverage report", async () => {
     fetchMock.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json({ violations: [] }));
     await expect(getSymbols({ requireCompleteResponse: true })).resolves.toEqual([]);

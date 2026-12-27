@@ -2,6 +2,7 @@
 // JSON is camelCase and enums are strings. The server rejects unknown properties on a
 // definition, so `StrategyDefinition` lists exactly what may be sent.
 
+import type { StrategyBuilderSourceEvidence } from "./strategy-builder-source-comparison.types";
 import type { BenchmarkRelativeMetrics } from "./strategy-builder-research-surfaces.types";
 import type {
   StrategyBuilderDiscoveryFact,
@@ -10,7 +11,6 @@ import type {
   StrategyBuilderDiscoveryReportedEvidence
 } from "@/types/strategy-builder-fundamentals.types";
 import type { StrategyBuilderJournalAction, StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
-import type { StrategyBuilderProviderAgreement, StrategyBuilderProviderImpact, StrategyBuilderProviderRunStatus } from "./strategy-builder-provider-sensitivity.types";
 import type {
   StrategyBuilderSelectionMember,
   StrategyComponent,
@@ -1284,52 +1284,6 @@ export interface StrategyBuilderSweepEvidence {
   selectedObjective?: number | null;
   selection?: StrategyBuilderSelectionEvidence | null;
   worstRetention?: number | null;
-}
-
-/** One source's run in a retained source comparison. Figures are null unless the run happened. */
-export interface StrategyBuilderSourceRunEvidence {
-  source: string;
-  status: StrategyBuilderProviderRunStatus;
-  netPnl?: number | null;
-  totalReturn?: number | null;
-  entries?: number | null;
-  closedTrades?: number | null;
-  /** Null when no rules-off baseline was run. */
-  ruleContribution?: number | null;
-}
-
-/** Two sources' runs set against each other. Differences are the second less the first; day counts are summed over the instruments. */
-export interface StrategyBuilderSourcePairEvidence {
-  impact?: StrategyBuilderProviderImpact | null;
-  first: string;
-  second: string;
-  agreement: StrategyBuilderProviderAgreement;
-  sharedEntries: number;
-  onlyInFirst: number;
-  onlyInSecond: number;
-  exitDifferences: number;
-  netPnlDifference: number;
-  totalReturnDifference: number;
-  netPnlSignDiffers: boolean;
-  /** Null when either run has no baseline. */
-  ruleContributionSignDiffers?: boolean | null;
-  sharedDays: number;
-  disputedDays: number;
-  daysOnlyInFirst: number;
-  daysOnlyInSecond: number;
-  /** Null when the two sources share no day. */
-  largestDifferenceBasisPoints?: number | null;
-}
-
-/** What a retained source comparison found: counts and signs, without the per-trade and per-instrument lists. */
-export interface StrategyBuilderSourceEvidence {
-  datasetIdentity?: string | null;
-  priceToleranceBasisPoints: number;
-  /** One row per source. Fewer than two that ran means there was nothing to compare. */
-  sources: StrategyBuilderSourceRunEvidence[];
-  comparisons: StrategyBuilderSourcePairEvidence[];
-  /** Every stored source, compared or not. A stored source missing from `sources` was left out. */
-  storedSources?: string[] | null;
 }
 
 /** Research the server ran on a saved definition and kept. Written once and never changed. */

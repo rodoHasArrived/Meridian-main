@@ -1587,20 +1587,23 @@ export function useDataViewModel(
     }
   }, [approvedAlternative?.original, approvedProvider, backfillLifecycle, configuredBackfillProviders, form, notify, preview, refreshRemediationHistory, result, scheduleForLater, scheduledStart, services, submission]);
 
-  const resetPlaidInstitutionSearch = useCallback(() => {
-    setPlaidConnectionId("");
-    plaidInstitutionSearchRevisionRef.current += 1;
+  const resetPlaidLink = useCallback(() => {
     plaidLinkTokenRevisionRef.current += 1;
-    setPlaidInstitutionQuery("");
-    setPlaidInstitutionResults([]);
-    setSelectedPlaidInstitutionId(null);
-    setPlaidInstitutionPhase("idle");
-    setPlaidInstitutionError(null);
     setPlaidLinkTokenPhase("idle");
     setPlaidLinkTokenResult(null);
     setPlaidExchangeResult(null);
     setPlaidLinkTokenError(null);
   }, []);
+
+  const resetPlaidInstitutionSearch = useCallback((query = "") => {
+    plaidInstitutionSearchRevisionRef.current += 1;
+    setPlaidInstitutionQuery(query);
+    setPlaidInstitutionResults([]);
+    setSelectedPlaidInstitutionId(null);
+    setPlaidInstitutionPhase("idle");
+    setPlaidInstitutionError(null);
+    resetPlaidLink();
+  }, [resetPlaidLink]);
 
   const openProviderSetup = useCallback(() => {
     nextProviderSetupCommandRevision();
@@ -1610,6 +1613,7 @@ export function useDataViewModel(
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1622,6 +1626,7 @@ export function useDataViewModel(
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, providerPhase, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1647,37 +1652,20 @@ export function useDataViewModel(
     });
     setProviderSetupResult(null);
     setProviderSetupError(null);
-    if (field === "kind" && value !== "plaid") {
+    if (field === "kind" || field === "environment") {
+      setPlaidConnectionId("");
       resetPlaidInstitutionSearch();
     }
   }, [providerSupportsDraft, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
-  const updatePlaidInstitutionQuery = useCallback((value: string) => {
-    setPlaidInstitutionQuery(value);
-    setSelectedPlaidInstitutionId(null);
-    setPlaidInstitutionError(null);
-    setPlaidLinkTokenPhase("idle");
-    setPlaidLinkTokenResult(null);
-    setPlaidExchangeResult(null);
-    setPlaidLinkTokenError(null);
-    if (value.trim().length < 2) {
-      plaidInstitutionSearchRevisionRef.current += 1;
-      setPlaidInstitutionResults([]);
-      setPlaidInstitutionPhase("idle");
-    }
-  }, []);
-
   const selectPlaidInstitution = useCallback((institutionId: string) => {
     const institution = plaidInstitutionResults.find((item) => item.institutionId === institutionId);
     setSelectedPlaidInstitutionId(institutionId);
-    setPlaidLinkTokenPhase("idle");
-    setPlaidLinkTokenResult(null);
-    setPlaidExchangeResult(null);
-    setPlaidLinkTokenError(null);
+    resetPlaidLink();
     if (institution) {
       setPlaidInstitutionQuery(institution.name);
     }
-  }, [plaidInstitutionResults]);
+  }, [plaidInstitutionResults, resetPlaidLink]);
 
   const searchPlaidInstitutions = useCallback(async () => {
     const query = plaidInstitutionQuery.trim();
@@ -1689,7 +1677,9 @@ export function useDataViewModel(
 
     const revision = plaidInstitutionSearchRevisionRef.current + 1;
     plaidInstitutionSearchRevisionRef.current = revision;
+    resetPlaidLink();
     setPlaidInstitutionPhase("searching");
+    setPlaidInstitutionResults([]);
     setPlaidInstitutionError(null);
     setSelectedPlaidInstitutionId(null);
 
@@ -1715,9 +1705,20 @@ export function useDataViewModel(
       ));
       setPlaidInstitutionPhase("error");
     }
-  }, [plaidConnectionId, plaidInstitutionQuery]);
+  }, [plaidConnectionId, plaidInstitutionQuery, resetPlaidLink]);
 
+  const plaidConnections = (providerEvidence.providerRoutingConnections ?? []).filter(connection =>
+    connection.enabled && connection.tenantId && connection.providerFamilyId.toLowerCase() === "plaid");
+  const savedEnvironment = plaidConnectionId
+    ? plaidConnections.find(connection => connection.connectionId === plaidConnectionId)?.credentialEnvironment ?? "unknown"
+    : undefined;
   const createPlaidLinkToken = useCallback(async () => {
+    const access = plaidLinkAccess(providerForm, savedEnvironment);
+    if (access.blocked) {
+      setPlaidLinkTokenError(buildDataErrorState(access.blocked));
+      setPlaidLinkTokenPhase("error");
+      return;
+    }
     const selectedInstitution = plaidInstitutionResults.find((item) => item.institutionId === selectedPlaidInstitutionId);
     if (!selectedInstitution) {
       setPlaidLinkTokenError(buildDataErrorState("Select a supported financial institution before opening the secure bank connection."));
@@ -1747,6 +1748,14 @@ export function useDataViewModel(
         return;
       }
 
+      const reported = plaidEnvironment(result?.environment);
+      if (reported !== access.expected || !reported) {
+        setPlaidLinkTokenError(buildDataErrorState(
+          `Plaid Link stayed closed. The host reported ${reported ?? "an unknown environment"}. Check the saved credentials for ${access.expected}.`
+        ));
+        setPlaidLinkTokenPhase("error");
+        return;
+      }
       setPlaidLinkTokenResult(result);
       setPlaidLinkTokenPhase("opening");
 
@@ -1783,7 +1792,7 @@ export function useDataViewModel(
       ));
       setPlaidLinkTokenPhase("error");
     }
-  }, [plaidConnectionId, plaidInstitutionResults, selectedPlaidInstitutionId]);
+  }, [plaidConnectionId, savedEnvironment, plaidInstitutionResults, providerForm, selectedPlaidInstitutionId]);
 
   function buildPlaidAccountLinkRequests(metadata: PlaidLinkSuccessMetadata) {
     return (metadata.accounts ?? []).map((account) => ({
@@ -1800,10 +1809,13 @@ export function useDataViewModel(
   }
 
   const setProviderLiveAcknowledged = useCallback((value: boolean) => {
+    if (providerForm.kind === "plaid" && (plaidLinkTokenPhase === "creating" || plaidLinkTokenPhase === "opening")) {
+      resetPlaidLink();
+    }
     setProviderForm((current) => ({ ...current, liveAcknowledged: value }));
     setProviderSetupResult(null);
     setProviderSetupError(null);
-  }, []);
+  }, [plaidLinkTokenPhase, providerForm.kind, resetPlaidLink]);
 
   const toggleProviderCapability = useCallback((capId: string) => {
     setProviderForm((current) => {
@@ -1917,10 +1929,6 @@ export function useDataViewModel(
     }
   }, [isCurrentProviderVerifyCommand, nextProviderVerifyCommandRevision, providerEvidence, presentation.providerSection]);
 
-  const plaidConnections = (providerEvidence.providerRoutingConnections ?? []).filter(connection =>
-    connection.enabled && connection.tenantId && connection.providerFamilyId.toLowerCase() === "plaid");
-  const plaidEnvironment = plaidConnections.find(connection => connection.connectionId === plaidConnectionId)?.credentialEnvironment
-    ?? (plaidConnections.length > 0 ? "unknown" : providerForm.environment);
   const providerSetupDialogState = useMemo(
     () => buildProviderSetupDialogState(
       providerPhase,
@@ -1928,7 +1936,7 @@ export function useDataViewModel(
       providerSetupResult,
       buildPlaidInstitutionSearchState({
         form: providerForm,
-        connectionEnvironment: plaidEnvironment,
+        connectionEnvironment: savedEnvironment,
         query: plaidInstitutionQuery,
         phase: plaidInstitutionPhase,
         results: plaidInstitutionResults,
@@ -1941,7 +1949,7 @@ export function useDataViewModel(
       })
     ),
     [
-      plaidEnvironment,
+      savedEnvironment,
       plaidInstitutionError,
       plaidInstitutionPhase,
       plaidInstitutionQuery,
@@ -2034,10 +2042,11 @@ export function useDataViewModel(
     plaidConnections,
     selectPlaidConnection: (id: string) => {
       resetPlaidInstitutionSearch();
+      setProviderForm(current => ({ ...current, liveAcknowledged: false }));
       setPlaidConnectionId(id);
     },
     plaidInstitutionQuery,
-    updatePlaidInstitutionQuery,
+    updatePlaidInstitutionQuery: resetPlaidInstitutionSearch,
     searchPlaidInstitutions,
     selectPlaidInstitution,
     createPlaidLinkToken,
@@ -4745,5 +4754,6 @@ function providerSetupCredentialRequiredMessage(label: string, providerLabel: st
   const article = label.toUpperCase().startsWith("API") ? "An" : "A";
   return `${article} ${label} is required for ${providerLabel}.`;
 }
-import { buildPlaidInstitutionSearchState } from "./data-screen.plaid-institution-search";
+import { buildPlaidInstitutionSearchState, plaidLinkAccess } from "./data-screen.plaid-institution-search";
+import { plaidEnvironment } from "./data-screen.plaid-snapshot";
 export { buildPlaidInstitutionSearchState } from "./data-screen.plaid-institution-search";

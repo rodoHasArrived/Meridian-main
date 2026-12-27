@@ -126,6 +126,7 @@ export type * from "./types/strategy-builder-catalog.types";
 export type * from "./types/strategy-builder-composition.types";
 export type * from "./types/strategy-builder-fundamentals.types";
 export type * from "./types/strategy-builder.types";
+export type * from "./types/strategy-builder-source-comparison.types";
 export type * from "./types/strategy-builder-provider-sensitivity.types";
 export type * from "./types/strategy-builder-semantics.types";
 export type * from "./types/strategy-builder-research-surfaces.types";

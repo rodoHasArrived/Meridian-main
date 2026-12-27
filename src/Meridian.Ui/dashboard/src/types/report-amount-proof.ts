@@ -7,6 +7,7 @@ export interface ReportLedgerAmountBinding {
   subjectId: string;
   label: string;
   amount: number;
+  amountText?: string | null;
   currency: string;
   scope: LedgerAmountScope;
   journalEntryIds: string[];

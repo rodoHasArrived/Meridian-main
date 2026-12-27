@@ -234,6 +234,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters, backgr
       <CardContent className="space-y-4 p-4">
         {background ? <StrategyBuilderStudyRunsPanel runs={background} /> : null}
         <Tabs
+          className="grid-cols-1"
           value={active}
           tabs={TABS.map((item) => ({ ...item, disabled: runningTab !== null && runningTab !== item.id }))}
           onValueChange={(value) => {

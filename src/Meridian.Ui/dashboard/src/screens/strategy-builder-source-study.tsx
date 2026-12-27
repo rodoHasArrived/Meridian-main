@@ -15,6 +15,7 @@ import { LocalDateText } from "@/components/ui/local-date-text";
 import { formatCount } from "@/lib/format";
 import type {
   StrategyBuilderProviderComparison,
+  StrategyBuilderProviderCloseObservation,
   StrategyBuilderProviderEntryDifference,
   StrategyBuilderProviderPriceDifference,
   StrategyBuilderProviderRun,
@@ -184,8 +185,20 @@ function PairInvestigation({ comparisons, ...context }: PairContext & { comparis
   </div>;
 }
 
+// A legacy number pair can round distinct decimal closes to the same browser value.
+// Reuse the exact observation only for the very same instrument and session.
+function widestCloses(row: StrategyBuilderProviderPriceDifference, example?: StrategyBuilderProviderCloseObservation | null) {
+  if (example && example.alias === row.alias && example.symbol === row.symbol && example.date === row.largestDifferenceDate
+    && example.firstClose != null && example.secondClose != null) {
+    return `${example.firstClose} against ${example.secondClose}`;
+  }
+  if (row.disputedDays > 0 && row.firstClose === row.secondClose) return "Exact closes unavailable at this precision";
+  return `${row.firstClose ?? NOT_AVAILABLE} against ${row.secondClose ?? NOT_AVAILABLE}`;
+}
+
 function ComparisonSection({ comparison, tolerance, stale, studies }: PairContext & { comparison: StrategyBuilderProviderComparison }) {
   const { first, second } = comparison;
+  const disputedClose = comparison.impact?.firstDisputedClose;
   const summary = agreementSummary(comparison);
   const priceColumns = useMemo<DenseDataTableColumn<StrategyBuilderProviderPriceDifference>[]>(() => [
     { id: "instrument", label: "Instrument", rowHeader: true, sortValue: (row) => row.symbol, render: (row) => `${row.symbol} (${row.alias})` },
@@ -193,14 +206,18 @@ function ComparisonSection({ comparison, tolerance, stale, studies }: PairContex
     { id: "disputed", label: "Disputed days", numeric: true, sortValue: (row) => row.disputedDays, render: (row) => formatCount(row.disputedDays) },
     { id: "onlyFirst", label: `Only ${first}`, numeric: true, sortValue: (row) => row.onlyInFirst, render: (row) => formatCount(row.onlyInFirst) },
     { id: "onlySecond", label: `Only ${second}`, numeric: true, sortValue: (row) => row.onlyInSecond, render: (row) => formatCount(row.onlyInSecond) },
-    { id: "widest", label: "Widest difference", numeric: true, sortValue: (row) => row.largestDifferenceBasisPoints, render: (row) => row.largestDifferenceBasisPoints == null ? NOT_AVAILABLE : `${row.largestDifferenceBasisPoints} bp` },
+    {
+      id: "widest", label: "Widest difference", numeric: true, sortValue: (row) => row.largestDifferenceBasisPoints,
+      render: (row) => row.largestDifferenceBasisPoints == null ? NOT_AVAILABLE
+        : row.disputedDays > 0 && row.largestDifferenceBasisPoints === 0 ? "<0.01 bp" : `${row.largestDifferenceBasisPoints} bp`
+    },
     {
       id: "widestDay", label: "On", sortValue: (row) => row.largestDifferenceDate,
       render: (row) => row.largestDifferenceDate
-        ? <span className="whitespace-normal"><LocalDateText value={row.largestDifferenceDate} />: {row.firstClose ?? NOT_AVAILABLE} against {row.secondClose ?? NOT_AVAILABLE}</span>
+        ? <span className="whitespace-normal"><LocalDateText value={row.largestDifferenceDate} /> · {widestCloses(row, disputedClose)}</span>
         : NOT_AVAILABLE
     }
-  ], [first, second]);
+  ], [first, second, disputedClose]);
   const entryColumns = useMemo<DenseDataTableColumn<StrategyBuilderProviderEntryDifference>[]>(() => [
     { id: "date", label: "Entry decided", rowHeader: true, sortValue: (row) => row.entryDate, render: (row) => <LocalDateText value={row.entryDate} /> },
     { id: "rule", label: "Rule", sortValue: (row) => row.rule, render: (row) => row.rule },

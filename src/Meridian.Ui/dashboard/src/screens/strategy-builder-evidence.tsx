@@ -288,17 +288,17 @@ function EvidenceTable({ evidence, entries, onRunAdded }: {
           <section aria-label={walk ? "Recorded walk-forward study" : "Recorded source paths"} className="min-w-0 space-y-3">
             <h5 className="text-sm font-semibold">Recorded {formatTimestamp(entry.record.recordedAt)} · Revision {shortRevision(entry.record.definitionRevision)} · {describeApplicability(entry.applicability).label}</h5>
             <p className="text-sm"><LocalDateText value={entry.record.assumptions.from} /> to <LocalDateText value={entry.record.assumptions.to} /> · Historical simulation</p>
+            {entry.record.warnings.length > 0 && (
+              <ul aria-label="Recorded study warnings" className="list-disc space-y-1 pl-5 text-sm">
+                {entry.record.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+              </ul>
+            )}
             {walk && (
               <>
                 <p className="text-sm">
                   {walk.anchoredTraining ? "Anchored" : "Rolling"} training · {walk.trainingDays} days of initial training · {walk.testDays} test days · {walk.stepDays || walk.testDays} days per step
                   {walk.embargoDays ? ` · ${walk.embargoDays} days left unused between training and test` : ""}
                 </p>
-                {entry.record.warnings.length > 0 && (
-                  <ul aria-label="Recorded study warnings" className="list-disc space-y-1 pl-5 text-sm">
-                    {entry.record.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-                  </ul>
-                )}
                 <WalkForwardAnalysis key={entry.record.evidenceId} result={walk} />
               </>
             )}

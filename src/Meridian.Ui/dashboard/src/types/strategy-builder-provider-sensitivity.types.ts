@@ -62,8 +62,32 @@ export interface StrategyBuilderEquityGap {
   difference: number;
 }
 
+export interface StrategyBuilderProviderCloseObservation {
+  date: string;
+  alias: string;
+  symbol: string;
+  firstClose: string | null;
+  secondClose: string | null;
+}
+
+export interface StrategyBuilderProviderExitObservation {
+  /** Earlier exit signal for a shared entry. The closing fills can come later. */
+  date: string | null;
+  rule: string;
+  entryDate: string;
+  firstExitDate: string | null;
+  firstExitReason: string | null;
+  secondExitDate: string | null;
+  secondExitReason: string | null;
+}
+
 /** Server comparison. Monetary gaps are second minus first. Drawdowns are fractions. */
 export interface StrategyBuilderProviderImpact {
+  /** Earlier retained studies can have counts without these examples. */
+  firstDisputedClose?: StrategyBuilderProviderCloseObservation | null;
+  firstOneSidedClose?: StrategyBuilderProviderCloseObservation | null;
+  firstOneSidedEntry?: { date: string; rule: string; takenBy: string } | null;
+  firstDifferentExit?: StrategyBuilderProviderExitObservation | null;
   sharedDates: number;
   firstOnlyDates: number;
   secondOnlyDates: number;
