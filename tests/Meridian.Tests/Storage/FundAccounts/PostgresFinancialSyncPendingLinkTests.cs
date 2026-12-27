@@ -117,6 +117,8 @@ public sealed partial class PostgresFinancialSyncStoreTests
             (await manager.PostAsync(path, null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             using var pending = await manager.GetAsync(UiApiRoutes.PlaidPendingLinks);
             pending.StatusCode.Should().Be(HttpStatusCode.OK);
+            pending.Headers.CacheControl.Should().NotBeNull();
+            pending.Headers.CacheControl!.NoStore.Should().BeTrue();
             var review = await pending.Content.ReadFromJsonAsync<PlaidPendingLinks>();
             var version = review!.Items.Single().MappingVersion;
             version.Should().NotBeNullOrWhiteSpace();

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Meridian.Application.Integrations;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
@@ -9,7 +8,7 @@ using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.PortfolioRecords.FundAccounts;
 using Microsoft.Extensions.Configuration;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.Integrations;
 
 internal sealed record PlaidInvestmentTarget(string TenantId, string CompanyId, string ConnectionId,
     string ItemId, string PlaidAccountId, Guid FundAccountId, Guid? BrokerLinkId)

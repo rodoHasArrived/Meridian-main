@@ -4,7 +4,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.ReferenceData;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.Integrations;
 
 /// <summary>Compare observations without merging positions or inferring zero from a missing row.</summary>
 internal sealed record InvestmentComparison(string? Broker, DateTimeOffset? ReadAt, string Status,

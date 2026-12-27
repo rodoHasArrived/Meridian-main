@@ -1,8 +1,8 @@
 using System.Text.Json;
+using Meridian.Application.Integrations;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Plaid;
 using Meridian.Identity.Auth;
-using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -50,6 +50,10 @@ public static partial class PlaidEndpoints
         catch (UnauthorizedAccessException)
         {
             return EndpointHelpers.Forbidden();
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or InvalidOperationException or
             IOException or HttpRequestException or OperationCanceledException or TimeoutException)

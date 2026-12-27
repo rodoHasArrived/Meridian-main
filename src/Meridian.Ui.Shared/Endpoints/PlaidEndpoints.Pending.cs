@@ -13,14 +13,14 @@ public static partial class PlaidEndpoints
     private static void MapPendingLinks(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
         group.MapGet(UiApiRoutes.PlaidPendingLinks, (HttpContext context, IPlaidIngestionService service) =>
-            PendingResultAsync(service, async links => Results.Json(
+            PendingResultAsync(context, service, async links => Results.Json(
                 await links.ListPendingAsync(context.RequestAborted).ConfigureAwait(false), jsonOptions)))
             .WithName("ListPlaidPendingLinks").RequireWorkstationTenantCompanyScope().RequireAuthenticatedSession()
             .RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
             .Produces<PlaidPendingLinks>(200).Produces(403);
 
         group.MapPost(UiApiRoutes.PlaidRecoverPending, (string itemId, HttpContext context, IPlaidIngestionService service) =>
-            PendingResultAsync(service, async links => Results.Json(
+            PendingResultAsync(context, service, async links => Results.Json(
                 await links.RecoverPendingAsync(itemId, context.RequestAborted).ConfigureAwait(false), jsonOptions)))
             .WithName("RecoverPendingPlaidItem").RequireWorkstationTenantCompanyScope().RequireAuthenticatedSession()
             .RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
@@ -29,7 +29,7 @@ public static partial class PlaidEndpoints
 
         group.MapPost(UiApiRoutes.PlaidRemovePending, (string itemId, PlaidPendingRemovalRequest confirmation,
             HttpContext context, IPlaidIngestionService service) =>
-            PendingResultAsync(service, async links => Results.Json(
+            PendingResultAsync(context, service, async links => Results.Json(
                 await links.RemovePendingAsync(itemId, confirmation, context.RequestAborted).ConfigureAwait(false), jsonOptions)))
             .WithName("RemovePendingPlaidItem").RequireWorkstationTenantCompanyScope().RequireAuthenticatedSession()
             .RequireAnyPermission(UserPermission.ManageCredentials, UserPermission.AdminMaintenance)
@@ -37,9 +37,10 @@ public static partial class PlaidEndpoints
             .Produces<PlaidPendingActionResult>(200).Produces(403).Produces(409);
     }
 
-    private static async Task<IResult> PendingResultAsync(IPlaidIngestionService service,
+    private static async Task<IResult> PendingResultAsync(HttpContext context, IPlaidIngestionService service,
         Func<IPlaidPendingLinkService, Task<IResult>> action)
     {
+        context.Response.Headers.CacheControl = "no-store";
         if (service is not IPlaidPendingLinkService links)
             return Results.StatusCode(StatusCodes.Status501NotImplemented);
         try
@@ -49,6 +50,10 @@ public static partial class PlaidEndpoints
         catch (UnauthorizedAccessException)
         {
             return EndpointHelpers.Forbidden();
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or InvalidOperationException or
             IOException or HttpRequestException or OperationCanceledException or TimeoutException)
