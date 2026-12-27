@@ -56,7 +56,7 @@ public sealed class Review
         return prior ?? throw new InvalidDataException("History unavailable");
     }
 
-    public static Review Calculate(ReviewSnapshot item, CancellationToken ct)
+    public static Review Calculate(ReviewSnapshot item, CancellationToken ct, DateTimeOffset? cutoff = null)
     {
         ct.ThrowIfCancellationRequested();
         var report = new Review();
@@ -70,6 +70,9 @@ public sealed class Review
                 break;
             case "H":
                 item.Facts.Deserialize<Interest>(Json)!.Project(report, item.AsOf);
+                break;
+            case "K":
+                item.Facts.Deserialize<Inventory>(Json)!.Project(report, item.AsOf, cutoff ?? item.Known, ct);
                 break;
             case "F":
                 item.Facts.Deserialize<Bullet>(Json)!.Project(report);

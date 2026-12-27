@@ -22,6 +22,6 @@ public sealed class ReviewReader(IEnumerable<ReviewGrant> grants)
         var history = await JsonSerializer.DeserializeAsync<ReviewSnapshot[]>(file, Review.Json, ct)
             .ConfigureAwait(false);
         var snapshot = Review.Select(history ?? [], scope, date, cutoff);
-        return new(snapshot, cutoff, Review.Calculate(snapshot, ct).Lines);
+        return new(snapshot, cutoff, Review.Calculate(snapshot, ct, cutoff).Lines);
     }
 }

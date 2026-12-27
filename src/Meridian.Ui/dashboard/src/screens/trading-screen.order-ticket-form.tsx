@@ -1,3 +1,4 @@
+import { InvestmentReview } from "./investment-review";
 import type { ReactNode } from "react";
 import { AlertTriangle, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -172,6 +173,8 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
           </Button>
         </div>
       </form>
+      <InvestmentReview inventoryOnly account={orderTicket.ticketAccountId}
+        key={JSON.stringify([orderTicket.ticketAccountId, orderTicket.controls.symbol.value, orderTicket.controls.side.value, orderTicket.controls.quantity?.value])} />
     </CardContent>
   );
 }
