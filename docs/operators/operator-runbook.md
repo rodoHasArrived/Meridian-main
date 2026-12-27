@@ -281,9 +281,15 @@ itself; no restart is needed.
 Alert: `MeridianPipelineStalled` — severity critical, priority P1, objective
 [SLO-ING-002](./service-level-objectives.md#slo-ing-002).
 
-Events have been queued for five minutes and none has finished. The pipeline is waiting on something
-that neither fails nor returns. If that is a flush to the data files, this alert comes late: the pipeline
-keeps writing events to the write-ahead log until 80,000 wait for the flush.
+Check the instance and pipeline named in the alert. Either the channel has stayed nonempty
+without a completion over the five-minute window, or a consumer batch or checkpoint has been
+outstanding for at least five minutes. The condition must persist for another minute.
+A consumer removes events from the queue before storing them. A background checkpoint can
+also block after the consumer finishes. Both cases can leave the queue empty.
+
+Compare `mdc_pipeline_queue_depth`, `mdc_pipeline_events_consumed_total` and
+`mdc_pipeline_oldest_inflight_seconds` on that target. If completions continue while the age
+rises, check for a single blocked consumer or a pending checkpoint.
 
 **Probable causes:** a disk operation that never returns; a hung storage sink; persistence failing on
 every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
@@ -294,7 +300,8 @@ every retry (see [Pipeline consumer failing](#pipeline-consumer-failing)).
 2. Check `mdc_sink_write_failures_total` and the last `EventPipeline` lines in `<data-root>/_logs`.
 3. If the disk is healthy, restart the host. WAL recovery replays unacknowledged events.
 
-**Resolved when:** `mdc_pipeline_events_consumed_total` increases and `mdc_pipeline_queue_depth` drains.
+**Resolved when:** the queue drains and the oldest operation drops below 300 seconds.
+On an idle pipeline both depth and age return to zero.
 
 ## No Events
 

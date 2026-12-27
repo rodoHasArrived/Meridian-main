@@ -50,7 +50,7 @@ public class HistoricalBarsBenchmarks
         }
 
         _query = new HistoricalBarsQuery("BENCH", 60, FirstDay, FirstDay.AddDays(days), MaxBars: 1_500);
-        _warm = new HistoricalDataQueryService(_root);
+        _warm = new HistoricalDataQueryService(_root, null, projectionDirectory: null);
         if ((await _warm.GetBarsAsync(_query)).Bars.Sum(static bar => bar.TradeCount) != days * perDay)
             throw new InvalidOperationException("The bars do not hold every stored trade.");
     }
@@ -59,7 +59,11 @@ public class HistoricalBarsBenchmarks
     public void Cleanup() => Directory.Delete(_root, recursive: true);
 
     [Benchmark]
-    public Task<HistoricalBarsResult> FirstRead() => new HistoricalDataQueryService(_root).GetBarsAsync(_query);
+    public Task<HistoricalBarsResult> FirstRead() => new HistoricalDataQueryService(_root, null, projectionDirectory: null).GetBarsAsync(_query);
+
+    [Benchmark]
+    public Task<HistoricalBarsResult> ProjectedRead() =>
+        new HistoricalDataQueryService(_root, null, projectionDirectory: Path.Combine(_root, "_minutes")).GetBarsAsync(_query);
 
     [Benchmark]
     public Task<HistoricalBarsResult> Repeat() => _warm.GetBarsAsync(_query);

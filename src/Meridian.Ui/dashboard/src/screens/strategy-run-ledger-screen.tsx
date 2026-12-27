@@ -1,7 +1,8 @@
+import { clearRunSelection, investigationPath } from "@/lib/run-context";
 import { usePageRefreshPhase } from "@/lib/page-trust-context";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FinancialRecordExplorerShell } from "@/components/meridian/financial-record-explorer";
 import { AccountingTrialBalanceSelectedDetailPanel, trialBalanceColumns } from "@/components/accounting/TrialBalanceRowDetail";
 import { TrialBalanceTable } from "@/components/accounting";
@@ -291,6 +292,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
 
   function selectRun(nextRunId: string) {
     const next = new URLSearchParams(searchParams);
+    clearRunSelection(next);
     if (nextRunId) {
       next.set("runId", nextRunId);
     } else {
@@ -306,6 +308,8 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
   const ledgerReady = !invalidDate && !trialBalanceLoading && !journalLoading && !trialBalanceError && !journalErrorText;
 
   return (
+    <>
+      {runId && <Link className="underline" to={investigationPath(runId, searchParams)}>Return to investigation</Link>}
     <FinancialRecordExplorerShell
       explorerLabel="Financial Record Explorer"
       title="Strategy Run Ledger Explorer"
@@ -581,6 +585,7 @@ export function StrategyRunLedgerScreen({ onLedgerRead }: {
         </Card>
       </div> : null}
     </FinancialRecordExplorerShell>
+    </>
   );
 }
 

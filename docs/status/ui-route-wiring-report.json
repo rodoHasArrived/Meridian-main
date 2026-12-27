@@ -417,6 +417,214 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/accounting-system/review",
+      "method": "GET",
+      "constant": "ExternalGlReviewWorkspace",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/download",
+      "method": "GET",
+      "constant": "ExternalGlReviewDownload",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/imports",
+      "method": "POST",
+      "constant": "ExternalGlReviewCapture",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/policies/certify",
+      "method": "POST",
+      "constant": "ExternalGlReviewCertifyPolicy",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/policies/draft",
+      "method": "POST",
+      "constant": "ExternalGlReviewDraftPolicy",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/revision",
+      "method": "GET",
+      "constant": "ExternalGlReviewRevision",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/run",
+      "method": "GET",
+      "constant": "ExternalGlReviewRun",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/runs",
+      "method": "POST",
+      "constant": "ExternalGlReviewStart",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/runs/resume",
+      "method": "POST",
+      "constant": "ExternalGlReviewResume",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/transfers/approve",
+      "method": "POST",
+      "constant": "ExternalGlReviewApproveTransfer",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/transfers/prepare",
+      "method": "POST",
+      "constant": "ExternalGlReviewPrepareTransfer",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/transfers/verify",
+      "method": "POST",
+      "constant": "ExternalGlReviewVerifyTransfer",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/accounting-system/review/verifications",
+      "method": "GET",
+      "constant": "ExternalGlReviewVerifications",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/accounting-system/tenant-administration-profile",
       "method": "GET",
       "constant": "AccountingSystemTenantAdministrationProfile",
@@ -481,6 +689,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/accounting-system/trial-balance-files/inspect",
+      "method": "POST",
+      "constant": "AccountingSystemTrialBalanceFileInspect",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.TrialBalanceFiles.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/accounting-system/trial-balance-files/preview",
       "method": "POST",
       "constant": "AccountingSystemTrialBalanceFilePreview",
@@ -520,13 +744,13 @@
         "src/Meridian.Ui.Shared/Endpoints/OnboardingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/accounting/onboarding/workspaces",
@@ -568,13 +792,13 @@
         "src/Meridian.Ui.Shared/Endpoints/OnboardingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/accounting/onboarding/workspaces/{workspaceId:guid}/certificates",
@@ -856,13 +1080,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/cleanup/preview",
@@ -872,13 +1096,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/error-codes",
@@ -888,13 +1112,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/maintenance/history",
@@ -904,13 +1128,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/maintenance/run",
@@ -920,13 +1144,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/maintenance/run/{runId}",
@@ -936,13 +1160,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/maintenance/schedule",
@@ -952,13 +1176,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/quick-check",
@@ -968,13 +1192,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/retention",
@@ -984,13 +1208,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/retention/apply",
@@ -1000,13 +1224,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/retention/compliance-report",
@@ -1032,13 +1256,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/selftest",
@@ -1048,13 +1272,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/show-config",
@@ -1064,13 +1288,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/storage/migrate/{targetTier}",
@@ -1080,13 +1304,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/storage/permissions",
@@ -1096,13 +1320,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/storage/tiers",
@@ -1112,13 +1336,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/admin/storage/usage",
@@ -1128,13 +1352,13 @@
         "src/Meridian.Ui.Shared/Endpoints/AdminEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/alignment/create",
@@ -1448,9 +1672,9 @@
         "src/Meridian.Ui.Shared/Endpoints/AuthEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -1576,9 +1800,9 @@
         "src/Meridian.Ui.Shared/Endpoints/AuthEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -1910,6 +2134,7 @@
       "constant": null,
       "files": [
         "src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.Budgets.cs",
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BrokerStatementCash.cs",
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs"
       ],
       "obsolete_reason": null,
@@ -1926,6 +2151,7 @@
       "method": "POST",
       "constant": null,
       "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BrokerStatementCash.cs",
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs",
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DeploymentDrafts.cs",
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.InvestmentTheses.cs",
@@ -2220,13 +2446,13 @@
         "src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/backfill/schedules/{id}",
@@ -2236,13 +2462,13 @@
         "src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/backfill/schedules/{id}",
@@ -2252,13 +2478,13 @@
         "src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/backfill/schedules/{id}/disable",
@@ -2430,7 +2656,7 @@
       "obsolete_reason": null,
       "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -3664,9 +3890,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/coordination",
@@ -3696,9 +3922,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/error-codes",
@@ -3712,9 +3938,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/metrics",
@@ -3728,9 +3954,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/providers",
@@ -3744,9 +3970,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/providers/{providerName}/test",
@@ -3760,9 +3986,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/quick-check",
@@ -3772,13 +3998,13 @@
         "src/Meridian.Ui.Shared/Endpoints/DiagnosticsEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/selftest",
@@ -3792,9 +4018,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/show-config",
@@ -3808,9 +4034,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/storage",
@@ -3824,9 +4050,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/test-connectivity",
@@ -3840,9 +4066,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/validate",
@@ -3856,9 +4082,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/validate-config",
@@ -3872,9 +4098,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/diagnostics/validate-credentials",
@@ -3888,9 +4114,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/entity-master/entities",
@@ -4460,9 +4686,9 @@
         "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -4476,9 +4702,9 @@
         "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -4655,7 +4881,7 @@
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
-      "called_by_wpf": false,
+      "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": true,
       "served_by_other_client": false
@@ -5564,13 +5790,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/financial-sync/exceptions/{exceptionId:guid}/resolve",
@@ -5580,13 +5806,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/financial-sync/runs",
@@ -5596,13 +5822,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/financial-sync/runs/{runId:guid}",
@@ -5612,13 +5838,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/financial-sync/runs/{runId:guid}/exceptions",
@@ -5644,13 +5870,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/financial-sync/runs/{runId:guid}/revalidate",
@@ -5660,13 +5886,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/fund-accounts/",
@@ -5676,7 +5902,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -5692,7 +5918,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -5708,13 +5934,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/fund-accounts/brokerage-sync/discovery",
@@ -5725,6 +5951,54 @@
       ],
       "obsolete_reason": null,
       "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-accounts/external-liabilities",
+      "method": "GET",
+      "constant": "FundAccountExternalLiabilities",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.ExternalLiabilities.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": true,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-accounts/external-liabilities",
+      "method": "POST",
+      "constant": "FundAccountExternalLiabilities",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.ExternalLiabilities.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": true,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-accounts/external-liabilities/totals",
+      "method": "GET",
+      "constant": "FundAccountExternalLiabilityTotals",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.ExternalLiabilities.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -5788,9 +6062,9 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -5804,9 +6078,9 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -5948,7 +6222,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6044,7 +6318,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6108,7 +6382,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6188,7 +6462,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6412,7 +6686,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6426,6 +6700,54 @@
       "constant": null,
       "files": [
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entities/{entityId:guid}/entity-master-link",
+      "method": "GET",
+      "constant": "FundStructureEntityMasterLink",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entities/{entityId:guid}/entity-master-link",
+      "method": "POST",
+      "constant": "FundStructureEntityMasterLink",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entities/{entityId:guid}/entity-master-link/merger-proposals",
+      "method": "POST",
+      "constant": "FundStructureEntityMasterMergerProposal",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -6517,6 +6839,70 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/fund-structure/entity-master-divergence",
+      "method": "GET",
+      "constant": "FundStructureEntityMasterDivergence",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entity-master-link-proposals",
+      "method": "GET",
+      "constant": "FundStructureEntityMasterLinkProposals",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/confirm",
+      "method": "POST",
+      "constant": "FundStructureEntityMasterLinkProposalConfirm",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/reject",
+      "method": "POST",
+      "constant": "FundStructureEntityMasterLinkProposalReject",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/fund-structure/funds",
       "method": "POST",
       "constant": null,
@@ -6588,7 +6974,7 @@
         "src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -6974,7 +7360,7 @@
       "obsolete_reason": null,
       "state": "unwired",
       "excluded_reason": "410 Gone tombstone for the retired legacy reporting lifecycle.",
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -7036,7 +7422,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -7052,7 +7438,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -7068,7 +7454,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -7148,9 +7534,9 @@
         "src/Meridian.Ui.Shared/Endpoints/SecureReportingDistributionEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "unwired",
       "excluded_reason": "External recipient download link, opened outside the workstation.",
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -7180,7 +7566,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SecureReportingDistributionEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -7216,6 +7602,214 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/dependencies",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/dependencies/rebuild",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/register",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/register/decisions",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/register/{runId}",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/simulations",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/impact/simulations/{simulationId}",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/candidates",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/journal-candidates",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/measures",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/{comparisonId}",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}",
+      "method": "GET",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
@@ -7612,13 +8206,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/fund-structure/reporting/runs/{runId}/artifacts",
@@ -7692,13 +8286,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/fund-structure/reporting/runs/{runId}/report-writer-grids/{gridId}",
@@ -7804,13 +8398,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/fund-structure/reporting/runs/{runId}/validate",
@@ -7820,13 +8414,13 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/fund-structure/reporting/runs/{runId}/verify-package",
@@ -8028,7 +8622,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -8044,7 +8638,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -8092,7 +8686,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -8108,7 +8702,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -8124,7 +8718,7 @@
         "src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -9180,13 +9774,13 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfiguration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/ledger/accounting-policies",
@@ -9253,6 +9847,38 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/ledger/audit-checks",
+      "method": "GET",
+      "constant": "LedgerAuditChecks",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AuditIntegrity.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/audit-checks",
+      "method": "POST",
+      "constant": "LedgerAuditChecks",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AuditIntegrity.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/ledger/audit-integrity",
       "method": "GET",
       "constant": "LedgerAuditIntegrity",
@@ -9292,7 +9918,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AutomatedPostingGrants.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -9308,7 +9934,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AutomatedPostingGrants.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -10508,7 +11134,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PeriodComparison.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -10940,9 +11566,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -10956,7 +11582,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -10972,7 +11598,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ConsolidationTransitions.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -11506,7 +12132,7 @@
         "src/Meridian.Ui.Shared/Endpoints/IntercompanyBalanceConfirmationEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -11778,13 +12404,13 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.LegacyIntercompanyAttributions.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/ledger/intercompany/obligation-horizon",
@@ -11826,7 +12452,7 @@
         "src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -11963,6 +12589,182 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/ledger/intercompany/settlements",
+      "method": "GET",
+      "constant": "IntercompanySettlements",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements",
+      "method": "POST",
+      "constant": "IntercompanySettlements",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-permissions",
+      "method": "GET",
+      "constant": "IntercompanyNettingPermissions",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-permissions",
+      "method": "POST",
+      "constant": "IntercompanyNettingPermissions",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-permissions/{permissionId:guid}/actions",
+      "method": "POST",
+      "constant": "IntercompanyNettingPermissionActions",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-runs",
+      "method": "POST",
+      "constant": "IntercompanyNettingRuns",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-runs/preview",
+      "method": "POST",
+      "constant": "IntercompanyNettingRunPreview",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/netting-runs/{runId:guid}",
+      "method": "GET",
+      "constant": "IntercompanyNettingRun",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/{instructionId:guid}",
+      "method": "GET",
+      "constant": "IntercompanySettlement",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/{instructionId:guid}/actions",
+      "method": "POST",
+      "constant": "IntercompanySettlementActions",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/intercompany/settlements/{instructionId:guid}/drafts",
+      "method": "POST",
+      "constant": "IntercompanySettlementDrafts",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/ledger/intercompany/work-queue",
       "method": "GET",
       "constant": null,
@@ -11986,7 +12788,7 @@
         "src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -12002,7 +12804,7 @@
         "src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -12546,6 +13348,22 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
       ],
       "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/journal-file-import/inspect",
+      "method": "POST",
+      "constant": "LedgerJournalFileImportInspect",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
+      ],
+      "obsolete_reason": null,
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
@@ -12562,6 +13380,22 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
       ],
       "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/journal-file-import/profiles",
+      "method": "GET",
+      "constant": "LedgerJournalFileImportProfiles",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
+      ],
+      "obsolete_reason": null,
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
@@ -12574,6 +13408,54 @@
       "path": "/api/ledger/journal-file-import/profiles/general-ledger-v1",
       "method": "GET",
       "constant": "LedgerJournalFileImportGeneralLedgerProfile",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/journal-file-import/profiles/{profileId}",
+      "method": "GET",
+      "constant": "LedgerJournalFileImportProfile",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/journal-file-import/profiles/{profileId}",
+      "method": "PUT",
+      "constant": "LedgerJournalFileImportProfile",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/journal-file-import/receipts",
+      "method": "GET",
+      "constant": "LedgerJournalFileImportReceipts",
       "files": [
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalFileImport.cs"
       ],
@@ -12811,6 +13693,38 @@
       "served_by_other_client": true
     },
     {
+      "path": "/api/ledger/posted-price-changes",
+      "method": "GET",
+      "constant": "LedgerPostedPriceChanges",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PostedPriceChanges.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/posted-price-changes/reviews",
+      "method": "POST",
+      "constant": "LedgerPostedPriceChangeReviews",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PostedPriceChanges.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/ledger/private-capital/activity",
       "method": "GET",
       "constant": "LedgerPrivateCapitalActivity",
@@ -12834,9 +13748,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -12850,9 +13764,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -12962,7 +13876,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -13074,7 +13988,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -13090,7 +14004,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -13106,7 +14020,7 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -13138,9 +14052,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -13154,9 +14068,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -13394,9 +14308,9 @@
         "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.PrivateCapital.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -13491,6 +14405,54 @@
       ],
       "obsolete_reason": null,
       "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/statement-accounting",
+      "method": "GET",
+      "constant": "LedgerStatementAccounting",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.StatementAccounting.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/statement-accounting/commands",
+      "method": "POST",
+      "constant": "LedgerStatementAccountingCommands",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.StatementAccounting.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/ledger/statement-accounting/simulate",
+      "method": "POST",
+      "constant": "LedgerStatementAccountingSimulation",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.StatementAccounting.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -14722,13 +15684,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules",
@@ -14738,13 +15700,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/summary",
@@ -14770,13 +15732,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{id}/delete",
@@ -14802,13 +15764,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{id}/enable",
@@ -14818,13 +15780,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{id}/history",
@@ -14834,13 +15796,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{id}/run",
@@ -14850,13 +15812,13 @@
         "src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{scheduleId}",
@@ -14866,13 +15828,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{scheduleId}",
@@ -14882,13 +15844,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ArchiveMaintenanceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/maintenance/schedules/{scheduleId}/executions",
@@ -15474,7 +16436,7 @@
         "src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -15490,7 +16452,7 @@
         "src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -15538,7 +16500,7 @@
         "src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -15554,7 +16516,7 @@
         "src/Meridian.Ui.Shared/Endpoints/PackagingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -15634,13 +16596,13 @@
         "src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/plaid/link-token",
@@ -15678,6 +16640,54 @@
       "path": "/api/plaid/transfers/sandbox",
       "method": "POST",
       "constant": "PlaidSandboxTransfer",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/plaid/transfers/{pendingPaymentId:guid}",
+      "method": "GET",
+      "constant": "PlaidTransfer",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/plaid/transfers/{pendingPaymentId:guid}/resolution",
+      "method": "POST",
+      "constant": "PlaidTransferResolution",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/plaid/transfers/{pendingPaymentId:guid}/status",
+      "method": "POST",
+      "constant": "PlaidTransferStatusRead",
       "files": [
         "src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs"
       ],
@@ -16388,7 +17398,7 @@
       "obsolete_reason": null,
       "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -16614,7 +17624,87 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/period-replay/records",
+      "method": "GET",
+      "constant": "PortfolioReplayRecords",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsReplayRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/period-replay/records",
+      "method": "POST",
+      "constant": "PortfolioReplayRecords",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsReplayRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/period-replay/records/{recordId}",
+      "method": "DELETE",
+      "constant": "PortfolioReplayRecordById",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsReplayRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/period-replay/records/{recordId}",
+      "method": "GET",
+      "constant": "PortfolioReplayRecordById",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsReplayRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/period-replay/records/{recordId}/since",
+      "method": "POST",
+      "constant": "PortfolioReplayRecordSince",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsReplayRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
       "called_by_mcp": false,
       "served_by_other_client": false
     },
@@ -16630,7 +17720,103 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/choices",
+      "method": "POST",
+      "constant": "PortfolioScenarioChoices",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
       "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/records",
+      "method": "GET",
+      "constant": "PortfolioScenarioRecords",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/records",
+      "method": "POST",
+      "constant": "PortfolioScenarioRecords",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/records/{recordId}",
+      "method": "DELETE",
+      "constant": "PortfolioScenarioRecordById",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/records/{recordId}",
+      "method": "GET",
+      "constant": "PortfolioScenarioRecordById",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/portfolio/scenario/records/{recordId}/since",
+      "method": "POST",
+      "constant": "PortfolioScenarioRecordSince",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.HoldingsScenarioRecords.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": true,
       "called_by_mcp": false,
       "served_by_other_client": false
     },
@@ -16642,13 +17828,13 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PortfolioAggregation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": true,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/portfolio/watch-conditions",
@@ -17051,6 +18237,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/provider-routing/account-lookup",
+      "method": "POST",
+      "constant": "ProviderRoutingAccountLookup",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/provider-routing/bindings",
       "method": "GET",
       "constant": "ProviderRoutingBindings",
@@ -17077,7 +18279,7 @@
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
-      "called_by_wpf": false,
+      "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
@@ -17127,6 +18329,70 @@
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": true,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/provider-routing/connections/{connectionId}/accounts",
+      "method": "PUT",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": true,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/provider-routing/connections/{connectionId}/accounts/discover",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/provider-routing/connections/{connectionId}/bindings",
+      "method": "POST",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": true,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/provider-routing/connections/{connectionId}/bindings/{bindingId}",
+      "method": "DELETE",
+      "constant": null,
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ProviderCredentialOwnershipEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
     },
@@ -17314,13 +18580,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates",
@@ -17330,13 +18596,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/export",
@@ -17346,13 +18612,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/import",
@@ -17362,13 +18628,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/setups",
@@ -17378,13 +18644,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/setups/{setupId}",
@@ -17394,13 +18660,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/setups/{setupId}",
@@ -17410,13 +18676,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/templates/setups/{setupId}/test",
@@ -17426,13 +18692,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/provider-routing/trust-snapshots",
@@ -17766,9 +19032,9 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/providers/failover/reset",
@@ -18226,13 +19492,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderExtendedEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "registry-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/providers/{providerName}/rate-limit-history",
@@ -18258,13 +19524,13 @@
         "src/Meridian.Ui.Shared/Endpoints/ProviderExtendedEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/providers/{providerName}/validation-profile",
@@ -18338,13 +19604,13 @@
         "src/Meridian.Ui.Shared/Endpoints/DataQualityEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": true,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/quality/anomalies/stale",
@@ -18482,7 +19748,7 @@
         "src/Meridian.Ui.Shared/Endpoints/DataQualityEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -19109,7 +20375,7 @@
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
-      "called_by_wpf": false,
+      "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
@@ -19125,7 +20391,7 @@
       "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
-      "called_by_wpf": false,
+      "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
@@ -19134,6 +20400,38 @@
       "path": "/api/reconciliation/tolerance-profiles/{profileId}",
       "method": "PUT",
       "constant": "ReconciliationToleranceProfileById",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/reconciliation/tolerance-profiles/{profileId}/pending/approve",
+      "method": "POST",
+      "constant": "ReconciliationToleranceProfileApprove",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/reconciliation/tolerance-profiles/{profileId}/pending/withdraw",
+      "method": "POST",
+      "constant": "ReconciliationToleranceProfileWithdraw",
       "files": [
         "src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs"
       ],
@@ -19170,7 +20468,7 @@
         "src/Meridian.Ui.Shared/Endpoints/StatementToleranceProfileEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -19371,6 +20669,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/reference-data/bonds/market-observations/csv",
+      "method": "POST",
+      "constant": "ReferenceDataBondMarketObservationsCsv",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/BondWorkflowEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/reference-data/bonds/maturity-ladder",
       "method": "GET",
       "constant": "ReferenceDataBondMaturityLadder",
@@ -19458,13 +20772,13 @@
         "src/Meridian.Ui.Shared/Endpoints/BondWorkflowEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/reference-data/bonds/opportunities/studies",
@@ -19506,13 +20820,13 @@
         "src/Meridian.Ui.Shared/Endpoints/BondWorkflowEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor",
@@ -19634,7 +20948,7 @@
         "src/Meridian.Ui.Shared/Endpoints/BondReferenceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "registry-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -20658,7 +21972,7 @@
         "src/Meridian.Ui.Shared/Endpoints/RiskEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -20786,9 +22100,9 @@
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -20802,9 +22116,9 @@
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -21026,13 +22340,13 @@
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/security-master/corporate-actions/cases/{caseId:guid}",
@@ -21042,7 +22356,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -21839,7 +23153,7 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -21855,7 +23169,7 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -21871,7 +23185,7 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -21887,12 +23201,12 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -22267,6 +23581,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/security-master/otc/counterparty-concentration",
+      "method": "GET",
+      "constant": "SecurityMasterOtcCounterpartyConcentration",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "unwired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/security-master/otc/exposure-snapshots/{snapshotId:guid}",
       "method": "GET",
       "constant": "SecurityMasterOtcExposureSnapshot",
@@ -22527,7 +23857,7 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -22543,7 +23873,7 @@
       "method": "POST",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -22559,12 +23889,12 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -22575,12 +23905,12 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -22591,7 +23921,7 @@
       "method": "POST",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -22703,7 +24033,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchCreate",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -22719,7 +24049,7 @@
       "method": "GET",
       "constant": "SecurityMasterWorkbenchPendingRevisions",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -22738,7 +24068,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -23263,12 +24593,12 @@
       "method": "GET",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -23295,7 +24625,7 @@
       "method": "POST",
       "constant": null,
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23439,7 +24769,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchApprove",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23455,7 +24785,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchDiscard",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23471,7 +24801,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchField",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23487,7 +24817,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchHistoricalIdentifierWindow",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23503,7 +24833,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchIdentifierChange",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -23519,7 +24849,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchPublish",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23535,7 +24865,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchResolveConflict",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23551,7 +24881,7 @@
       "method": "GET",
       "constant": "SecurityMasterWorkbenchCorrectionWindow",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -23567,7 +24897,7 @@
       "method": "POST",
       "constant": "SecurityMasterWorkbenchSubmit",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -25058,7 +26388,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -25074,7 +26404,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.Rollout.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -25090,7 +26420,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.Rollout.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -25106,7 +26436,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -25122,7 +26452,7 @@
         "src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -25627,38 +26957,6 @@
       "served_by_other_client": false
     },
     {
-      "path": "/api/workstation/api/backfill/providers/budgets",
-      "method": "GET",
-      "constant": null,
-      "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BrokerStatementCash.cs"
-      ],
-      "obsolete_reason": null,
-      "state": "unwired",
-      "excluded_reason": null,
-      "test_only_reference": false,
-      "called_by_wpf": false,
-      "called_by_desktop_services": false,
-      "called_by_mcp": false,
-      "served_by_other_client": false
-    },
-    {
-      "path": "/api/workstation/api/backfill/providers/budgets",
-      "method": "POST",
-      "constant": null,
-      "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BrokerStatementCash.cs"
-      ],
-      "obsolete_reason": null,
-      "state": "unwired",
-      "excluded_reason": null,
-      "test_only_reference": false,
-      "called_by_wpf": false,
-      "called_by_desktop_services": false,
-      "called_by_mcp": false,
-      "served_by_other_client": false
-    },
-    {
       "path": "/api/workstation/assets/{securityId:guid}/market-valuation",
       "method": "GET",
       "constant": "WorkstationAssetMarketValuation",
@@ -25878,7 +27176,7 @@
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
-      "called_by_desktop_services": true,
+      "called_by_desktop_services": false,
       "called_by_mcp": false,
       "served_by_other_client": false
     },
@@ -25970,13 +27268,13 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementPublications.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry",
@@ -25986,13 +27284,13 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementPublications.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/data/uploads/preview",
@@ -26018,7 +27316,7 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DataUploads.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -26130,13 +27428,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/attestations/drafts/{securityId:guid}/{runId:guid}",
@@ -26146,13 +27444,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/attestations/receipts",
@@ -26162,13 +27460,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/attestations/receipts/{receiptId:guid}/export",
@@ -26178,13 +27476,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/attestations/revocations",
@@ -26194,13 +27492,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/attestations/subjects",
@@ -26210,13 +27508,13 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.SinglePrincipalAttestation.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
-      "test_only_reference": false,
+      "test_only_reference": true,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": false
+      "served_by_other_client": true
     },
     {
       "path": "/api/workstation/evidence/subjects",
@@ -26274,9 +27572,9 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26322,9 +27620,9 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26386,9 +27684,9 @@
         "src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26418,9 +27716,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26434,9 +27732,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26450,9 +27748,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26466,9 +27764,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26482,9 +27780,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26498,9 +27796,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Extensibility.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26962,9 +28260,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26978,9 +28276,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -26994,9 +28292,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27074,9 +28372,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27090,9 +28388,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27106,9 +28404,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27122,9 +28420,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27138,9 +28436,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27154,9 +28452,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27202,9 +28500,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27234,9 +28532,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27250,9 +28548,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27266,9 +28564,9 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperationsRegistration.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -27538,7 +28836,7 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -27554,7 +28852,7 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs"
       ],
       "obsolete_reason": null,
-      "state": "wired",
+      "state": "unwired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -28175,8 +29473,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakQueue",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28192,7 +29489,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakBulkDryRun",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28208,7 +29505,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakBulkExecute",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28224,12 +29521,12 @@
       "method": "GET",
       "constant": "ReconciliationBreakBulkStatus",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -28240,7 +29537,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakBulkResult",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28256,7 +29553,7 @@
       "method": "GET",
       "constant": "ReconciliationCaseTaxonomy",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28272,8 +29569,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakQueueById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28289,7 +29585,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakAdjustingJournal",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationBreakAdjustment.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Adjustments.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28305,7 +29601,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakAssign",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28321,8 +29617,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakAudit",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28338,7 +29633,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakComments",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28354,7 +29649,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakComments",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28370,12 +29665,12 @@
       "method": "DELETE",
       "constant": "ReconciliationBreakComment",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -28386,12 +29681,12 @@
       "method": "POST",
       "constant": "ReconciliationBreakComment",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -28402,7 +29697,7 @@
       "method": "GET",
       "constant": "ReconciliationBreakRebuiltSnapshot",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28418,7 +29713,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakReopen",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28434,7 +29729,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakResolution",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28450,8 +29745,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakResolve",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28467,8 +29761,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakReview",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28484,7 +29777,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakRootCause",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28500,7 +29793,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakSignOff",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28516,7 +29809,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakSupersede",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28532,7 +29825,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakTransition",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28548,7 +29841,7 @@
       "method": "POST",
       "constant": "ReconciliationBreakWaive",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28564,8 +29857,7 @@
       "method": "GET",
       "constant": "ReconciliationCalibrationSummary",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BreakQueue.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28581,8 +29873,7 @@
       "method": "GET",
       "constant": "ReconciliationOpenCases",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28598,7 +29889,7 @@
       "method": "GET",
       "constant": "ReconciliationCashTransfers",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.CashTransfers.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.CashTransfers.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28614,7 +29905,39 @@
       "method": "POST",
       "constant": "ReconciliationCashTransferCases",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.CashTransfers.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.CashTransfers.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/workstation/reconciliation/financial-batches",
+      "method": "POST",
+      "constant": "ReconciliationFinancialBatches",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.FinancialBatches.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/workstation/reconciliation/financial-batches/segments",
+      "method": "POST",
+      "constant": "ReconciliationFinancialSegments",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.FinancialBatches.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28630,7 +29953,7 @@
       "method": "GET",
       "constant": "ReconciliationFinancingCosts",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.FinancingCosts.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.FinancingCosts.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28646,7 +29969,7 @@
       "method": "GET",
       "constant": "ReconciliationMarginControl",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28662,7 +29985,7 @@
       "method": "POST",
       "constant": "ReconciliationMarginCertifications",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28678,7 +30001,7 @@
       "method": "GET",
       "constant": "ReconciliationMarginStressRuns",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.MarginStress.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28694,7 +30017,7 @@
       "method": "POST",
       "constant": "ReconciliationMarginStressRuns",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.MarginStress.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28710,7 +30033,7 @@
       "method": "POST",
       "constant": "ReconciliationMarginStressCompare",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.MarginStress.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28726,7 +30049,7 @@
       "method": "GET",
       "constant": "ReconciliationMarginStressRunById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.MarginStress.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28742,7 +30065,7 @@
       "method": "POST",
       "constant": "ReconciliationMarginStressRunVerify",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.MarginStress.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28758,8 +30081,7 @@
       "method": "GET",
       "constant": "ReconciliationQueueStatus",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28775,8 +30097,7 @@
       "method": "POST",
       "constant": "ReconciliationRuns",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Runs.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28792,24 +30113,23 @@
       "method": "GET",
       "constant": "ReconciliationRunById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Runs.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/workstation/reconciliation/source-coverage",
       "method": "GET",
       "constant": "ReconciliationSourceCoverage",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.SourceCoverage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -28825,7 +30145,7 @@
       "method": "POST",
       "constant": "ReconciliationSourceCoverageAccept",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.SourceCoverage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -28841,7 +30161,7 @@
       "method": "POST",
       "constant": "ReconciliationSourceCoverageBackfill",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.SourceCoverage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -28857,7 +30177,7 @@
       "method": "POST",
       "constant": "ReconciliationSourceCoverageExpectations",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SourceCoverage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.SourceCoverage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -28873,8 +30193,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementBreaks",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -28890,7 +30209,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementConnectors",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28906,24 +30225,23 @@
       "method": "GET",
       "constant": "ReconciliationStatementExceptions",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/workstation/reconciliation/statement-fetch-schedules",
       "method": "GET",
       "constant": "ReconciliationStatementFetchSchedules",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementFetch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28939,7 +30257,23 @@
       "method": "POST",
       "constant": "ReconciliationStatementFetchSchedules",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementFetch.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/workstation/reconciliation/statement-fetch-schedules/release",
+      "method": "POST",
+      "constant": "ReconciliationStatementFetchRelease",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.FinancialBatches.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28955,7 +30289,7 @@
       "method": "DELETE",
       "constant": "ReconciliationStatementFetchScheduleById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementFetch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28971,7 +30305,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementFetchScheduleRun",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementFetch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -28987,7 +30321,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementImportAccounts",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29003,7 +30337,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementImportCommit",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29019,7 +30353,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementFetchPreview",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementFetch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29035,7 +30369,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementImportLineage",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementLineage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementLineage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29051,7 +30385,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementImportPreview",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29067,7 +30401,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementImportReviewOutcomes",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementImportReview.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementImportReview.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29083,7 +30417,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementImportReviewRows",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementImportReview.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementImportReview.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29099,7 +30433,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementTransactionHistory",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementLineage.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementLineage.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29115,7 +30449,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementMappingProfiles",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29131,7 +30465,7 @@
       "method": "PUT",
       "constant": "ReconciliationStatementMappingProfiles",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29147,10 +30481,10 @@
       "method": "DELETE",
       "constant": "ReconciliationStatementMappingProfileById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementConnectors.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementConnectors.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -29163,7 +30497,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementReconciliationReport",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29179,7 +30513,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementReconciliationReportById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29195,7 +30529,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementReconciliationReportArtifact",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs"
       ],
       "obsolete_reason": null,
       "state": "unwired",
@@ -29211,7 +30545,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementReconciliationReportResume",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29227,8 +30561,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementRuns",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29244,8 +30577,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementRuns",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29261,8 +30593,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementRunById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29278,8 +30609,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementRunBreaks",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29295,7 +30625,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementRunBrokerCashInvestigate",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BrokerStatementCash.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.BrokerStatementCash.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29311,7 +30641,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementRunManualMatch",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementManualMatch.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.ManualMatch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29327,7 +30657,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementRunManualMatch",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementManualMatch.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.ManualMatch.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29343,8 +30673,7 @@
       "method": "POST",
       "constant": "ReconciliationStatementRunReconcile",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29360,8 +30689,7 @@
       "method": "GET",
       "constant": "ReconciliationStatementRunValidation",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Statements.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -29853,34 +31181,48 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/workstation/runs/{runId}/portfolio-drill-in",
+      "method": "GET",
+      "constant": "RunsPortfolioDrillIn",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/workstation/runs/{runId}/reconciliation",
       "method": "GET",
       "constant": "RunsReconciliation",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Runs.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/workstation/runs/{runId}/reconciliation/history",
       "method": "GET",
       "constant": "RunsReconciliationHistory",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReconciliationRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.Runs.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": false,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
@@ -30035,23 +31377,23 @@
       "method": "POST",
       "constant": "WorkstationSecurityMasterBulkResolveConflicts",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
     },
     {
       "path": "/api/workstation/security-master/securities",
       "method": "GET",
       "constant": "WorkstationSecurityMasterSearch",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30067,7 +31409,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterById",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30083,7 +31425,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterEconomicDefinition",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30099,7 +31441,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterHistory",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30115,7 +31457,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterIdentity",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30131,7 +31473,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterInstrumentPassport",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30147,7 +31489,7 @@
       "method": "GET",
       "constant": "WorkstationSecurityMasterTrustSnapshot",
       "files": [
-        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs"
+        "src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Records.cs"
       ],
       "obsolete_reason": null,
       "state": "wired",
@@ -30390,13 +31732,29 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "client-only",
+      "state": "wired",
       "excluded_reason": null,
-      "test_only_reference": true,
+      "test_only_reference": false,
       "called_by_wpf": true,
       "called_by_desktop_services": false,
       "called_by_mcp": false,
-      "served_by_other_client": true
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/workstation/strategy/builder/bar-versions",
+      "method": "GET",
+      "constant": "WorkstationStrategyBuilderBarVersions",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StrategyBuilder.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
     },
     {
       "path": "/api/workstation/strategy/builder/catalog",
@@ -31231,6 +32589,38 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/workstation/strategy/paper-replay",
+      "method": "GET",
+      "constant": "WorkstationPaperReplay",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Strategy.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
+      "path": "/api/workstation/strategy/research-using-price",
+      "method": "GET",
+      "constant": "WorkstationResearchUsingPrice",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ResearchUsingPrice.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/workstation/stream",
       "method": "GET",
       "constant": "WorkstationStream",
@@ -31862,7 +33252,7 @@
         "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs"
       ],
       "obsolete_reason": null,
-      "state": "unwired",
+      "state": "wired",
       "excluded_reason": "Static workstation asset route served by the host.",
       "test_only_reference": false,
       "called_by_wpf": false,
@@ -31907,12 +33297,14 @@
       "file": "src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs",
       "method": "POST",
       "expression": "\"/{id:guid}/proposals/{proposalId:guid}/\" + transition"
-    },
-    {
-      "file": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs",
-      "method": "POST",
-      "expression": "WorkstationSubroute(UiApiRoutes.ReconciliationBreakQueue) + \"/bulk\""
     }
   ],
-  "unresolved_registry_helpers": []
+  "unresolved_registry_helpers": [
+    "reporting-governance-routes.ts::governedReportingTransitionPath",
+    "reporting-governance-routes.ts::secureReportingArtifactDownloadPath",
+    "workstation-endpoints.ts::portfolioSymbolExposureEndpoint",
+    "workstation-endpoints.ts::reportingTemplateApproveEndpoint",
+    "workstation-endpoints.ts::reportingTemplateRejectEndpoint",
+    "workstation-endpoints.ts::reportingTemplateSubmitEndpoint"
+  ]
 }
