@@ -13,10 +13,15 @@ namespace Meridian.Ui.Shared.Services;
 /// saved but not yet applied DataRoot change does not make onboarding look incomplete before the
 /// host restarts. When <see langword="null"/> or empty, the saved setting is used.
 /// </param>
+/// <param name="sampleHoldingsLoaded">
+/// Whether this host's paper book was opened with the sample holdings. Only then may setup say that
+/// the Portfolio desk shows them.
+/// </param>
 public sealed class FirstRunExperienceService(
     ConfigStore configStore,
     DemoTenantProvisioner? demoTenantProvisioner = null,
-    Func<string?>? effectiveDataRoot = null)
+    Func<string?>? effectiveDataRoot = null,
+    Func<bool>? sampleHoldingsLoaded = null)
 {
     public const string SamplePackVersion = "2026.1";
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -147,7 +152,8 @@ public sealed class FirstRunExperienceService(
         var sampleWorkspace = sample
             ? DemoTenantBlueprint.BuildSampleWorkspace(
                 state.HasProvisioningEvidence && state.ReconciliationLoaded == true,
-                state.HasProvisioningEvidence && state.StrategyLoaded == true)
+                state.HasProvisioningEvidence && state.StrategyLoaded == true,
+                sampleHoldingsLoaded?.Invoke() == true)
             : null;
         return new FirstRunStatusDto(state.IsComplete, state.Goal, state.StarterKitId, state.DataChoice, workspace, StarterKits, outcomes, recommendations, sampleWorkspace);
     }
@@ -226,7 +232,8 @@ public sealed class FirstRunExperienceService(
             generatedAtUtc = DateTimeOffset.UtcNow,
             workspace = DemoTenantBlueprint.BuildSampleWorkspace(
                 provisioning?.ReconciliationLoaded == true,
-                provisioning?.StrategyRunLoaded == true),
+                provisioning?.StrategyRunLoaded == true,
+                sampleHoldingsLoaded?.Invoke() == true),
             provisioning
         };
         return AtomicFileWriter.WriteAsync(SamplePath(username), JsonSerializer.Serialize(pack, _json), ct);

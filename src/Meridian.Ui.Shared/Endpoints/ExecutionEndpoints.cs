@@ -75,7 +75,7 @@ public static partial class ExecutionEndpoints
                 UnrealisedPnl: portfolio.UnrealisedPnl,
                 RealisedPnl: portfolio.RealisedPnl,
                 PositionCount: portfolio.Positions.Count,
-                AsOf: DateTimeOffset.UtcNow);
+                AsOf: PaperTradingPortfolio.ValuationTime(portfolio, DateTimeOffset.UtcNow));
 
             return Results.Json(snapshot, jsonOptions);
         })
@@ -115,7 +115,7 @@ public static partial class ExecutionEndpoints
                 UnrealisedPnl: portfolio.UnrealisedPnl,
                 RealisedPnl: portfolio.RealisedPnl,
                 Positions: portfolio.Positions.Values.Cast<ExecutionPosition>().ToArray(),
-                AsOf: DateTimeOffset.UtcNow);
+                AsOf: PaperTradingPortfolio.ValuationTime(portfolio, DateTimeOffset.UtcNow));
 
             return Results.Json(snapshot, jsonOptions);
         })
