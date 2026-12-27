@@ -164,6 +164,16 @@ factor paydown, capital return or predecessor relief. Rebuild a stale draft agai
 current version. New acquisitions and newly issued successor lots require active
 securities. A compatible survivor can provide valuation evidence without moving basis.
 
+### Manual journal lines
+
+Open the journal workbench at `/workstation/accounting/journal-entries`. Choose the line
+before selecting a Security Master result.
+Attach source evidence and run **Validate**. Both actions wait for the line edits to save.
+If the save fails, check the retained draft before retrying the attachment. Submission requires
+validation of the saved version. A security selection that differs from the line's instrument
+dimension blocks approval and posting. Check the original evidence and reselect the correct
+security on that line. Keep the ledger account key on a correction.
+
 ## Identity and dated cash flows
 
 Run the EDGAR dry run before importing. Resolve contradictory ticker, CIK or class and series

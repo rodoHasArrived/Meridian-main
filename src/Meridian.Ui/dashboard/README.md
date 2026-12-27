@@ -3711,7 +3711,11 @@ manual journal workbench query and are preserved on save, validate, submit, evid
 and lifecycle transition requests so scoped Accounting work cannot silently fall back to fund-level
 manual JE drafts. The journal composer adds a sticky health and command bar, keyboard-oriented
 line navigation with insert and duplicate actions, debounced governed draft autosave, and a scoped
-local recovery snapshot for changes that have not reached the server. Recovery state is explicitly
+local recovery snapshot for changes that have not reached the server. Selecting or clearing a
+security also updates the line's instrument dimension. Attach and Validate finish saving edits
+first. Submission uses the saved version that passed validation. A late save or validation
+response cannot replace another open entry. Each draft keeps its own recovery snapshot, and
+the editor locks during approval submission. Recovery state is explicitly
 labelled as non-authoritative and can be discarded back to the loaded server draft. Validation
 issues retain their shared target identifiers and navigate operators to the affected header or line,
 while the selected-line inspector edits the existing line entity, allocation, tax-lot, Security

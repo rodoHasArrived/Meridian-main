@@ -3035,7 +3035,10 @@ that the period exists, remains open, and belongs to the selected ledger book be
 lifecycle promotion can proceed. It also normalizes
 `LedgerDimensionSetDto` on manual journal headers and lines, carrying fund/entity scope and
 external GL dimensions from the header while enriching line dimensions from entity, instrument,
-tax-lot, and cost-center fields. `ManualJournalEntryWorkbenchService` now loads retained manual JE
+tax-lot, and cost-center fields. When a line supplies both a Security Master ID and an instrument
+dimension, the two must agree. A mismatch raises the critical
+`manual-je.security-dimension-mismatch` issue and blocks submission and posting. A dimension
+alone remains valid. `ManualJournalEntryWorkbenchService` now loads retained manual JE
 drafts and, when registered, `ILedgerJournalStore` posted journals plus `ReportPackWorkflowService`
 workflow records, then delegates private-capital activity projection semantics to Financial
 Operations. Posted ledger-backed fund events win over same-id drafts, and the projection keeps

@@ -70,6 +70,15 @@ import type {
   PrivateCapitalReportOutput,
   SecurityMasterEntry,
 } from "@/types";
+import {
+  withManualJournalTotals,
+  buildManualJournalEditableSignature,
+  isManualJournalEditable,
+  writeManualJournalRecoverySnapshot,
+  readManualJournalRecoverySnapshot,
+  clearManualJournalRecoverySnapshot,
+  rebaseManualJournalEdits
+} from "./accounting-screen.journal-recovery";
 import { sumAmounts } from "@/lib/exact-decimal";
 import { formatCount, formatCurrencyAmount, formatCurrencyWithCode, VALUE_STATE_LABELS } from "@/lib/format";
 
@@ -141,11 +150,15 @@ export function useManualJournalEntryWorkbenchViewModel(
   const [recoveryStatusText, setRecoveryStatusText] = useState<string | null>(null);
   const [recoveryBaseline, setRecoveryBaseline] = useState<ManualJournalEntryDraft | null>(null);
   const draftRef = useRef(draft);
-  const saveBusyRef = useRef(false);
+  const pendingSaves = useRef(new Map<string, Promise<ManualJournalEntryDraft | undefined>>());
+  const attaching = useRef(false);
+  const submitting = useRef(false);
   const query = useMemo(() => parseManualJournalEntryWorkbenchQuery(search), [search]);
   const queryKey = JSON.stringify(query);
   const queryKeyRef = useRef(queryKey);
   queryKeyRef.current = queryKey;
+  const saveKey = useCallback((entry: ManualJournalEntryDraft) =>
+    JSON.stringify([sessionRef.current, queryKeyRef.current, entry.fundProfileId, entry.ledgerBookId, entry.journalEntryId]), []);
   const refreshGeneration = useRef(0);
   const savedSignatureRef = useRef(savedDraftSignature);
   savedSignatureRef.current = savedDraftSignature;
@@ -164,6 +177,9 @@ export function useManualJournalEntryWorkbenchViewModel(
     const recovered = readManualJournalRecoverySnapshot(selected, exactRecovery);
     const openedDraft = recovered?.draft ?? selected;
     setDraft(openedDraft);
+    setSaveBusy(pendingSaves.current.has(saveKey(openedDraft)));
+    setAttachmentDraft(createManualJournalAttachmentDraft());
+    setAttachEvidenceStatusText(null);
     setSelectedLineId(openedDraft.lines[0]?.lineId ?? "line-1");
     setValidatedDraftSignature(null);
     setSavedDraftSignature(buildManualJournalEditableSignature(selected));
@@ -172,7 +188,7 @@ export function useManualJournalEntryWorkbenchViewModel(
     setRecoveryStatusText(recovered
       ? `Recovered unsaved changes captured ${formatDateTimeLabel(recovered.capturedAtUtc)}.` : null);
     setSaveState(recovered ? "recovered" : "saved");
-  }, []);
+  }, [saveKey]);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -234,22 +250,21 @@ export function useManualJournalEntryWorkbenchViewModel(
   ) => {
     setDraft(next);
     setValidatedDraftSignature(validationIsCurrent ? buildManualJournalValidationSignature(next) : null);
-    setSelectedLineId(next.lines[0]?.lineId ?? selectedLineId);
-    if (persisted) {
-      setSavedDraftSignature(buildManualJournalEditableSignature(next));
-      setLastSavedAtUtc(next.updatedAtUtc);
-      setSaveState("saved");
-      setRecoveryBaseline(null);
-      setRecoveryStatusText(null);
-      clearManualJournalRecoverySnapshot(next);
-    }
+    setSelectedLineId((selected) => next.lines.some((line) => line.lineId === selected) ? selected : next.lines[0]?.lineId ?? "line-1");
+    if (!persisted) return;
+    setSavedDraftSignature(buildManualJournalEditableSignature(next));
+    setLastSavedAtUtc(next.updatedAtUtc);
+    setSaveState("saved");
+    setRecoveryBaseline(null);
+    setRecoveryStatusText(null);
+    clearManualJournalRecoverySnapshot(next);
     setWorkbench((current) => current
       ? {
         ...current,
         drafts: [next, ...current.drafts.filter((item) => item.journalEntryId !== next.journalEntryId)]
       }
       : current);
-  }, [selectedLineId]);
+  }, []);
 
   const applyLifecycleResult = useCallback((result: JournalEntryLifecycleActionResult) => {
     const generated = result.generatedJournalEntries ?? [];
@@ -283,26 +298,32 @@ export function useManualJournalEntryWorkbenchViewModel(
     onResult: applyLifecycleResult, refreshWorkbench: refresh });
 
   const updateHeader = useCallback<ManualJournalEntryWorkbenchViewModel["updateHeader"]>((field, value) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     setValidatedDraftSignature(null);
     setSaveState("unsaved");
     setDraft((current) => ({ ...current, [field]: value }));
   }, []);
 
   const updateLine = useCallback<ManualJournalEntryWorkbenchViewModel["updateLine"]>((lineId, patch) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     setValidatedDraftSignature(null);
     setSaveState("unsaved");
     setDraft((current) => ({
       ...withManualJournalTotals({
         ...current,
-        lines: current.lines.map((line) => line.lineId === lineId ? { ...line, ...patch } : line)
+        lines: current.lines.map((line) => {
+          if (line.lineId !== lineId) return line;
+          const next = { ...line, ...patch };
+          // Normalization copies the security into the posting dimensions on the first save.
+          if (patch.securityId !== undefined) next.dimensions = { ...next.dimensions, instrumentId: patch.securityId };
+          return next;
+        })
       })
     }));
   }, []);
 
   const updateDraftDimensions = useCallback<ManualJournalEntryWorkbenchViewModel["updateDraftDimensions"]>((patch) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     setValidatedDraftSignature(null);
     setSaveState("unsaved");
     setDraft((current) => ({
@@ -351,7 +372,7 @@ export function useManualJournalEntryWorkbenchViewModel(
   }, [updateLine]);
 
   const addLine = useCallback((side: AccountingTemplateLineSide) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     const line = createManualJournalEntryLine(side, draft.currency, accountOptions[0]?.value ?? "");
     setValidatedDraftSignature(null);
     setSaveState("unsaved");
@@ -360,7 +381,7 @@ export function useManualJournalEntryWorkbenchViewModel(
   }, [accountOptions, draft.currency]);
 
   const insertLineAfter = useCallback<ManualJournalEntryWorkbenchViewModel["insertLineAfter"]>((lineId, side) => {
-    if (draftRef.current.assetAccountingDraft) return lineId;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return lineId;
     const currentDraft = draftRef.current;
     const sourceIndex = currentDraft.lines.findIndex((line) => line.lineId === lineId);
     const source = sourceIndex >= 0 ? currentDraft.lines[sourceIndex] : null;
@@ -383,7 +404,7 @@ export function useManualJournalEntryWorkbenchViewModel(
   }, [accountOptions]);
 
   const duplicateLine = useCallback<ManualJournalEntryWorkbenchViewModel["duplicateLine"]>((lineId) => {
-    if (draftRef.current.assetAccountingDraft) return null;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return null;
     const source = draftRef.current.lines.find((line) => line.lineId === lineId);
     if (!source) {
       return null;
@@ -407,7 +428,7 @@ export function useManualJournalEntryWorkbenchViewModel(
   }, []);
 
   const removeLine = useCallback<ManualJournalEntryWorkbenchViewModel["removeLine"]>((lineId) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     setDraft((current) => {
       if (current.lines.length <= 2) {
         return current;
@@ -428,55 +449,8 @@ export function useManualJournalEntryWorkbenchViewModel(
     setAttachmentDraft((current) => ({ ...current, ...patch }));
   }, []);
 
-  const addAttachment = useCallback(async () => {
-    if (assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
-    const displayName = attachmentDraft.displayName.trim();
-    const uri = attachmentDraft.uri.trim();
-    if (!displayName || !uri) {
-      return;
-    }
-
-    const draftForAttachment = withManualJournalTotals(draft);
-    const attachment: ManualJournalEntryEvidenceAttachment = {
-      attachmentId: newClientId(),
-      displayName,
-      uri,
-      evidenceKind: attachmentDraft.evidenceKind.trim() || "SourceDocument",
-      sourceSystem: attachmentDraft.sourceSystem.trim() || "ManualUpload",
-      addedAtUtc: new Date().toISOString(),
-      addedBy: "browser-user",
-      lineId: attachmentDraft.lineId,
-      description: attachmentDraft.description.trim() || null
-    };
-    setAttachEvidenceBusy(true);
-    setAttachEvidenceStatusText(null);
-    setError(null);
-    try {
-      applyServerDraft(await services.attachEvidence({
-        journalEntryId: draftForAttachment.journalEntryId,
-        fundProfileId: draftForAttachment.fundProfileId,
-        actor: "browser-user",
-        version: draftForAttachment.version,
-        attachment,
-        correlationId: `manual-je-attach-evidence-${attachment.attachmentId}`,
-        evidenceLinks: [uri],
-        actionOrigin: "HumanOperator",
-        periodIsLocked: draftForAttachment.status === "CloseLocked",
-        ledgerBookId: draftForAttachment.ledgerBookId ?? query.ledgerBookId ?? null
-      }));
-      setAttachmentDraft(createManualJournalAttachmentDraft());
-      setAttachEvidenceStatusText(`Evidence attached: ${displayName}.`);
-    } catch (err) {
-      const errorDisplay = describeApiError(err, "Manual journal evidence could not be attached.");
-      setError(errorDisplay);
-      setAttachEvidenceStatusText(errorDisplay.summary);
-    } finally {
-      setAttachEvidenceBusy(false);
-    }
-  }, [applyServerDraft, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, attachmentDraft, draft, query.ledgerBookId, services]);
-
   const removeAttachment = useCallback<ManualJournalEntryWorkbenchViewModel["removeAttachment"]>((attachmentId) => {
-    if (draftRef.current.assetAccountingDraft) return;
+    if (submitting.current || draftRef.current.assetAccountingDraft) return;
     setDraft((current) => {
       const nextAttachments = (current.evidenceAttachments ?? []).filter((item) => item.attachmentId !== attachmentId);
       if (nextAttachments.length === (current.evidenceAttachments ?? []).length) {
@@ -509,38 +483,64 @@ export function useManualJournalEntryWorkbenchViewModel(
     openRetainedDraft(selected, true);
   }, [openRetainedDraft, savedDraftSignature, workbench?.drafts]);
 
-  const validate = useCallback(async () => {
-    if (assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
-    setValidateBusy(true);
-    setError(null);
-    const draftForValidation = withManualJournalTotals(draft);
-    try {
-      const validatedDraft = await services.validateDraft({
-        draft: draftForValidation,
-        actor: "browser-user",
-        correlationId: "manual-je-validate",
-        ledgerBookId: draftForValidation.ledgerBookId ?? query.ledgerBookId ?? null
-      });
-      applyServerDraft(validatedDraft, true, false);
-    } catch (err) {
-      setError(describeApiError(err, "Manual journal entry validation failed."));
-    } finally {
-      setValidateBusy(false);
-    }
-  }, [applyServerDraft, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, draft, query.ledgerBookId, services]);
+  const isCurrentDraft = useCallback((candidate: ManualJournalEntryDraft, checkVersion = true) => {
+    const current = draftRef.current;
+    return activeRef.current && sessionRef.current === sessionIdentity && queryKeyRef.current === queryKey
+      && current.journalEntryId === candidate.journalEntryId && current.fundProfileId === candidate.fundProfileId
+      && current.ledgerBookId === candidate.ledgerBookId && (!checkVersion || current.version === candidate.version);
+  }, [queryKey, sessionIdentity]);
 
-  const persistDraft = useCallback(async (
+  const acceptWrite = useCallback((
+    candidate: ManualJournalEntryDraft, saved: ManualJournalEntryDraft, attachmentId?: string
+  ) => {
+    if (!isCurrentDraft(candidate)) {
+      // Keep a later local selection on the original draft even if the editor has moved on.
+      if (sessionRef.current === sessionIdentity && !isCurrentDraft(candidate, false)) {
+        const local = readManualJournalRecoverySnapshot(candidate, true)?.draft;
+        if (local?.version === candidate.version) {
+          writeManualJournalRecoverySnapshot(rebaseManualJournalEdits(local, saved, attachmentId), true);
+        }
+      }
+      // A different entry may now be open in this book. Update only the retained row.
+      if (activeRef.current && sessionRef.current === sessionIdentity && queryKeyRef.current === queryKey) {
+        setWorkbench((current) => current && ({
+          ...current,
+          drafts: current.drafts.map((item) => item.journalEntryId === saved.journalEntryId && item.version < saved.version ? saved : item)
+        }));
+      }
+      return;
+    }
+    const latest = draftRef.current;
+    if (buildManualJournalEditableSignature(latest) === buildManualJournalEditableSignature(candidate)) {
+      draftRef.current = saved;
+      applyServerDraft(saved);
+      return saved;
+    }
+
+    const rebased = rebaseManualJournalEdits(latest, saved, attachmentId);
+    draftRef.current = rebased;
+    setDraft(rebased);
+    setValidatedDraftSignature(null);
+    setSavedDraftSignature(buildManualJournalEditableSignature(saved));
+    setLastSavedAtUtc(saved.updatedAtUtc);
+    setSaveState("unsaved");
+    writeManualJournalRecoverySnapshot(rebased);
+    setWorkbench((current) => current
+      ? { ...current, drafts: [saved, ...current.drafts.filter((item) => item.journalEntryId !== saved.journalEntryId)] }
+      : current);
+    return saved;
+  }, [applyServerDraft, isCurrentDraft, queryKey, sessionIdentity]);
+
+  const writeDraft = useCallback(async (
     candidate: ManualJournalEntryDraft,
     cause: "manual" | "autosave"
   ) => {
-    if (candidate.assetAccountingDraft || saveBusyRef.current || !isManualJournalEditable(candidate.status)
+    if (submitting.current || !isCurrentDraft(candidate) || candidate.assetAccountingDraft || !isManualJournalEditable(candidate.status)
       || lifecycleConflict && !lifecycleConflict.reviewedLatest) {
       return;
     }
 
     const draftForSave = withManualJournalTotals(candidate);
-    const candidateSignature = buildManualJournalEditableSignature(draftForSave);
-    saveBusyRef.current = true;
     setSaveBusy(true);
     setSaveState("saving");
     if (cause === "manual") {
@@ -554,33 +554,9 @@ export function useManualJournalEntryWorkbenchViewModel(
         correlationId: cause === "autosave" ? "manual-je-autosave" : "manual-je-save",
         ledgerBookId: draftForSave.ledgerBookId ?? query.ledgerBookId ?? null
       });
-      const latest = draftRef.current;
-      if (latest.journalEntryId !== draftForSave.journalEntryId || queryKeyRef.current !== queryKey) return;
-      if (buildManualJournalEditableSignature(latest) === candidateSignature) {
-        applyServerDraft(saved);
-      } else {
-        const rebased = withManualJournalTotals({
-          ...latest,
-          version: saved.version,
-          updatedAtUtc: saved.updatedAtUtc,
-          createdAtUtc: saved.createdAtUtc,
-          preparedBy: saved.preparedBy,
-          status: saved.status
-        });
-        setDraft(rebased);
-        setSavedDraftSignature(candidateSignature);
-        setLastSavedAtUtc(saved.updatedAtUtc);
-        setSaveState("unsaved");
-        writeManualJournalRecoverySnapshot(rebased);
-        setWorkbench((current) => current
-          ? {
-            ...current,
-            drafts: [rebased, ...current.drafts.filter((item) => item.journalEntryId !== rebased.journalEntryId)]
-          }
-          : current);
-      }
+      return acceptWrite(draftForSave, saved);
     } catch (err) {
-      if (draftRef.current.journalEntryId !== draftForSave.journalEntryId || queryKeyRef.current !== queryKey) return;
+      if (!isCurrentDraft(draftForSave)) return;
       const errorDisplay = describeApiError(err, cause === "autosave"
         ? "Manual journal autosave failed. Your changes remain available for recovery."
         : "Manual journal entry draft could not be saved.");
@@ -591,17 +567,133 @@ export function useManualJournalEntryWorkbenchViewModel(
         setError(errorDisplay);
       }
     } finally {
-      saveBusyRef.current = false;
-      setSaveBusy(false);
+      if (isCurrentDraft(candidate, false)) setSaveBusy(false);
     }
-  }, [applyServerDraft, lifecycleConflict, query.ledgerBookId, queryKey, services]);
+  }, [acceptWrite, isCurrentDraft, lifecycleConflict, query.ledgerBookId, services]);
+
+  const persistDraft = useCallback((
+    candidate: ManualJournalEntryDraft, cause: "manual" | "autosave" | "flush"
+  ) => {
+    const key = saveKey(candidate);
+    const prior = pendingSaves.current.get(key);
+    if (prior) return prior;
+    if (attaching.current && cause !== "flush") return Promise.resolve(undefined);
+    const request = writeDraft(candidate, cause === "autosave" ? cause : "manual")
+      .finally(() => { pendingSaves.current.delete(key); });
+    pendingSaves.current.set(key, request);
+    return request;
+  }, [saveKey, writeDraft]);
+
+  // Evidence and approval requests refer only to a retained version. A selected security
+  // must reach that version even when the autosave delay has not elapsed yet.
+  const flushDraft = useCallback(async (candidate: ManualJournalEntryDraft) => {
+    let retained = savedSignatureRef.current;
+    const pending = pendingSaves.current.get(saveKey(candidate));
+    if (pending) {
+      const saved = await pending;
+      if (!saved || !isCurrentDraft(candidate, false) || !isCurrentDraft(saved)) return;
+      retained = buildManualJournalEditableSignature(saved);
+      candidate = draftRef.current;
+    }
+    if (candidate.version !== 0 && buildManualJournalEditableSignature(candidate) === retained) return candidate;
+    const saved = await persistDraft(candidate, "flush");
+    if (saved && isCurrentDraft(candidate, false) && isCurrentDraft(saved)
+      && buildManualJournalEditableSignature(draftRef.current) === buildManualJournalEditableSignature(saved)) return saved;
+  }, [isCurrentDraft, persistDraft, saveKey]);
+
+  const validate = useCallback(async () => {
+    if (submitting.current || attaching.current || assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
+    setValidateBusy(true);
+    setError(null);
+    setValidatedDraftSignature(null);
+    let candidate = draftRef.current;
+    try {
+      const ready = await flushDraft(candidate);
+      if (!ready || !isCurrentDraft(ready)) return;
+      candidate = ready;
+      const draftForValidation = withManualJournalTotals(ready);
+      const validatedDraft = await services.validateDraft({
+        draft: draftForValidation,
+        actor: "browser-user",
+        correlationId: "manual-je-validate",
+        ledgerBookId: draftForValidation.ledgerBookId ?? query.ledgerBookId ?? null
+      });
+      if (isCurrentDraft(draftForValidation) && isCurrentDraft(validatedDraft)
+        && buildManualJournalEditableSignature(draftRef.current) === buildManualJournalEditableSignature(draftForValidation)) {
+        applyServerDraft(validatedDraft, true, false);
+      }
+    } catch (err) {
+      if (isCurrentDraft(candidate)) setError(describeApiError(err, "Manual journal entry validation failed."));
+    } finally {
+      setValidateBusy(false);
+    }
+  }, [applyServerDraft, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, flushDraft, isCurrentDraft, query.ledgerBookId, services]);
+
+  const addAttachment = useCallback(async () => {
+    if (submitting.current || attaching.current || assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
+    const displayName = attachmentDraft.displayName.trim();
+    const uri = attachmentDraft.uri.trim();
+    if (!displayName || !uri) {
+      return;
+    }
+
+    let candidate = draftRef.current;
+    const attachment: ManualJournalEntryEvidenceAttachment = {
+      attachmentId: newClientId(),
+      displayName,
+      uri,
+      evidenceKind: attachmentDraft.evidenceKind.trim() || "SourceDocument",
+      sourceSystem: attachmentDraft.sourceSystem.trim() || "ManualUpload",
+      addedAtUtc: new Date().toISOString(),
+      addedBy: "browser-user",
+      lineId: attachmentDraft.lineId,
+      description: attachmentDraft.description.trim() || null
+    };
+    attaching.current = true;
+    setAttachEvidenceBusy(true);
+    setAttachEvidenceStatusText(null);
+    setError(null);
+    try {
+      const ready = await flushDraft(candidate);
+      if (!ready || !isCurrentDraft(ready)) {
+        if (isCurrentDraft(candidate, false)) setAttachEvidenceStatusText("Save the draft and retry the attachment.");
+        return;
+      }
+      candidate = ready;
+      const attached = await services.attachEvidence({
+        journalEntryId: candidate.journalEntryId,
+        fundProfileId: candidate.fundProfileId,
+        actor: "browser-user",
+        version: candidate.version,
+        attachment,
+        correlationId: `manual-je-attach-evidence-${attachment.attachmentId}`,
+        evidenceLinks: [uri],
+        actionOrigin: "HumanOperator",
+        periodIsLocked: candidate.status === "CloseLocked",
+        ledgerBookId: candidate.ledgerBookId ?? query.ledgerBookId ?? null
+      });
+      const currentDraft = isCurrentDraft(candidate);
+      acceptWrite(candidate, attached, attachment.attachmentId);
+      if (!currentDraft) return;
+      setAttachmentDraft((current) => current === attachmentDraft ? createManualJournalAttachmentDraft() : current);
+      setAttachEvidenceStatusText(`Evidence attached: ${displayName}.`);
+    } catch (err) {
+      if (!isCurrentDraft(candidate)) return;
+      const errorDisplay = describeApiError(err, "Manual journal evidence could not be attached.");
+      setError(errorDisplay);
+      setAttachEvidenceStatusText(errorDisplay.summary);
+    } finally {
+      attaching.current = false;
+      setAttachEvidenceBusy(false);
+    }
+  }, [acceptWrite, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, attachmentDraft, flushDraft, isCurrentDraft, query.ledgerBookId, services]);
 
   const save = useCallback(async () => {
     await persistDraft(draftRef.current, "manual");
   }, [persistDraft]);
 
   const discardRecoveredDraft = useCallback(() => {
-    if (!recoveryBaseline) {
+    if (submitting.current || !recoveryBaseline) {
       return;
     }
 
@@ -632,7 +724,7 @@ export function useManualJournalEntryWorkbenchViewModel(
     }
 
     writeManualJournalRecoverySnapshot(draft);
-    if (saveState === "saving" || saveState === "error") {
+    if (attachEvidenceBusy || saveState === "saving" || saveState === "error") {
       return;
     }
     if (saveState !== "recovered") {
@@ -643,12 +735,14 @@ export function useManualJournalEntryWorkbenchViewModel(
     }, MANUAL_JOURNAL_AUTOSAVE_DELAY_MS);
 
     return () => window.clearTimeout(timer);
-  }, [active, draft, editableDraftSignature, loadedQueryKey, persistDraft, queryKey, saveState, savedDraftSignature, workbench]);
+  }, [active, attachEvidenceBusy, draft, editableDraftSignature, loadedQueryKey, persistDraft, queryKey, saveState, savedDraftSignature, workbench]);
 
   const submit = useCallback(async () => {
-    if (assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
-    const draftForSubmit = withManualJournalTotals(draft);
+    if (submitting.current || assetWorkflow.pendingAction || assetWorkflow.hasPendingPost) return;
+    const draftForSubmit = withManualJournalTotals(draftRef.current);
     const validationIsCurrent = validatedDraftSignature !== null
+      && !attaching.current && !pendingSaves.current.has(saveKey(draftForSubmit))
+      && savedSignatureRef.current === buildManualJournalEditableSignature(draftForSubmit)
       && validatedDraftSignature === buildManualJournalValidationSignature(draftForSubmit);
     const blockedReason = getManualJournalSubmitDisabledReason(draftForSubmit, validationIsCurrent);
     if (blockedReason) {
@@ -656,26 +750,29 @@ export function useManualJournalEntryWorkbenchViewModel(
       return;
     }
 
+    submitting.current = true;
     setSubmitBusy(true);
     setError(null);
     try {
-      applyServerDraft(await services.submitApproval({
+      const submitted = await services.submitApproval({
         journalEntryId: draftForSubmit.journalEntryId,
         fundProfileId: draftForSubmit.fundProfileId,
         actor: "browser-user",
         version: draftForSubmit.version,
         correlationId: "manual-je-submit",
         ledgerBookId: draftForSubmit.ledgerBookId ?? query.ledgerBookId ?? null
-      }));
+      });
+      if (isCurrentDraft(draftForSubmit)) applyServerDraft(submitted);
     } catch (err) {
-      setError(describeApiError(err, "Manual journal entry could not be submitted for approval."));
+      if (isCurrentDraft(draftForSubmit)) setError(describeApiError(err, "Manual journal entry could not be submitted for approval."));
     } finally {
+      submitting.current = false;
       setSubmitBusy(false);
     }
-  }, [applyServerDraft, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, draft, query.ledgerBookId, services, validatedDraftSignature]);
+  }, [applyServerDraft, assetWorkflow.pendingAction, assetWorkflow.hasPendingPost, isCurrentDraft, query.ledgerBookId, saveKey, services, validatedDraftSignature]);
 
   const applyLifecycleAction = useCallback<ManualJournalEntryWorkbenchViewModel["applyLifecycleAction"]>(async (action, reason) => {
-    if (!activeRef.current || queryKeyRef.current !== queryKey || sessionRef.current !== sessionIdentity) return;
+    if (submitting.current || !activeRef.current || queryKeyRef.current !== queryKey || sessionRef.current !== sessionIdentity) return;
     if (draft.assetAccountingDraft && (action === "Approve" || action === "Post")) {
       const blocked = assetWorkflow.blockedReason(action);
       if (blocked) { setLifecycleStatusText(blocked); return; }
@@ -820,6 +917,7 @@ export function useManualJournalEntryWorkbenchViewModel(
   const balancedDraft = withManualJournalTotals(draft);
   const balanceImpactRows = buildManualJournalBalanceImpactRows(balancedDraft, workbench?.chartOfAccounts ?? []);
   const validationIsCurrent = validatedDraftSignature !== null
+    && editableDraftSignature === savedDraftSignature && !saveBusy && !attachEvidenceBusy
     && validatedDraftSignature === buildManualJournalValidationSignature(balancedDraft);
   const submitDisabledReason = getManualJournalSubmitDisabledReason(balancedDraft, validationIsCurrent);
   const canSubmit = submitDisabledReason === null;
@@ -955,92 +1053,6 @@ function parseManualJournalEntryWorkbenchQuery(search: string): ManualJournalEnt
       periodId: normalizeQueryValue(params.get("periodId"))
     } : {})
   };
-}
-
-interface ManualJournalRecoverySnapshot {
-  capturedAtUtc: string;
-  draft: ManualJournalEntryDraft;
-}
-
-function manualJournalRecoveryStorageKey(draft: ManualJournalEntryDraft): string {
-  const fundProfileId = draft.fundProfileId.trim() || "default-fund";
-  const ledgerBookId = draft.ledgerBookId?.trim() || "default-ledger-book";
-  return `meridian.manual-journal-recovery.v1:${fundProfileId}:${ledgerBookId}`;
-}
-
-function readManualJournalRecoverySnapshot(
-  serverDraft: ManualJournalEntryDraft,
-  exactDraft = false
-): ManualJournalRecoverySnapshot | null {
-  if (typeof window === "undefined" || serverDraft.assetAccountingDraft) {
-    return null;
-  }
-
-  try {
-    const raw = window.localStorage.getItem(manualJournalRecoveryStorageKey(serverDraft));
-    if (!raw) {
-      return null;
-    }
-
-    const snapshot = JSON.parse(raw) as ManualJournalRecoverySnapshot;
-    if (!snapshot?.draft || !snapshot.capturedAtUtc || !isManualJournalEditable(snapshot.draft.status)) {
-      window.localStorage.removeItem(manualJournalRecoveryStorageKey(serverDraft));
-      return null;
-    }
-
-    if (snapshot.draft.fundProfileId !== serverDraft.fundProfileId ||
-        (snapshot.draft.ledgerBookId ?? null) !== (serverDraft.ledgerBookId ?? null)) {
-      return null;
-    }
-
-    if (exactDraft && (snapshot.draft.journalEntryId !== serverDraft.journalEntryId ||
-        (snapshot.draft.periodId ?? null) !== (serverDraft.periodId ?? null))) return null;
-
-    if (snapshot.draft.journalEntryId === serverDraft.journalEntryId &&
-        snapshot.draft.version < serverDraft.version) {
-      window.localStorage.removeItem(manualJournalRecoveryStorageKey(serverDraft));
-      return null;
-    }
-
-    return buildManualJournalEditableSignature(snapshot.draft) === buildManualJournalEditableSignature(serverDraft)
-      ? null
-      : snapshot;
-  } catch {
-    window.localStorage.removeItem(manualJournalRecoveryStorageKey(serverDraft));
-    return null;
-  }
-}
-
-function writeManualJournalRecoverySnapshot(draft: ManualJournalEntryDraft): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    const snapshot: ManualJournalRecoverySnapshot = {
-      capturedAtUtc: new Date().toISOString(),
-      draft: withManualJournalTotals(draft)
-    };
-    window.localStorage.setItem(manualJournalRecoveryStorageKey(draft), JSON.stringify(snapshot));
-  } catch {
-    // Recovery storage is best effort; the governed server save remains authoritative.
-  }
-}
-
-function clearManualJournalRecoverySnapshot(draft: ManualJournalEntryDraft): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    window.localStorage.removeItem(manualJournalRecoveryStorageKey(draft));
-  } catch {
-    // A blocked storage API must not interfere with governed draft persistence.
-  }
-}
-
-function isManualJournalEditable(status: ManualJournalEntryDraft["status"]): boolean {
-  return status === "Draft" || status === "NeedsFix" || status === "Rejected";
 }
 
 function ensureManualJournalDraftScope(
@@ -1693,47 +1705,8 @@ function createManualJournalEntryDraft(
   };
 }
 
-function withManualJournalTotals(draft: ManualJournalEntryDraft): ManualJournalEntryDraft {
-  // Exact decimal sums: with floating point, 0.10 + 0.20 is not 0.30 and the draft looks unbalanced.
-  const amounts = (side: "Debit" | "Credit") => draft.lines
-    .filter((line) => line.side === side && Number.isFinite(line.amount))
-    .map((line) => line.amount);
-  const debits = amounts("Debit");
-  const credits = amounts("Credit");
-
-  return {
-    ...draft,
-    totalDebits: sumAmounts(debits),
-    totalCredits: sumAmounts(credits),
-    imbalance: sumAmounts([...debits, ...credits.map((amount) => -amount)])
-  };
-}
-
 function buildManualJournalValidationSignature(draft: ManualJournalEntryDraft): string {
   return JSON.stringify(withManualJournalTotals(draft));
-}
-
-function buildManualJournalEditableSignature(draft: ManualJournalEntryDraft): string {
-  return JSON.stringify({
-    journalEntryId: draft.journalEntryId,
-    fundProfileId: draft.fundProfileId,
-    ledgerBookId: draft.ledgerBookId ?? null,
-    accountingBasis: draft.accountingBasis,
-    accountingDate: draft.accountingDate,
-    periodId: draft.periodId ?? null,
-    entityId: draft.entityId ?? null,
-    fundNodeId: draft.fundNodeId ?? null,
-    currency: draft.currency,
-    memo: draft.memo,
-    lines: draft.lines,
-    evidenceLinks: draft.evidenceLinks,
-    evidenceAttachments: draft.evidenceAttachments ?? [],
-    entryType: draft.entryType,
-    treasuryContext: draft.treasuryContext ?? null,
-    dimensions: draft.dimensions ?? null,
-    tenantId: draft.tenantId ?? null,
-    companyId: draft.companyId ?? null
-  });
 }
 
 function getManualJournalSubmitDisabledReason(
