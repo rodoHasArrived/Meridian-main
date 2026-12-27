@@ -1,21 +1,20 @@
-using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Risk;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Execution.PreTradeRisk;
 
 /// <summary>
 /// Meridian.Risk rule adapter for the operator-tuned drawdown circuit breaker. Evaluates the
 /// live portfolio drawdown from its persisted equity high-water mark (not the loss since
-/// inception) against the threshold managed (and dashboard-reported) by
-/// <see cref="RiskRuleRuntimeService"/>, so the enforced <see cref="CompositeRiskValidator"/>
+/// inception) against the threshold managed (and, on the workstation, dashboard-reported) by the
+/// host's <see cref="IPreTradeRiskLimits"/>, so the enforced <see cref="CompositeRiskValidator"/>
 /// and the risk dashboard can never disagree about the guardrail.
 /// </summary>
 public sealed class DrawdownGuardrailRule : IRiskRule
 {
-    private readonly RiskRuleRuntimeService _runtime;
+    private readonly IPreTradeRiskLimits _runtime;
 
-    public DrawdownGuardrailRule(RiskRuleRuntimeService runtime)
+    public DrawdownGuardrailRule(IPreTradeRiskLimits runtime)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
     }

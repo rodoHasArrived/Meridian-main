@@ -5,6 +5,7 @@ using Meridian.Execution.Adapters;
 using Meridian.Execution.PaperMatching;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Models;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Tests.TestHelpers;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
@@ -42,7 +43,7 @@ public sealed class AggregatePortfolioExposureProviderFreshnessTests
         cache.RecordTrade("AAPL", new Trade(at, "AAPL", 130m, 100, AggressorSide.Buy, 1));
         var trades = TradesAt(at);
         var provider = new AggregatePortfolioExposureProvider(
-            Substitute.For<IAggregatePortfolioService>(), trades: trades, clock: () => Now,
+            Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(), trades: trades, clock: () => Now,
             liveFeedAccessor: () => cache, paperMatchingIsAuthoritative: () => true,
             paperObservationFreshness: new PaperObservationFreshnessPolicy(TimeSpan.FromSeconds(5), () => Now));
 
@@ -57,7 +58,7 @@ public sealed class AggregatePortfolioExposureProviderFreshnessTests
     {
         var trades = TradesAt(Now);
         var provider = new AggregatePortfolioExposureProvider(
-            Substitute.For<IAggregatePortfolioService>(), trades: trades, clock: () => Now);
+            Substitute.For<IAggregatePortfolioService>().AsExposurePositionSource(), trades: trades, clock: () => Now);
 
         provider.TryGetLastTradePrice("AAPL").Should().Be(130m);
         provider.TryGetExecutablePrice("AAPL", (OrderSide)99).Should().BeNull();
@@ -79,7 +80,7 @@ public sealed class AggregatePortfolioExposureProviderFreshnessTests
 
         IPortfolioExposureProvider Guard(PaperObservationFreshnessPolicy? freshness) =>
             new AggregatePortfolioExposureProvider(
-                aggregate,
+                aggregate.AsExposurePositionSource(),
                 clock: () => Now,
                 liveFeedAccessor: () => cache,
                 paperMatchingIsAuthoritative: () => true,

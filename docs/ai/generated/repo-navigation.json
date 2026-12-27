@@ -1236,6 +1236,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Ledger",
+        "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
       ],
@@ -2790,6 +2791,7 @@
         "Meridian.FSharp.Ledger",
         "Meridian.FSharp.Trading",
         "Meridian.Ledger",
+        "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting"
       ]
@@ -5348,6 +5350,11 @@
       "from": "Meridian.Execution",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Execution references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Execution",
+      "to": "Meridian.Risk",
+      "reason": "Meridian.Execution references Meridian.Risk directly via project reference."
     },
     {
       "from": "Meridian.Execution",

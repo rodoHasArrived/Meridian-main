@@ -3,6 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Execution;
+using Meridian.Execution.PreTradeRisk;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -81,7 +82,7 @@ public sealed class AlpacaPaperSandboxTests(ITestOutputHelper output)
         (observed.Snapshot.AccountSnapshot is not null).Should().BeTrue();
         (observed.Reconciliation is not null).Should().BeTrue("production order reconciliation must run");
 
-        var exposure = new AggregatePortfolioExposureProvider(new AggregatePortfolioService(new PortfolioRegistry()),
+        var exposure = new AggregatePortfolioExposureProvider(new AggregatePortfolioService(new PortfolioRegistry()).AsExposurePositionSource(),
             orderManagerAccessor: () => oms, livePortfolioAccessor: () => sync);
         var riskSnapshot = exposure.GetSnapshot(localAccountId);
         (riskSnapshot.Cash == observed.Snapshot.Balance.Cash).Should().BeTrue();

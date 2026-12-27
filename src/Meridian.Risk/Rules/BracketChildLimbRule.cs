@@ -28,13 +28,27 @@ namespace Meridian.Risk.Rules;
 /// </para>
 /// <para>
 /// <b>Deliberate boundary: price sanity only — the child limbs reserve no notional or
-/// gross-exposure capacity.</b> They are contingent exit legs that close the position the
-/// parent opens, and under one-cancels-other semantics at most one of them ever executes, so
-/// reserving both against the exposure ceilings would double-count risk the parent's own
-/// reservation already carries. Reservation-aware OCO arithmetic — reserve the worse limb,
-/// release on the sibling's cancel — remains future work for the pre-trade gate; until it
-/// exists this rule keeps a mistyped exit price out of the market without pretending to be an
-/// exposure control.
+/// gross-exposure capacity at the parent's check, because they need none there.</b> A bracket or
+/// OTO limb is the mirror side of the parent and executes no more than the parent filled. After a
+/// parent fill of <c>x</c> of <c>Q</c> and a limb fill of <c>y &lt;= x</c>, the position
+/// <c>P + d(x - y)</c> lies between the book the order found (<c>P</c>) and the book the parent's
+/// own check projected (<c>P + dQ</c>), so its absolute exposure never exceeds the larger of the
+/// two — and the gross-exposure and concentration rules admit the parent only when that larger
+/// figure is within their ceiling or is the book's existing exposure. A limb can raise exposure
+/// relative to the post-fill book (the exit of a parent that covered an opposite position re-opens
+/// it), but never beyond the book the order found. An OCO submission is itself the exit: both limbs
+/// share the request's side and quantity and at most one executes, so the request's own check
+/// bounds either. Once the broker acknowledges the bracket, the OMS registers the limbs as working
+/// orders under the parent, and the exposure snapshot reserves them for every later order — both
+/// siblings, without OCO netting, which over-reserves rather than under. <c>BracketChildLegExposureTests</c>
+/// pins all three facts.
+/// </para>
+/// <para>
+/// The bound rests on limbs being fill-bounded, the sizing the backtest's contingent orders use. A
+/// broker that left full-size limbs working against a partially filled and cancelled parent would
+/// break it for a covering parent (short 100, cover 50, fill 0, exit sells 50: short 150), and this
+/// rule does not model that venue behavior; the registered-limb reservation is what then constrains
+/// later orders.
 /// </para>
 /// <para>
 /// Fail-closed to match the parent bands: with the deviation band configured, a bracket whose
