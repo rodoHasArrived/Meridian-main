@@ -20,9 +20,10 @@ with sync_playwright() as automation:
     requests = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda res: requests.append((res.status, res.url)))
-    # Only the activation and environment controls are outside this test host.
-    page.route("**/api/workstation/first-run/", lambda route: route.fulfill(json={"isComplete": True}))
+    # Only shell identity, activation and environment controls are outside this test host.
+    page.route("**/api/workstation/first-run/", lambda route: route.fulfill(json={"isComplete": True, "workspace": {"isSample": True, "badge": "Synthetic"}}))
     page.route("**/api/demo/mode", lambda route: route.fulfill(json={"enabled": True, "provenance": "seeded"}))
+    page.route("**/api/auth/me", lambda route: route.fulfill(json={"username": "ops-user", "permissionNames": ["ViewStrategies", "ViewTrades"]}))
 
     def snapshot(name):
         page.screenshot(path=out / (name + ".png"), full_page=True)
@@ -62,11 +63,11 @@ with sync_playwright() as automation:
         evidence.get_by_role("button", name="Cash flows").click()
         expect(evidence.get_by_text(re.compile("assumed currency|Cash-flow evidence unavailable"))).to_be_visible()
         evidence.get_by_role("button", name="Equity & drawdown").click()
-        expect(evidence.get_by_role("img", name="Equity performance curve")).to_be_visible()
+        expect(evidence.get_by_role("img", name="Equity and drawdown curve for Metric transport strategy")).to_be_visible()
         page.set_viewport_size({"width": 1280, "height": 800})
         snapshot("curve")
         page.reload(wait_until="domcontentloaded")
-        expect(evidence.get_by_role("img", name="Equity performance curve")).to_be_visible()
+        expect(evidence.get_by_role("img", name="Equity and drawdown curve for Metric transport strategy")).to_be_visible()
         evidence.get_by_role("button", name="Review evidence").click()
         expect(evidence.get_by_text(re.compile("^Generated "))).to_be_visible()
         evidence.get_by_role("link", name="Return to runs").click()
