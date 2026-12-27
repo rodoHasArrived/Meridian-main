@@ -97,7 +97,11 @@ public sealed class StrategyExtensions
 /// True when it must be a number or a parameter rather than a value that changes day to day
 /// (a window length, for example).
 /// </param>
-public sealed record StrategyFunctionParameter(string Name, string Description, bool Optional = false, bool Constant = false);
+/// <param name="Condition">
+/// True when the argument is a true/false condition rather than a number. Only
+/// <c>aligned-v2</c> definitions check it; <c>builder-v1</c> passes any value as a number.
+/// </param>
+public sealed record StrategyFunctionParameter(string Name, string Description, bool Optional = false, bool Constant = false, bool Condition = false);
 
 /// <summary>A function callable from strategy expressions.</summary>
 public abstract class StrategyFunction

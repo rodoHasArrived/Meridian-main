@@ -48,6 +48,37 @@ public sealed class ComposedStrategyTests
         actualTrades.Should().Equal(expectedTrades);
     }
 
+    [Theory]
+    [MemberData(nameof(ParityScenarios))]
+    public void PreferredRotationDefinition_UnderAlignedV2_TradesExactlyLikeTheHandWrittenStrategy(string scenario)
+    {
+        var days = Scenario(scenario);
+        var v1 = StrategyDefinitionExamples.PreferredPairRotation();
+        // aligned-v2 types conditions apart from numbers, so the one numeric gate is written as a comparison.
+        var v2 = v1 with
+        {
+            ExpressionSemantics = StrategyExpressionSemanticsVersion.AlignedV2,
+            Rules = [.. v1.Rules.Select(rule => rule with
+            {
+                Filters = [.. rule.Filters.Select(filter => filter.Require == "A.traded && B.traded"
+                    ? filter with { Require = "A.traded == 1 && B.traded == 1" }
+                    : filter)]
+            })]
+        };
+        StrategyDefinitionValidator.Validate(v1 with { ExpressionSemantics = v2.ExpressionSemantics })
+            .Should().Contain(item => item.Severity == StrategyDiagnosticSeverity.Error, "the unconverted gate is a number");
+        StrategyDefinitionValidator.IsRunnable(StrategyDefinitionValidator.Validate(v2)).Should().BeTrue();
+
+        var handWritten = new PreferredPairRotationStrategy();
+        var composed = new ComposedStrategy(v2);
+        var expected = Run(handWritten, days, A, B);
+        var actual = Run(composed, days, A, B);
+
+        actual.Orders.Select(order => (order.Symbol, order.Quantity))
+            .Should().Equal(expected.Orders.Select(order => (order.Symbol, order.Quantity)), "decimal evaluation places the same orders");
+        actual.Cash.Should().Be(expected.Cash);
+    }
+
     [Fact]
     public void PreferredRotationDefinition_JournalsSeriesAndBlockingFilter()
     {

@@ -27,7 +27,8 @@ public enum LotSelectionMethod
     /// <summary>
     /// Specific Identification — the caller supplies a <see cref="OpenLot.LotId"/>
     /// via <see cref="FillEvent.TargetLotId"/> to nominate the exact lot to close.
-    /// Falls back to <see cref="Fifo"/> when no matching lot is found.
+    /// Falls back to <see cref="Fifo"/> when no matching lot is found; the native engine discloses
+    /// each such close on the result as <c>lot-specific-id-fallback-fifo</c>.
     /// </summary>
     SpecificId,
 }
