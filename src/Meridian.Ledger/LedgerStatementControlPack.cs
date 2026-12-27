@@ -169,7 +169,7 @@ internal static class LedgerStatementControlPackBuilder
             posting.Line.Dimensions?.AccountBindingRevisionId)
         {
             AccountType = posting.Line.Account.AccountType,
-            IsCash = LedgerCashFlowAttribution.IsCashAccount(posting.Line.Account),
+            IsCash = LedgerCashAccounts.IsCash(posting.Line.Account),
             CapitalAccountRowKey = posting.Line.Account.AccountType == LedgerAccountType.Equity
                 ? CapitalRowKey(posting.Line.Account, posting.Line.Account.FinancialAccountId)
                 : null
@@ -188,9 +188,7 @@ internal static class LedgerStatementControlPackBuilder
             entry, financialAccountId, request.LineDimensions);
         foreach (var line in entry.Lines.OrderBy(static line => line.EntryId))
         {
-            if ((financialAccountId is { Length: > 0 }
-                    && !string.Equals(line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
-                || !LedgerDimensionScope.Matches(line.Dimensions, request.LineDimensions))
+            if (!LedgerDimensionScope.MatchesLine(line, financialAccountId, request.LineDimensions))
                 continue;
 
             if (!Enum.IsDefined(line.Account.AccountType) || string.IsNullOrWhiteSpace(line.Account.Name)

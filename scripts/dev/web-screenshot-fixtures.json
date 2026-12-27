@@ -75,6 +75,13 @@
         "state": "Unproven",
         "measuredSeconds": null,
         "limitSeconds": null
+      }      },
+      "restoreCheck": {
+        "readable": true,
+        "passed": true,
+        "completedAtUtc": "2026-10-15T03:00:00Z",
+        "lastPassedAtUtc": "2026-10-15T03:00:00Z",
+        "overdue": false
       }
     },
     "/api/workstation/obligation-agenda": {

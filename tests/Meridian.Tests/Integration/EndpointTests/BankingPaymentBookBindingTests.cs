@@ -60,6 +60,29 @@ public sealed class BankingPaymentBookBindingTests
         (await banking.GetPendingPaymentsAsync(EntityId)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task RepeatedRequestKey_ReturnsTheSamePayment_AndRefusesOtherDetails()
+    {
+        var banking = new InMemoryBankingService();
+        await using var app = await CreateAppAsync(banking);
+        var client = app.GetTestClient();
+        Task<HttpResponseMessage> PostAsync(int amount) => client.PostAsync(
+            $"/api/banking/payments?entityId={EntityId:D}",
+            new StringContent(
+                $$"""{"amount":{{amount}},"effectiveDate":"2026-06-01","currency":"USD","requestKey":"3f1c"}""",
+                Encoding.UTF8, "application/json"));
+
+        using var first = await PostAsync(100);
+        using var repeat = await PostAsync(100);
+        using var changed = await PostAsync(200);
+
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        repeat.StatusCode.Should().Be(HttpStatusCode.Created);
+        changed.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await repeat.Content.ReadAsStringAsync()).Should().Be(await first.Content.ReadAsStringAsync());
+        (await banking.GetPendingPaymentsAsync(EntityId)).Should().ContainSingle().Which.Amount.Should().Be(100m);
+    }
+
     private static StringContent Body(Guid ledgerBookId)
         => new(
             $$"""{"amount":100,"effectiveDate":"2026-06-01","currency":"USD","ledgerBookId":"{{ledgerBookId:D}}","boundTenantId":"tenant-spoof","boundCompanyId":"company-spoof"}""",

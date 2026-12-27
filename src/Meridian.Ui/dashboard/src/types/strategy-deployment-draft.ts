@@ -1,6 +1,8 @@
 // Deployment drafts: a proposed deployment of one retained run, read against that run. Mirrors
 // src/Meridian.Contracts/Workstation/StrategyDeploymentDraftDtos.cs.
 
+export type LossToleranceAction = "warn" | "pause";
+
 export interface StrategyDeploymentDraftRevision {
   revision: number;
   name: string;
@@ -19,6 +21,8 @@ export interface StrategyDeploymentDraftRevision {
   sourceParameterDigest: string;
   revisedBy: string;
   revisedAt: string;
+  /** What happens when the deployed run passes the tolerance. Null when nothing was chosen, which warns. */
+  lossToleranceAction?: LossToleranceAction | null;
 }
 
 /** `blocking` refuses a promotion that cites the draft; `review` and `information` refuse nothing. */
@@ -126,6 +130,8 @@ export interface StrategyRunDeploymentDrafts {
   approvedUnder: StrategyRunApprovedDeployment | null;
   draftsFromThisRun: StrategyDeploymentDraftSummary[];
   notes: string[];
+  /** True when a promotion created the run and what it was approved under can no longer be read. */
+  approvalUnreadable?: boolean;
 }
 
 export interface CreateStrategyDeploymentDraftRequest {
@@ -139,6 +145,7 @@ export interface CreateStrategyDeploymentDraftRequest {
   evaluationSchedule?: string | null;
   parameterOverrides?: Record<string, string> | null;
   notes?: string | null;
+  lossToleranceAction?: LossToleranceAction | null;
 }
 
 export interface ReviseStrategyDeploymentDraftRequest extends Omit<CreateStrategyDeploymentDraftRequest, "sourceRunId"> {

@@ -130,7 +130,7 @@
       ],
       "waitForTexts": [
         "REVIEW REQUIRED",
-        "Reconciliation clear",
+        "Reconciliation not clear",
         "Active paper session"
       ],
       "waitForAbsentTexts": [

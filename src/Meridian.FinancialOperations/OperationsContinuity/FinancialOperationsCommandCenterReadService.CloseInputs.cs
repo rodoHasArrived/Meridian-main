@@ -60,6 +60,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             return new(null, null, null, projection);
         }
 
+        var financialEvidence = await ReadFinancialChecksAsync(scope, tenantId, companyId, ct).ConfigureAwait(false);
         var summaries = await ReadAsync(() => _workflowService.ListAsync(scope.FundAccountId,
             scope.PeriodId, status: null, ct, ledgerBookId: scope.LedgerBookId), ct);
         var workflows = new List<OperationsContinuityWorkflowDto>();
@@ -171,6 +172,13 @@ public sealed partial class FinancialOperationsCommandCenterReadService
                 projection.Contribute("workflow-snapshot", "Operations", "Stale", null,
                     [workflow.WorkflowId.ToString()], "The close workflow changed during evaluation. Refresh the selected close scope.");
             }
+        }
+        // Re-read after the other authorities. A new requirement that appeared mid-read is also stale.
+        if (_financialChecks.Length > 0)
+        {
+            var current = await ReadFinancialChecksAsync(scope, tenantId, companyId, ct).ConfigureAwait(false);
+            foreach (var control in _financialChecks)
+                ContributeVerifiedCheck(projection, control, financialEvidence[control], current[control]);
         }
         return new(workflow, calendar, cockpitBound ? cockpit : null, projection);
     }

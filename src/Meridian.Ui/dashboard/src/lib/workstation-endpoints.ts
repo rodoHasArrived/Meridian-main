@@ -66,6 +66,7 @@ export const WORKSTATION_API_ENDPOINTS = {
   accountingConfigurationActivate: UI_API_ROUTES.LedgerAccountingConfigurationActivate,
   accountingConfigurationAudit: UI_API_ROUTES.LedgerAccountingConfigurationAudit,
   ledgerAuditIntegrity: UI_API_ROUTES.LedgerAuditIntegrity,
+  ledgerAuditChecks: UI_API_ROUTES.LedgerAuditChecks,
   closeManagementPeriodPlan: UI_API_ROUTES.LedgerCloseManagementPeriodPlan,
   closeManagementPeriodPlanConfiguration: UI_API_ROUTES.LedgerCloseManagementPeriodPlanConfiguration,
   closeManagementLateAdjustments: UI_API_ROUTES.LedgerCloseManagementLateAdjustments,
@@ -297,6 +298,7 @@ export const BROKERAGE_CONNECTION_API_ENDPOINTS = {
 } as const;
 
 export const STRATEGY_API_ENDPOINTS = {
+  paperReplay: UI_API_ROUTES.WorkstationPaperReplay,
   base: "/api/strategies"
 } as const;
 
@@ -1544,12 +1546,14 @@ export function workstationSecurityMasterEconomicDefinitionEndpoint(securityId: 
   return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterEconomicDefinition, "securityId", securityId);
 }
 
-export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
-export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
 export function securityMasterEntryEndpoint(): string {

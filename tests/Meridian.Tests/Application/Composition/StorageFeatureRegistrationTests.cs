@@ -64,10 +64,68 @@ public sealed class StorageFeatureRegistrationTests : IDisposable
         services.AddLogging();
         services.AddMarketDataServices(CompositionOptions.Minimal with { Configuration = configuration });
         using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<ISecurityIdentifierHistoryStore>().Should()
+            .BeSameAs(provider.GetRequiredService<ISecurityMasterStore>());
         var options = provider.GetRequiredService<SecurityMasterOptions>();
         options.IdentifierHistoryMigrationWritersStopped.Should().Be(acknowledged);
         options.IdentifierHistoryMigrationLegacyWritersRetired.Should().Be(acknowledged);
         options.TermsFormatBackfillLegacyWritersRetired.Should().Be(acknowledged);
+    }
+
+    [Theory]
+    [InlineData("MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL", "0")]
+    [InlineData("MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE", "-1")]
+    [InlineData("MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE", "sensitive-configuration")]
+    public void EnabledSecurityMaster_RejectsInvalidOptionsWithoutLeakingValues(string key, string value)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [SecurityMasterStartup.ConnectionStringVariable] = "Host=unused;Database=test;Password=sensitive-password",
+            [key] = value
+        }).Build();
+        var services = new ServiceCollection();
+        Action compose = () => services.AddMarketDataServices(CompositionOptions.Minimal with { Configuration = settings });
+        var error = compose.Should().Throw<OptionsValidationException>().Which;
+        error.Message.Should().Contain(key).And.Contain("positive integer");
+        error.ToString().Should().NotContain("sensitive-");
+    }
+
+    [Theory]
+    [InlineData(SecurityMasterStartup.ConnectionStringVariable, "Password=sensitive-password;Database=missing-host")]
+    [InlineData(AssetOperationsStartup.ConnectionStringVariable, "Host=unused;Password=sensitive-password;Port=invalid")]
+    public void StoreOptions_RefuseMalformedConnectionsWithRedactedGuidance(string key, string value)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [key] = value
+        }).Build();
+        var services = new ServiceCollection();
+        Action compose = () => services.AddMarketDataServices(CompositionOptions.Minimal with { Configuration = settings });
+        var error = compose.Should().Throw<OptionsValidationException>().Which;
+        error.Message.Should().Contain(key).And.Contain("Host");
+        error.ToString().Should().NotContain("sensitive-password");
+    }
+
+    [Fact]
+    public void DisabledSecurityMaster_DoesNotBindDormantSettingsOrStartRefresh()
+    {
+        Environment.SetEnvironmentVariable(SecurityMasterStartup.ConnectionStringVariable, "Host=ambient;Database=test");
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DOTNET_ENVIRONMENT"] = "Test",
+            ["MERIDIAN_USE_INMEMORY_GOVERNANCE"] = "true",
+            ["MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE"] = "unused"
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMarketDataServices(CompositionOptions.Minimal with { Configuration = settings, EnableHttpClientFactory = true });
+        using var provider = services.BuildServiceProvider();
+        provider.GetService<SecurityMasterOptions>().Should().BeNull();
+        var inactive = provider.GetRequiredService<ISecurityMasterService>();
+        provider.GetRequiredService<ISecurityMasterAmender>().Should().BeSameAs(inactive);
+        provider.GetRequiredService<IGovernedPublicationAmender>().Should().BeSameAs(inactive);
+        provider.GetService<IPolygonCorporateActionFetcher>().Should().BeNull();
+        services.Should().NotContain(item => item.ImplementationType == typeof(SecurityMasterProjectionWarmupService));
     }
 
     private readonly string? _originalSecurityMasterConnectionString;

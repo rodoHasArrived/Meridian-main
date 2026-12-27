@@ -45,6 +45,14 @@ public static partial class LedgerFinancialStatementBuilder
     }
 
     /// <summary>
+    /// Book net assets of a ledger, or of one dimension scope of it, as of a point in time. Fee bases,
+    /// NAV movements and capital-account reconciliation read NAV here.
+    /// </summary>
+    public static decimal NetAssetsAsOf(
+        IReadOnlyLedger ledger, DateTimeOffset asOf, LedgerLineDimensionSet? lineDimensions = null)
+        => BuildAsOf(ledger, asOf, lineDimensions: lineDimensions).NetAssets;
+
+    /// <summary>
     /// Builds the point-in-time statements as of <paramref name="asOf"/> and augments them with a
     /// statement of cash flows and a statement of changes in partners' capital derived from the
     /// journal activity over (<paramref name="periodStart"/>, <paramref name="asOf"/>].
@@ -118,14 +126,14 @@ public static partial class LedgerFinancialStatementBuilder
             if (fxJournals?.Contains(entry.JournalEntryId) == true)
             {
                 var scopedLines = entry.Lines.Where(line => MatchesScope(line, financialAccountId, lineDimensions)).ToArray();
-                if (scopedLines.Any(line => IsCashAccount(line.Account)))
+                if (scopedLines.Any(line => LedgerCashAccounts.IsCash(line.Account)))
                 {
                     if (scopedLines.Sum(static line => line.Debit - line.Credit) != 0m
-                        || scopedLines.Any(line => IsCashAccount(line.Account)
+                        || scopedLines.Any(line => LedgerCashAccounts.IsCash(line.Account)
                             && line.Currency is { IsFunctionalCurrency: false }))
                         throw new LedgerValidationException($"FX revaluation '{entry.JournalEntryId:D}' requires complete scope and no foreign cash movement.");
 
-                    exchangeRateEffects += scopedLines.Where(line => IsCashAccount(line.Account))
+                    exchangeRateEffects += scopedLines.Where(line => LedgerCashAccounts.IsCash(line.Account))
                         .Sum(static line => line.Debit - line.Credit);
                     continue;
                 }
@@ -411,7 +419,7 @@ public static partial class LedgerFinancialStatementBuilder
 
     private static decimal SumCashBalances(IReadOnlyDictionary<LedgerAccount, decimal> scopedTrialBalance)
         => scopedTrialBalance
-            .Where(pair => IsCashAccount(pair.Key))
+            .Where(pair => LedgerCashAccounts.IsCash(pair.Key))
             .Sum(static pair => pair.Value);
 
     private static decimal NetIncomeOf(IReadOnlyDictionary<LedgerAccount, decimal> trialBalance)
@@ -540,9 +548,6 @@ public static partial class LedgerFinancialStatementBuilder
         return (expense, fee);
     }
 
-    private static bool IsCashAccount(LedgerAccount account)
-        => LedgerCashFlowAttribution.IsCashAccount(account);
-
     private static LedgerCashFlowCategory CategorizeCashFlow(LedgerAccountType counterpartyType)
         => counterpartyType switch
         {
@@ -555,8 +560,7 @@ public static partial class LedgerFinancialStatementBuilder
         LedgerEntry line,
         string? financialAccountId,
         LedgerLineDimensionSet? lineDimensions)
-        => MatchesFinancialAccount(line.Account, financialAccountId)
-           && LedgerLineDimensionSetNormalizer.Matches(line.Dimensions, lineDimensions);
+        => LedgerDimensionScope.MatchesLine(line, financialAccountId, lineDimensions);
 
     private static LedgerFinancialStatements Build(
         IReadOnlyDictionary<LedgerAccount, decimal> trialBalance,
@@ -614,7 +618,7 @@ public static partial class LedgerFinancialStatementBuilder
         }
 
         var accountsByPath = trialBalance.Keys
-            .Where(account => MatchesFinancialAccount(account, financialAccountId))
+            .Where(account => LedgerDimensionScope.MatchesFinancialAccount(account, financialAccountId))
             .GroupBy(account => account.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (var accountGroup in accountsByPath)
@@ -674,7 +678,4 @@ public static partial class LedgerFinancialStatementBuilder
         return total;
     }
 
-    private static bool MatchesFinancialAccount(LedgerAccount account, string? financialAccountId)
-        => string.IsNullOrWhiteSpace(financialAccountId)
-           || string.Equals(account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase);
 }

@@ -34,10 +34,17 @@ public static class StrategyDefinitionChanges
         Keyed(changes, "base allocations", ByName(earlier.BaseAllocations, item => item.Instrument), ByName(current.BaseAllocations, item => item.Instrument));
         Keyed(changes, "trade rules", ByName(earlier.Rules, item => item.Name), ByName(current.Rules, item => item.Name));
         Keyed(changes, "rebalances", ByName(earlier.Rebalances, item => item.Name), ByName(current.Rebalances, item => item.Name));
+        Keyed(changes, "selections", ByName(earlier.Selections ?? [], item => item.Name), ByName(current.Selections ?? [], item => item.Name));
+        Keyed(changes, "groups", ByName(earlier.Groups ?? [], item => item.Name), ByName(current.Groups ?? [], item => item.Name));
+        Keyed(changes, "components", ByName(earlier.Components ?? [], item => item.Name), ByName(current.Components ?? [], item => item.Name));
+        Keyed(changes, "parameter rules", Specifications(earlier), Specifications(current));
+        Keyed(changes, "parameter rules", ByName(earlier.ParameterConstraints ?? [], item => item.Reason), ByName(current.ParameterConstraints ?? [], item => item.Reason));
         Keyed(changes, "halts", ByName(earlier.Halts, item => item.Reason), ByName(current.Halts, item => item.Reason));
 
         if (earlier.AllowShort != current.AllowShort)
             changes.Add(new("settings", $"Short selling {(current.AllowShort ? "is now allowed" : "is no longer allowed")}."));
+        if (earlier.StrictUnits != current.StrictUnits)
+            changes.Add(new("settings", $"Strict unit checking changed from {YesNo(earlier.StrictUnits)} to {YesNo(current.StrictUnits)}."));
         if (earlier.MaxOpenTrades != current.MaxOpenTrades)
             changes.Add(new("settings", $"Most open trades changed from {earlier.MaxOpenTrades} to {current.MaxOpenTrades}."));
         if (earlier.Data.MaxStaleDays != current.Data.MaxStaleDays)
@@ -99,6 +106,15 @@ public static class StrategyDefinitionChanges
 
         return map;
     }
+
+    /// <summary>What each parameter is allowed to be, by parameter; the order they are written in means nothing.</summary>
+    private static IReadOnlyDictionary<string, string> Specifications(StrategyDefinition definition) =>
+        (definition.ParameterSpecifications ?? new Dictionary<string, ParameterSpecification>())
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToDictionary(
+                pair => pair.Key,
+                pair => JsonSerializer.Serialize(pair.Value, StrategyBuilderJsonContext.Default.ParameterSpecification),
+                StringComparer.Ordinal);
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 

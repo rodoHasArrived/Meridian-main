@@ -21,21 +21,9 @@ public static partial class WorkstationServiceCollectionExtensions
                 ? new PrivateCapitalLifecycleService(store, sp.GetRequiredService<TimeProvider>()) : null!);
         services.TryAddSingleton<PrivateCapitalBankObservationService>(sp =>
         {
-            var ledger = sp.GetService<LedgerJournalStoreOptions>();
-            var banking = sp.GetService<Meridian.Storage.Banking.BankingStoreOptions>();
-            var vault = sp.GetService<Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore>();
-            if (ledger is null || banking is null || vault is null
-                || sp.GetService<Meridian.Storage.Banking.IBankingStore>() is not Meridian.Storage.Banking.PostgresBankingStore store)
-                return null!;
-            // A different banking database cannot participate in the final journal/source lock.
-            var ledgerConnection = new Npgsql.NpgsqlConnectionStringBuilder(ledger.ConnectionString);
-            var bankConnection = new Npgsql.NpgsqlConnectionStringBuilder(banking.ConnectionString);
-            if (!string.Equals(ledgerConnection.Host, bankConnection.Host, StringComparison.OrdinalIgnoreCase)
-                || ledgerConnection.Port != bankConnection.Port
-                || !string.Equals(ledgerConnection.Database, bankConnection.Database, StringComparison.Ordinal)
-                || !string.Equals(ledger.PrivateCapitalBankingSchema, banking.Schema, StringComparison.Ordinal))
-                return null!;
-            return new PrivateCapitalBankObservationService(vault, store, sp.GetRequiredService<TimeProvider>());
+            return FindPrivateCapitalBankStore(sp) is { } store
+                && sp.GetService<Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore>() is { } vault
+                ? new PrivateCapitalBankObservationService(vault, store, sp.GetRequiredService<TimeProvider>()) : null!;
         });
         services.TryAddSingleton<CapitalCallNoticeSourceValidator>(sp =>
             sp.GetService<IPrivateCapitalStore>() is { } store
@@ -53,5 +41,22 @@ public static partial class WorkstationServiceCollectionExtensions
                     sp.GetService<Meridian.Reporting.IReportingDeliveryStore>(),
                     sp.GetService<IReportingAuthoritativeSource>(),
                     sp.GetService<Meridian.Reporting.IReportingReconciliationEvidenceRetentionStore>()) : null!);
+    }
+
+    /// <summary>The bank store that capital posting can lock with the ledger, or null when they are separate databases.</summary>
+    internal static Meridian.Storage.Banking.PostgresBankingStore? FindPrivateCapitalBankStore(IServiceProvider sp)
+    {
+        var ledger = sp.GetService<LedgerJournalStoreOptions>();
+        var banking = sp.GetService<Meridian.Storage.Banking.BankingStoreOptions>();
+        if (ledger is null || banking is null
+            || sp.GetService<Meridian.Storage.Banking.IBankingStore>() is not Meridian.Storage.Banking.PostgresBankingStore store)
+            return null;
+        // A different banking database cannot participate in the final journal/source lock.
+        var ledgerConnection = new Npgsql.NpgsqlConnectionStringBuilder(ledger.ConnectionString);
+        var bankConnection = new Npgsql.NpgsqlConnectionStringBuilder(banking.ConnectionString);
+        return string.Equals(ledgerConnection.Host, bankConnection.Host, StringComparison.OrdinalIgnoreCase)
+            && ledgerConnection.Port == bankConnection.Port
+            && string.Equals(ledgerConnection.Database, bankConnection.Database, StringComparison.Ordinal)
+            && string.Equals(ledger.PrivateCapitalBankingSchema, banking.Schema, StringComparison.Ordinal) ? store : null;
     }
 }

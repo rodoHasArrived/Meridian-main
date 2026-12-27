@@ -37,7 +37,10 @@ def main() -> int:
 
     rendered = render(SOURCE_FILE.read_text(encoding="utf-8"))
     if not args.check:
-        OUTPUT_FILE.write_text(rendered, encoding="utf-8")
+        # Rewriting an identical file would let a concurrent reader (CI overlaps the dashboard's
+        # build, lint and typecheck, which each run this first) see it half written.
+        if not OUTPUT_FILE.exists() or OUTPUT_FILE.read_text(encoding="utf-8") != rendered:
+            OUTPUT_FILE.write_text(rendered, encoding="utf-8")
         return 0
     if OUTPUT_FILE.exists() and OUTPUT_FILE.read_text(encoding="utf-8") == rendered:
         print(f"OK: {OUTPUT_FILE.relative_to(REPO_ROOT)} is current.")

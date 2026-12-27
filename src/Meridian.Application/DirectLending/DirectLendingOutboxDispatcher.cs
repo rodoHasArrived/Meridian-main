@@ -24,6 +24,9 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
     private const int MinimumOutboxPollIntervalSeconds = 1;
     private const int MaximumOutboxPollIntervalSeconds = 3600;
 
+    /// <summary>Attempts after which a delivery is reported as needing attention. It is still retried, hourly.</summary>
+    internal const int StuckDeliveryAttempts = 10;
+
     private readonly IDirectLendingOperationsStore _operationsStore;
     private readonly IDirectLendingCommandService _commandService;
     private readonly IDirectLendingQueryService _queryService;
@@ -86,7 +89,12 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Direct lending outbox processing failed for {MessageId} ({Topic}).", message.OutboxMessageId, message.Topic);
+                        var attempts = message.ErrorCount + 1;
+                        _logger.Log(
+                            attempts >= StuckDeliveryAttempts ? LogLevel.Error : LogLevel.Warning,
+                            ex,
+                            "Direct lending outbox processing failed for {MessageId} ({Topic}) on attempt {Attempts}.",
+                            message.OutboxMessageId, message.Topic, attempts);
                         await _operationsStore.MarkOutboxFailedAsync(message.OutboxMessageId, ex.Message, stoppingToken).ConfigureAwait(false);
                     }
                 }

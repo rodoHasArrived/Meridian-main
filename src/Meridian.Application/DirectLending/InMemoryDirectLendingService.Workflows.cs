@@ -326,9 +326,10 @@ public sealed partial class InMemoryDirectLendingService
                     $"Prepayment penalty principal basis conflict for loan '{loanId}': supplied basis does not match the authoritative current principal balance."));
             }
 
-            var penaltyRate = stored.TermsVersions[^1].Terms.PrepaymentPenaltyRate ?? 0m;
+            var penaltyTerms = stored.TermsVersions[^1].Terms;
+            var penaltyRate = penaltyTerms.PrepaymentPenaltyRate ?? 0m;
             var penaltyAmount = penaltyRate > 0m
-                ? Math.Round(authoritativePrincipal * penaltyRate, 2, MidpointRounding.AwayFromZero)
+                ? Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(authoritativePrincipal * penaltyRate, penaltyTerms.BaseCurrency.ToString())
                 : 0m;
 
             stored.Servicing = stored.Servicing with
@@ -600,7 +601,7 @@ public sealed partial class InMemoryDirectLendingService
             // Date-aware day count keyed on the period start: Act/Act uses the actual year
             // length of the accrual period's start date (366 in leap years).
             var amount = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateDailyAccrualAmountForDate(stored.Servicing.Balances.PrincipalOutstanding, annualRate, (int)stored.TermsVersions[^1].Terms.DayCountBasis, currentDate) * Math.Max(1, nextDate.DayNumber - currentDate.DayNumber);
-            flows.Add(new ProjectedCashFlowDto(Guid.NewGuid(), run.ProjectionRunId, stored.LoanId, seq++, "Interest", nextDate, currentDate, nextDate, decimal.Round(amount, 2, MidpointRounding.AwayFromZero), stored.TermsVersions[^1].Terms.BaseCurrency, stored.Servicing.Balances.PrincipalOutstanding, annualRate, JsonSerializer.Serialize(new { type = "interest" }), DateTimeOffset.UtcNow));
+            flows.Add(new ProjectedCashFlowDto(Guid.NewGuid(), run.ProjectionRunId, stored.LoanId, seq++, "Interest", nextDate, currentDate, nextDate, Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(amount, stored.TermsVersions[^1].Terms.BaseCurrency.ToString()), stored.TermsVersions[^1].Terms.BaseCurrency, stored.Servicing.Balances.PrincipalOutstanding, annualRate, JsonSerializer.Serialize(new { type = "interest" }), DateTimeOffset.UtcNow));
         }
 
         if (stored.Servicing.Balances.PrincipalOutstanding > 0m)

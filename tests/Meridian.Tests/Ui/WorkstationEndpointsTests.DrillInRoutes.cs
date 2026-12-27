@@ -734,6 +734,13 @@ public sealed partial class WorkstationEndpointsTests
             return Task.FromResult<SecurityMasterConflict?>(conflict);
         }
 
+        public void Replace(SecurityMasterConflict conflict) => _conflicts[conflict.ConflictId] = conflict;
+
+        public Task<SecurityMasterConflict?> ResolveAssessedAsync(SecurityMasterConflict expected, ResolveConflictRequest request, CancellationToken ct)
+            => _conflicts.GetValueOrDefault(request.ConflictId) == expected
+                ? ResolveAsync(request, ct)
+                : Task.FromResult<SecurityMasterConflict?>(null);
+
         public Task<SecurityMasterConflict?> ResolveAsync(ResolveConflictRequest request, CancellationToken ct)
         {
             ResolvedRequests.Add(request);

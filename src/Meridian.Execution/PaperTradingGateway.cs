@@ -27,7 +27,7 @@ namespace Meridian.Execution;
 /// orders currently resting in this gateway; an unknown order id is rejected rather than
 /// acknowledged.
 /// </summary>
-public sealed class PaperTradingGateway :
+public sealed partial class PaperTradingGateway :
     IExecutionGateway,
     IExecutionGatewayModeProvider,
     IFaceValueOrderSizingGateway,
@@ -53,6 +53,15 @@ public sealed class PaperTradingGateway :
             ["matchingModel"] = PaperOrderMatchingPolicy.MatchingModelVersion,
             ["costModel"] = PaperTradingCostModel.CostModelVersion
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
+
+    private static readonly Models.OrderGatewayCapabilities SharedCapabilities = NativeCapabilities with
+    {
+        SupportsPartialFills = true,
+        ProviderExtensions = NativeCapabilities.ProviderExtensions!.ToFrozenDictionary(
+            item => item.Key,
+            item => item.Key == "matchingModel" ? PaperOrderMatchingPolicy.SharedMatchingModelVersion : item.Value,
+            StringComparer.OrdinalIgnoreCase)
+    };
 
     private static readonly Models.OrderGatewayCapabilities CanonicalCapabilities = NativeCapabilities with
     {
@@ -81,6 +90,7 @@ public sealed class PaperTradingGateway :
     // data arrival can re-evaluate them for fills.
     private readonly ConcurrentDictionary<string, RestingPaperOrder> _restingOrders = new(StringComparer.Ordinal);
     private int _scaffoldPriceWarningIssued;
+    private readonly bool _requireDisplayedMarketSize;
     private readonly PaperObservationFreshnessPolicy _freshness;
     private bool _connected;
     private int _fillSequence;
@@ -151,6 +161,10 @@ public sealed class PaperTradingGateway :
             securityIdentity);
         _scaffoldMarketFillPrice = Adapters.PaperTradingGatewayScaffoldPricing.ResolveScaffoldMarketFillPrice(options);
         _allowScaffoldMarketFills = Adapters.PaperTradingGatewayScaffoldPricing.ResolveAllowScaffoldMarketFills(options);
+        _requireDisplayedMarketSize = options?.RequireDisplayedMarketSize == true;
+        _sharedLiquidity = options?.ShareDisplayedLiquidity == true;
+        if (_sharedLiquidity && _requireDisplayedMarketSize)
+            throw new ArgumentException("Choose either shared partial fills or full-ticket displayed size checks.", nameof(options));
         _freshness = PaperObservationFreshnessPolicy.From(options);
         _liveFeed = liveFeed;
         _costModel = new PaperTradingCostModel(costOptions);
@@ -175,10 +189,10 @@ public sealed class PaperTradingGateway :
     /// Whether a market order with no market price fills at the configured placeholder price
     /// instead of being rejected.
     /// </summary>
-    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills;
+    public bool AllowsScaffoldMarketFills => _allowScaffoldMarketFills && !RequiresDepth && !SharesLiquidity;
 
     internal Models.OrderGatewayCapabilities Capabilities =>
-        _canonicalSyntheticPricing ? CanonicalCapabilities : NativeCapabilities;
+        _canonicalSyntheticPricing ? CanonicalCapabilities : SharesLiquidity ? SharedCapabilities : NativeCapabilities;
 
     internal async Task<Models.OrderValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct)
     {
@@ -190,8 +204,18 @@ public sealed class PaperTradingGateway :
 
         var requestError = GetUnsupportedOrderReason(request)
             ?? await ValidateOrderTermsAsync(request, ct).ConfigureAwait(false);
+        if (requestError is null && request.Type == OrderType.Market && RequiresDepth)
+            requestError = DepthRejection(request, _freshness.Capture(_liveFeed, request.Symbol));
+        if (requestError is null && SharesLiquidity && request.Type == OrderType.Market)
+            requestError = QuoteError(_freshness.Capture(_liveFeed, request.Symbol), request.Symbol);
         return new(requestError is null, requestError);
     }
+
+    private bool RequiresDepth => _requireDisplayedMarketSize && !_canonicalSyntheticPricing;
+
+    private string? DepthRejection(OrderRequest request, PaperMarketObservation observation) =>
+        observation.IsStale ? _freshness.BuildStaleObservationRejectReason(request.Symbol) :
+        observation.DisplayedSizeRejection(request);
 
     private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
     {
@@ -291,6 +315,9 @@ public sealed class PaperTradingGateway :
         var orderId = request.ClientOrderId ?? $"PAPER-{fillSeq}";
         var gatewayOrderId = $"PAPER-{fillSeq}";
 
+        if (SharesLiquidity)
+            return await SubmitSharedAsync(request, orderId, gatewayOrderId, ct).ConfigureAwait(false);
+
         // Native market orders use observed market data. Only the separately authorized
         // canonical synthetic host treats its required explicit price as a simulated observation.
         if (request.Type is OrderType.Market)
@@ -298,6 +325,10 @@ public sealed class PaperTradingGateway :
             var observation = _canonicalSyntheticPricing
                 ? PaperMarketObservation.FromCallerPrice(request.LimitPrice!.Value)
                 : _freshness.Capture(_liveFeed, request.Symbol);
+
+            if (RequiresDepth && DepthRejection(request, observation) is { } reason)
+                return BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Rejected,
+                    OrderStatus.Rejected, filledQuantity: 0m, fillPrice: null, costs: null, reason);
 
             var match = PaperOrderMatchingPolicy.Evaluate(
                 request.Side, OrderType.Market, limitPrice: null, stopPrice: null,
@@ -395,6 +426,9 @@ public sealed class PaperTradingGateway :
     /// <inheritdoc />
     public Task<ExecutionReport> CancelOrderAsync(string orderId, CancellationToken ct = default)
     {
+        if (SharesLiquidity)
+            return ChangeSharedAsync(orderId, null, ct);
+
         if (!TryCompleteResting(orderId, out _))
         {
             // No resting order with this id: unknown, already filled (market order), or already
@@ -442,6 +476,9 @@ public sealed class PaperTradingGateway :
                 Timestamp = DateTimeOffset.UtcNow
             });
         }
+
+        if (SharesLiquidity)
+            return ChangeSharedAsync(orderId, modification, ct);
 
         if (!_restingOrders.TryGetValue(orderId, out var resting))
         {
@@ -504,9 +541,8 @@ public sealed class PaperTradingGateway :
     public async IAsyncEnumerable<ExecutionReport> StreamExecutionReportsAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        // Immediate (market / marketable-limit) fills are returned synchronously from
-        // SubmitOrderAsync; this stream carries fills of resting limit/stop orders that
-        // become marketable as market data arrives.
+        // Submission returns the immediate execution. This stream carries subsequent
+        // executions, including balances left by partial market fills.
         await foreach (var report in _restingReports.Reader.ReadAllAsync(ct).ConfigureAwait(false))
         {
             yield return report;
@@ -521,8 +557,10 @@ public sealed class PaperTradingGateway :
             return;
         }
 
-        var hasWorkForSymbol = _restingOrders.Values.Any(order =>
-            string.Equals(order.Request.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+        var hasWorkForSymbol = SharesLiquidity
+            ? _books.ContainsKey(symbol)
+            : _restingOrders.Values.Any(order =>
+                string.Equals(order.Request.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
         if (hasWorkForSymbol)
         {
             _evaluationPump.Poke(symbol);
@@ -531,6 +569,12 @@ public sealed class PaperTradingGateway :
 
     private async Task EvaluateRestingOrdersForSymbolAsync(string symbol)
     {
+        if (SharesLiquidity)
+        {
+            await EvaluateSharedAsync(symbol).ConfigureAwait(false);
+            return;
+        }
+
         foreach (var (orderId, resting) in _restingOrders)
         {
             if (!string.Equals(resting.Request.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
@@ -638,7 +682,8 @@ public sealed class PaperTradingGateway :
         string gatewayOrderId,
         decimal fillPrice,
         PaperMarketObservation observation,
-        CancellationToken ct)
+        CancellationToken ct,
+        SharedTicket? ticket = null)
     {
         fillPrice = await _tradingParameters.ResolveFillPriceAsync(request, fillPrice, observation, ct)
             .ConfigureAwait(false);
@@ -655,7 +700,9 @@ public sealed class PaperTradingGateway :
             : UsesFaceValuePercentageOfPar(request)
                 ? FaceValuePercentOfParValueFactor
                 : OrderRiskSizingPolicy.ResolveContractMultiplier(request);
-        var costs = _costModel.Compute(request.Quantity, fillPrice, observation.MidPrice, costMultiplier);
+        var costs = ticket is null
+            ? _costModel.Compute(request.Quantity, fillPrice, observation.MidPrice, costMultiplier)
+            : ticket.IncrementalCosts(_costModel, request.Quantity, fillPrice, costMultiplier);
 
         var report = BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Fill,
             OrderStatus.Filled, filledQuantity: request.Quantity, fillPrice, costs, rejectReason: null) with

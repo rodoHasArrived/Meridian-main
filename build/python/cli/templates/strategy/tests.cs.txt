@@ -1,0 +1,37 @@
+using FluentAssertions;
+using Meridian.Contracts.StrategyEngine;
+using Meridian.Strategies.Services;
+using Meridian.Ui.Shared.Services;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Meridian.Tests.Extensibility;
+
+public sealed class @NAME@StrategyTests : StrategyDefinitionContractTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
+
+    protected override void Register(IServiceCollection services) =>
+        services.AddWorkstationStrategyDefinitions().Add@NAME@Strategy()
+            .AddWorkstationStrategyDefinitions().Add@NAME@Strategy();
+
+    protected override StrategyEngineRunRequest ValidRequest() =>
+        new("@ID@", "1", new Dictionary<string, string>(), ["SYNTH"], Start, Start.AddDays(2),
+            "synthetic", StrategyEngineRunMode.ReviewOnly, "fixed", "midpoint");
+
+    protected override IReadOnlyList<StrategyEngineDataAvailability> CompleteInputs() =>
+        [new("completed-bars", true, Start, Start.AddDays(2), Start.AddDays(2), "fixture:daily-closes")];
+
+    [Fact]
+    public void RegistrationAddsOneReviewDefinitionAndCannotEnableTrading()
+    {
+        var services = new ServiceCollection();
+        Register(services);
+        using var provider = services.BuildServiceProvider();
+        provider.GetServices<IStrategyEngineDefinitionProvider>().OfType<@NAME@StrategyDefinitionProvider>()
+            .Should().ContainSingle();
+        var validation = provider.GetRequiredService<StrategyEngineValidationService>();
+        var result = validation.Validate(ValidRequest() with { Mode = StrategyEngineRunMode.PaperValidation }, CompleteInputs());
+        result.IsValid.Should().BeFalse();
+        result.Findings.Should().Contain(finding => finding.Code == "unsupported-mode");
+    }
+}

@@ -35,4 +35,14 @@ public sealed record RecoveryStatusDto(
     DateTimeOffset? LastBackupFailedAtUtc,
     RecoveryRunDto? LastDrill,
     RecoveryObjectiveDto RecoveryPoint,
-    RecoveryObjectiveDto RecoveryTime);
+    RecoveryObjectiveDto RecoveryTime)
+{
+    /// <summary>The nightly restore check's last result. Null when no check has ever reported to this host.</summary>
+    public RecoveryRestoreCheckDto? RestoreCheck { get; init; }
+}
+
+/// <summary>The last result of the nightly check that a backup can be restored.</summary>
+/// <param name="Readable">False when a result is there but could not be read, so nothing else here is known.</param>
+/// <param name="Overdue">True when a later check should have reported by now.</param>
+public sealed record RecoveryRestoreCheckDto(
+    bool Readable, bool Passed = false, DateTimeOffset? CompletedAtUtc = null, DateTimeOffset? LastPassedAtUtc = null, bool Overdue = false);

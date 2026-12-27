@@ -69,6 +69,18 @@ describe("accounting integration panels", () => {
     expect(retained).toHaveTextContent("A comparison does not post an adjustment");
   });
 
+  it("explains a source the account does not have instead of showing it as covered", async () => {
+    api.runThreeWayReconciliation.mockResolvedValue({ ...result, status: "Matched", breakIds: [], sources: [{ ...result.sources[0],
+      source: "oms", coverageFailures: [], notApplicableReason: "Orders for this account fill at the broker." }] });
+    renderWithRouter(<ThreeWayAccountingPanel />);
+    await selectScope();
+    fireEvent.click(await screen.findByRole("button", { name: "Run three-way comparison" }));
+    const retained = await screen.findByLabelText("Retained three-way comparison");
+    expect(retained).toHaveTextContent("Not used for this account");
+    expect(retained).toHaveTextContent("Orders for this account fill at the broker.");
+    expect(retained).not.toHaveTextContent("Source coverage retained");
+  });
+
   it("offers the scope's fund accounts instead of a raw UUID box when the shell knows them (Phase 1)", async () => {
     api.runThreeWayReconciliation.mockResolvedValue(result);
     renderWithRouter(

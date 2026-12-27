@@ -1,6 +1,6 @@
 // Security Master search, corporate action, trading parameter, and conflict endpoints.
 // Re-exported through @/lib/api.
-import type { CorporateAction, InstrumentPassport, StatementRunException, StatementRunSummary, ResolveConflictRequest, OperatorOverridesDto, OperatorOverridesPatchRequest, SecurityIdentityDrillIn, SecurityMasterConflict, SecurityMasterEntry, SecurityMasterTrustSnapshot, TradingParameters } from "@/types";
+import type { BulkResolveSecurityMasterConflictsRequest, BulkResolveSecurityMasterConflictsResult, CorporateAction, InstrumentPassport, StatementRunException, StatementRunSummary, ResolveConflictRequest, OperatorOverridesDto, OperatorOverridesPatchRequest, SecurityIdentityDrillIn, SecurityMasterConflict, SecurityMasterEntry, SecurityMasterTrustSnapshot, TradingParameters } from "@/types";
 import { RECONCILIATION_API_ENDPOINTS, SECURITY_MASTER_API_ENDPOINTS, reconciliationRunEndpoint, reconciliationStatementExceptionsEndpoint, reconciliationStatementRunEndpoint, reconciliationStatementRunsEndpoint, securityMasterAliasUpsertEndpoint, securityMasterAmendEndpoint, securityMasterConflictsEndpoint, securityMasterConflictResolveEndpoint, securityMasterCorporateActionsEndpoint, securityMasterEntryEndpoint, securityMasterOperatorOverridesEndpoint, securityMasterTradingParametersEndpoint, workstationSecurityMasterEconomicDefinitionEndpoint, workstationSecurityMasterEntryEndpoint, workstationSecurityMasterHistoryEndpoint, workstationSecurityMasterIdentityEndpoint, workstationSecurityMasterInstrumentPassportEndpoint, workstationSecurityMasterSearchEndpoint, workstationSecurityMasterTrustSnapshotEndpoint } from "@/lib/workstation-endpoints";
 import { getDevelopmentSearchFallback, getJson, patchJson, postJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
@@ -36,12 +36,14 @@ export function getSecurityEconomicDefinition(securityId: string) {
   return getJson<unknown>(workstationSecurityMasterEconomicDefinitionEndpoint(securityId));
 }
 
-export function getSecurityTrustSnapshot(securityId: string) {
-  return getJson<SecurityMasterTrustSnapshot>(workstationSecurityMasterTrustSnapshotEndpoint(securityId));
+type SecurityReadOptions = ApiRequestOptions & { fundProfileId?: string | null };
+
+export function getSecurityTrustSnapshot(securityId: string, options: SecurityReadOptions = {}) {
+  return getJson<SecurityMasterTrustSnapshot>(workstationSecurityMasterTrustSnapshotEndpoint(securityId, options.fundProfileId), options);
 }
 
-export function getSecurityInstrumentPassport(securityId: string, options: ApiRequestOptions = {}) {
-  return getJson<InstrumentPassport>(workstationSecurityMasterInstrumentPassportEndpoint(securityId), options);
+export function getSecurityInstrumentPassport(securityId: string, options: SecurityReadOptions = {}) {
+  return getJson<InstrumentPassport>(workstationSecurityMasterInstrumentPassportEndpoint(securityId, options.fundProfileId), options);
 }
 
 export function createSecurityMasterEntry(request: Record<string, unknown>) {
@@ -76,19 +78,20 @@ export function patchOperatorOverrides(securityId: string, request: OperatorOver
 
 // --- Security Master conflicts ---
 
-export function getSecurityConflicts() {
-  return getJson<SecurityMasterConflict[]>(securityMasterConflictsEndpoint());
+export function getSecurityConflicts(options: ApiRequestOptions = {}) {
+  return getJson<SecurityMasterConflict[]>(securityMasterConflictsEndpoint(), options);
 }
 
-export function resolveSecurityConflict(request: ResolveConflictRequest) {
+export function resolveSecurityConflict(request: ResolveConflictRequest, options: ApiRequestOptions = {}) {
   return postJson<SecurityMasterConflict>(
     securityMasterConflictResolveEndpoint(request.conflictId),
-    request
+    request,
+    options
   );
 }
 
-export function bulkResolveSecurityConflicts(request: Record<string, unknown>) {
-  return postJson<unknown>(SECURITY_MASTER_API_ENDPOINTS.workstationConflictsBulkResolve, request);
+export function bulkResolveSecurityConflicts(request: BulkResolveSecurityMasterConflictsRequest, options: ApiRequestOptions = {}) {
+  return postJson<BulkResolveSecurityMasterConflictsResult>(SECURITY_MASTER_API_ENDPOINTS.workstationConflictsBulkResolve, request, options);
 }
 
 export function runReconciliation(request: Record<string, unknown>) {
