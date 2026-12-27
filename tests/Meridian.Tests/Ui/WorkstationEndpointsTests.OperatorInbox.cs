@@ -854,7 +854,7 @@ public sealed partial class WorkstationEndpointsTests
         var breakItem = inbox!.Items.First(item =>
             item.Kind == OperatorWorkItemKindDto.ReconciliationBreak &&
             item.AuditReference == breakId);
-        breakItem.Label.Should().Be("Reconciliation break in review");
+        breakItem.Label.Should().Contain(": ", "a break is titled by its kind and reason");
         breakItem.TargetRoute.Should().Be(UiApiRoutes.ReconciliationBreakQueue);
         breakItem.TargetPageTag.Should().Be("AccountingShell");
         breakItem.Detail.Should().Contain("The break is in review");

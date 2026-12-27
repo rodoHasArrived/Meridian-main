@@ -61,6 +61,35 @@ public sealed class StrategyBuilderBenchmarkTests : IDisposable
         measured.Baseline.Should().Be(plain.Baseline);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutsideDividendsAreMeasuredOnlyAndExplicitRowsWin(bool supplyOverride)
+    {
+        await StoreAsync("HOLD", day => 100m + day);
+        await StoreAsync("BENCH", day => day < 20 ? 100m : 99m);
+        var store = new StrategyBuilderDividendStore(_root);
+        var saved = await store.SaveAsync("BENCH", new(Dividends: [new(_sessions[20], supplyOverride ? 5m : 1m)]), "research");
+        saved.Errors.Should().BeEmpty();
+        var seen = new ConcurrentQueue<BacktestRequest>();
+        var service = Service(seen, store);
+        var plain = await service.RunAsync(Request());
+        var request = Request() with
+        {
+            BenchmarkSymbol = "BENCH",
+            UseStoredDividends = true,
+            CashEvents = supplyOverride ? [new("BENCH", _sessions[20], 1m)] : []
+        };
+        var measured = await service.RunAsync(request);
+        measured.Error.Should().BeNull();
+        measured.Benchmark!.BenchmarkTotalReturn.Should().BeApproximately(0d, 1e-9);
+        measured.Fills.Should().Equal(plain.Fills);
+        measured.Summary.Should().Be(plain.Summary);
+        seen.SelectMany(run => run.AssetEvents ?? []).Should().NotContain(e => e.Symbol == "BENCH");
+        var frozen = await service.FreezeStoredDividendsAsync(request);
+        frozen.Request.CashEvents!.Single(e => e.Symbol == "BENCH").CashPerShare.Should().Be(1m);
+    }
+
     [Fact]
     public async Task Backtest_WhenTheBenchmarkHasNoStoredBars_StillRunsAndSaysWhyNoFigureIsReported()
     {
@@ -203,12 +232,12 @@ public sealed class StrategyBuilderBenchmarkTests : IDisposable
         ]
     };
 
-    private StrategyBuilderBacktestService Service(ConcurrentQueue<BacktestRequest>? engineRequests = null) =>
+    private StrategyBuilderBacktestService Service(ConcurrentQueue<BacktestRequest>? engineRequests = null, StrategyBuilderDividendStore? dividends = null) =>
         new(request =>
         {
             engineRequests?.Enqueue(request);
             return new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions()));
-        }, _root);
+        }, _root, dividends: dividends);
 
     private async Task StoreAsync(string symbol, Func<int, decimal> close)
     {

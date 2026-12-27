@@ -88,6 +88,13 @@ public sealed class DemoTenantProvisioner(
                     ExplainabilitySummary: definition.Summary,
                     SourceType: DemoTenantBlueprint.SeededSourceType,
                     SourceSystem: DemoTenantBlueprint.SeededSourceSystem,
+                    // The sample statement and ledger figures, so the difference has a declared currency.
+                    Measures:
+                    [
+                        new ReconciliationBreakMeasureDto(ReconciliationBreakMeasureKindDto.Value,
+                            Expected: definition.LedgerAmount, Actual: definition.LedgerAmount + definition.Variance,
+                            Variance: definition.Variance, Tolerance: null, Unit: DemoTenantBlueprint.BaseCurrency)
+                    ],
                     DataProvenanceToken: DemoTenantBlueprint.SeededSourceType)
                 {
                     TenantId = DemoTenantBlueprint.TenantId,

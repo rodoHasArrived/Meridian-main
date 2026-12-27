@@ -56,3 +56,12 @@ export async function investigateBrokerCash(runId: string, reviewId: string, row
   if (!row?.investigator || row.classification === "Matched") throw new Error("Claim response missing its investigation.");
   return result;
 }
+
+/** Opens the finding's reconciliation case, or returns the one already open. No journal is created. */
+export async function createBrokerCashCase(runId: string, reviewId: string, rowId: string, signal: AbortSignal) {
+  const path = routeWithParam(UI_API_ROUTES.ReconciliationStatementRunBrokerCashCases, "runId", runId);
+  const queue = await apiPostJson<BrokerStatementCashQueue>(path, { reviewId, rowId }, { signal, allowDevelopmentFallback: false });
+  const result = checkedQueue(queue, runId, reviewId);
+  if (!result.selected?.rows.find(item => item.rowId === rowId)?.case?.caseId) throw new Error("Case response missing its case.");
+  return result;
+}

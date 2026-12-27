@@ -12,6 +12,7 @@ namespace Meridian.Strategies.Storage;
 /// <c>strategies/cross-engine</c>. Reads of an existing history and appends hold an exclusive lock
 /// file, as the promotion history does; lines are appended by copy and rename and are
 /// never rewritten.
+/// <para>Concurrency posture: an exclusive cross-process lock serializes appends and reads of existing history.</para>
 /// </summary>
 public sealed class JsonlCrossEngineReproductionStore : ICrossEngineReproductionStore
 {

@@ -8,6 +8,7 @@ import { matchesLedgerAmountManifestGuard } from "@/components/meridian/ledger-a
 import { AmountPassportFactsView, PassportFacts, amountPassportStatusLabels } from "@/components/meridian/number-passport";
 import { amountPassportHref, amountPassportKey, getAmountPassport, parseAmountPassportKey } from "@/lib/amount-passport-api";
 import { isApiError } from "@/lib/api-errors";
+import type { InvestigationFigurePin } from "@/lib/investigations-source";
 import { NUMBER_PASSPORT_SCHEMA_VERSION, type AmountPassport, type AmountPassportIdentity, type AmountPassportReference, type AmountOrigin } from "@/types/amount-passport";
 import type { MarkFreshnessPresentation } from "@/lib/mark-freshness";
 import { AsOfText } from "@/components/ui/as-of-text";
@@ -93,7 +94,7 @@ function usePassportRead(identity: AmountPassportIdentity | null, retry: number,
   return result?.key === requestKey ? result : null;
 }
 
-export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, onFollow, onClose, onBack, width, onWidth }: {
+export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, onFollow, onClose, onBack, width, onWidth, figurePin }: {
   selection: AmountPassportSelection;
   baseline?: AmountPassportIdentity | null;
   onPin?: (identity: AmountPassportIdentity) => void;
@@ -103,6 +104,7 @@ export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, o
   onBack?: () => void;
   width: number;
   onWidth: (width: number) => void;
+  figurePin?: InvestigationFigurePin;
 }) {
   const identity = selection.restricted ? null : selection.reference?.identity ?? selection.identity ?? null;
   const [retry, setRetry] = useState(0);
@@ -167,6 +169,7 @@ export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, o
         {proof && onPin ? <Button size="sm" variant="outline" onClick={() => onPin(proof.reference.identity)}>
           {baseline ? "Use as comparison baseline" : "Pin for comparison"}
         </Button> : null}
+        {proof && figurePin ? <AddFigureToInvestigation key={sourceKey} proof={proof} pin={figurePin} /> : null}
         <Button size="sm" variant="outline" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
           {expanded ? "Return to rail" : "Open full investigation"}
         </Button>
@@ -205,6 +208,23 @@ export function AmountPassportDrawer({ selection, baseline, onPin, onClearPin, o
       </div>
     </DrawerBody>
   </AmountPassportRail>;
+}
+
+/** Offered for amounts the host can read again: trial balance, posted ledger and retained report amounts. */
+function AddFigureToInvestigation({ proof, pin }: { proof: AmountPassport; pin: InvestigationFigurePin }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const source = proof.reference.identity;
+  if (source.subjectKind !== "ledger-amount" || !proof.exactValue || !proof.reference.currency) return null;
+  const added = pin.has(source);
+  const reason = added ? "This figure is already in the investigation." : pin.unavailableReason;
+  return <>
+    <Button size="sm" variant="outline" disabled={busy || !!reason} disabledReason={reason} onClick={() => {
+      setBusy(true);
+      void pin.add(source).then(outcome => setNotice(outcome.message)).finally(() => setBusy(false));
+    }}>{added ? "In investigation" : "Add to investigation"}</Button>
+    <p role="status" className="text-sm empty:hidden">{notice}</p>
+  </>;
 }
 
 function UnresolvedPassport({ selection, identity, result, onRetry }: {

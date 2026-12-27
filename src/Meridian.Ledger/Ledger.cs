@@ -282,7 +282,7 @@ public sealed class Ledger : IReadOnlyLedger
             filtered = filtered.Where(entry => string.Equals(entry.Metadata.SettlementReference, query.SettlementReference.Trim(), StringComparison.OrdinalIgnoreCase));
 
         if (query.LineDimensions is not null)
-            filtered = filtered.Where(entry => entry.Lines.Any(line => MatchesLineDimensions(line.Dimensions, query.LineDimensions)));
+            filtered = filtered.Where(entry => entry.Lines.Any(line => LedgerDimensionScope.Matches(line.Dimensions, query.LineDimensions)));
 
         if (!string.IsNullOrWhiteSpace(query.RunId))
         {
@@ -348,7 +348,7 @@ public sealed class Ledger : IReadOnlyLedger
 
         return _accountTotals
             .Where(pair => accountType is null || pair.Key.AccountType == accountType)
-            .Where(pair => MatchesFinancialAccount(pair.Key, financialAccountId))
+            .Where(pair => LedgerDimensionScope.MatchesFinancialAccount(pair.Key, financialAccountId))
             .Select(pair => BuildAccountSummary(pair.Key, pair.Value))
             .OrderBy(summary => summary.Account.AccountType)
             .ThenBy(summary => summary.Account.Name, StringComparer.Ordinal)
@@ -372,7 +372,7 @@ public sealed class Ledger : IReadOnlyLedger
         var result = new Dictionary<LedgerAccount, decimal>(_accountTotals.Count);
         foreach (var (account, totals) in _accountTotals)
         {
-            if (!MatchesFinancialAccount(account, financialAccountId))
+            if (!LedgerDimensionScope.MatchesFinancialAccount(account, financialAccountId))
                 continue;
 
             result[account] = CalculateNetBalance(account, totals.Debits, totals.Credits);
@@ -395,7 +395,7 @@ public sealed class Ledger : IReadOnlyLedger
         var result = new Dictionary<LedgerAccount, decimal>();
         foreach (var (account, snapshots) in _accountBalanceSnapshots)
         {
-            if (!MatchesFinancialAccount(account, financialAccountId))
+            if (!LedgerDimensionScope.MatchesFinancialAccount(account, financialAccountId))
                 continue;
 
             var index = LastAccountBalanceSnapshotAtOrBefore(snapshots, timestamp);
@@ -420,8 +420,8 @@ public sealed class Ledger : IReadOnlyLedger
 
         foreach (var series in candidateSeries)
         {
-            if (!MatchesFinancialAccount(series.Account, financialAccountId) ||
-                !MatchesLineDimensions(series.Dimensions, lineDimensions))
+            if (!LedgerDimensionScope.MatchesFinancialAccount(series.Account, financialAccountId) ||
+                !LedgerDimensionScope.Matches(series.Dimensions, lineDimensions))
             {
                 continue;
             }
@@ -649,10 +649,10 @@ public sealed class Ledger : IReadOnlyLedger
                 if (accountType is not null && line.Account.AccountType != accountType.Value)
                     continue;
 
-                if (!MatchesFinancialAccount(line.Account, financialAccountId))
+                if (!LedgerDimensionScope.MatchesFinancialAccount(line.Account, financialAccountId))
                     continue;
 
-                if (!MatchesLineDimensions(line.Dimensions, lineDimensions))
+                if (!LedgerDimensionScope.Matches(line.Dimensions, lineDimensions))
                     continue;
 
                 result.TryGetValue(line.Account, out var current);
@@ -806,8 +806,8 @@ public sealed class Ledger : IReadOnlyLedger
         for (var index = 0; index <= lastIndex; index++)
         {
             var posting = candidates[index];
-            if (!MatchesFinancialAccount(posting.Account, financialAccountId) ||
-                !MatchesLineDimensions(posting.Dimensions, dimensions))
+            if (!LedgerDimensionScope.MatchesFinancialAccount(posting.Account, financialAccountId) ||
+                !LedgerDimensionScope.Matches(posting.Dimensions, dimensions))
             {
                 continue;
             }
@@ -1011,13 +1011,6 @@ public sealed class Ledger : IReadOnlyLedger
             }
         }
     }
-
-    private static bool MatchesFinancialAccount(LedgerAccount account, string? financialAccountId)
-        => string.IsNullOrWhiteSpace(financialAccountId)
-            || string.Equals(account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static bool MatchesLineDimensions(LedgerLineDimensionSet? actual, LedgerLineDimensionSet? expected)
-        => LedgerLineDimensionSetNormalizer.Matches(actual, expected);
 
     private static bool HasValue(string? value)
         => !string.IsNullOrWhiteSpace(value);

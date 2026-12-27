@@ -1,5 +1,26 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AccountingSystem_ExternalGlAccountRuleDto["ExternalGlAccountRuleDto"] {
+        +string ExternalAccountId
+        +string MeridianAccount
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlAccountVarianceDto["ExternalGlAccountVarianceDto"] {
+        +string ExternalAccountId
+        +string ExternalAccountName
+        +IReadOnlyList~string~ ExternalJournalIds
+        +DateOnly? FirstObserved
+        +IReadOnlyList~string~ Issues
+        +ExternalGlBalanceBridgeDto Meridian
+        +IReadOnlyList~string~ MeridianAccounts
+        +IReadOnlyList~Guid~ MeridianJournalIds
+        +ExternalGlBalanceBridgeDto Provider
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlBalanceBridgeDto["ExternalGlBalanceBridgeDto"] {
+        +decimal Closing
+        +decimal Credit
+        +decimal Debit
+        +decimal? Opening
+    }
     class Meridian_Contracts_AccountingSystem_ExternalGlBookPolicy["ExternalGlBookPolicy"] {
         +string Actor
         +bool ConfirmationRequired
@@ -20,6 +41,14 @@ classDiagram
         +ExternalGlPostingStatus Status
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlErrorCode["ExternalGlErrorCode"] {
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlJournalVerificationDto["ExternalGlJournalVerificationDto"] {
+        +int ExpectedLines
+        +Guid JournalId
+        +int ObservedLines
+        +IReadOnlyList~string~ ProviderJournalIds
+        +string Reference
+        +string Status
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt["ExternalGlLineReceipt"] {
         +decimal? Credit
@@ -46,6 +75,55 @@ classDiagram
         +DateTimeOffset PreparedAtUtc
         +ExternalGlPostingPurpose Purpose
         +ExternalGlPostingStatus Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto["ExternalGlPeriodComparisonDto"] {
+        +IReadOnlyList~ExternalGlAccountVarianceDto~ Accounts
+        +string BalanceBasis
+        +string Currency
+        +IReadOnlyList~string~ Issues
+        +IReadOnlyList~ExternalGlReviewLineDto~ LedgerActivity
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto["ExternalGlPeriodReviewDto"] {
+        +int Attempts
+        +ExternalGlPeriodComparisonDto? Comparison
+        +string? ComparisonHash
+        +string? ImportRevisionId
+        +string Label
+        +string? LedgerRevision
+        +string? OpeningImportRevisionId
+        +DateOnly PeriodEnd
+        +DateOnly PeriodStart
+        +string? PolicyId
+        +string? Recovery
+        +string? ReviewedBy
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPolicyCertificationDto["ExternalGlPolicyCertificationDto"] {
+        +string ApprovalEvidence
+        +string PolicyId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPolicyDraftDto["ExternalGlPolicyDraftDto"] {
+        +IReadOnlyList~ExternalGlAccountRuleDto~ Accounts
+        +string ChartRevisionId
+        +IReadOnlyList~DimensionMappingProfileDto~ Dimensions
+        +string DisplayName
+        +DateOnly EffectiveFrom
+        +DateOnly EffectiveThrough
+        +bool RequiredForClose
+        +string? SupersedesId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto["ExternalGlPolicyDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string? ApprovalEvidence
+        +AccountingBasisKindDto Basis
+        +DateTimeOffset? CertifiedAtUtc
+        +string? CertifiedBy
+        +string ChartHash
+        +string ChartRevisionId
+        +string ConnectionId
+        +string Currency
+        +DateOnly EffectiveFrom
+        +DateOnly EffectiveThrough
     }
     class Meridian_Contracts_AccountingSystem_ExternalGlPostingDecision["ExternalGlPostingDecision"] {
         +string Actor
@@ -122,11 +200,145 @@ classDiagram
         +DateTimeOffset ObservedAtUtc
         +ExternalGlProviderReceipt Receipt
     }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewDocumentDto["ExternalGlReviewDocumentDto"] {
+        +DateOnly AccountingDate
+        +Guid JournalId
+        +IReadOnlyList~ExternalGlReviewLineDto~ Lines
+        +string Reference
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewEvidenceDto["ExternalGlReviewEvidenceDto"] {
+        +ExternalGlExportPackageDto? Export
+        +AccountingSystemImportDetailDto? Import
+        +ExternalGlMappingProfileDto? Mapping
+        +IReadOnlyList~string~? MappingEvidence
+        +ExternalGlReviewRevisionDto Revision
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewExportApprovalDto["ExternalGlReviewExportApprovalDto"] {
+        +string ApprovalReference
+        +string ExpectedFileHash
+        +string PackageId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewExportDto["ExternalGlReviewExportDto"] {
+        +string? ApprovalReference
+        +DateTimeOffset? ApprovedAtUtc
+        +string? ApprovedBy
+        +string Currency
+        +IReadOnlyList~ExternalGlReviewDocumentDto~ Documents
+        +IReadOnlyList~string~ EvidenceLinks
+        +string FileHash
+        +string Format
+        +string LedgerRevision
+        +string PackageId
+        +Guid PeriodId
+        +string PolicyId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewExportRequestDto["ExternalGlReviewExportRequestDto"] {
+        +IReadOnlyList~string~ EvidenceLinks
+        +IReadOnlyList~Guid~ JournalIds
+        +Guid PeriodId
+        +string RunId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewHistoryDto["ExternalGlReviewHistoryDto"] {
+        +int Limit
+        +int Offset
+        +IReadOnlyList~ExternalGlReviewRevisionDto~ Revisions
+        +int Total
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewLineDto["ExternalGlReviewLineDto"] {
+        +decimal Credit
+        +DateOnly Date
+        +decimal Debit
+        +IReadOnlyDictionary~string__string~ Dimensions
+        +string? ExternalAccountId
+        +Guid JournalId
+        +Guid LineId
+        +string MeridianAccount
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodDto["ExternalGlReviewPeriodDto"] {
+        +DateOnly EndDate
+        +string Label
+        +Guid PeriodId
+        +DateOnly StartDate
+        +string Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodRequestDto["ExternalGlReviewPeriodRequestDto"] {
+        +bool FetchProvider
+        +string? ImportRevisionId
+        +string? OpeningImportRevisionId
+        +Guid PeriodId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewRevisionDto["ExternalGlReviewRevisionDto"] {
+        +string? Actor
+        +string? ConnectionId
+        +string? ContentHash
+        +string Kind
+        +DateOnly? PeriodEnd
+        +DateOnly? PeriodStart
+        +DateTimeOffset RecordedAtUtc
+        +string RecordId
+        +string RevisionId
+        +int Sequence
+        +string Status
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewRunDto["ExternalGlReviewRunDto"] {
+        +DateTimeOffset CreatedAtUtc
+        +IReadOnlyList~ExternalGlPeriodReviewDto~ Periods
+        +string RequestedBy
+        +string RequestId
+        +string RunId
+        +ExternalGlReviewScope Scope
+        +string Status
+        +DateTimeOffset UpdatedAtUtc
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewRunRequestDto["ExternalGlReviewRunRequestDto"] {
+        +IReadOnlyList~ExternalGlReviewPeriodRequestDto~ Periods
+        +string RequestId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewRunSummaryDto["ExternalGlReviewRunSummaryDto"] {
+        +int Completed
+        +DateTimeOffset CreatedAtUtc
+        +int Differences
+        +string RequestedBy
+        +string RequestId
+        +string RunId
+        +string Status
+        +int Total
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewScope["ExternalGlReviewScope"] {
+        +string CompanyId
+        +string FundProfileId
+        +Guid LedgerBookId
+        +string ProviderId
+        +string TenantId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewVerificationRequestDto["ExternalGlReviewVerificationRequestDto"] {
+        +string ImportRevisionId
+        +string PackageId
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto["ExternalGlReviewWorkspaceDto"] {
+        +bool CanCertify
+        +ExternalGlReviewHistoryDto History
+        +IReadOnlyList~ExternalGlReviewPeriodDto~ Periods
+        +IReadOnlyList~ExternalGlPolicyDto~ Policies
+        +IReadOnlyList~ExternalGlReviewRunSummaryDto~ Runs
+        +IReadOnlyList~ExternalGlReviewExportDto~ Transfers
+    }
     class Meridian_Contracts_AccountingSystem_ExternalGlSourceCheckpoint["ExternalGlSourceCheckpoint"] {
         +string ContentHash
         +long LastJournalSequence
         +DateOnly PeriodEnd
         +DateOnly PeriodStart
+    }
+    class Meridian_Contracts_AccountingSystem_ExternalGlVerificationDto["ExternalGlVerificationDto"] {
+        +string ImportRevisionId
+        +IReadOnlyList~ExternalGlJournalVerificationDto~ Journals
+        +string LedgerRevision
+        +string? OpeningImportRevisionId
+        +string PolicyId
+        +string Status
+        +bool TrialBalanceReconciled
+        +DateTimeOffset VerifiedAtUtc
+        +string VerifiedBy
     }
     class Meridian_Contracts_Ledger_ExecuteAccountingRuleTestCasesRequestDto["ExecuteAccountingRuleTestCasesRequestDto"] {
         +string Actor
@@ -402,6 +614,7 @@ classDiagram
         +string LineId
         +AccountingTemplateLineSideDto Side
     }
+    Meridian_Contracts_AccountingSystem_ExternalGlAccountVarianceDto --> Meridian_Contracts_AccountingSystem_ExternalGlBalanceBridgeDto
     Meridian_Contracts_AccountingSystem_ExternalGlBookPolicy --> Meridian_Contracts_AccountingSystem_ExternalGlDestination
     Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
     Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation
@@ -410,6 +623,13 @@ classDiagram
     Meridian_Contracts_AccountingSystem_ExternalGlMappingVersion --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
     Meridian_Contracts_AccountingSystem_ExternalGlPackageListItem --> Meridian_Contracts_AccountingSystem_ExternalGlPostingPurpose
     Meridian_Contracts_AccountingSystem_ExternalGlPackageListItem --> Meridian_Contracts_AccountingSystem_ExternalGlPostingStatus
+    Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto --> Meridian_Contracts_AccountingSystem_ExternalGlAccountVarianceDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewLineDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto --> Meridian_Contracts_AccountingSystem_ExternalGlPeriodComparisonDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodRequestDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPolicyDraftDto --> Meridian_Contracts_AccountingSystem_ExternalGlAccountRuleDto
+    Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewScope
+    Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
     Meridian_Contracts_AccountingSystem_ExternalGlPostingDocument --> Meridian_Contracts_AccountingSystem_ExternalGlPostingLine
     Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlDocumentProgress
     Meridian_Contracts_AccountingSystem_ExternalGlPostingPackage --> Meridian_Contracts_AccountingSystem_ExternalGlPostingDecision
@@ -425,6 +645,23 @@ classDiagram
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlLineReceipt
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewDocumentDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewLineDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewEvidenceDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewRevisionDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewEvidenceDto --> Meridian_Contracts_Ledger_ExternalGlExportPackageDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewEvidenceDto --> Meridian_Contracts_Ledger_ExternalGlMappingProfileDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewExportDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewDocumentDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewExportDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewScope
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewExportDto --> Meridian_Contracts_AccountingSystem_ExternalGlVerificationDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewHistoryDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewRevisionDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewRunDto --> Meridian_Contracts_AccountingSystem_ExternalGlPeriodReviewDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewRunDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewScope
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewRunRequestDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodRequestDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto --> Meridian_Contracts_AccountingSystem_ExternalGlPolicyDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewExportDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewHistoryDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewPeriodDto
+    Meridian_Contracts_AccountingSystem_ExternalGlReviewWorkspaceDto --> Meridian_Contracts_AccountingSystem_ExternalGlReviewRunSummaryDto
+    Meridian_Contracts_AccountingSystem_ExternalGlVerificationDto --> Meridian_Contracts_AccountingSystem_ExternalGlJournalVerificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportCertificationDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportLineDto
     Meridian_Contracts_Ledger_ExternalGlExportPackageDto --> Meridian_Contracts_Ledger_ExternalGlExportReconciliationSafeguardStateDto

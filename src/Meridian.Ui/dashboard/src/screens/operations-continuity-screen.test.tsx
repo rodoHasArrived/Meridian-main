@@ -1134,7 +1134,7 @@ describe("OperationsContinuityScreen", () => {
     render(<MemoryRouter initialEntries={["/accounting/close?periodId=2026-05&fundAccountId=fund-1#manifest"]}>
       <OperationsContinuityScreen closeHub /><CurrentCloseLocation />
     </MemoryRouter>);
-    expect(await screen.findByRole("heading", { name: "Close", level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Period close", level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Operations continuity blockers" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Blockers" }));
     expect(await screen.findByRole("table", { name: "Operations continuity blockers" })).toBeInTheDocument();

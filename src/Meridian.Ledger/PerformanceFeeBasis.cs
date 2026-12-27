@@ -148,7 +148,7 @@ public static class PerformanceFeeBasis
             if (journal is null && !close.Any(item => item.Settled is { } settled && Stands(settled, booked)))
                 continue;
             marks.Add(close.Key);
-            mark = new(NetAssets(ledger, EndOfDay(close.Key)), close.Key, journal);
+            mark = new(LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDay(close.Key)), close.Key, journal);
         }
         return mark;
 
@@ -191,9 +191,9 @@ public static class PerformanceFeeBasis
 
         var markClose = EndOfDay(mark.ReadFrom);
         var close = EndOfDay(asOf);
-        var atMark = NetAssets(ledger, markClose);
+        var atMark = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, markClose);
         RequireBooksAtMark(ledger, mark, atMark, markClose, close);
-        var now = NetAssets(ledger, close);
+        var now = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, close);
         var income = LedgerFinancialStatementBuilder.BuildIncomeStatementForPeriod(ledger, markClose, close).NetIncome;
         var feeAccrued = PerformanceFeeExpense(PerformanceFeeJournals(ledger, markClose, close));
         var performance = income + feeAccrued;
@@ -222,7 +222,7 @@ public static class PerformanceFeeBasis
             return null;
         var held = ledger.Journal.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime))
             .Where(date => date > mark.MarkDate && date < mark.ReadFrom).Append(mark.MarkDate).Distinct().Order()
-            .Select(date => (Date: date, NetAssets: NetAssets(ledger, EndOfDay(date)))).Where(static day => day.NetAssets > 0m).ToArray();
+            .Select(date => (Date: date, NetAssets: LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDay(date)))).Where(static day => day.NetAssets > 0m).ToArray();
         return held.Where(day => day.NetAssets >= mark.HighWaterMark || day.Date == mark.MarkDate)
             .OrderByDescending(day => day.NetAssets >= mark.HighWaterMark).Select(static day => ((DateOnly, decimal)?)day).FirstOrDefault();
     }
@@ -241,7 +241,7 @@ public static class PerformanceFeeBasis
         // Books brought in over several days are complete once they reach the mark; what follows is new capital. When
         // they never reach it, they are complete on the last day at the latest.
         DateOnly? completed = openings.Length == 0 ? null
-            : openings.Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) >= mark.HighWaterMark) ?? openings[^1];
+            : openings.Select(static date => (DateOnly?)date).FirstOrDefault(date => LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDay(date!.Value)) >= mark.HighWaterMark) ?? openings[^1];
         DateOnly? opened;
         string reason, confirm = "";
         if (atMark <= 0m)
@@ -250,8 +250,8 @@ public static class PerformanceFeeBasis
                 ? FormattableString.Invariant($"The ledger states net assets of {atMark:0.00##} at the close of {mark.ReadFrom:yyyy-MM-dd}")
                 : FormattableString.Invariant($"The ledger holds no journal by the close of {mark.ReadFrom:yyyy-MM-dd}");
             opened = later.Select(static entry => DateOnly.FromDateTime(entry.Timestamp.UtcDateTime)).Distinct().Order()
-                .Select(static date => (DateOnly?)date).FirstOrDefault(date => NetAssets(ledger, EndOfDay(date!.Value)) > 0m);
-            if (opened is { } first && first < completed && NetAssets(ledger, EndOfDay(first)) < mark.HighWaterMark)
+                .Select(static date => (DateOnly?)date).FirstOrDefault(date => LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDay(date!.Value)) > 0m);
+            if (opened is { } first && first < completed && LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDay(first)) < mark.HighWaterMark)
             {
                 opened = completed;
                 confirm = IfNewCapital(OpeningDays(completed.Value).Append(first));
@@ -370,12 +370,6 @@ public static class PerformanceFeeBasis
 
     private static DateOnly EffectiveDate(JournalEntry entry) =>
         entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
-
-    private static decimal NetAssets(IReadOnlyLedger ledger, DateTimeOffset asOf)
-    {
-        var statements = LedgerFinancialStatementBuilder.BuildAsOf(ledger, asOf);
-        return statements.TotalAssets - statements.TotalLiabilities;
-    }
 
     private static IEnumerable<JournalEntry> PerformanceFeeJournals(IReadOnlyLedger ledger, DateTimeOffset start, DateTimeOffset end) =>
         ledger.Journal.Where(entry => entry.Timestamp > start && entry.Timestamp <= end

@@ -139,6 +139,78 @@ tests:
         alertname: MeridianDirectoryFsyncFailures
         exp_alerts: []
 
+  # --- MeridianFeedDown -----------------------------------------------------
+  - interval: 1m
+    name: MeridianFeedDown fires after two minutes and clears when the feed is back
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="alpaca"}'
+        values: "1+0x30"
+      - series: 'mdc_provider_connection_up{provider="alpaca"}'
+        values: "1+0x4 0+0x15 1+0x9"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MeridianFeedDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              provider: alpaca
+            exp_annotations:
+              summary: "Feed alpaca is down"
+              description: "The alpaca streaming connection has been down for 2 minutes. Meridian keeps reconnecting unless the credentials or configuration were rejected."
+              runbook_url: "docs/operators/operator-runbook.md#feed-down"
+              probable_causes: "Provider outage, network or proxy failure, TWS or Gateway not running, credentials rejected, connection limit reached"
+              immediate_mitigation: "1. Read lastFailureKind and isReconnecting on /api/providers/status. 2. If isReconnecting is false, fix the credentials or configuration and restart. 3. Otherwise check the provider status page and network path. 4. Fail over if a backup is configured and has not taken over."
+              rollback_criteria: "mdc_provider_connection_up is 1 for the provider and the gap has been backfilled"
+      # Longer than the old reconnect limit of about 3.5 minutes; it must not go quiet.
+      - eval_time: 20m
+        alertname: MeridianFeedDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P2
+              provider: alpaca
+            exp_annotations:
+              summary: "Feed alpaca is down"
+              description: "The alpaca streaming connection has been down for 2 minutes. Meridian keeps reconnecting unless the credentials or configuration were rejected."
+              runbook_url: "docs/operators/operator-runbook.md#feed-down"
+              probable_causes: "Provider outage, network or proxy failure, TWS or Gateway not running, credentials rejected, connection limit reached"
+              immediate_mitigation: "1. Read lastFailureKind and isReconnecting on /api/providers/status. 2. If isReconnecting is false, fix the credentials or configuration and restart. 3. Otherwise check the provider status page and network path. 4. Fail over if a backup is configured and has not taken over."
+              rollback_criteria: "mdc_provider_connection_up is 1 for the provider and the gap has been backfilled"
+      - eval_time: 25m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianFeedDown ignores a provider that was configured but never started
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="polygon"}'
+        values: "0+0x30"
+      - series: 'mdc_provider_connection_up{provider="polygon"}'
+        values: "0+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianFeedDown ignores a short reconnect
+    input_series:
+      - series: 'mdc_provider_connection_expected{provider="alpaca"}'
+        values: "1+0x20"
+      - series: 'mdc_provider_connection_up{provider="alpaca"}'
+        values: "1+0x4 0 1+0x14"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MeridianFeedDown
+        exp_alerts: []
+
   # --- MeridianProviderDisconnected -----------------------------------------
   # 0=Closed, 1=Open, 2=HalfOpen. Half-open still means the provider is unusable
   # and resubscription is only probing; an equality test would go silent exactly
@@ -688,12 +760,16 @@ tests:
 
   # --- MeridianPipelineStalled ------------------------------------------------
   - interval: 1m
-    name: MeridianPipelineStalled fires
+    name: MeridianPipelineStalled isolates a stalled collector from a busy sibling
     input_series:
-      - series: 'mdc_pipeline_queue_depth{pipeline="live"}'
+      - series: 'mdc_pipeline_queue_depth{job="meridian",instance="collector-a",pipeline="live"}'
         values: "500+0x20"
-      - series: 'mdc_pipeline_events_consumed_total{pipeline="live"}'
+      - series: 'mdc_pipeline_events_consumed_total{job="meridian",instance="collector-a",pipeline="live"}'
         values: "9000+0x20"
+      - series: 'mdc_pipeline_queue_depth{job="meridian",instance="collector-b",pipeline="live"}'
+        values: "0+0x20"
+      - series: 'mdc_pipeline_events_consumed_total{job="meridian",instance="collector-b",pipeline="live"}'
+        values: "0+100x20"
     alert_rule_test:
       - eval_time: 12m
         alertname: MeridianPipelineStalled
@@ -702,13 +778,15 @@ tests:
               severity: critical
               incident_priority: P1
               pipeline: live
+              job: meridian
+              instance: collector-a
             exp_annotations:
-              summary: "Pipeline live has queued events but finishes none"
-              description: "The live pipeline has held events for 5 minutes without finishing any."
+              summary: "Pipeline live stalled on collector-a"
+              description: "The live pipeline on collector-a has had no queue progress for 5 minutes, or an individual batch or checkpoint has taken at least 5 minutes."
               runbook_url: "docs/operators/operator-runbook.md#pipeline-stalled"
               probable_causes: "A disk operation that never returns, a hung storage sink, persistence failing on every retry"
               immediate_mitigation: "1. Check disk latency and free space on the data root. 2. Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs. 3. Restart the host if the disk is healthy; WAL recovery replays unacknowledged events."
-              rollback_criteria: "After restart mdc_pipeline_events_consumed_total increases and mdc_pipeline_queue_depth drains"
+              rollback_criteria: "Check that the queue drains and mdc_pipeline_oldest_inflight_seconds returns below 300"
 
   - interval: 1m
     name: MeridianPipelineStalled stays silent on a healthy pipeline
@@ -719,6 +797,41 @@ tests:
         values: "9000+50x20"
     alert_rule_test:
       - eval_time: 12m
+        alertname: MeridianPipelineStalled
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianPipelineStalled detects a final batch with an empty queue and resolves on release
+    input_series:
+      - series: 'mdc_pipeline_queue_depth{job="meridian",instance="collector-a",pipeline="live"}'
+        values: "0+0x12"
+      - series: 'mdc_pipeline_events_consumed_total{job="meridian",instance="collector-a",pipeline="live"}'
+        values: "9+0x7 10+0x4"
+      - series: 'mdc_pipeline_oldest_inflight_seconds{job="meridian",instance="collector-a",pipeline="live"}'
+        values: "0+60x7 0+0x4"
+      - series: 'mdc_pipeline_oldest_inflight_seconds{job="meridian",instance="collector-b",pipeline="live"}'
+        values: "0+0x12"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MeridianPipelineStalled
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MeridianPipelineStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              incident_priority: P1
+              pipeline: live
+              job: meridian
+              instance: collector-a
+            exp_annotations:
+              summary: "Pipeline live stalled on collector-a"
+              description: "The live pipeline on collector-a has had no queue progress for 5 minutes, or an individual batch or checkpoint has taken at least 5 minutes."
+              runbook_url: "docs/operators/operator-runbook.md#pipeline-stalled"
+              probable_causes: "A disk operation that never returns, a hung storage sink, persistence failing on every retry"
+              immediate_mitigation: "1. Check disk latency and free space on the data root. 2. Check mdc_sink_write_failures_total and the last EventPipeline lines in <data-root>/_logs. 3. Restart the host if the disk is healthy; WAL recovery replays unacknowledged events."
+              rollback_criteria: "Check that the queue drains and mdc_pipeline_oldest_inflight_seconds returns below 300"
+      - eval_time: 8m
         alertname: MeridianPipelineStalled
         exp_alerts: []
 

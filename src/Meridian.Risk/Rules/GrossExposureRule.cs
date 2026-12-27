@@ -62,6 +62,7 @@ public sealed class GrossExposureRule : IRiskRule
                 Code = "GROSS_EXPOSURE_EXCEEDED",
                 ObservedValue = Interop.RiskInterop.ProjectGrossExposure(context),
                 LimitValue = maxGrossExposure.Value,
+                Measure = "projected gross exposure",
             });
         }
 

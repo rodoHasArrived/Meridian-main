@@ -1,4 +1,5 @@
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Services;
@@ -16,7 +17,7 @@ public static class CrossScreenCountDefinitions
         "Orders the order manager reports open (working, partially filled or pending routing) for the fund account in scope.";
 
     public const string ProvidersDefinition =
-        "Providers in use (with metrics, a saved connection, a routing connection or a trust snapshot) whose status is Healthy. A provider's status is the worse of its listed status and its readiness status, and it is not Healthy on evidence older than three days.";
+        "Providers in use (with metrics, a saved connection, a routing connection or a trust snapshot) whose status is Healthy. Providers nobody has set up are not counted. A provider's status is the worse of its listed status and its readiness status, and it is not Healthy on evidence older than three days.";
 
     public const string OpenBreaksDefinition =
         "Break-queue items not yet resolved, dismissed or signed off.";
@@ -109,16 +110,44 @@ public static class CrossScreenCountDefinitions
             _ => 1
         };
 
-    /// <summary>Healthy providers out of every listed provider.</summary>
-    public static (int Healthy, int Total) CountProviderHealth(IEnumerable<string?> providerStatuses)
+    /// <summary>
+    /// Whether nobody has set the provider up. Anything that shows it was ever used or tried
+    /// (credentials, even partial or invalid ones, a verification, a success, a failure, a place in
+    /// the configuration, a trust snapshot or metrics) means it was, and a provider whose credential
+    /// state or configuration cannot be read is not assumed to be new.
+    /// </summary>
+    /// <param name="isConfigured">Whether the configuration uses the provider; null when it could not be read.</param>
+    public static bool IsProviderSetupNotStarted(
+        ProviderConnectionRowDto? connection,
+        bool hasMetrics,
+        bool? isConfigured,
+        bool hasTrustSnapshot) =>
+        !hasMetrics && isConfigured == false && !hasTrustSnapshot
+        && connection is
+        {
+            CredentialState: ProviderCredentialStateDto.Missing,
+            VerificationState: ProviderVerificationStateDto.NotVerified,
+            FallbackActive: false,
+            LastVerifiedAt: null,
+            LastSuccessfulAt: null,
+            LastFailureAt: null
+        };
+
+    /// <summary>Healthy providers out of every listed provider that somebody has set up.</summary>
+    public static (int Healthy, int Total) CountProviderHealth(IEnumerable<WorkstationDataProviderRecord> providers)
     {
-        ArgumentNullException.ThrowIfNull(providerStatuses);
+        ArgumentNullException.ThrowIfNull(providers);
         var healthy = 0;
         var total = 0;
-        foreach (var status in providerStatuses)
+        foreach (var provider in providers)
         {
+            if (provider.SetupNotStarted)
+            {
+                continue;
+            }
+
             total++;
-            if (IsHealthyProviderStatus(status))
+            if (IsHealthyProviderStatus(provider.Status))
             {
                 healthy++;
             }

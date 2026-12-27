@@ -286,6 +286,9 @@ public sealed record StrategyBuilderSweepResponse(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExperimentId { get; init; }
+    /// <summary>How far other saved definitions already used these instruments and days; null for an uncounted sweep or when none is on record.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWindowUse? WindowUse { get; init; }
 }
 
 /// <summary>

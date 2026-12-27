@@ -44,11 +44,26 @@ public sealed class LayerBoundaryTests
     [InlineData("Release")]
     public async Task Infrastructure_ShouldNot_Reference_Storage_DirectlyOrTransitively(string configuration)
     {
-        var repositoryRoot = FindRepositoryRoot();
+        var source = ProjectReferenceGraph.SourceDirectory;
         await ProjectReferenceGraph.AssertNoDependencyAsync(
-            Path.Combine(repositoryRoot, "src", "Meridian.Infrastructure", "Meridian.Infrastructure.csproj"),
-            Path.Combine(repositoryRoot, "src", "Meridian.Storage", "Meridian.Storage.csproj"),
+            Path.Combine(source, "Meridian.Infrastructure", "Meridian.Infrastructure.csproj"),
+            Path.Combine(source, "Meridian.Storage", "Meridian.Storage.csproj"),
             configuration);
+    }
+
+    [Theory]
+    [InlineData(typeof(Meridian.Application.SecurityMaster.ISecurityMasterWorkbenchQueryService))]
+    [InlineData(typeof(Meridian.Instruments.FixedIncome.IBondReferenceService))]
+    [InlineData(typeof(Meridian.Strategies.Services.StrategyEngineRegistry))]
+    [InlineData(typeof(Meridian.FinancialOperations.Reconciliation.StatementReconciliationService))]
+    public void BusinessAssembly_DoesNotReferenceWorkstationBinaries(System.Type owner)
+    {
+        // A binary reference can bypass the project graph. Namespace checks would also
+        // mistake compatible types in Workstation.Abstractions for the HTTP adapter.
+        var forbidden = owner.Assembly.GetReferencedAssemblies()
+            .Where(reference => ModuleMapDependencyDirectionTests.UiProjects.Contains(reference.Name, StringComparer.OrdinalIgnoreCase)
+                || reference.Name == "Meridian.Desktop"); // Wpf's Windows assembly name.
+        Assert.Empty(forbidden);
     }
 
     // Build the architecture model once per test class.
@@ -315,7 +330,7 @@ public sealed class LayerBoundaryTests
             "Meridian.Wpf/Views/HelpPage.xaml.cs"
         ];
 
-        var src = Path.Combine(FindRepositoryRoot(), "src");
+        var src = ProjectReferenceGraph.SourceDirectory;
         var rawLaunch = new Regex(@"\bProcess\s*\.\s*Start\b|\bnew\s+(?:System\.Diagnostics\.)?Process\s*[({]");
         var containedLaunch = new Regex(@"\bContainedProcess\s*\.\s*Start\b");
         foreach (var file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
@@ -337,22 +352,6 @@ public sealed class LayerBoundaryTests
                     $"{path} must launch workers through the shared process-isolation helpers.");
             }
         }
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        throw new InvalidOperationException("Unable to locate Meridian repository root from test output directory.");
     }
 
     [Fact]

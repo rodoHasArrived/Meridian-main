@@ -287,7 +287,7 @@ public sealed class CorporateActionDividendEventProducer
                     }
 
                     var withholdingIdempotencyKey = FormattableString.Invariant(
-                        $"corp-act-dividend-wht|{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
+                        $"{AutomatedJournalEvent.DividendWithholdingAccrualKeyPrefix}{dividend.CorpActId:N}|{position.FinancialAccountId ?? "-"}");
                     events.Add(new AutomatedJournalEvent(
                         AutomatedJournalEventKind.WithholdingTaxAccrued,
                         symbol,

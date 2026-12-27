@@ -174,6 +174,8 @@ export interface ReconciliationBreakQueueItem {
   tenantId?: string | null;
   companyId?: string | null;
   fundAccountId?: string | null;
+  /** The account number at the broker or bank. Mask it wherever it is shown or exported. */
+  externalAccountId?: string | null;
   explainabilitySummary?: string | null;
   routingTarget?: string | null;
   routingDetail?: string | null;
@@ -183,6 +185,8 @@ export interface ReconciliationBreakQueueItem {
   assignmentOperators?: string[] | null;
   team?: string | null;
   followUpDueDate?: string | null;
+  /** When the queue first stored the case. Missing means unknown. */
+  recordedAt?: string | null;
   priority?: ReconciliationCasePriority;
   slaPolicyId?: string | null;
   slaDueAt?: string | null;
@@ -440,7 +444,7 @@ export interface ResolveReconciliationBreakRequest {
 
 export interface TradingActionResult {
   actionId: string;
-  status: "Accepted" | "Completed" | "Partial" | "Rejected" | "Failed" | "Unknown";
+  status: "Accepted" | "Completed" | "Partial" | "PendingApproval" | "Rejected" | "Failed" | "Unknown";
   message: string;
   occurredAt: string;
   auditId?: string | null;
@@ -1575,6 +1579,8 @@ export interface AccountingRulesStudio {
 }
 
 export interface AccountingConfigurationWorkspace {
+  tenantId?: string | null;
+  companyId?: string | null;
   fundProfileId: string;
   ledgerBookId?: string | null;
   status: AccountingConfigurationStatus;

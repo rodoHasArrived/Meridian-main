@@ -9,6 +9,11 @@ export function strategyInterventionPreviewEndpoint(strategyId: string, action: 
   return `${strategyEndpoint(strategyId)}/intervention-preview${queryString({ action })}`;
 }
 
+/** One retained run as the strategy library shows it, for a link to a run the library does not list. */
+export function workstationStrategyRunEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.WorkstationStrategyRunById, "runId", runId);
+}
+
 /** A paper or live run beside the backtest it descends from, or beside the named backtest. */
 export function workstationRunResearchComparisonEndpoint(runId: string, researchRunId?: string | null): string {
   return `${routeWithParam(UI_API_ROUTES.RunsResearchComparison, "runId", runId)}${queryString({ researchRunId })}`;

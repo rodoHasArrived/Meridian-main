@@ -5,14 +5,8 @@ export type { ChartCardProps, ChartReadoutItem } from "./ChartCard";
 
 export type { ChartA11yProps, ChartAccessibleData } from "./chart-a11y";
 
-export { CandleChart } from "./CandleChart";
-export type { CandleChartProps, Candle, CandleOverlay } from "./CandleChart";
-
 export { EquityCurve } from "./EquityCurve";
 export type { EquityCurveProps, EquitySeries } from "./EquityCurve";
-
-export { DrawdownChart } from "./DrawdownChart";
-export type { DrawdownChartProps } from "./DrawdownChart";
 
 export { Histogram } from "./Histogram";
 export type { HistogramProps, HistogramBin } from "./Histogram";

@@ -16,6 +16,7 @@ using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Application.SecurityMaster.SecurityMasterFieldValues;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -130,11 +131,6 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 
         return DateOnly.TryParse(property.GetString(), out var parsed) ? parsed : null;
     }
-
-    private static string? FormatNullableDecimal(decimal? value)
-        => value.HasValue
-            ? value.Value.ToString(CultureInfo.InvariantCulture)
-            : null;
 
     private static string FormatLotSizeSuffix(decimal? lotSize)
         => lotSize is > 0m

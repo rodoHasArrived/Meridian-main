@@ -309,7 +309,7 @@ public sealed partial class AlpacaBrokerageGateway
         var filled = ParseDecimal(order.FilledQty);
         var status = order.Status is "pending_replace" or "replaced"
             ? filled > 0m ? OrderStatus.PartiallyFilled : OrderStatus.Accepted
-            : MapAlpacaStatus(order.Status);
+            : MapAlpacaReportStatus(order.Status);
         return new ExecutionReport
         {
             OrderId = order.Id!,

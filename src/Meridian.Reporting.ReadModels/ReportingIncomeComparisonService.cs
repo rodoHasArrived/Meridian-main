@@ -5,15 +5,25 @@ using Meridian.Reporting;
 namespace Meridian.Ui.Shared.Services;
 
 /// <summary>Tenant-scoped comparisons retained through the existing immutable artifact store.</summary>
-public sealed class ReportingIncomeComparisonService(
+public sealed partial class ReportingIncomeComparisonService(
     IReportingRunStore runs,
     IReportingArtifactStore artifacts,
     IReportingGovernanceRepository governance)
 {
     private static readonly ReportingIncomeComparisonJsonContext RetentionJson = ReportingIncomeComparisonJsonContext.Default;
 
-    public async Task<IReadOnlyList<ReportingIncomeComparisonRunDto>> ListCandidatesAsync(
-        ReportAccessQueryContext access, CancellationToken ct = default)
+    public Task<IReadOnlyList<ReportingIncomeComparisonRunDto>> ListCandidatesAsync(
+        ReportAccessQueryContext access, CancellationToken ct = default) =>
+        ListCandidatesCoreAsync(access, manifest => !manifest.RenderedReportWriterGrids.IsDefaultOrEmpty, ct);
+
+    internal IReadOnlyList<ReportingRunSnapshot> ReadPage(ReportAccessQueryContext access, int offset, int limit)
+    {
+        RequireBound(access);
+        return runs.ListRuns(access.TenantId!, access.CompanyId, offset, limit);
+    }
+
+    private async Task<IReadOnlyList<ReportingIncomeComparisonRunDto>> ListCandidatesCoreAsync(
+        ReportAccessQueryContext access, Func<ReportingOutputManifest, bool> eligible, CancellationToken ct)
     {
         RequireBound(access);
         var result = new List<ReportingIncomeComparisonRunDto>();
@@ -22,14 +32,14 @@ public sealed class ReportingIncomeComparisonService(
         for (var offset = 0; ; offset += pageSize)
         {
             ct.ThrowIfCancellationRequested();
-            var page = runs.ListRuns(access.TenantId!, access.CompanyId, offset, limit: pageSize);
+            var page = ReadPage(access, offset, pageSize);
             var candidates = new List<ReportingOutputManifest>(page.Count);
             foreach (var snapshot in page)
             {
                 var manifest = snapshot.Manifest;
                 if (!seen.Add(manifest.RunId))
                     throw new InvalidDataException("Retained run pagination returned duplicate identities.");
-                if (!manifest.RenderedReportWriterGrids.IsDefaultOrEmpty && ReportAccessPolicyEvaluator.Evaluate(manifest, access).IsAccessible)
+                if (ReportAccessPolicyEvaluator.Evaluate(manifest, access).IsAccessible && eligible(manifest))
                     candidates.Add(manifest);
             }
             var governed = await GovernedAsync(access.TenantId!, candidates.Select(manifest => manifest.RunId).ToArray(), ct)
@@ -54,11 +64,7 @@ public sealed class ReportingIncomeComparisonService(
             ReportingIncomeComparisonEngine.Describe(baseline, governed.GetValueOrDefault(baseline.RunId)),
             ReportingIncomeComparisonEngine.Describe(current, governed.GetValueOrDefault(current.RunId)));
         var bytes = JsonSerializer.SerializeToUtf8Bytes(retained, RetentionJson.RetainedReportingIncomeComparison);
-        var written = await artifacts.StoreAsync(new(access.TenantId!, bytes), ct).ConfigureAwait(false);
-        var expectedHash = Sha256Digest.Compute(bytes);
-        if (written.Identity.TenantId != access.TenantId || written.ByteSize != bytes.Length
-            || !Sha256Digest.FixedEquals(expectedHash, written.Identity.ContentHashSha256))
-            throw new InvalidDataException("The comparison artifact receipt does not match the retained input bytes.");
+        var expectedHash = await StoreArtifactAsync(bytes, access, ct).ConfigureAwait(false);
         // Never return a retained receipt until the exact immutable bytes have been re-read.
         var verified = await ReadAsync(expectedHash, access, ct).ConfigureAwait(false);
         return verified.Comparison;
@@ -80,18 +86,11 @@ public sealed class ReportingIncomeComparisonService(
     private async Task<RetainedReportingIncomeComparison> ReadAsync(
         string comparisonId, ReportAccessQueryContext access, CancellationToken ct)
     {
-        RequireBound(access);
-        if (!Sha256Digest.IsCanonical(comparisonId))
-            throw new ArgumentException("A canonical retained comparison identity is required.");
-        var artifact = await artifacts.ReadAsync(new(access.TenantId!, comparisonId), ct).ConfigureAwait(false);
-        if (artifact.Identity.TenantId != access.TenantId || artifact.Identity.ContentHashSha256 != comparisonId
-            || artifact.ByteSize != artifact.Content.LongLength
-            || !Sha256Digest.FixedEquals(comparisonId, Sha256Digest.Compute(artifact.Content)))
-            throw new InvalidDataException("The retained comparison failed content integrity verification.");
+        var bytes = await ReadArtifactAsync(comparisonId, access, ct).ConfigureAwait(false);
         RetainedReportingIncomeComparison retained;
         try
         {
-            retained = JsonSerializer.Deserialize(artifact.Content, RetentionJson.RetainedReportingIncomeComparison)
+            retained = JsonSerializer.Deserialize(bytes, RetentionJson.RetainedReportingIncomeComparison)
                 ?? throw new JsonException("Empty comparison.");
         }
         catch (JsonException)
@@ -121,23 +120,49 @@ public sealed class ReportingIncomeComparisonService(
         };
     }
 
-    private ReportingOutputManifest AuthorizedManifest(string runId, ReportAccessQueryContext access)
+    internal async Task<string> StoreArtifactAsync(byte[] bytes, ReportAccessQueryContext access, CancellationToken ct)
+    {
+        RequireBound(access);
+        var written = await artifacts.StoreAsync(new(access.TenantId!, bytes), ct).ConfigureAwait(false);
+        var expectedHash = Sha256Digest.Compute(bytes);
+        if (written.Identity.TenantId != access.TenantId || written.ByteSize != bytes.Length
+            || !Sha256Digest.FixedEquals(expectedHash, written.Identity.ContentHashSha256))
+            throw new InvalidDataException("The comparison artifact receipt does not match the retained input bytes.");
+        return expectedHash;
+    }
+
+    internal async Task<byte[]> ReadArtifactAsync(string comparisonId, ReportAccessQueryContext access, CancellationToken ct)
+    {
+        RequireBound(access);
+        if (!Sha256Digest.IsCanonical(comparisonId))
+            throw new ArgumentException("A canonical retained comparison identity is required.");
+        var artifact = await artifacts.ReadAsync(new(access.TenantId!, comparisonId), ct).ConfigureAwait(false);
+        if (artifact.Identity.TenantId != access.TenantId || artifact.Identity.ContentHashSha256 != comparisonId
+            || artifact.ByteSize != artifact.Content.LongLength
+            || !Sha256Digest.FixedEquals(comparisonId, Sha256Digest.Compute(artifact.Content)))
+            throw new InvalidDataException("The retained comparison failed content integrity verification.");
+        return artifact.Content;
+    }
+
+    internal ReportingOutputManifest AuthorizedManifest(string runId, ReportAccessQueryContext access)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         var manifest = runs.GetManifest(access.TenantId!, runId.Trim())
             ?? throw new KeyNotFoundException("The retained report run was not found.");
         Authorize(manifest, access);
+        if (manifest.RunId != runId.Trim())
+            throw new InvalidDataException("The retained report does not match the requested run.");
         return manifest;
     }
 
-    private static void Authorize(ReportingOutputManifest manifest, ReportAccessQueryContext access)
+    internal static void Authorize(ReportingOutputManifest manifest, ReportAccessQueryContext access)
     {
         var evaluation = ReportAccessPolicyEvaluator.Evaluate(manifest, access);
         if (!evaluation.IsAccessible)
             throw new UnauthorizedAccessException(evaluation.Reason);
     }
 
-    private async ValueTask<IReadOnlyDictionary<string, GovernedReportingRun>> GovernedAsync(
+    internal async ValueTask<IReadOnlyDictionary<string, GovernedReportingRun>> GovernedAsync(
         string tenant, IReadOnlyCollection<string> runIds, CancellationToken ct)
     {
         if (runIds.Count == 0)
@@ -147,11 +172,11 @@ public sealed class ReportingIncomeComparisonService(
         return retained.ToDictionary(run => run.RunId, StringComparer.Ordinal);
     }
 
-    private static void RequireBound(ReportAccessQueryContext access)
+    internal static void RequireBound(ReportAccessQueryContext access)
     {
         ArgumentNullException.ThrowIfNull(access);
         if (!access.RequireBoundScope || string.IsNullOrWhiteSpace(access.TenantId)
             || string.IsNullOrWhiteSpace(access.CompanyId) || string.IsNullOrWhiteSpace(access.ActorPrincipalId))
-            throw new UnauthorizedAccessException("Income comparisons require authenticated tenant, company, and actor scope.");
+            throw new UnauthorizedAccessException("Retained reporting requires authenticated tenant, company, and actor scope.");
     }
 }

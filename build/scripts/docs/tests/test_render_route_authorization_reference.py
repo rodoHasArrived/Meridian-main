@@ -345,6 +345,28 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         self.assertEqual(run.permissions, ("TriggerBackfill",))
         self.assertIn("tenant", run.scopes)
 
+    def test_reconciliation_contract_follows_all_feature_mappings(self):
+        surface = next(item for item in reference.SURFACES if item.key == "reconciliation")
+        routes = reference.collect(reference.REPOSITORY, surface)
+        # Compare the generated authorization coverage with the independently captured
+        # runtime paths. Some reconciliation routes are outside the /reconciliation prefix.
+        fixture = reference.REPOSITORY / "tests/fixtures/http/workstation-feature-routes.txt"
+        runtime = {(parts[0], parts[1]) for line in fixture.read_text(encoding="utf-8").splitlines()
+                   if "reconciliation" in (parts := line.split(" | "))[1].lower()}
+        # Statement ingestion, margin and operations have separate entry points.
+        documented = {(item.method, item.route) for item in routes}
+        match_check = ("POST", "/api/workstation/reconciliation/break-queue/{breakId}/match-check")
+        self.assertIn(match_check, documented)
+        self.assertEqual(len(documented - {match_check}), 41)
+        check = next(item for item in routes if (item.method, item.route) == match_check)
+        self.assertEqual(surface.inherited_scope, "tenant")
+        self.assertTrue(check.company_scope)
+        self.assertEqual(check.mode, "any")
+        self.assertEqual(check.rate_limit, "mutation")
+        self.assertEqual(set(check.permissions), {"AdminMaintenance", "ManageDirectLending", "ModifySecurityMaster"})
+        self.assertEqual(len(routes), len(documented))
+        self.assertTrue(documented <= runtime, documented - runtime)
+
     def test_repository_reference_is_current(self):
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):

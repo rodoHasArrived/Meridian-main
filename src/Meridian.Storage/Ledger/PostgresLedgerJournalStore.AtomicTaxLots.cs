@@ -60,6 +60,8 @@ public sealed partial class PostgresLedgerJournalStore
         AtomicTaxLotJournalCommand command,
         CancellationToken ct)
     {
+        using var admission = await LedgerPostingAdmission
+            .EnterAsync(_options.ConnectionString, LedgerPostingAdmission.LongestWait, ct).ConfigureAwait(false);
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await EnsureTenantRowAsync(connection, null, "accounting_periods", "period_id", command.Journal.PeriodId, false, ct,
             retainLock: false).ConfigureAwait(false);

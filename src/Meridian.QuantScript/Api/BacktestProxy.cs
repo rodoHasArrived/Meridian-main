@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Api;
@@ -272,6 +273,9 @@ public sealed class BacktestProxy
         _strategy.SetOnFill(strategy.OnOrderFill);
         _strategy.SetOnDayEnd(strategy.OnDayEnd);
         _strategy.SetOnFinished((ctx, _) => strategy.OnFinished(ctx));
+        // Without this a strategy that tracks its working orders waits forever for one the engine
+        // has ended, and trades differently here than in the Strategy Builder.
+        _strategy.SetOnOrderTerminated(strategy is IBacktestOrderTerminationObserver observer ? observer.OnOrderTerminated : null);
         return this;
     }
 

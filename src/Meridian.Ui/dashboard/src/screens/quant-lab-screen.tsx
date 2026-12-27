@@ -11,6 +11,7 @@ import {
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScreenLayout } from "@/components/ui/screen-layout";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
@@ -68,8 +69,8 @@ const quantMetricColumns: DenseDataTableColumn<QuantMetricRowViewModel>[] = [
 // The Formulas tab is withheld while `/strategy/quant-lab?view=formulas` is registered in
 // UNWIRED_WORKSTATION_ROUTES. Filtering it only out of the command palette left the dead end fully
 // navigable from inside the screen, which is the more likely way an operator would find it. Restore
-// this entry in the same change that mounts the built strategy-formula-workbench component against
-// a real formula-catalog endpoint.
+// this entry in the same change that mounts a formula editor against a real
+// formula-catalog endpoint.
 const QUANT_LAB_TABS = [{ id: "lab", label: "Script lab" }];
 
 export function QuantLabScreen() {
@@ -150,6 +151,10 @@ function ScriptLabPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">{vm.resultPanel.runtimeSummary}</span>
           </div>
+          <Callout tone="info" title="Backtests run here cannot be promoted to paper today">
+            They are recorded in strategy history for reading and comparison. A paper review needs an Evidence Vault reference recorded
+            with the run, and Quant Lab does not record one; it cannot be added later.
+          </Callout>
           <QuantCorporateActionControl source={vm.source} onChange={vm.setSource} disabled={vm.run.phase === "running"} />
           <label htmlFor={vm.sourceEditor.id} className="sr-only">{vm.sourceEditor.label}</label>
           <TextArea rows={2}

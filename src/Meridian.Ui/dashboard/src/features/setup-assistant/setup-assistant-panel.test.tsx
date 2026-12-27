@@ -157,12 +157,109 @@ describe("SetupAssistantPanel", () => {
     });
   });
 
+  it("previews additions, kept extras and shared requirements without saving or probing", async () => {
+    const initial = plan();
+    const api = fakeApi(plan({
+      selectedProfileId: "minimal-offline",
+      additionalCapabilityIds: ["local-workspace"],
+      profiles: [...initial.profiles, { id: "trading-execution", label: "Trading and execution", description: "Prepare only.", capabilityIds: ["live-execution", "paper-execution"] }],
+      capabilities: [capability({}), initial.capabilities[2]!, capability({
+        id: "paper-execution", label: "Paper trading", status: "AvailableUnverified", isSelected: false,
+        usesSyntheticData: true, requiredPrerequisiteIds: ["persistence-security-master", "persistence-ledger"]
+      })],
+      plan: []
+    }));
+    const user = userEvent.setup();
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+    const select = await screen.findByRole("combobox");
+    await user.selectOptions(select, "trading-execution");
+    const preview = within(screen.getByRole("region", { name: "Goal preview" }));
+    expect(preview.getByText("Local workstation")).toBeVisible();
+    expect(preview.getByText("Synthetic data")).toBeVisible();
+    expect(preview.getByText("Separate approval")).toBeVisible();
+    expect(preview.getByText("Host environment · Deferred")).toBeVisible();
+    expect(preview.getByText("New required prerequisites (3)")).toBeVisible();
+    await user.click(preview.getByRole("button", { name: "Cancel preview" }));
+    expect(select).toHaveFocus();
+    expect(select).toHaveValue("minimal-offline");
+    expect(api.update).not.toHaveBeenCalled();
+    expect(api.recheck).not.toHaveBeenCalled();
+  });
+
+  it("does not accept a goal with missing shared host evidence", async () => {
+    const api = fakeApi(plan({ capabilities: [capability({ requiredPrerequisiteIds: ["data-root"] })] }));
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+    await userEvent.setup().selectOptions(await screen.findByRole("combobox"), "minimal-offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("Recheck readiness");
+    expect(screen.getByRole("button", { name: "Save goal" })).toBeDisabled();
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it("uses only the returned plan, reloads the saved selection and exposes optional evidence after restart", async () => {
+    const saved = plan({ selectedProfileId: "minimal-offline", plan: [], capabilities: [
+      capability({ optionalPrerequisiteIds: ["persistence-security-master"] })
+    ] });
+    const api = fakeApi(plan());
+    api.update.mockResolvedValueOnce(saved);
+    const user = userEvent.setup();
+    const first = renderWithRouter(<SetupAssistantPanel api={api} />);
+    await user.selectOptions(await screen.findByRole("combobox"), "minimal-offline");
+    expect(screen.getByText(/Leaving the checklist/)).toHaveTextContent("Investment accounting");
+    await user.click(screen.getByRole("button", { name: "Save goal" }));
+    expect(screen.queryByRole("list", { name: "Setup steps" })).not.toBeInTheDocument();
+    first.unmount();
+    const resumed = fakeApi(saved);
+    renderWithRouter(<SetupAssistantPanel api={resumed} />);
+    expect(await screen.findByRole("combobox")).toHaveValue("minimal-offline");
+    await user.click(screen.getByText("Inspect prerequisites for Local workstation"));
+    expect(screen.getByText("Optional")).toBeVisible();
+    expect(screen.getByText("Host environment · Deferred")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the workstation" })).toHaveAttribute("href", "/");
+    expect(resumed.update).not.toHaveBeenCalled();
+  });
+
+  it("compares selected evidence by ID, drops stale drafts and withdraws comparisons on failure", async () => {
+    const initial = plan({ capabilities: [capability({ requiredPrerequisiteIds: ["persistence-ledger"], optionalPrerequisiteIds: ["persistence-security-master"] })] });
+    const api = fakeApi(initial);
+    api.recheck.mockResolvedValueOnce(plan({
+      capabilities: [capability({ status: "Degraded", requiredPrerequisiteIds: ["persistence-ledger"], optionalPrerequisiteIds: ["persistence-security-master"] })],
+      prerequisites: [{ ...initial.prerequisites[1]!, status: "Unavailable" }]
+    })).mockRejectedValueOnce(new Error("secret-test-token"));
+    const user = userEvent.setup();
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+    await user.selectOptions(await screen.findByRole("combobox"), "minimal-offline");
+    await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
+    expect(await screen.findByText("Local workstation · Ready → Degraded")).toBeVisible();
+    expect(screen.getByText("Ledger database connection · Not configured → Unavailable")).toBeVisible();
+    expect(screen.getByText("Security Master database connection · Not configured → No evidence")).toBeVisible();
+    expect(screen.queryByText(/unsaved/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.queryByText(/→|secret-test-token/)).not.toBeInTheDocument();
+  });
+
+  it("does not report stable statuses when the host changes the selection", async () => {
+    const api = fakeApi(plan());
+    api.recheck.mockResolvedValueOnce(plan({ capabilities: [capability({})] }));
+    renderWithRouter(<SetupAssistantPanel api={api} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Recheck readiness" }));
+    expect(await screen.findByText(/host returned a different selection/)).toBeVisible();
+  });
+
+  it("does not imply completion when there are no actionable steps for governed capabilities", () => {
+    const vm = buildSetupAssistantViewModel(plan({ plan: [], capabilities: [capability({ status: "RestrictedByAuthorization" })] }));
+    expect(vm.summary).toContain("Inspect prerequisites");
+    expect(vm.summary).not.toContain("No setup steps remain");
+  });
+
   it("changes the goal and rechecks through the host", async () => {
     const api = fakeApi(plan());
     const user = userEvent.setup();
     renderWithRouter(<SetupAssistantPanel api={api} />);
 
     await user.selectOptions(await screen.findByLabelText("What do you want to do with Meridian?"), "minimal-offline");
+    expect(api.update).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save goal" }));
     expect(api.update).toHaveBeenCalledWith({ profileId: "minimal-offline", additionalCapabilityIds: null, deferredPrerequisiteIds: null });
 
     await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
@@ -231,11 +328,13 @@ describe("SetupAssistantPanel", () => {
     { status: 206 },
     { status: 200, headers: { "x-meridian-dev-fixture": "true" } },
     { status: 200, headers: { "content-range": "bytes 0-10/20" } }
-  ] as ResponseInit[])("refuses incomplete or fixture evidence for both reads", async init => {
+  ] as ResponseInit[])("refuses incomplete or fixture evidence for reads and plan mutations", async init => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", init));
     try {
       await expect(defaultSetupAssistantApi.load()).rejects.toThrow();
       await expect(defaultSetupAssistantApi.assessUpgrade!()).rejects.toThrow();
+      await expect(defaultSetupAssistantApi.recheck()).rejects.toThrow();
+      await expect(defaultSetupAssistantApi.update({ profileId: "custom", additionalCapabilityIds: null, deferredPrerequisiteIds: null })).rejects.toThrow();
       expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ cache: "no-store" }));
     } finally {
       fetch.mockRestore();
@@ -298,6 +397,8 @@ describe("SetupAssistantPanel", () => {
     renderWithRouter(<SetupAssistantPanel api={api} />);
 
     await user.selectOptions(await screen.findByLabelText("What do you want to do with Meridian?"), "minimal-offline");
+    expect(api.update).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save goal" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Unknown setup profile");
     expect(screen.getByRole("list", { name: "Setup steps" })).toBeInTheDocument();

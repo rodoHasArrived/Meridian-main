@@ -14,7 +14,7 @@ namespace Meridian.Tests.Strategies;
 /// </summary>
 public abstract class ReconciliationBreakQueueStoreContractTests
 {
-    private static readonly ReconciliationBreakQueueScope Scope = new("tenant-contract", "company-contract");
+    protected static readonly ReconciliationBreakQueueScope Scope = new("tenant-contract", "company-contract");
     private static readonly ReconciliationBreakQueueScope OtherScope = new("tenant-other", "company-contract");
 
     /// <summary>Opens a repository over the test's store. Each call returns a separate instance
@@ -43,6 +43,9 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         retained.Should().NotBeNull("break ids are case-insensitive and survive a new host");
         retained!.BreakId.Should().Be(item.BreakId);
         retained.Variance.Should().Be(item.Variance);
+        retained.RecordedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5), "the queue states when it stored the case");
+        await reopened.SaveAsync(retained with { RecordedAt = DateTimeOffset.UnixEpoch });
+        (await OpenRepository().GetByIdAsync(Scope, item.BreakId))!.RecordedAt.Should().Be(retained.RecordedAt, "a caller cannot change it");
         (await reopened.GetByIdAsync(OtherScope, item.BreakId)).Should().BeNull();
         (await reopened.GetAllAsync(OtherScope)).Should().BeEmpty();
         (await reopened.GetAllAsync(Scope)).Select(static entry => entry.BreakId).Should().Equal(item.BreakId);
@@ -203,11 +206,11 @@ public abstract class ReconciliationBreakQueueStoreContractTests
         (await OpenRepository().GetByIdAsync(Scope, item.BreakId))!.AssignedTo.Should().Be(winner.Item.AssignedTo);
     }
 
-    private static ReconciliationCaseworkCommand Assign(string breakId, string commandId, long expectedVersion, string assignee)
+    protected static ReconciliationCaseworkCommand Assign(string breakId, string commandId, long expectedVersion, string assignee)
         => new(breakId, ReconciliationCaseworkAction.Assign, "alice", commandId, commandId, "contract-test",
             expectedVersion, Reason: "Owner", Assignee: assignee);
 
-    private static ReconciliationBreakQueueItem CreateItem(string breakId)
+    protected static ReconciliationBreakQueueItem CreateItem(string breakId)
     {
         var now = DateTimeOffset.UtcNow;
         return new ReconciliationBreakQueueItem(
@@ -266,7 +269,7 @@ public sealed class FileReconciliationBreakQueueStoreContractTests : Reconciliat
 }
 
 [Trait("Category", "Integration")]
-public sealed class PostgresReconciliationBreakQueueStoreContractTests : ReconciliationBreakQueueStoreContractTests, IAsyncLifetime
+public sealed partial class PostgresReconciliationBreakQueueStoreContractTests : ReconciliationBreakQueueStoreContractTests, IAsyncLifetime
 {
     private PostgresTestServer? _server;
     private ReconciliationBreakQueueStoreOptions? _options;

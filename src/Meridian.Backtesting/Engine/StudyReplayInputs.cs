@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Meridian.Domain.Events;
 using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Replay;
 
@@ -31,11 +32,47 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
     private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _available = new(StringComparer.Ordinal);
     // One read at a time keeps the total under the limit while runs start together.
     private readonly SemaphoreSlim _captureGate = new(1, 1);
+    // Keep only the latest coverage snapshot. Never share readiness decisions or security checks.
+    private (string Root, DateOnly From, DateOnly To, string[] Symbols, string Culture,
+        Dictionary<(string Symbol, DateOnly Month), HashSet<string>> Index)? _coverage;
+
+    internal async ValueTask<Dictionary<(string Symbol, DateOnly Month), HashSet<string>>> CoverageAsync(
+        string root, DateOnly start, DateOnly end, string[] symbols,
+        Func<Dictionary<(string Symbol, DateOnly Month), HashSet<string>>> discover, CancellationToken ct)
+    {
+        await _captureGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var culture = System.Globalization.CultureInfo.CurrentCulture.Name;
+            if (_coverage is { } found && found.Root == root && found.From == start && found.To == end &&
+                found.Culture == culture && symbols.SequenceEqual(found.Symbols))
+                return found.Index;
+
+            var index = discover();
+            ct.ThrowIfCancellationRequested();
+            _coverage = (root, start, end, symbols, culture, index);
+            return index;
+        }
+        finally
+        {
+            _captureGate.Release();
+        }
+    }
+
     private int _remaining = maxBars;
     private int _attempts;
+    // Set on a substituting view: the study whose bars it reads, so the bar limit covers them once.
+    private StudyReplayInputs? _shared;
 
     /// <summary>Scopes read from storage by this instance, whether or not they could be held.</summary>
-    internal int CaptureAttempts => Volatile.Read(ref _attempts);
+    internal int CaptureAttempts => _shared?.CaptureAttempts ?? Volatile.Read(ref _attempts);
+
+    /// <summary>Symbol-days a run given this instance reads from another source; null for an ordinary run.</summary>
+    public BarSourceSubstitution? Substitution { get; private init; }
+
+    /// <summary>The same stored bars, for a run that reads some symbol-days from another source.</summary>
+    public StudyReplayInputs Substituting(BarSourceSubstitution substitution) =>
+        new(from, to, maxBars) { _shared = _shared ?? this, Substitution = substitution };
 
     /// <summary>Inputs for runs of <paramref name="request"/>, covering its warm-up and window.</summary>
     public static StudyReplayInputs For(BacktestRequest request) =>
@@ -45,6 +82,8 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
     public async ValueTask<IReadOnlySet<string>> AvailableSymbolsAsync(
         string dataRoot, Func<CancellationToken, Task<IReadOnlySet<string>>> discover, CancellationToken ct)
     {
+        if (_shared is not null)
+            return await _shared.AvailableSymbolsAsync(dataRoot, discover, ct).ConfigureAwait(false);
         if (_available.TryGetValue(dataRoot, out var symbols))
             return symbols;
 
@@ -73,6 +112,8 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions,
         CancellationToken ct)
     {
+        if (_shared is not null)
+            return await _shared.FindAsync(root, symbols, windowFrom, windowTo, verifiedPartitions, ct).ConfigureAwait(false);
         if (windowFrom < from || windowTo > to)
             return default;
 
@@ -125,5 +166,34 @@ internal sealed class StudyReplayInputs(DateOnly from, DateOnly to, int maxBars 
         }
 
         return key.ToString();
+    }
+}
+
+/// <summary>
+/// Symbol-days a run reads from <paramref name="Source"/> in place of its own source, to measure
+/// what those days' prices did to the result.
+/// </summary>
+/// <param name="Source">The other source, in <see cref="BacktestInputEvidence.SourceLabel"/> form.</param>
+/// <param name="Bars">The symbol-days, by upper-case symbol and UTC date.</param>
+internal sealed record BarSourceSubstitution(string Source, IReadOnlySet<(string Symbol, DateOnly Day)> Bars)
+{
+    public bool Covers(string symbol, DateOnly day) => Bars.Contains((symbol.ToUpperInvariant(), day));
+
+    /// <summary>Whether a run reads <paramref name="evt"/>, given its source restriction and any substitution.</summary>
+    internal static bool Reads(
+        BarSourceSubstitution? substitution, IReadOnlySet<string>? allowedSources, MarketEvent evt, DateOnly date)
+    {
+        if (allowedSources is null)
+        {
+            if (substitution is null)
+                return true;
+            // An unrestricted run already mixes sources, so there is no one source to replace.
+            throw new InvalidOperationException("Replacing a day's bars needs a run restricted to one source.");
+        }
+
+        var source = BacktestInputEvidence.SourceLabel(evt.Source);
+        return substitution?.Covers(evt.EffectiveSymbol, date) == true
+            ? string.Equals(source, substitution.Source, StringComparison.Ordinal)
+            : allowedSources.Contains(source);
     }
 }

@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 81
-- Functions/procedures: 46
-- Triggers: 95
+- Relations: 82
+- Functions/procedures: 48
+- Triggers: 102
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -903,6 +903,21 @@ erDiagram
         timestamp_with_time_zone initialized_at
         timestamp_with_time_zone updated_at
     }
+    ledger_statement_accounting_decisions {
+        text tenant_id PK
+        text company_id PK
+        text fund_profile_id PK
+        uuid ledger_book_id PK
+        uuid entity_id PK
+        uuid fund_account_id PK
+        integer revision PK
+        uuid command_id
+        text claimed_economic_id
+        uuid journal_entry_id
+        text payload
+        text payload_digest
+        timestamp_with_time_zone recorded_at_utc
+    }
     ledger_tax_lot_mutations {
         uuid mutation_record_id PK
         uuid mutation_batch_id FK
@@ -1170,6 +1185,7 @@ erDiagram
 | `private_capital_commitments` | table | 7 | `tenant_id`, `company_id`, `fund_profile_id`, `ledger_book_id`, `commitment_id`, `revision` | 1 | 2 | Effective-dated source-backed investor commitment revisions; approval changes only retained review metadata. |
 | `private_capital_postings` | table | 17 | `tenant_id`, `company_id`, `fund_profile_id`, `ledger_book_id`, `posting_id` | 4 | 8 | Immutable issuance and funding receipts committed atomically with their ledger journals and source identities. |
 | `recurring_journal_state` | table | 6 | `store_id` | 0 | 1 | Retained recurring journal definitions, activations and occurrence claims (W10-JRNL-001). |
+| `statement_accounting_decisions` | table | 13 | `tenant_id`, `company_id`, `fund_profile_id`, `ledger_book_id`, `entity_id`, `fund_account_id`, `revision` | 0 | 3 | Append-only rule changes, source reviews and journal reservations in accounting subject revision order. |
 | `tax_lot_mutations` | table | 25 | `mutation_record_id` | 4 | 5 | - |
 | `tax_lot_policies` | table | 17 | `policy_record_id` | 1 | 3 | - |
 | `tax_lots` | table | 28 | `tax_lot_record_id` | 4 | 8 | - |

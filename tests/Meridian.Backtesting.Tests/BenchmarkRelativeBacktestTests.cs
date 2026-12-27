@@ -229,6 +229,64 @@ public sealed class BenchmarkRelativeBacktestTests : IDisposable
         benchmark.BenchmarkTotalReturn.Should().BeGreaterThan((double)priceReturn);
     }
 
+    [Theory]
+    [InlineData("SPY", true, false)]
+    [InlineData("SPY", false, false)]
+    [InlineData("XYZ", true, false)]
+    [InlineData("XYZ", false, false)]
+    [InlineData("SPY", false, true)]
+    [InlineData("XYZ", true, true)]
+    public async Task BenchmarkRequiresResolvedIdentityEvenWithNoActions(string traded, bool populate, bool known)
+    {
+        await ImportAsync("SPY");
+        await ImportAsync("XYZ");
+        var queries = new SecurityMasterBacktestAssetEventSourceTests.Queries();
+        queries.Add("XYZ");
+        if (known)
+            queries.Add("SPY");
+        var engine = Engine(populate
+            ? new SecurityMasterAssetEventSource(queries, queries, NullLogger<SecurityMasterAssetEventSource>.Instance)
+            : new SecurityMasterBacktestAssetEventSource(queries, queries));
+        var result = await engine.RunAsync(Request([traded]) with
+        {
+            BenchmarkSymbol = "SPY",
+            AdjustForCorporateActions = false,
+            ApplyStoredCorporateActions = !populate,
+            PopulateAssetEventsFromSecurityMaster = populate
+        }, new IdleStrategy());
+
+        var benchmark = result.Metrics.BenchmarkRelative!;
+        benchmark.Status.Should().Be(known ? BenchmarkMetricsStatuses.Available : BenchmarkMetricsStatuses.Unavailable);
+        if (!known)
+        {
+            benchmark.UnavailableReason.Should().Contain("identity");
+            benchmark.BenchmarkTotalReturn.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task OutsideDividendIsReinvestedEvenWhenTradedSymbolsHaveNoEvents()
+    {
+        await ImportAsync("SPY");
+        await ImportAsync("XYZ");
+        var queries = new SecurityMasterBacktestAssetEventSourceTests.Queries();
+        queries.Add("XYZ");
+        var spy = queries.Add("SPY");
+        queries.Actions[spy] = [SecurityMasterBacktestAssetEventSourceTests.Action(spy, "Dividend", _sessions[SplitSession], cash: 3m)];
+        var engine = Engine(new SecurityMasterBacktestAssetEventSource(queries, queries));
+        var result = await engine.RunAsync(Request(["XYZ"]) with
+        {
+            BenchmarkSymbol = "SPY",
+            AdjustForCorporateActions = false,
+            PopulateAssetEventsFromSecurityMaster = true
+        }, new IdleStrategy());
+
+        var benchmark = result.Metrics.BenchmarkRelative!;
+        benchmark.Status.Should().Be(BenchmarkMetricsStatuses.Available, benchmark.UnavailableReason);
+        var totalReturn = Close(_sessions.Count - 1) * (Close(SplitSession) + 3m) / Close(SplitSession) / Close(0) - 1m;
+        benchmark.BenchmarkTotalReturn.Should().BeApproximately((double)totalReturn, 1e-9);
+    }
+
     [Fact]
     public void RealismDescriptor_IncludesANamedBenchmark_AndIsUnchangedWithoutOne()
     {
@@ -250,8 +308,8 @@ public sealed class BenchmarkRelativeBacktestTests : IDisposable
         new(_sessions[0], _sessions[^1], Symbols: symbols ?? ["SPY"], DataRoot: _dataRoot,
             CommissionKind: BacktestCommissionKind.Free, SlippageBasisPoints: 0m, RiskFreeRate: 0.0);
 
-    private BacktestEngine Engine() =>
-        new(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()));
+    private BacktestEngine Engine(IBacktestAssetEventSource? source = null) =>
+        new(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions())) { AssetEventSource = source };
 
     private const int SplitSession = 20;
 

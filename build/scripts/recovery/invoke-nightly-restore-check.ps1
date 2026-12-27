@@ -11,7 +11,9 @@
        into those targets and compares every table and schema object with the source,
     3. checks the ledger audit chain on the restored copy when -MeridianPath is supplied,
     4. drops the throwaway database and directory, whether or not the check passed, and
-    5. writes restore-check-status.json and exits non-zero on any failure.
+    5. writes restore-check-status.json and exits non-zero on any failure, and
+    6. leaves a short result in <DataRoot>/_restore-check/status.json, without paths or error text,
+       so that Meridian warns in the operator inbox when a check fails or stops running.
 
     The live data root is read while the host runs (-AllowLiveDataRoot), so run it in a quiet hour.
     The live database is only read, except that -RequireContinuousArchiving asks PostgreSQL to finish
@@ -54,6 +56,10 @@ param(
     [string]$SourceCommit,
 
     [string]$StatusPath,
+
+    # Meridian warns when no later check has reported by then. Allows a nightly run to start late.
+    [ValidateRange(1, 8760)]
+    [int]$OverdueAfterHours = 36,
 
     [string]$PgDumpPath = "pg_dump",
 
@@ -109,11 +115,20 @@ select json_build_object('mode', current_setting('archive_mode'),
     }
 }
 
-function Write-Status([string]$Outcome, [string]$ErrorMessage) {
+function Write-JsonFile([string]$Path, [System.Collections.IDictionary]$Value) {
+    $temporary = "$Path.$([Guid]::NewGuid().ToString('N')).tmp"
+    [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json))
+    [IO.File]::Move($temporary, $Path, $true)
+}
+
+# Adds to $failures when the status cannot be saved, so Meridian is still told about the failure.
+function Write-Status {
+    $published = if ([string]::IsNullOrWhiteSpace($DataRoot)) { $null } else { Join-Path ([IO.Path]::GetFullPath($DataRoot)) "_restore-check/status.json" }
     $previous = @{}
-    if (Test-Path -LiteralPath $StatusPath -PathType Leaf) {
-        # An unreadable old status must not stop this run from reporting its own result.
-        try { $previous = Read-RecoveryJson $StatusPath } catch { $previous = @{} }
+    # An unreadable old status must not stop this run from reporting its own result.
+    foreach ($source in @($StatusPath, $published)) {
+        if ($null -eq $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+        try { $previous = Read-RecoveryJson $source; break } catch { $previous = @{} }
     }
     $checks = @{ database = "not-run"; ledger = "not-run" }
     if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
@@ -124,29 +139,54 @@ function Write-Status([string]$Outcome, [string]$ErrorMessage) {
         catch { $checks = @{ database = "unknown"; ledger = "unknown" } }
     }
     $completed = [DateTimeOffset]::UtcNow.ToString("o")
-    $passed = $Outcome -eq "passed"
+    $passed = $failures.Count -eq 0
+    $failureCount = 1 + [int]($previous["consecutiveFailures"] ?? 0)
+    $failingSince = if ($failureCount -gt 1 -and $previous["failingSinceUtc"]) { $previous["failingSinceUtc"] } else { $completed }
     $status = [ordered]@{
         schemaVersion = 1
-        status = $Outcome
+        status = if ($passed) { "passed" } else { "failed" }
         startedAtUtc = $started.ToString("o")
         completedAtUtc = $completed
         lastPassedAtUtc = if ($passed) { $completed } else { $previous["lastPassedAtUtc"] }
-        consecutiveFailures = if ($passed) { 0 } else { 1 + [int]($previous["consecutiveFailures"] ?? 0) }
+        consecutiveFailures = if ($passed) { 0 } else { $failureCount }
+        failingSinceUtc = if ($passed) { $null } else { $failingSince }
         # The database is compared with its source. Data files are covered only by archive checksums.
         comparedWithSource = @("database")
         databaseVerification = $checks.database
         ledgerAudit = $checks.ledger
         continuousArchiving = $archivingStatus
         receiptPath = if (Test-Path -LiteralPath $receiptPath) { $receiptPath } else { $null }
-        error = if ($passed) { $null } else { $ErrorMessage }
+        error = if ($passed) { $null } else { $failures -join " | " }
     }
-    $temporary = "$StatusPath.$([Guid]::NewGuid().ToString('N')).tmp"
-    [IO.File]::WriteAllText($temporary, ($status | ConvertTo-Json))
-    [IO.File]::Move($temporary, $StatusPath, $true)
+    try { Write-JsonFile $StatusPath $status }
+    catch {
+        # Typically a full or missing backup disk, which Meridian must hear about.
+        $failures.Add("The status file could not be saved: $($_.Exception.Message)")
+        $status.status = "failed"
+        $status.lastPassedAtUtc = $previous["lastPassedAtUtc"]
+        $status.consecutiveFailures = $failureCount
+        $status.failingSinceUtc = $failingSince
+    }
+
+    # Meridian reads this copy. It holds no path and no error text, because every operator who may
+    # view diagnostics can see it.
+    if ($null -eq $published -or -not (Test-Path -LiteralPath $DataRoot -PathType Container)) { return }
+    try {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($published)) | Out-Null
+        Write-JsonFile $published ([ordered]@{
+                schemaVersion = 1
+                status = $status.status
+                completedAtUtc = $status.completedAtUtc
+                lastPassedAtUtc = $status.lastPassedAtUtc
+                consecutiveFailures = $status.consecutiveFailures
+                failingSinceUtc = $status.failingSinceUtc
+                overdueAtUtc = $started.AddHours($OverdueAfterHours).ToString("o")
+            })
+    }
+    catch { Write-Warning "Meridian could not be told the result of this check: $($_.Exception.Message)" }
 }
 
 $backupRootFull = [IO.Path]::GetFullPath($BackupRoot)
-[IO.Directory]::CreateDirectory($backupRootFull) | Out-Null
 $StatusPath = if ([string]::IsNullOrWhiteSpace($StatusPath)) { Join-Path $backupRootFull "restore-check-status.json" } else { [IO.Path]::GetFullPath($StatusPath) }
 $receiptPath = Join-Path $backupRootFull "restore-check-$stamp-receipt.json"
 $archivingStatus = if ($RequireContinuousArchiving) { "failed" } else { "not-required" }
@@ -155,9 +195,16 @@ $maintenance = $null
 $databaseCreated = $false
 $failures = [Collections.Generic.List[string]]::new()
 $lock = $null
+$anotherRun = $false
 try {
+    [IO.Directory]::CreateDirectory($backupRootFull) | Out-Null
     try { $lock = [IO.File]::Open("$StatusPath.lock", [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
-    catch [IO.IOException] { throw "Another restore check is still running for this status file." }
+    catch [IO.IOException] {
+        # Only a lock file that exists can be held; anything else is a disk problem this run must report.
+        if (-not (Test-Path -LiteralPath "$StatusPath.lock" -PathType Leaf)) { throw }
+        $anotherRun = $true
+        throw "Another restore check is still running for this status file."
+    }
     if ([string]::IsNullOrWhiteSpace($ConnectionString)) { throw "ConnectionString (or MERIDIAN_LEDGER_CONNECTION_STRING) is required." }
     if ([string]::IsNullOrWhiteSpace($DataRoot)) { throw "DataRoot (or MDC_DATA_ROOT) is required." }
 
@@ -230,8 +277,9 @@ if (Test-Path -LiteralPath $restoreData) {
     catch { $failures.Add("The restored files at $restoreData could not be removed: $($_.Exception.Message)") }
 }
 
-if ($null -eq $lock) { throw $failures[0] }
-try { Write-Status $(if ($failures.Count -eq 0) { "passed" } else { "failed" }) ($failures -join " | ") }
-finally { $lock.Dispose() }
+# The other run reports its own result.
+if ($anotherRun) { throw $failures[0] }
+try { Write-Status }
+finally { if ($null -ne $lock) { $lock.Dispose() } }
 if ($failures.Count -gt 0) { throw "Nightly restore check failed: $($failures -join ' | ')" }
 Write-Host "[restore-check] The backup was restored and matches its source. Status: $StatusPath"

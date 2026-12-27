@@ -14,7 +14,14 @@ public sealed record ExecutionSafetyReceipt(bool Succeeded, string Headline, str
 {
     // A legacy Stop response can report the breaker without a sweep. Use nullable projections
     // so omission of a count, the verdict or the breaker cannot turn into closed or zero.
-    public sealed record StopResponse(BreakerState? CircuitBreaker, DateTimeOffset? AsOf, Sweep? Sweep);
+    public sealed record StopResponse(BreakerState? CircuitBreaker, DateTimeOffset? AsOf, Sweep? Sweep)
+    {
+        /// <summary>False when the halt is in force but could not be saved. Absent on older hosts.</summary>
+        public bool? HaltPersisted { get; init; }
+
+        /// <summary>Set only when the halt was not saved: whether a restart will still come up halted.</summary>
+        public bool? HaltPendingTripMarkerWritten { get; init; }
+    }
     public sealed record BreakerState(bool? IsOpen);
 
     // Opening the breaker does not prove permission to read the entire configured book.
@@ -57,8 +64,14 @@ public sealed record ExecutionSafetyReceipt(bool Succeeded, string Headline, str
         if (!response.Success || response.Data is not { } result)
             return Unconfirmed("Stop", response.StatusCode);
 
+        // An unsaved halt is in force now but is not a confirmed halt: say which restart outcome
+        // applies, and never present it as a full success.
+        var unsaved = result.CircuitBreaker?.IsOpen == true && result.HaltPersisted == false;
         var breaker = result.CircuitBreaker?.IsOpen switch
         {
+            true when unsaved && result.HaltPendingTripMarkerWritten == true =>
+                "Circuit breaker open but not saved; a restart reopens it from its recovery marker.",
+            true when unsaved => "Circuit breaker open in memory only; a restart would resume submissions.",
             true => "Circuit breaker open.",
             false => "Circuit breaker closed. New submissions may continue.",
             _ => "Circuit breaker state unknown."
@@ -79,7 +92,15 @@ public sealed record ExecutionSafetyReceipt(bool Succeeded, string Headline, str
                 && Enum.IsDefined((KillSwitchSweepOutcome)number) => ((KillSwitchSweepOutcome)number).ToString(),
             _ => null
         };
-        return Describe(sweep, status, result.AsOf, breaker: breaker, breakerOpen: result.CircuitBreaker?.IsOpen == true);
+        var receipt = Describe(sweep, status, result.AsOf, breaker: breaker, breakerOpen: result.CircuitBreaker?.IsOpen == true);
+        return unsaved
+            ? receipt with
+            {
+                Succeeded = false,
+                Details = receipt.Details + Environment.NewLine
+                    + "The halt could not be saved. Check the execution controls store and open the breaker again."
+            }
+            : receipt;
     }
 
     public static ExecutionSafetyReceipt Unconfirmed(string command, int statusCode = 0)

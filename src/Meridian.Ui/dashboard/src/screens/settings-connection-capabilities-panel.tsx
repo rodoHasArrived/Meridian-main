@@ -64,6 +64,9 @@ export const entitlementLabel: Record<ProviderCapabilityEntitlement, string> = {
   ReportedMixed: "Reported blocked on some accounts",
   Reported: "Reported by broker",
   ReportedForSome: "Reported by broker for some accounts",
+  VendorAnswered: "Vendor last answered",
+  VendorRefused: "Vendor last refused",
+  VendorRefusedSome: "Vendor refused some requests",
   NotOffered: "Not offered"
 };
 
@@ -110,6 +113,9 @@ function certificationLabel(report: ProviderConnectionCapabilityReport): string 
   if (certification.expired) return `${certification.status}, expired ${expiry ?? ""}`.trim();
   return expiry ? `${certification.status}, expires ${expiry}` : certification.status;
 }
+
+const vendorRefused = (match: ProviderConnectionCapabilityEntitlement) =>
+  match.entitlement === "VendorRefused" || match.entitlement === "VendorRefusedSome";
 
 /** The verdict, with the broker's own time when the verdict is that it reported the figures. */
 function entitlementText(match: ProviderConnectionCapabilityEntitlement): string {
@@ -242,8 +248,11 @@ export function ConnectionCapabilitiesPanel({ displayName, connection, revision 
             : <p className="text-muted-foreground">This host does not report whether it is using this connection.</p>}
           {conflicts.map(conflict => (
             <StatusBanner key={conflict.capability} tone="danger" role="alert"
-              title={`${capabilityLabel(conflict.capability)} is set up here, but the institution reports it blocked`}
-              detail={`${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
+              title={`${capabilityLabel(conflict.capability)} is set up here, but ${vendorRefused(conflict)
+                ? "the vendor last refused it" : "the institution reports it blocked"}`}
+              detail={vendorRefused(conflict)
+                ? `${conflict.entitlementReason} The configuration is unchanged. Check the plan and the key with the vendor.`
+                : `${conflict.entitlementReason} The configuration is unchanged; this is the institution's last retained report.`} />
           ))}
           {entitlementLoad === "unavailable"
             ? <p className="text-muted-foreground">What the institution reported could not be loaded for this view. It needs trade viewing as well as credential administration, and a host with brokerage sync.</p>

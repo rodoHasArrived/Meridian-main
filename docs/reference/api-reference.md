@@ -1050,9 +1050,26 @@ and denying or withdrawing an entry also retires any approvals linked through it
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| GET | `/api/historical` | Query stored historical bars for a symbol |
+| GET | `/api/historical` | One page of stored records for a symbol |
 | GET | `/api/historical/symbols` | List symbols that have stored historical data |
 | GET | `/api/historical/{symbol}/daterange` | Date range of available data for a symbol |
+| GET | `/api/historical/{symbol}/bars` | Bars built from stored trades, for charts |
+
+`GET /api/historical` returns at most `limit` records, from 1 to 5,000. The default is 1,000, and a value
+outside the range is moved to its nearest end. When `hasMore` is true, more records may follow: ask again with
+`skip` raised by `totalRecords`. The last page can be empty, because the host does not open further files
+once a page is full. When `hasMore` is false, there are no more.
+
+`skip` and `limit` count records that match the symbol and dates, over all files, so pages join up.
+`totalRecords` is the size of the page, not of the whole range. The host reads from the first file again
+for each page, so a narrow date range is faster than a large `skip`.
+
+Records come in order of file path, not of time. In the default layout that is one event type after
+another, each from its oldest day, so set `dataType` (for example `Trade`) for one event type by date.
+
+If a file fails partway, the records before that point are returned and `skip` counts them like any
+others, so pages still join up. That page and every later one have `success` false and name the file in
+`fileFailures`. The records after that point are missing.
 
 
 ### Time-Series Alignment (`/api/alignment/*`)
@@ -1420,7 +1437,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs](../../src/Meridia
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
 | --- | --- | --- | --- | --- |
-| `/api/banking/payments` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("InitiatePayment")` |
+| `/api/banking/payments` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("InitiatePayment")` |
 | `/api/banking/payments/pending` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<PendingPaymentDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPendingPayments")` |
 | `/api/banking/payments/{pendingPaymentId}/currency-remediation` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status422UnprocessableEntity)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RemediatePaymentCurrency")` |
 | `/api/banking/payments/{pendingPaymentId}/approve` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApprovePayment")` |
@@ -1626,7 +1643,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs](../../src/Merid
 | `/api/execution/capabilities` | GET | `(HttpContext context) => …` | `Produces<OrderGatewayCapabilities>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionCapabilities")` |
 | `/api/execution/order-terms` | GET | `(HttpContext context) => …` | `Produces<ExecutionOrderTermsDto>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionOrderTerms")` |
 | `/api/execution/controls` | GET | `async (HttpContext context) => …` | `Produces<ExecutionControlsResponse>(200)`; `Produces(503)`; `Results.Problem`; `Results.Json` | `WithName("GetExecutionControls")` |
-| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionCircuitBreaker")` |
+| `/api/execution/controls/circuit-breaker` | POST | `async (UpdateExecutionCircuitBreakerRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(400)`; `Produces(403)`; `Produces(409)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem` | `WithName("UpdateExecutionCircuitBreaker")` |
 | `/api/execution/controls/position-limits/default` | POST | `async (UpdateExecutionDefaultPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionDefaultPositionLimit")` |
 | `/api/execution/controls/position-limits/{symbol}` | POST | `async (string symbol, UpdateExecutionSymbolPositionLimitRequest request, HttpContext context) => …` | `Produces<ExecutionControlSnapshot>(200)`; `Produces(403)`; `Produces(429)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json` | `WithName("UpdateExecutionSymbolPositionLimit")` |
 | `/api/execution/controls/manual-overrides` | POST | `async (CreateExecutionManualOverrideRequest request, HttpContext context) => …` | `Produces<ExecutionManualOverride>(201)`; `Produces(403)`; `Produces(429)`; `Produces(400)`; `Produces(503)`; `Results.Unauthorized`; `Results.Problem`; `Results.Json`; `Results.BadRequest` | `WithName("CreateExecutionManualOverride")` |
@@ -1675,7 +1692,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
 | --- | --- | --- | --- | --- |
-| `/api/execution/orders/preview` | POST | `async (JsonElement ticket, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — |
+| `/api/execution/orders/preview` | POST | `async (JsonElement ticket, HttpContext context) => …` | `Results.StatusCode`; `Results.Json` | — |
 | `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — |
 | `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — |
 | `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — |
@@ -1740,6 +1757,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs](../../src/Mer
 | `/api/fund-accounts/{accountId}/brokerage-sync/reconciliation/latest` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<ProviderLedgerReconciliationDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.NotFound`; `Results.Json` | `WithName("GetLatestProviderLedgerReconciliation")` |
 | `/api/fund-accounts/{accountId}/close-readiness` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<FundAccountCloseReadinessDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.NotFound`; `Results.Json` | `WithName("GetFundAccountCloseReadiness")` |
 | `/api/fund-accounts/{accountId}/performance` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<BrokeragePortfolioPerformanceDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.BadRequest`; `Results.Json` | `WithName("GetAccountBrokeragePerformance")` |
+| `/api/fund-accounts/{accountId}/value-bridge` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<BrokerageValueBridgeDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.BadRequest`; `Results.Json` | `WithName("GetAccountBrokerageValueBridge")`; `WithDescription("Explains the change in a linked account's value between two recorded balance dates from retained cash activity. No broker is contacted.")` |
 | `/api/fund-accounts/{accountId}/cash-flow` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<BrokerageCashFlowSummaryDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status501NotImplemented)`; `Results.BadRequest`; `Results.Json` | `WithName("GetAccountBrokerageCashFlow")` |
 | `/api/fund-accounts/{accountId}/balance-snapshots` | POST | `async (Guid accountId, JsonElement body, HttpContext context) => …`<br>Body reads: `Deserialize` | `Produces<AccountBalanceSnapshotDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("RecordAccountBalanceSnapshot")` |
 | `/api/fund-accounts/{accountId}/balance-snapshots` | GET | `async (Guid accountId, HttpContext context) => …` | `Produces<IReadOnlyList<AccountBalanceSnapshotDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetAccountBalanceHistory")` |
@@ -1833,6 +1851,40 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs](../../src/M
 | `/api/fund-structure/report-packs/{reportId}/ledger-provenance` | GET | `async (Guid reportId, string scopeKey, HttpContext context) => …` | `Produces<LedgerAmountProvenanceDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `ProducesProblem(StatusCodes.Status410Gone)`; `Results.NotFound`; `Results.Json` | `WithName("GetFundReportPackLedgerProvenance")` |
 | `/api/fund-structure/accounting/transaction-lab/preview` | POST | `(InvestmentAccountingTransactionLabRequestDto request, HttpContext context) => …` | `Produces<InvestmentAccountingTransactionLabPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("PreviewInvestmentAccountingTransactionLab")` |
 
+### FundStructureEndpoints.FinancialImpact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/impact/simulations` | POST | `(FinancialCorrectionRequestDto request, HttpContext context) => …` | — | `WithName("SimulateFinancialCorrection")` |
+| `/api/fund-structure/reporting/impact/simulations/{simulationId}` | GET | `(string simulationId, HttpContext context) => …` | — | `WithName("GetFinancialCorrectionSimulation")` |
+| `/api/fund-structure/reporting/impact/dependencies` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("FindFinancialDependencies")` |
+| `/api/fund-structure/reporting/impact/dependencies/rebuild` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("RebuildFinancialDependencies")` |
+
+### FundStructureEndpoints.FinancialImpactRegister
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/register/{runId}` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/{runId}` | GET | `(string runId, HttpContext context) => …` | — | `WithName("GetFinancialImpactRegister")` |
+| `/register` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register` | POST | `(FinancialImpactOpenDto request, HttpContext context) => …` | — | `WithName("OpenFinancialImpactReviews")` |
+| `/register/decisions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/decisions` | POST | `(FinancialImpactDecisionDto request, HttpContext context) => …` | — | `WithName("DecideFinancialImpactReview")` |
+
+### FundStructureEndpoints.FinancialMovements
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/movements/candidates` | GET | `(Func<HttpContext, Task<IResult>>) (context => …` | — | `WithName("ListFinancialMovementCandidates")` |
+| `/api/fund-structure/reporting/movements/journal-candidates` | GET | `(Guid ledgerBookId, Guid periodId, Guid journalEntryId, HttpContext context) => …` | — | `WithName("ListFinancialJournalCandidates")` |
+| `/api/fund-structure/reporting/movements/measures` | GET | `(string baselineRunId, string currentRunId, HttpContext context) => …` | — | `WithName("ListFinancialMovementMeasures")` |
+| `/api/fund-structure/reporting/movements` | POST | `(FinancialMovementRequestDto request, HttpContext context) => …` | — | `WithName("CreateFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}` | GET | `(string comparisonId, HttpContext context) => …` | — | `WithName("GetFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}` | GET | `(string comparisonId, string contributionId, HttpContext context) => …` | — | `WithName("GetFinancialMovementContributionSupport")` |
+
 ### FundStructureEndpoints.ReportingCompatibility
 
 Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs)
@@ -1842,6 +1894,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompat
 | `/workspace-view` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/workspace-view` | GET | `async (HttpContext context) => …` | `Produces<FundOperationsWorkspaceDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("GetFundOperationsWorkspaceView")` |
 | `/nav-comparison` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/nav-comparison` | GET | `async (HttpContext context) => …` | `Produces<PeriodComparisonDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("GetFundNavComparison")` |
 | `/nav-trend` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/nav-trend` | GET | `async (HttpContext context) => …` | `Produces<FundNavTrendDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("GetFundNavTrend")` |
+| `/nav-known-on` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/nav-known-on` | GET | `async (HttpContext context) => …` | `Produces<FundNavKnownOnDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)` | `WithName("GetFundNavKnownOn")` |
 | `/report-pack-preview` (relative declaration on `legacyReportingGroup`)<br>Caller-derived mounts: `/api/fund-structure/report-pack-preview` | POST | `(HttpContext context) => …` | `ProducesProblem(StatusCodes.Status410Gone)` | `WithName("PreviewFundReportPack")` |
 | `/report-packs` (relative declaration on `legacyReportingGroup`)<br>Caller-derived mounts: `/api/fund-structure/report-packs` | POST | `(HttpContext context) => …` | `ProducesProblem(StatusCodes.Status410Gone)` | `WithName("GenerateFundReportPack")` |
 | `/report-packs` (relative declaration on `legacyReportingGroup`)<br>Caller-derived mounts: `/api/fund-structure/report-packs` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<FundReportPackHistoryItemDto>>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `ProducesProblem(StatusCodes.Status410Gone)`; `Results.Problem`; `Results.Json` | `WithName("GetFundReportPackHistory")` |
@@ -1918,7 +1971,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs](../../src/Meri
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
 | --- | --- | --- | --- | --- |
-| `/api/historical` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, DateOnly? from = null, DateOnly? to = null, string? dataType = null, int? skip = null, int? limit = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("QueryHistoricalData")` |
+| `/api/historical` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, DateOnly? from = null, DateOnly? to = null, string? dataType = null, int? skip = null, int? limit = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("QueryHistoricalData")`; `WithDescription("Returns stored records for a symbol in order of file path: one event type after another, each from its oldest day. Set dataType for one event type. Accepts a limit from 1 to 5000; the default is 1000. When hasMore is true, ask again with skip raised by totalRecords; the last page can be empty.")` |
 | `/api/historical/symbols` | GET | `(HistoricalDataQueryService queryService) => …` | `Produces(200)`; `Produces(400)`; `Results.Json`; `Results.BadRequest` | `WithName("GetAvailableSymbols")` |
 | `/api/historical/{symbol}/daterange` | GET | `(HistoricalDataQueryService queryService, string symbol) => …` | `Produces(200)`; `Produces(400)`; `Results.BadRequest`; `Results.Json` | `WithName("GetSymbolDateRange")` |
 | `/api/historical/{symbol}/bars` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, int? intervalMinutes = null, DateOnly? from = null, DateOnly? to = null, int? maxBars = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("GetSymbolBars")` |
@@ -2377,6 +2430,38 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecureReportingDistributionEndpoints.c
 | `/portal/reporting/access-grants/{grantId}/exchange` | GET | `(string grantId, HttpContext context) => …` | — | — |
 | `/portal/reporting/access-grants/{grantId}/exchange` | POST | `async (string grantId, SecureReportingGrantExchangeCommand command, [FromServices]ReportingSecureDistributionApplicationService service, HttpContext context, CancellationToken ct) => …` | `Results.File` | — |
 
+### SecurityMasterWorkstationEndpoints.Impact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | — | — |
+| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
+| `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope, [FromServices]ReportPackWorkflowService? workflow, [FromServices]ISecurityTermsValidTimeReader? reader) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` |
+| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? previews, [FromServices]ISecurityMasterImpactScopeAccessor? scopeAccessor, [FromServices]StrategyBuilderEvidenceStore? research) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` |
+| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
+
+### SecurityMasterWorkstationEndpoints.PublishedImpacts
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/published-impacts` | GET | `async (Guid securityId, string? beforeReceiptId, HttpContext context, [FromServices]ISecurityMasterRevisionStore? revisions, [FromServices]ISecurityMasterImpactPreviewService? previews, [FromServices]ISecurityMasterImpactScopeAccessor? scopes) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json` | `WithName("ListPublishedSecurityImpacts")` |
+
+### SecurityMasterWorkstationEndpoints.RateRepairs
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` |
+| `/api/security-master/rate-repairs` | GET | `async (bool? summary, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` |
+| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` |
+| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` |
+| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` |
+
 ### StatusEndpoints
 
 Source: [src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs)
@@ -2441,38 +2526,6 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs
 | `/operator/triage` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage` | GET | `async (Guid? fundAccountId, HttpContext context) => …` | `Results.Json` | `WithName("GetOperatorInboxTriage")` |
 | `/operator/triage/{workItemId}/actions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/{workItemId}/actions` | POST | `async (string workItemId, OperatorTriageCommand request, HttpContext context) => …` | `Results.Json` | `WithName("ApplyOperatorInboxTriage")` |
 | `/operator/triage/bulk` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/bulk` | POST | `async (OperatorTriageBulkCommand request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | `WithName("BulkAssignOperatorInboxTriage")` |
-
-### WorkstationEndpoints.PublishedSecurityImpacts
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/published-impacts` | GET | `async (Guid securityId, string? beforeReceiptId, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json` | `WithName("ListPublishedSecurityImpacts")` |
-
-### WorkstationEndpoints.SecurityMasterImpact
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — |
-| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
-| `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` |
-| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` |
-| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
-
-### WorkstationEndpoints.SecurityRateRepairs
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` |
-| `/api/security-master/rate-repairs` | GET | `async (bool? summary, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` |
-| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` |
-| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` |
-| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` |
 
 ### UiServer
 

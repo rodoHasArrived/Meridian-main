@@ -842,7 +842,7 @@ export function ProviderIntegrationWorkbenchPanel({
         dryRunResult: result,
         busyAction: null,
         message: `REST dry-run completed: ${result.recordsAccepted} accepted / ${result.recordsQuarantined} quarantined.`,
-        details: result.issues.map((issue) => issue.message),
+        details: result.issues.map((issue) => [issue.message, issue.suggestedFix].filter(Boolean).join(" ")),
         tone: result.recordsQuarantined > 0 || result.issues.length > 0 ? "warning" : "success"
       }));
     } catch (error) {

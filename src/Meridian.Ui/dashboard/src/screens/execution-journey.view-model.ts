@@ -51,7 +51,8 @@ export function buildExecutionJourney(orderId: string, results: AuditTrailExplor
     // A submission that retains which risk rules it cleared is control evidence; one that records
     // that no validator ran is not.
     hasControlEvidence: events.some((event) => event.kind === "Control evidence" || event.audit?.metadata?.controlDecision
-      || (event.audit?.metadata?.["risk.decision"] && event.audit.metadata["risk.decision"] !== "NotEvaluated")),
+      || (event.audit?.metadata?.["risk.decision"] && event.audit.metadata["risk.decision"] !== "NotEvaluated")
+      || (event.audit?.metadata && "violation.0.rule" in event.audit.metadata)),
     riskNotEvaluated: events.some((event) => event.audit?.metadata?.["risk.decision"] === "NotEvaluated"),
     asOf: results.map((result) => result.asOf).sort()[0] ?? null
   };

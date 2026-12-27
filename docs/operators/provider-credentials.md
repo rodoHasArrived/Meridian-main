@@ -293,7 +293,7 @@ connection before saving SIP. Feed changes take effect when the host restarts.
 Use a connection template to create a **new** owned connection with reviewed settings. Credential
 editing for an existing connection still starts from the explicit connection selection above.
 
-- **Browser:** **Data > Providers > Add provider** opens the template catalog.
+- **Browser:** **Data > Provider health > Add provider** opens the template catalog.
 - **WPF:** the **Add Provider** wizard starts with the same tenant-owned catalog.
 
 Both clients call the shared `/api/provider-routing/templates` routes, which require
@@ -461,7 +461,15 @@ the caller may see):
 | Reported by broker at *time* | For a financing or settlement fact: the last retained read of every linked account carried at least one such figure. The reason names the figures. It does not say that there is a loan or a borrow, or that one is permitted. |
 | Reported by broker for some accounts at *time* | As above, for some linked accounts. The others are named and are unknown, not zero. |
 | Not offered | The connection does not read that settlement or financing fact, so nothing about it is known. |
+| Vendor last answered | For historical bars, quotes and trades: the last request of each kind made with this connection's key was answered. |
+| Vendor last refused | The last request of each kind was refused: the key was not accepted, the plan does not include the data, or the request was not permitted. The reason gives the time and when it was last answered. |
+| Vendor refused some requests | As above, for some kinds of request. The reason names each one. |
 | No permission reported for this capability | Institutions report no permission flag for it. Balances, positions and the reconciliation feed show when an account read was last answered instead. |
+
+A "not permitted" refusal (HTTP 403) can be the plan, the symbol or the dates asked for; the vendor does not say
+which. A rate limit is not counted as a refusal. This is separate from provider health: a refused request still
+counts as an error there. The record covers only requests made with this connection's own key since the host
+started, and is marked stale after 24 hours. After you change the key or the plan, it updates with the next request.
 
 A verdict for order execution also says **Stale: last said, not current** when any linked account's
 report is older than the account sync's staleness limit (30 minutes by default) or dated more than
@@ -853,8 +861,13 @@ provider's documentation before relying on a custom REST source.
 An OpenAPI import declares cursor paging only when the description shows both a cursor query parameter
 and a next-cursor response field. Otherwise it warns with `openapi.pagination.unconfirmed` and leaves
 the cursor blank, so the endpoint cannot run until you state how it pages. Manifests imported earlier
-kept a guessed `$.nextCursor`; check those by hand. A path in the description's server address, such
-as `https://api.example.com/v2`, is now added to each endpoint path that does not already carry it.
+kept a guessed `$.nextCursor`; check those by hand.
+
+A path in `baseUrl`, such as `/v2` in `https://api.example.com/v2`, is added to each endpoint path that
+starts with `/`, unless that path is `/v2` or begins with `/v2/`. So `/positions` is sent as
+`/v2/positions`, and `/v2beta/positions` as `/v2/v2beta/positions`. This applies to manifests written by
+hand as well as to imported ones. If a hand-written manifest has a path in `baseUrl` but its endpoints
+need a different one, remove the path from `baseUrl` and write the full path in each endpoint.
 
 ### Signing in to a custom REST source
 
@@ -886,7 +899,8 @@ reference.
 | `OAuth2`, `ClientCredentials`, `Certificate` | Not supported; no credential is sent |
 
 A header the manifest already declares is not replaced. When no credential could be sent and the source
-answers 401 or 403, the run's issue says why.
+answers 401 or 403, the run's issue and the workbench say why, even if the answer is empty or not JSON.
+A schema drift check refuses a retained error answer, because it shows nothing about the record format.
 
 ## Quick credential validation checklist
 

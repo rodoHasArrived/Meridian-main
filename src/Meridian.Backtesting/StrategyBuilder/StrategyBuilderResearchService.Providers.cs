@@ -224,7 +224,7 @@ public sealed partial class StrategyBuilderResearchService
                 }
 
                 shared++;
-                var difference = DifferenceBasisPoints(leftClose, rightClose);
+                var difference = GapBasisPoints(leftClose, rightClose);
                 if (difference > toleranceBasisPoints)
                 {
                     differing++;
@@ -313,13 +313,6 @@ public sealed partial class StrategyBuilderResearchService
         };
     }
 
-    // Relative to the absolute midpoint of the two closes; a zero midpoint reads as no difference.
-    private static decimal DifferenceBasisPoints(decimal first, decimal second)
-    {
-        var average = (first + second) / 2m;
-        return average == 0m ? 0m : Math.Abs(first - second) / Math.Abs(average) * 10_000m;
-    }
-
     /// <summary>Each instrument's close in both sources on one day, as the comparison read them.</summary>
     private static IReadOnlyList<StrategyBuilderProviderDayClose> DayCloses(
         DateOnly date,
@@ -330,7 +323,7 @@ public sealed partial class StrategyBuilderResearchService
         {
             decimal? first = instrument.Left.TryGetValue(date, out var left) ? left : null;
             decimal? second = instrument.Right.TryGetValue(date, out var right) ? right : null;
-            decimal? difference = first is { } x && second is { } y ? DifferenceBasisPoints(x, y) : null;
+            decimal? difference = first is { } x && second is { } y ? GapBasisPoints(x, y) : null;
             return new StrategyBuilderProviderDayClose(
                 instrument.Alias,
                 instrument.Symbol,
@@ -375,6 +368,13 @@ public sealed partial class StrategyBuilderResearchService
     // Zero is neither a gain nor a loss, so a flat run never differs in sign from another.
     private static bool OppositeSigns(decimal first, decimal second) =>
         (first > 0m && second < 0m) || (first < 0m && second > 0m);
+
+    /// <summary>How far two closes differ, as a fraction of their average in basis points.</summary>
+    private static decimal GapBasisPoints(decimal first, decimal second)
+    {
+        var average = (first + second) / 2m;
+        return average == 0m ? 0m : Math.Abs(first - second) / Math.Abs(average) * 10_000m;
+    }
 
     private static Dictionary<DateOnly, decimal> Closes(StrategyBuilderDailySeries? daily, string alias)
     {

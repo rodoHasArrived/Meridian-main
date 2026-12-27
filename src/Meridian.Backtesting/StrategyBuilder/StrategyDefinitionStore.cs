@@ -68,7 +68,7 @@ public sealed class StrategyDefinitionStore
                 saved.UpdatedAt,
                 saved.UpdatedBy,
                 [.. definition.Instruments.Select(instrument => instrument.Symbol)],
-                definition.Rules.Count + definition.Rebalances.Count));
+                definition.Rules.Count + definition.Rebalances.Count + (definition.Selections?.Count ?? 0)));
         }
 
         return [.. summaries.OrderByDescending(summary => summary.UpdatedAt).ThenBy(summary => summary.DefinitionId, StringComparer.Ordinal)];

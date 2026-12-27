@@ -11,6 +11,16 @@ import type {
 } from "@/types/strategy-builder-fundamentals.types";
 import type { StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
 import type { StrategyBuilderProviderAgreement, StrategyBuilderProviderImpact, StrategyBuilderProviderRunStatus } from "./strategy-builder-provider-sensitivity.types";
+import type {
+  StrategyBuilderSelectionMember,
+  StrategyComponent,
+  StrategyGroup,
+  StrategyParameterConstraint,
+  StrategyParameterSpecification,
+  StrategyScaleIn,
+  StrategyScaleOut,
+  StrategySelection
+} from "@/types/strategy-builder-composition.types";
 
 export type StrategyOrderType = "Market" | "Limit";
 export type StrategyLegSide = "Buy" | "Sell";
@@ -30,6 +40,8 @@ export interface StrategySeries {
   name: string;
   expression: string;
   economicInput?: { receiptSha256: string; nativeUnits: string; maxObservationAgeDays: number };
+  /** Group the series is calculated for; its expression reads each instrument as `member`. */
+  forEach?: string;
 }
 
 export interface StrategyBaseAllocation {
@@ -67,6 +79,8 @@ export interface StrategyTradeRule {
    * sized by what those fills raised. Defaults to false on the server.
    */
   balanceLegs: boolean;
+  scaleIns?: StrategyScaleIn[];
+  scaleOuts?: StrategyScaleOut[];
   entryOrder: StrategyOrderSettings;
   exitOrder: StrategyOrderSettings;
 }
@@ -119,6 +133,13 @@ export interface StrategyDefinition {
   allowShort: boolean;
   /** Absent on a definition saved before the version existed, which is `builder-v1`. */
   expressionSemantics?: StrategyExpressionSemantics;
+  // Absent unless used, so a definition without them keeps its saved revision.
+  groups?: StrategyGroup[];
+  components?: StrategyComponent[];
+  selections?: StrategySelection[];
+  parameterSpecifications?: Record<string, StrategyParameterSpecification>;
+  parameterConstraints?: StrategyParameterConstraint[];
+  strictUnits?: boolean;
 }
 
 export type StrategyDiagnosticSeverity = "Warning" | "Error";
@@ -171,37 +192,8 @@ export interface StrategyBuilderValidation {
   securityMasterAvailable?: boolean;
   /** One per declared instrument, in declaration order; null or absent means unknown. */
   instruments?: StrategyInstrumentCard[] | null;
-}
-
-export interface StrategyBuilderFunctionParameter {
-  name: string;
-  description: string;
-  optional: boolean;
-  constant: boolean;
-}
-
-export interface StrategyBuilderCatalogFunction {
-  name: string;
-  category: string;
-  signature: string;
-  description: string;
-  parameters: StrategyBuilderFunctionParameter[];
-  /** May only be used inside a series expression. */
-  seriesOnly: boolean;
-}
-
-export interface StrategyBuilderCatalogTerm {
-  name: string;
-  description: string;
-}
-
-export interface StrategyBuilderCatalog {
-  functions: StrategyBuilderCatalogFunction[];
-  fields: StrategyBuilderCatalogTerm[];
-  variables: StrategyBuilderCatalogTerm[];
-  operators: StrategyBuilderCatalogTerm[];
-  /** Read as `Alias.name`; each exists only for instruments that have it on record. */
-  referenceFields?: StrategyBuilderCatalogTerm[];
+  /** Every series as it is evaluated, for a definition that uses groups or components. */
+  expandedSeries?: { name: string; expression: string }[];
 }
 
 export interface StrategyBuilderExample {
@@ -289,6 +281,11 @@ export interface StrategyBuilderBacktestRequest {
    * refused when the stored data no longer matches the seal or the set does not cover the run.
    */
   workingSetId?: string | null;
+  /**
+   * Read only data received up to this instant. Pass an earlier run's `dataReceivedThroughUtc` to repeat it
+   * after bars were downloaded again.
+   */
+  dataReceivedThroughUtc?: string | null;
   /**
    * Name of one of the definition's series to split trades by: those entered while it was above
    * zero against those entered while it was not. A name that is not a series is refused with 400.
@@ -459,13 +456,18 @@ export type StrategyBuilderJournalAction =
   | "Halt"
   | "Resume"
   /** aligned-v2 only: a halt, exit or rebalance gate had no value, so it did not act. */
-  | "Unavailable";
+  | "Unavailable"
+  | "Select"
+  | "ScaleIn"
+  | "ScaleOut";
 
 export interface StrategyBuilderJournalEvent {
   rule: string | null;
   action: StrategyBuilderJournalAction;
   reason: string | null;
   notional: number | null;
+  /** For a selection: what it holds and has just dropped. */
+  members?: StrategyBuilderSelectionMember[];
 }
 
 export interface StrategyBuilderJournalDay {
@@ -547,6 +549,9 @@ export interface StrategyBuilderBacktestResponse {
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
   benchmark?: BenchmarkRelativeMetrics | null;
+  /** The run read data received up to this instant; absent from a service that predates it. */
+  dataReceivedThroughUtc?: string | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */
@@ -745,6 +750,7 @@ export interface StrategyBuilderSweepResponse {
   overfitting?: StrategyBuilderOverfittingEvidence | null;
   /** The retained experiment a counted sweep was kept as; absent when it was not kept. */
   experimentId?: string | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {

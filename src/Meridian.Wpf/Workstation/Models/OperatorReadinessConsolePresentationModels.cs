@@ -470,7 +470,7 @@ public static class OperatorReadinessConsoleMapper
             OperatorWorkItemKindDto.SecurityMasterCoverage => "SecurityMaster",
             OperatorWorkItemKindDto.ReconciliationBreak => "FundReconciliation",
             OperatorWorkItemKindDto.ProviderTrustGate => "FundAuditTrail",
-            OperatorWorkItemKindDto.ExecutionControl => "RunRisk",
+            OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.RiskEscalationApproval => "RunRisk",
             OperatorWorkItemKindDto.BrokerExecutionReconciliation => "TradingShell",
             _ => null
         };

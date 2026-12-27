@@ -9,6 +9,7 @@ import {
   getStrategyBuilderDividends,
   importStrategyBuilderDividends
 } from "@/lib/api";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { isAbortError, isApiError } from "@/lib/api-errors";
 import { pluralizeCount } from "@/lib/format";
 import type { StrategyBuilderDividendHistory, StrategyBuilderDividendSummary, StrategyDefinition } from "@/types";
@@ -169,8 +170,12 @@ export function useStrategyBuilderDividends(definition: Pick<StrategyDefinition,
 
   const closeView = useCallback(() => setViewed(null), []);
 
-  const remove = useCallback((symbol: string) => {
-    if (!window.confirm(`Delete the dividend history recorded for ${symbol}? Backtests that relied on it will no longer credit those dividends. This cannot be undone.`)) return;
+  const remove = useCallback(async (symbol: string) => {
+    if (!await requestConfirmation({
+      title: `Delete the dividend history recorded for ${symbol}?`,
+      consequence: "Backtests that relied on it will no longer credit those dividends. This cannot be undone.",
+      confirmLabel: "Delete history", destructive: true
+    })) return;
     void command("deleting", async (signal) => {
       let alreadyGone = false;
       try {

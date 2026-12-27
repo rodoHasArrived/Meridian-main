@@ -15,6 +15,7 @@ import {
   runStrategyBuilderWalkForward,
   validateStrategyBuilderDefinition
 } from "@/lib/api";
+import { getStrategyBuilderStudyRuns, startStrategyBuilderStudyRun } from "@/lib/api/strategy-builder-study-runs.api";
 import { ApiError } from "@/lib/api-errors";
 import type {
   StrategyBuilderBacktestSummary,
@@ -28,6 +29,11 @@ import type {
 } from "@/types";
 import { STUDY_RUNNING_STATUS, STUDY_SETTINGS_INVALID, STUDY_STALE_TITLE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
+
+vi.mock("@/lib/api/strategy-builder-study-runs.api", () => ({
+  getStrategyBuilderStudyRuns: vi.fn(),
+  startStrategyBuilderStudyRun: vi.fn()
+}));
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
@@ -186,6 +192,7 @@ async function varyWindowAndThreshold(user: ReturnType<typeof userEvent.setup>) 
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(getStrategyBuilderStudyRuns).mockResolvedValue({ runs: [], unreadable: 0, acceptingRuns: true });
   vi.mocked(getStrategyBuilderCatalog).mockResolvedValue({ functions: [], fields: [], variables: [], operators: [] });
   vi.mocked(getStrategyBuilderExamples).mockResolvedValue([{ exampleId: "pair", title: "Pair rotation", summary: "", definition }]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([]);
@@ -531,6 +538,33 @@ describe("Strategy Builder studies: walk-forward", () => {
       ...backtestRequest, includeDailySeries: true, definition: { ...definition, parameters: { window: 10, threshold: 1.5 } }
     });
     expect(observations[1].selectedParameters.window).toBe(20);
+  });
+
+  it("starts the same study in the background and leaves the page's own run and backtest available", async () => {
+    const user = userEvent.setup();
+    vi.mocked(runStrategyBuilderWalkForward).mockResolvedValue(walkForwardResponse);
+    vi.mocked(startStrategyBuilderStudyRun).mockReturnValue(new Promise(() => undefined));
+    await openStudies(user);
+    await user.click(studies().getByRole("tab", { name: "Walk-forward" }));
+    await user.click(studies().getByRole("checkbox", { name: "Vary window" }));
+    await user.type(studies().getByLabelText("Values for window"), "10, 20");
+    const background = studies().getByRole("button", { name: "Run in background" });
+    fireEvent.change(studies().getByLabelText("Training period (days)"), { target: { value: "9999" } });
+    expect(background).toBeDisabled();
+    fireEvent.change(studies().getByLabelText("Training period (days)"), { target: { value: "180" } });
+    fireEvent.change(studies().getByLabelText("Test period (days)"), { target: { value: "60" } });
+    await waitFor(() => expect(background).toBeEnabled());
+
+    await user.click(background);
+
+    await waitFor(() => expect(startStrategyBuilderStudyRun).toHaveBeenCalledTimes(1));
+    expect(runStrategyBuilderWalkForward).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Run research backtest/ })).toBeEnabled();
+    const inline = studies().getByRole("button", { name: /Run walk-forward study/ });
+    expect(inline).toBeEnabled();
+    await user.click(inline);
+    await waitFor(() => expect(runStrategyBuilderWalkForward).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(startStrategyBuilderStudyRun).mock.calls[0][1]).toEqual(vi.mocked(runStrategyBuilderWalkForward).mock.calls[0][0]);
   });
 
   it("states windows times runs, posts the periods, and shows out-of-sample totals beside the training figure", async () => {

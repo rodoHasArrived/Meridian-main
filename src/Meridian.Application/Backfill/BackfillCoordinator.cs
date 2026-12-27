@@ -473,7 +473,8 @@ public sealed partial class BackfillCoordinator : IDisposable
         var alternatives = BackfillQuotaPlanner.GetApprovedAlternatives(cfg.Backfill, provider.Name, request.Granularity, service.Providers)
             .Select(candidate => new BackfillProviderAlternative(candidate.Name, candidate.DisplayName)).ToArray();
         return BackfillPreviewPlanner.BuildPreview(plan.Request, provider, dataRoot,
-            _providerCatalog, quota, alternatives);
+            _providerCatalog, quota, alternatives) with
+        { Storage = BackfillStorageChecker.Check(dataRoot, now, _log) };
     }
 
     internal async Task<(BackfillRequest Request, BackfillQuotaEstimate Quota, DateTimeOffset PlannedAt)> PlanSubmissionAsync(

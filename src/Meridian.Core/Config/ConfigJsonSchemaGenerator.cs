@@ -205,6 +205,8 @@ public sealed class ConfigJsonSchemaGenerator
                     ["properties"] = new JsonObject
                     {
                         ["AllowScaffoldMarketFills"] = CreateTypedSchema("boolean"),
+                        ["ShareDisplayedLiquidity"] = CreateTypedSchema("boolean"),
+                        ["RequireDisplayedMarketSize"] = CreateTypedSchema("boolean"),
                         ["ScaffoldMarketFillPrice"] = CreateTypedSchema("number"),
                         ["MaxObservationAgeSeconds"] = AllowNull(CreateTypedSchema("integer"))
                     }

@@ -114,7 +114,7 @@ public sealed class CompositeSinkOutageTests : IDisposable
         public Task FlushAsync(CancellationToken ct = default) =>
             down && acceptsAppends ? Task.FromException(new IOException("synthetic flush outage")) : inner.FlushAsync(ct);
 
-        public Task ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default) =>
+        public Task<bool> ReclaimUnflushedAsync(Func<MarketEvent, CancellationToken, Task> takeOver, CancellationToken ct = default) =>
             inner.ReclaimUnflushedAsync(takeOver, ct);
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();
