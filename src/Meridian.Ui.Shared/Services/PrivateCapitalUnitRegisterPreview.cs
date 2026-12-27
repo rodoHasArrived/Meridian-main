@@ -273,8 +273,7 @@ internal static class PrivateCapitalUnitRegisterPreview
         && (line.Currency is null || line.Currency.FunctionalCurrency == scope.Currency);
 
     private static bool LooksLikeUnsupportedCapitalMovement(JournalEntry journal) =>
-        (journal.Metadata.InvestorId is not null || journal.Lines.Any(line => line.Account.AccountType == LedgerAccountType.Asset
-            && line.Account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase)))
+        (journal.Metadata.InvestorId is not null || journal.Lines.Any(line => LedgerCashAccounts.IsCash(line.Account)))
         && journal.Lines.Any(line => line.Account.AccountType == LedgerAccountType.Equity)
         && !Equal(journal.Metadata.FundEventType, "ClosingEntry");
 

@@ -23,7 +23,8 @@ public sealed class StatementCoverageService(
     IStatementRunMatchArtifactStore matches,
     IStatementRunRecoveryRepository recovery,
     StatementCanonicalEvidenceReader evidence,
-    IStatementFetchScheduleStore schedules) : ISourceCoverageReader
+    IStatementFetchScheduleStore schedules,
+    FinancialImportReader? batchReader = null) : ISourceCoverageReader
 {
     public async Task DeclareAsync(CoveragePeriod period, ExpectedSource source, string actor, CancellationToken ct)
     {
@@ -118,13 +119,24 @@ public sealed class StatementCoverageService(
         var artifact = await evidence.ReadImportAsync(import, ct);
         if (artifact == null || (item.ConnectorId != null && artifact.ConnectorId != item.ConnectorId))
             return null;
+        FinancialImportBatch? batch = null;
+        if (artifact.ConnectorId == FinancialImportBatchService.ConnectorId)
+        {
+            if (batchReader == null)
+                return null;
+            batch = await batchReader.ActiveRunAsync(item, import.ImportId, ct).ConfigureAwait(false);
+            if (batch == null)
+                return null;
+        }
         var records = artifact.Records.Where(r => r.Kind switch
         {
             StatementRecordKind.Position => item.Source.Dataset == "Positions",
             StatementRecordKind.CashBalance => item.Source.Dataset == "Cash",
             _ => item.Source.Dataset == "Activity"
         }).ToArray();
-        if (records.Length == 0)
+        var noActivity = item.Source.Dataset == "Activity" && batch?.Assessment is { Totals.Length: > 0 } controls
+            && controls.Totals.All(t => t.Count == 0 && t.ReportedClosing.HasValue);
+        if (records.Length == 0 && !noActivity)
             return null;
         var retained = await canonical.GetImportAsync(import.ImportId, ct);
         var match = await matches.GetAsync(import.ImportId, ct);

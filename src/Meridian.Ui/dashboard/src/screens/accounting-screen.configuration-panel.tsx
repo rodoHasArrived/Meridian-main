@@ -10,7 +10,8 @@ import { TechnicalDetails } from "@/components/ui/technical-details";
 import { SectionDescription } from "@/components/ui/section-description";
 import { cn } from "@/lib/utils";
 import { VALUE_STATE_LABELS } from "@/lib/format";
-import { ChartAccountPathBuilder, ConfigureActivationRail, ConfigureChangePreviewPanel, ConfigureCommandBar, ConfigureProductionReadinessCard, LedgerBookSetupWizard } from "@/screens/accounting-screen.configure-panel";
+import { AccountingChartEditor } from "./accounting-chart-editor";
+import { ConfigureActivationRail, ConfigureChangePreviewPanel, ConfigureCommandBar, ConfigureProductionReadinessCard, LedgerBookSetupWizard } from "@/screens/accounting-screen.configure-panel";
 import type { AccountingConfigurationViewModel, AccountingRulesStudioPromotionReadinessViewModel } from "@/screens/accounting-screen.view-model";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { statusBadgeVariant, statusPanelClass, statusTextClass } from "@/design-system/status-styles";
@@ -164,100 +165,7 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
         </CardContent>
       </Card>
 
-      <Card id="configure-section-chart" className="panel-surface configure-anchor scroll-mt-20" aria-labelledby="accounting-chart-account-editor-heading">
-        <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle id="accounting-chart-account-editor-heading">Chart account setup</CardTitle>
-              <CardDescription>Author ledger-book chart nodes through the shared accounting configuration API.</CardDescription>
-            </div>
-            <Button
-              size="sm"
-              disabled={!view.chartAccountEditor.canSave}
-              disabledReason={view.chartAccountEditor.saveDisabledReason}
-              busy={view.chartAccountEditor.saveBusy}
-              busyLabel={view.chartAccountEditor.saveButtonLabel}
-              onClick={() => void view.chartAccountEditor.save()}
-            >
-              {view.chartAccountEditor.saveButtonLabel}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-3">
-            <FormRow label="Account path" labelFor="accounting-chart-path">
-              <Input
-                id="accounting-chart-path"
-                value={view.chartAccountEditor.pathValue}
-                onChange={(event) => view.chartAccountEditor.updateDraft({ path: event.currentTarget.value })}
-              />
-            </FormRow>
-            <FormRow label="Account name" labelFor="accounting-chart-account-name">
-              <Input
-                id="accounting-chart-account-name"
-                value={view.chartAccountEditor.accountNameValue}
-                onChange={(event) => view.chartAccountEditor.updateDraft({ accountName: event.currentTarget.value })}
-              />
-            </FormRow>
-            <FormRow label="Account type" labelFor="accounting-chart-account-type">
-              <Input
-                id="accounting-chart-account-type"
-                value={view.chartAccountEditor.accountTypeValue}
-                onChange={(event) => view.chartAccountEditor.updateDraft({ accountType: event.currentTarget.value })}
-              />
-            </FormRow>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <FormRow label="Account code" labelFor="accounting-chart-account-code">
-              <Input
-                id="accounting-chart-account-code"
-                value={view.chartAccountEditor.accountCodeValue}
-                readOnly={view.chartAccountEditor.accountCodeReadOnly}
-                onChange={(event) => view.chartAccountEditor.updateDraft({ accountCode: event.currentTarget.value })}
-              />
-            </FormRow>
-            <FormRow label="Parent path" labelFor="accounting-chart-parent-path">
-              <Input
-                id="accounting-chart-parent-path"
-                value={view.chartAccountEditor.parentPathValue}
-                onChange={(event) => view.chartAccountEditor.updateDraft({ parentPath: event.currentTarget.value })}
-              />
-            </FormRow>
-          </div>
-          <TechnicalDetails
-            label="Chart account identifiers and evidence"
-            description="Stable node identity, linked financial account, and retained evidence reference for audit and support use."
-          >
-            <div className="grid gap-3 md:grid-cols-3">
-              <FormRow label="Node id" labelFor="accounting-chart-node-id">
-                <Input
-                  id="accounting-chart-node-id"
-                  value={view.chartAccountEditor.nodeIdValue}
-                  onChange={(event) => view.chartAccountEditor.updateDraft({ nodeId: event.currentTarget.value })}
-                />
-              </FormRow>
-              <FormRow label="Financial account id" labelFor="accounting-chart-financial-account-id">
-                <Input
-                  id="accounting-chart-financial-account-id"
-                  value={view.chartAccountEditor.financialAccountIdValue}
-                  onChange={(event) => view.chartAccountEditor.updateDraft({ financialAccountId: event.currentTarget.value })}
-                />
-              </FormRow>
-              <FormRow label="Retained evidence" labelFor="accounting-chart-evidence">
-                <Input
-                  id="accounting-chart-evidence"
-                  value={view.chartAccountEditor.evidenceValue}
-                  onChange={(event) => view.chartAccountEditor.updateDraft({ evidenceText: event.currentTarget.value })}
-                />
-              </FormRow>
-            </div>
-          </TechnicalDetails>
-          <ChartAccountPathBuilder editor={view.chartAccountEditor} />
-          {view.chartAccountEditor.statusText ? (
-            <p className="text-sm text-muted-foreground">{view.chartAccountEditor.statusText}</p>
-          ) : null}
-        </CardContent>
-      </Card>
+      <AccountingChartEditor key={JSON.stringify([view.scope?.fundProfileId, view.scope?.ledgerBookId])} editor={view.chartAccountEditor} />
 
       <ConfigureProductionReadinessCard view={view} />
 

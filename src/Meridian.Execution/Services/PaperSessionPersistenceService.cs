@@ -53,6 +53,8 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     private int _initialised; // 0 = not yet, 1 = successfully published
     private int _disposed;
 
+    private readonly string _matchingModelVersion;
+
     public PaperSessionPersistenceService(
         ILogger<PaperSessionPersistenceService> logger,
         IPaperSessionStore? store = null,
@@ -60,11 +62,15 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         PaperFinancingPostingService? financing = null,
         ResolvePaperAccountCurrency? resolveAccountCurrency = null,
         TradeFillLedgerPostingContext? accountingContext = null,
-        PaperMatching.PaperTradingCostOptions? costOptions = null)
+        PaperMatching.PaperTradingCostOptions? costOptions = null,
+        Adapters.PaperTradingGatewayOptions? gatewayOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         // The paper gateways charge from the same host options, falling back to the same defaults.
         _costRates = PaperMatching.PaperCostRates.From(costOptions);
+        _matchingModelVersion = gatewayOptions?.ShareDisplayedLiquidity == true && (accountingContext ?? financing?.PostingContext)?.AccountingProtocolVersion != 2
+            ? PaperMatching.PaperOrderMatchingPolicy.SharedMatchingModelVersion
+            : PaperMatching.PaperOrderMatchingPolicy.MatchingModelVersion;
         _store = store;
         _auditTrail = auditTrail;
         _financing = financing;
@@ -378,7 +384,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 Symbols = request.Symbols?.ToList() ?? [],
                 // New sessions record the matching and cost policies in effect so promotion
                 // evidence can cite exactly which paper execution model produced them.
-                MatchingModelVersion = PaperMatching.PaperOrderMatchingPolicy.MatchingModelVersion,
+                MatchingModelVersion = _matchingModelVersion,
                 CostModelVersion = PaperMatching.PaperTradingCostModel.CostModelVersion,
                 CostRates = _costRates,
                 AccountingContext = _accountingContext,

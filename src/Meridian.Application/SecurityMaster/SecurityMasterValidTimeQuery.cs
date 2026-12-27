@@ -124,6 +124,20 @@ public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
             .ToArray();
     }
 
+    /// <summary>Select and validate the same economic revision for historical valuation and comparison.</summary>
+    internal static SecurityTermsValidTimeSegment? GoverningPeriod(IReadOnlyList<SecurityTermsValidTimeSegment> periods,
+        Guid securityId, DateTimeOffset asOf, DateTimeOffset knownAt)
+    {
+        var segment = periods.SingleOrDefault(period => period.Covers(asOf));
+        if (segment is not null && (segment.SecurityId != securityId || segment.Definition.SecurityId != segment.SecurityId
+            || segment.Definition.Version != segment.StreamVersion || segment.RecordedAt > knownAt))
+        {
+            throw new InvalidOperationException(
+                $"The retained terms for security '{securityId:D}' at stream version {segment.StreamVersion} do not match the requested identity, revision or knowledge cutoff.");
+        }
+        return segment;
+    }
+
     private static SecurityTermsEvent[] DecodeKnown(
         Guid securityId, IReadOnlyList<SecurityMasterEventEnvelope> events, DateTimeOffset knownAt)
         => events

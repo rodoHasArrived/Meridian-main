@@ -29,4 +29,20 @@ public sealed class ExchangeTradeDateTests
         ExchangeTradeDate.For(DateTimeOffset.Parse("2026-01-10T01:00:00Z")).Should().Be(new DateOnly(2026, 1, 12));
         ExchangeTradeDate.For(DateTimeOffset.Parse("2026-01-06T00:30:00Z")).Should().Be(new DateOnly(2026, 1, 5));
     }
+
+    [Theory]
+    // The Eastern calendar day only: no 20:00 cutoff and no move off a closed day.
+    [InlineData("2026-01-06T00:30:00Z", "2026-01-05")]
+    [InlineData("2026-01-06T01:00:00Z", "2026-01-05")]
+    [InlineData("2026-01-06T04:59:59Z", "2026-01-05")]
+    [InlineData("2026-01-06T05:00:00Z", "2026-01-06")]
+    [InlineData("2026-07-08T03:59:59Z", "2026-07-07")]
+    [InlineData("2026-07-08T04:00:00Z", "2026-07-08")]
+    [InlineData("2026-01-10T17:00:00Z", "2026-01-10")]
+    // Clocks move forward on 2026-03-08 and back on 2026-11-01.
+    [InlineData("2026-03-08T04:59:59Z", "2026-03-07")]
+    [InlineData("2026-03-09T04:00:00Z", "2026-03-09")]
+    [InlineData("2026-11-02T04:59:59Z", "2026-11-01")]
+    public void CalendarDate_IsTheEasternDay(string instant, string expected) =>
+        ExchangeTradeDate.CalendarDate(DateTimeOffset.Parse(instant)).Should().Be(DateOnly.Parse(expected));
 }

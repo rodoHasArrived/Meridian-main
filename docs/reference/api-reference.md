@@ -1833,6 +1833,40 @@ Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs](../../src/M
 | `/api/fund-structure/report-packs/{reportId}/ledger-provenance` | GET | `async (Guid reportId, string scopeKey, HttpContext context) => …` | `Produces<LedgerAmountProvenanceDetailDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `ProducesProblem(StatusCodes.Status410Gone)`; `Results.NotFound`; `Results.Json` | `WithName("GetFundReportPackLedgerProvenance")` |
 | `/api/fund-structure/accounting/transaction-lab/preview` | POST | `(InvestmentAccountingTransactionLabRequestDto request, HttpContext context) => …` | `Produces<InvestmentAccountingTransactionLabPreviewDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("PreviewInvestmentAccountingTransactionLab")` |
 
+### FundStructureEndpoints.FinancialImpact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/impact/simulations` | POST | `(FinancialCorrectionRequestDto request, HttpContext context) => …` | — | `WithName("SimulateFinancialCorrection")` |
+| `/api/fund-structure/reporting/impact/simulations/{simulationId}` | GET | `(string simulationId, HttpContext context) => …` | — | `WithName("GetFinancialCorrectionSimulation")` |
+| `/api/fund-structure/reporting/impact/dependencies` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("FindFinancialDependencies")` |
+| `/api/fund-structure/reporting/impact/dependencies/rebuild` | POST | `(FinancialDependencyRequestDto request, HttpContext context) => …` | — | `WithName("RebuildFinancialDependencies")` |
+
+### FundStructureEndpoints.FinancialImpactRegister
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/register/{runId}` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/{runId}` | GET | `(string runId, HttpContext context) => …` | — | `WithName("GetFinancialImpactRegister")` |
+| `/register` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register` | POST | `(FinancialImpactOpenDto request, HttpContext context) => …` | — | `WithName("OpenFinancialImpactReviews")` |
+| `/register/decisions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/fund-structure/reporting/impact/register/decisions` | POST | `(FinancialImpactDecisionDto request, HttpContext context) => …` | — | `WithName("DecideFinancialImpactReview")` |
+
+### FundStructureEndpoints.FinancialMovements
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/fund-structure/reporting/movements/candidates` | GET | `(Func<HttpContext, Task<IResult>>) (context => …` | — | `WithName("ListFinancialMovementCandidates")` |
+| `/api/fund-structure/reporting/movements/journal-candidates` | GET | `(Guid ledgerBookId, Guid periodId, Guid journalEntryId, HttpContext context) => …` | — | `WithName("ListFinancialJournalCandidates")` |
+| `/api/fund-structure/reporting/movements/measures` | GET | `(string baselineRunId, string currentRunId, HttpContext context) => …` | — | `WithName("ListFinancialMovementMeasures")` |
+| `/api/fund-structure/reporting/movements` | POST | `(FinancialMovementRequestDto request, HttpContext context) => …` | — | `WithName("CreateFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}` | GET | `(string comparisonId, HttpContext context) => …` | — | `WithName("GetFinancialMovementComparison")` |
+| `/api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}` | GET | `(string comparisonId, string contributionId, HttpContext context) => …` | — | `WithName("GetFinancialMovementContributionSupport")` |
+
 ### FundStructureEndpoints.ReportingCompatibility
 
 Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs](../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs)
@@ -2377,6 +2411,38 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecureReportingDistributionEndpoints.c
 | `/portal/reporting/access-grants/{grantId}/exchange` | GET | `(string grantId, HttpContext context) => …` | — | — |
 | `/portal/reporting/access-grants/{grantId}/exchange` | POST | `async (string grantId, SecureReportingGrantExchangeCommand command, [FromServices]ReportingSecureDistributionApplicationService service, HttpContext context, CancellationToken ct) => …` | `Results.File` | — |
 
+### SecurityMasterWorkstationEndpoints.Impact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | — | — |
+| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
+| `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope, [FromServices]ReportPackWorkflowService? workflow, [FromServices]ISecurityTermsValidTimeReader? reader) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` |
+| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? previews, [FromServices]ISecurityMasterImpactScopeAccessor? scopeAccessor, [FromServices]StrategyBuilderEvidenceStore? research) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` |
+| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context, [FromServices]ISecurityMasterImpactPreviewService? service, [FromServices]ISecurityMasterImpactScopeAccessor? scope) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
+
+### SecurityMasterWorkstationEndpoints.PublishedImpacts
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/published-impacts` | GET | `async (Guid securityId, string? beforeReceiptId, HttpContext context, [FromServices]ISecurityMasterRevisionStore? revisions, [FromServices]ISecurityMasterImpactPreviewService? previews, [FromServices]ISecurityMasterImpactScopeAccessor? scopes) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json` | `WithName("ListPublishedSecurityImpacts")` |
+
+### SecurityMasterWorkstationEndpoints.RateRepairs
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs](../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
+| --- | --- | --- | --- | --- |
+| `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` |
+| `/api/security-master/rate-repairs` | GET | `async (bool? summary, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` |
+| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` |
+| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` |
+| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` |
+
 ### StatusEndpoints
 
 Source: [src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs)
@@ -2441,38 +2507,6 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs
 | `/operator/triage` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage` | GET | `async (Guid? fundAccountId, HttpContext context) => …` | `Results.Json` | `WithName("GetOperatorInboxTriage")` |
 | `/operator/triage/{workItemId}/actions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/{workItemId}/actions` | POST | `async (string workItemId, OperatorTriageCommand request, HttpContext context) => …` | `Results.Json` | `WithName("ApplyOperatorInboxTriage")` |
 | `/operator/triage/bulk` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/bulk` | POST | `async (OperatorTriageBulkCommand request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | `WithName("BulkAssignOperatorInboxTriage")` |
-
-### WorkstationEndpoints.PublishedSecurityImpacts
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/published-impacts` | GET | `async (Guid securityId, string? beforeReceiptId, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json` | `WithName("ListPublishedSecurityImpacts")` |
-
-### WorkstationEndpoints.SecurityMasterImpact
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — |
-| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
-| `/api/security-master/impact-previews/{receiptId}/report-references` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | `WithName("GetSecurityMasterImpactReportReferences")` |
-| `/api/security-master/impact-previews/{receiptId}/research-lineage` | GET | `async (string receiptId, string? cursor, HttpContext context) => …` | `Results.StatusCode`; `Results.NotFound`; `Results.Json`; `Results.Problem`; `Results.BadRequest` | `WithName("GetSecurityMasterImpactResearchLineage")` |
-| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — |
-
-### WorkstationEndpoints.SecurityRateRepairs
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
-| --- | --- | --- | --- | --- |
-| `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` |
-| `/api/security-master/rate-repairs` | GET | `async (bool? summary, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` |
-| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` |
-| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` |
-| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` |
 
 ### UiServer
 

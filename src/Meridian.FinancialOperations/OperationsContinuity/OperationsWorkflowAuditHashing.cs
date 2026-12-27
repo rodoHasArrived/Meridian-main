@@ -72,6 +72,40 @@ public static class OperationsWorkflowAuditHashing
         { CloseChecklistSnapshot = draft.CloseChecklistSnapshot };
     }
 
+    /// <summary>
+    /// Creates the event that follows one with this hash and time. A clock that was set back must not
+    /// date an event before the one it follows.
+    /// </summary>
+    internal static OperationsWorkflowAuditDto CreateNext(
+        OperationsWorkflowAuditDraft draft, string? previousHash, DateTimeOffset? previousOccurredAtUtc, DateTimeOffset nowUtc) =>
+        Create(draft, previousHash, previousOccurredAtUtc is { } previous && previous > nowUtc ? previous.ToUniversalTime() : nowUtc);
+
+    internal static OperationsWorkflowAuditDto CreateNext(
+        OperationsWorkflowAuditDraft draft, OperationsWorkflowAuditDto? previous, DateTimeOffset nowUtc) =>
+        CreateNext(draft, previous?.CurrentHash, previous?.OccurredAtUtc, nowUtc);
+
+    /// <summary>
+    /// Puts events in the order they were written by following each event's link to the one before it.
+    /// Clock time is not that order: a clock set back dates a later event earlier. Events that do not
+    /// form one unbroken chain are returned by time, and validation then names the fault.
+    /// </summary>
+    internal static IReadOnlyList<OperationsWorkflowAuditDto> InChainOrder(IEnumerable<OperationsWorkflowAuditDto> events)
+    {
+        var byTime = events.OrderBy(static entry => entry.OccurredAtUtc).ThenBy(static entry => entry.AuditId).ToArray();
+        var next = new Dictionary<string, OperationsWorkflowAuditDto>(byTime.Length, StringComparer.Ordinal);
+        foreach (var entry in byTime)
+        {
+            // Two events that follow the same one, or two first events, are a forked chain.
+            if (!next.TryAdd(entry.PreviousHash ?? string.Empty, entry))
+                return byTime;
+        }
+
+        var ordered = new List<OperationsWorkflowAuditDto>(byTime.Length);
+        for (var key = string.Empty; next.Remove(key, out var entry); key = entry.CurrentHash)
+            ordered.Add(entry);
+        return ordered.Count == byTime.Length ? ordered : byTime;
+    }
+
     public static bool TryValidateTimeline(
         IReadOnlyList<OperationsTimelineEntryDto> timeline,
         out string blockerCode,
@@ -112,7 +146,6 @@ public static class OperationsWorkflowAuditHashing
         }
 
         string? previousHash = null;
-        DateTimeOffset? previousOccurredAtUtc = null;
         for (var index = 0; index < timeline.Count; index++)
         {
             var entry = timeline[index];
@@ -123,13 +156,8 @@ public static class OperationsWorkflowAuditHashing
                 return false;
             }
 
-            if (previousOccurredAtUtc.HasValue && entry.OccurredAtUtc < previousOccurredAtUtc.Value)
-            {
-                blockerCode = "AUDIT_CHAIN_INVALID";
-                message = $"Audit event {entry.AuditId} is out of chronological order.";
-                return false;
-            }
-
+            // Times may step back where a clock was corrected. Each event's hash covers its time and its
+            // link, so the links alone prove the order.
             if (!string.Equals(entry.PreviousHash, previousHash, StringComparison.Ordinal))
             {
                 blockerCode = "AUDIT_CHAIN_INVALID";
@@ -179,7 +207,6 @@ public static class OperationsWorkflowAuditHashing
             }
 
             previousHash = entry.CurrentHash;
-            previousOccurredAtUtc = entry.OccurredAtUtc;
         }
 
         blockerCode = string.Empty;

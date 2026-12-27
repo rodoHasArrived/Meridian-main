@@ -1575,6 +1575,8 @@ export interface AccountingRulesStudio {
 }
 
 export interface AccountingConfigurationWorkspace {
+  tenantId?: string | null;
+  companyId?: string | null;
   fundProfileId: string;
   ledgerBookId?: string | null;
   status: AccountingConfigurationStatus;
