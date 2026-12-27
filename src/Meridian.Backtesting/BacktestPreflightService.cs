@@ -1,3 +1,4 @@
+using Meridian.Backtesting.Engine;
 using System.Diagnostics;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
@@ -34,7 +35,11 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         _instrumentSupport = instrumentSupport;
     }
 
-    public async Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
+    public Task<BacktestPreflightReportV2Dto> RunAsync(BacktestPreflightRequestDto request, CancellationToken ct = default)
+        => RunStudyAsync(request, null, ct);
+
+    internal async Task<BacktestPreflightReportV2Dto> RunStudyAsync(
+        BacktestPreflightRequestDto request, StudyReplayInputs? inputs, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
@@ -47,9 +52,20 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             ValidateSymbols(request.Symbols),
         };
 
-        if (Directory.Exists(request.DataRoot))
+        var normalizedSymbols = (request.Symbols ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (Directory.Exists(request.DataRoot) && normalizedSymbols.Length > 0)
         {
-            checks.AddRange(ValidateReplayCoverage(request));
+            Dictionary<(string Symbol, DateOnly Month), HashSet<string>> Discover() =>
+                IndexReplayData(request.DataRoot, normalizedSymbols, request.From, request.To, ct);
+            // Order-book coverage is a blocking check on live L2 files, which a daily study does not hold.
+            var requireLiveBook = string.Equals(request.RequiredExecutionModel, "OrderBook", StringComparison.OrdinalIgnoreCase);
+            var index = inputs is null || requireLiveBook ? Discover() : await inputs.CoverageAsync(
+                Path.GetFullPath(request.DataRoot), request.From, request.To, normalizedSymbols, Discover, ct).ConfigureAwait(false);
+            checks.AddRange(ValidateReplayCoverage(request, normalizedSymbols, index));
         }
 
         if (_instrumentSupport is { IsSecurityMasterAvailable: true } && NormalizeSymbols(request.Symbols) is { Length: > 0 } symbols)
@@ -218,21 +234,11 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
             Message: "Requested strategy input symbols passed Security Master validation.");
     }
 
-    private static IEnumerable<BacktestPreflightCheckResultDto> ValidateReplayCoverage(BacktestPreflightRequestDto request)
+    private static IEnumerable<BacktestPreflightCheckResultDto> ValidateReplayCoverage(
+        BacktestPreflightRequestDto request, string[] normalizedSymbols,
+        Dictionary<(string Symbol, DateOnly Month), HashSet<string>> bySymbolMonth)
     {
-        var normalizedSymbols = (request.Symbols ?? [])
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .Select(s => s.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (normalizedSymbols.Length == 0)
-        {
-            yield break;
-        }
-
         var requiredTypes = ResolveRequiredTypes(request.RequiredReplayDataTypes, request.RequiredExecutionModel);
-        var bySymbolMonth = IndexReplayData(request.DataRoot, normalizedSymbols, request.From, request.To);
-
         var gaps = new List<string>();
         var orderBookMissing = new List<string>();
         foreach (var symbol in normalizedSymbols)
@@ -301,13 +307,14 @@ public sealed class BacktestPreflightService : IBacktestPreflightService
         }
     }
 
-    private static Dictionary<(string Symbol, DateOnly Month), HashSet<string>> IndexReplayData(string dataRoot, IReadOnlyList<string> symbols, DateOnly from, DateOnly to)
+    private static Dictionary<(string Symbol, DateOnly Month), HashSet<string>> IndexReplayData(string dataRoot, IReadOnlyList<string> symbols, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var symbolSet = new HashSet<string>(symbols, StringComparer.OrdinalIgnoreCase);
         var dict = new Dictionary<(string Symbol, DateOnly Month), HashSet<string>>();
 
         foreach (var file in Directory.EnumerateFiles(dataRoot, "*.jsonl*", SearchOption.AllDirectories))
         {
+            ct.ThrowIfCancellationRequested();
             if (!TryParseReplayFile(file, dataRoot, symbolSet, out var symbol, out var type, out var date))
                 continue;
 
