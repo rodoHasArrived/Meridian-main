@@ -362,6 +362,32 @@ public sealed class SecurityMasterQueryServiceEquityTermsTests
     }
 
     [Fact]
+    public async Task GetByIdentifierAsync_UniverseBackfillRequiresAStartedAssignmentAndOneOwnerIncludingRetiredFeeds()
+    {
+        var at = DateTimeOffset.UtcNow.AddDays(-20);
+        var listing = CreateIsinProjection(Guid.NewGuid(), provider: "XNAS", includeIdentifier: true);
+        var pending = listing with
+        {
+            Identifiers = [listing.Identifiers.Single() with { ValidFrom = DateTimeOffset.UtcNow.AddDays(1) }]
+        };
+        var retired = CreateIsinProjection(Guid.NewGuid(), provider: "ARCX", includeIdentifier: true) with
+        {
+            Status = SecurityStatusDto.Inactive
+        };
+
+        async Task<Guid?> ResolveAsync(params SecurityProjectionRecord[] rows)
+        {
+            var service = CreateQueryService(CreateUniverseFallbackStore(rows));
+            var match = await service.GetByIdentifierAsync(SecurityIdentifierKind.Isin, "US0378331005", "xnas", asOfUtc: at);
+            return match?.SecurityId;
+        }
+
+        (await ResolveAsync(listing)).Should().Be(listing.SecurityId);
+        (await ResolveAsync(pending)).Should().BeNull("a scheduled assignment has no current evidence");
+        (await ResolveAsync(retired, listing)).Should().BeNull("active status today does not establish ownership before both feeds");
+    }
+
+    [Fact]
     public async Task GetByIdentifierAsync_UniverseFallback_PreservesProviderlessLegacyPrimaryMatch()
     {
         var securityId = Guid.NewGuid();

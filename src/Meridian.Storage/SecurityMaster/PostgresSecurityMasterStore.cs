@@ -278,9 +278,15 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
     public async Task<SecurityProjectionRecord?> GetByIdentifierAsync(SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOfUtc, bool includeInactive, CancellationToken ct = default)
     {
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        var securityId = await ResolveSecurityIdAsync(connection, kind, value, provider, asOfUtc, includeInactive, ct).ConfigureAwait(false);
-        return securityId is null ? null : await GetProjectionCoreAsync(connection, securityId.Value, ct).ConfigureAwait(false);
+        var claims = await FindExactIdentityClaimsAsync(kind, value, provider, asOfUtc, ct: ct).ConfigureAwait(false);
+        // One active owner outranks a retired one. A tie between active owners or between
+        // retired records has no defensible winner, even if one came from an alias.
+        var resolution = SecurityCanonicalResolution.FromClaims(claims, activeOnly: true);
+        if (resolution.Status == SecurityResolutionStatus.Inactive && includeInactive)
+            resolution = SecurityCanonicalResolution.FromClaims(claims, activeOnly: false);
+        return resolution is { Status: SecurityResolutionStatus.Resolved, SecurityId: { } id }
+            ? await GetProjectionAsync(id, ct).ConfigureAwait(false)
+            : null;
     }
 
     public async Task<IReadOnlyList<Guid>> FindSecurityIdsByIdentifierAsync(
@@ -904,89 +910,14 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
         return new SecurityAliasSnapshot(results, revisionStamp);
     }
 
-    private async Task<Guid?> ResolveSecurityIdAsync(
-        NpgsqlConnection connection,
-        SecurityIdentifierKind kind,
-        string value,
-        string? provider,
-        DateTimeOffset asOfUtc,
-        bool includeInactive,
-        CancellationToken ct)
-    {
-        var identifierKind = kind.ToString();
-        var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
-        var normalizedProvider = ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider));
-        if (normalizedIdentifierValue.Length == 0)
-        {
-            return null;
-        }
-
-        foreach (var sql in new[]
-        {
-            $"""
-            select s.security_id
-            from {Qualified("security_identifiers")} i
-            join {Qualified("securities")} s on s.security_id = i.security_id
-            where i.identifier_kind = @identifier_kind
-              and i.normalized_identifier_value = @normalized_identifier_value
-              and ((@normalized_provider is null and i.normalized_provider is null) or i.normalized_provider = @normalized_provider)
-              and i.valid_from <= @as_of
-              and (i.valid_to is null or i.valid_to > @as_of)
-              and (@include_inactive = true or s.status = 'Active')
-            order by i.is_primary desc, i.valid_from desc, i.security_id
-            limit 1;
-            """,
-            $"""
-            select s.security_id
-            from {Qualified("security_aliases")} a
-            join {Qualified("securities")} s on s.security_id = a.security_id
-            where lower(a.alias_kind) = lower(@identifier_kind)
-              and a.normalized_alias_value = @normalized_identifier_value
-              and ((@normalized_provider is null and a.normalized_provider is null) or a.normalized_provider = @normalized_provider)
-              and a.valid_from <= @as_of
-              and (a.valid_to is null or a.valid_to > @as_of)
-              and a.is_enabled = true
-              and (@include_inactive = true or s.status = 'Active')
-            order by a.valid_from desc, a.security_id
-            limit 1;
-            """,
-            $"""
-            select s.security_id
-            from {Qualified("securities")} s
-            where s.primary_identifier_kind = @identifier_kind
-              and s.normalized_primary_identifier_value = @normalized_identifier_value
-              and @normalized_provider is null
-              and not exists (
-                  select 1
-                  from {Qualified("security_identifiers")} i
-                  where i.security_id = s.security_id
-                    and i.identifier_kind = @identifier_kind
-                    and i.normalized_identifier_value = @normalized_identifier_value)
-              and (@include_inactive = true or s.status = 'Active')
-            order by s.security_id
-            limit 1;
-            """
-        })
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = sql;
-            command.Parameters.AddWithValue("identifier_kind", identifierKind);
-            command.Parameters.AddWithValue("normalized_identifier_value", normalizedIdentifierValue);
-            command.Parameters.Add(new NpgsqlParameter("normalized_provider", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)normalizedProvider ?? DBNull.Value });
-            command.Parameters.AddWithValue("as_of", asOfUtc.UtcDateTime);
-            command.Parameters.AddWithValue("include_inactive", includeInactive);
-
-            var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            if (result is Guid guid)
-            {
-                return guid;
-            }
-        }
-
-        return null;
-    }
-
     public bool HasCompleteIdentityClaims => true;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SecurityIdentityClaim>> FindExactIdentityClaimsAsync(
+        SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOfUtc,
+        bool ignoreValidityWindow = false, CancellationToken ct = default)
+        => LoadIdentityClaimsAsync(kind, value, provider, asOfUtc, asOfUtc, ignoreValidityWindow, ct, exactProvider: true);
+
 
     /// <inheritdoc />
     public Task<IReadOnlyList<SecurityIdentityClaim>> FindIdentityClaimsAsync(
@@ -1009,7 +940,8 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
 
     private async Task<IReadOnlyList<SecurityIdentityClaim>> LoadIdentityClaimsAsync(
         SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset from,
-        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct, bool throughExclusive = false)
+        DateTimeOffset through, bool ignoreValidityWindow, CancellationToken ct, bool throughExclusive = false,
+        bool exactProvider = false)
     {
         var normalizedIdentifierValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
         if (normalizedIdentifierValue.Length == 0)
@@ -1017,10 +949,9 @@ public sealed partial class PostgresSecurityMasterStore : ISecurityMasterStore, 
             return [];
         }
 
-        // Provider is identity only for provider-scoped kinds. A Polygon- or EDGAR-ingested ticker
-        // stores its feed as provider, and a provider-less consumer (order admission, backtest
-        // corporate-action adjustment) must still find it.
-        var scoped = SecurityIdentifierNormalizer.IsProviderScoped(kind);
+        // A canonical lookup treats provider as provenance for global identifiers.
+        // An exact lookup restricts both identifiers and aliases to the requested source.
+        var scoped = exactProvider || SecurityIdentifierNormalizer.IsProviderScoped(kind);
         var normalizedProvider = scoped
             ? ToNullableString(SecurityIdentifierNormalizer.NormalizeProvider(provider))
             : null;

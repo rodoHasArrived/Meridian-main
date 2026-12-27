@@ -55,14 +55,20 @@ legacy flag, while existing v1 files remain unchanged and discoverable. Catalog 
 both filename generations. Structured research exports retain basis companions with exported OHLC;
 legacy data is explicitly Unknown. See the [migration notes](../../docs/development/provider-implementation.md#historical-price-bases).
 
-Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
-
 Security Master migrations 085 through 088 add indexed identifier lookups, retained conflict
 decisions, file review evidence and identifier withdrawal reasons. Apply 083 and 084 first when
 integrating the pending historical cash flow and quote currency changes. Governed creation and
 identifier replacement take ordered PostgreSQL transaction locks on normalized identifier
 claims. Provider names form part of the key only for provider symbols. The ownership check
 runs again after the locks are acquired and before the event and projection commit together.
+
+For a request naming a particular feed, `FindExactIdentityClaimsAsync` checks the normalized
+provider across identifiers and enabled aliases. Two active owners prevent a match. A missing
+feed stays missing. For a canonical ticker request, `FindIdentityClaimsAsync` considers every
+feed. Both paths use the indexed claim set. The dated compatibility lookup can backfill an
+identifier before its first recorded assignment only when the assignment has begun and the
+entire claim history identifies a single owner. It cannot extend a closed interval or fill
+a gap between assignments.
 
 Retiring a security preserves existing lot keys. A disposal, paydown, capital return or
 predecessor relief can reduce an existing position after the identity, version, book and
