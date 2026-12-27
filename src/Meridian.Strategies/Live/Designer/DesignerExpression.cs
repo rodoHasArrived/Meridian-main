@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Core.Exceptions;
 
 namespace Meridian.Strategies.Live.Designer;
@@ -76,6 +77,9 @@ internal abstract class DesignerExpression
 
     /// <summary>The shape this expression evaluates to, known statically.</summary>
     public abstract DesignerResultKind ResultKind { get; }
+
+    // Literals acquire units in sums and comparisons, but act as scalars in products.
+    private protected virtual StrategyUnit? Dimension => null;
 
     /// <summary>Evaluates against one symbol's resolved field values.</summary>
     public abstract DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields);
@@ -172,6 +176,12 @@ internal abstract class DesignerExpression
     {
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
 
+        private protected override StrategyUnit? Dimension => fieldId.ToUpperInvariant() switch
+        {
+            DesignerLiveFields.Price or DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D => StrategyUnit.Price,
+            _ => StrategyUnit.Ratio
+        };
+
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
             fields.TryGetValue(fieldId, out var value)
                 ? DesignerValue.FromNumber(value)
@@ -197,14 +207,18 @@ internal abstract class DesignerExpression
     {
         public override DesignerResultKind ResultKind => DesignerResultKind.Number;
 
+        private protected override StrategyUnit? Dimension => inner.Dimension;
+
         public override DesignerValue Evaluate(IReadOnlyDictionary<string, decimal> fields) =>
             DesignerValue.FromNumber(Checked(() => -inner.Evaluate(fields).Number));
 
         public override IEnumerable<string> ReferencedFields() => inner.ReferencedFields();
     }
 
-    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right) : DesignerExpression
+    private sealed class Binary(string op, DesignerExpression left, DesignerExpression right, StrategyUnit? dimension) : DesignerExpression
     {
+        private protected override StrategyUnit? Dimension => dimension;
+
         public override DesignerResultKind ResultKind => op is "+" or "-" or "*" or "/"
             ? DesignerResultKind.Number
             : DesignerResultKind.Boolean;
@@ -581,7 +595,26 @@ internal abstract class DesignerExpression
                         : $"'{op}' requires numeric operands.");
             }
 
-            return new Binary(op, left, right);
+            var a = left.Dimension;
+            var b = right.Dimension;
+            StrategyUnit? dimension = op switch
+            {
+                "&&" or "||" => null,
+                "*" when a == StrategyUnit.Price && b == StrategyUnit.Price => throw Incompatible(),
+                "*" when a == StrategyUnit.Price || b == StrategyUnit.Price => StrategyUnit.Price,
+                "/" when b == StrategyUnit.Price && a != StrategyUnit.Price => throw Incompatible(),
+                "/" when b == StrategyUnit.Price => StrategyUnit.Ratio,
+                "/" when a == StrategyUnit.Price => StrategyUnit.Price,
+                "*" or "/" when a != null || b != null => StrategyUnit.Ratio,
+                _ when a == null => b,
+                _ when b == null || a == b => a,
+                _ => throw Incompatible()
+            };
+
+            return new Binary(op, left, right, op is "+" or "-" or "*" or "/" ? dimension : null);
+
+            DesignerExpressionException Incompatible() =>
+                new($"Incompatible financial units for '{op}': {a?.Name ?? "literal"} and {b?.Name ?? "literal"}.");
         }
 
         private static int Deepen(int depth) => depth < MaxDepth

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Domain.Events;
 using Meridian.Infrastructure.Resilience;
 using System.Net;
 using System.Net.WebSockets;
@@ -65,11 +66,20 @@ public class WebSocketConnectionManagerTests
         var received = System.Threading.Channels.Channel.CreateUnbounded<string>();
 
         await manager.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), ct: timeout.Token);
-        manager.StartReceiveLoop(message => received.Writer.WriteAsync(message).AsTask());
+        var lateness = new List<TimeSpan>();
+        manager.StartReceiveLoop(async message =>
+        {
+            var arrived = DateTimeOffset.UtcNow;
+            await Task.Delay(50);
+            lateness.Add(MarketEvent.Heartbeat(arrived, "TEST").StampReceiveTime().ReceivedAtUtc - arrived);
+            await received.Writer.WriteAsync(message);
+        });
 
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"s\":\"€\"}");
         (await received.Reader.ReadAsync(timeout.Token)).Should().Be("{\"n\":1}");
         await serving;
+        lateness.Should().HaveCount(2).And.AllSatisfy(late =>
+            late.Should().BeLessThan(TimeSpan.FromMilliseconds(25), "an event is stamped with its message's arrival, not when it was parsed"));
     }
 
     [Fact]

@@ -2,12 +2,13 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-22
+**Reviewed:** 2026-12-24
 
 Meridian has two public reference-rate publishers built in. Neither needs an account or a
 credential, and neither is a market-data adapter: they publish official fixings, not tradable
-prices. You can connect other exchange-rate publishers, such as another central bank, through
-configuration; see [Adding an exchange-rate publisher](#adding-an-exchange-rate-publisher).
+prices. You can connect other publishers, such as another central bank, through configuration; see
+[Adding an exchange-rate publisher](#adding-an-exchange-rate-publisher) and
+[Adding an interest-rate publisher](#adding-an-interest-rate-publisher).
 
 | Source | Name in requests | What it publishes | Units and convention | Used by |
 |---|---|---|---|---|
@@ -89,6 +90,27 @@ The publisher then appears in the rate-set editor and in `GET /api/reference-rat
 [Exchange-rate fixings through configuration](../development/declarative-connectors.md#5c-exchange-rate-fixings-through-configuration)
 for every field and rule. Once two publishers are connected, API callers must name one with `source`.
 
+## Adding an interest-rate publisher
+
+No code change is needed when the publisher offers a JSON API with one row per date:
+
+1. Write a definition with a `rateFixings` section, starting from
+   `config/connectors/example-rest-rate-fixings.json`. From the publisher's documentation, state
+   each series' unit (`percent`, `fraction` or `basisPoints`) and currency, and whether the source
+   is the rate's own publisher (`authority: administrator`) or passes on someone else's rate
+   (`authority: distributor`).
+2. Check it against responses copied from the publisher with the offline preview.
+3. Confirm the publisher's terms allow accounting use. Then add an instance under
+   `Backfill.DeclarativeConnectors` with `"PermittedUses": ["valuation"]`.
+4. Supply its secret if it needs one, and restart.
+
+The publisher then appears in `GET /api/reference-rates/sources` and can be named as the provider
+in the loan index review, in observed bond fixings and in Security Master rate observations. A
+source declared as a distributor can be compared with recorded fixings but its fixings cannot be
+recorded: the request is refused and nothing is written. See
+[Interest-rate fixings through configuration](../development/declarative-connectors.md#5d-interest-rate-fixings-through-configuration)
+for every field and rule.
+
 ## Permissions
 
 | Action | Permission |
@@ -106,5 +128,7 @@ for every field and rule. Once two publishers are connected, API callers must na
 - The ECB publishes no fixing for some currencies; those report "not published".
 - The built-in sources have no retry beyond the shared HTTP policy and no rate limiting of their own.
   A configured publisher follows the request budget in its definition.
+- Whether a configured source is a rate's publisher of record is the statement of whoever wrote its
+  definition. Meridian keeps the definition with each fixing and cannot verify the statement.
 - Meridian does not compare publishers with each other. Two publishers can fix different rates for
   the same date; choose the one your accounting policy names.

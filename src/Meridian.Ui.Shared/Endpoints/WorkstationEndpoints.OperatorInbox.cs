@@ -70,6 +70,11 @@ public static partial class WorkstationEndpoints
             await AddExerciseNoticeWorkItemsAsync(context, workItems, asOf).ConfigureAwait(false);
         }
 
+        if (EndpointAuthorization.HasPermission(context, UserPermission.ViewDiagnostics))
+        {
+            await AddRestoreCheckWorkItemAsync(context, workItems, asOf).ConfigureAwait(false);
+        }
+
         var operatorInbox = context.RequestServices.GetService<IOperatorInboxService>();
         if (operatorInbox is not null && HasContributedInboxPermission(context))
         {

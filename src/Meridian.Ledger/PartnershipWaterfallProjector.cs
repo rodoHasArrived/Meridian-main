@@ -58,7 +58,10 @@ public static class PartnershipWaterfallProjector
                 var investor = investors[rule.InvestorId];
                 var amount = index == tier.AllocationRules.Count - 1
                     ? tierAmount - runningTierTotal
-                    : RoundCurrency(tierAmount * rule.AllocationPercent);
+                    // Rounding several small shares up can use the tier before the last investor is reached.
+                    : Math.Min(tierAmount - runningTierTotal, input.Currency is null
+                        ? RoundCurrency(tierAmount * rule.AllocationPercent)
+                        : RoundCurrency(tierAmount * rule.AllocationPercent, input.Currency));
 
                 runningTierTotal += amount;
                 if (amount == 0m)

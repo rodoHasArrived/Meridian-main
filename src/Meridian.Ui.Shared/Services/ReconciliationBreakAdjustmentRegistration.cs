@@ -1,7 +1,9 @@
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Ledger;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -21,7 +23,11 @@ public static class ReconciliationBreakAdjustmentRegistration
             sp.GetService<IStatementReconciliationIntakeAuthority>(),
             sp.GetService<IAccountingConfigurationService>(),
             sp.GetService<IReconciliationBreakQueueRepository>(),
-            sp.GetService<IAccountQueryService>() ?? sp.GetService<IFundAccountService>() as IAccountQueryService));
+            sp.GetService<IAccountQueryService>() ?? sp.GetService<IFundAccountService>() as IAccountQueryService,
+            sp.GetService<IPrivateCapitalStore>(),
+            WorkstationServiceCollectionExtensions.FindPrivateCapitalBankStore(sp),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton(sp =>
         {
             var workbench = sp.GetRequiredService<IManualJournalEntryWorkbenchService>();
@@ -35,7 +41,8 @@ public static class ReconciliationBreakAdjustmentRegistration
                     ? trusted.SaveAutomatedDraftAsync
                     : workbench.SaveDraftAsync,
                 casework is null ? null : casework.ApplyAsync,
-                bank.ReviewProposalAsync);
+                bank.ReviewProposalAsync,
+                bank.PrepareSettlementAsync);
         });
         return services;
     }

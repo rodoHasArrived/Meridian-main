@@ -366,6 +366,7 @@ public sealed partial class PromotionServiceTests
 
     [Theory]
     [InlineData("default", false, "Same-bar fills: no. Commission: charged. Slippage: 5 bp.")]
+    [InlineData("scaled-slippage", false, "Slippage: 5 bp stated, 10 bp charged on average.")]
     [InlineData("same-bar", true, "Same-bar fills: yes")]
     [InlineData("free", true, "Commission: none charged")]
     [InlineData("free-schedule", true, "Commission: none charged")]
@@ -391,6 +392,13 @@ public sealed partial class PromotionServiceTests
                 Request = request with { CommissionKind = BacktestCommissionKind.BrokerSchedule },
                 Fills = [new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10, 100m, 0m, DateTimeOffset.UnixEpoch)],
                 Metrics = metrics.Metrics with { TotalCommissions = scenario == "free-schedule" ? 0m : 5m }
+            },
+            "scaled-slippage" => metrics with
+            {
+                TcaReport = new TcaReport(DateTimeOffset.UnixEpoch, null, new TcaCostSummary(0m, 0m, 0m, 0m, 0d, 0, 0, 0), [], [])
+                {
+                    EffectiveSlippage = new TcaEffectiveSlippage(5m, 50m, 10m, MarketFills: 1, OtherFills: 0)
+                }
             },
             "no-slippage" => metrics with { Request = request with { SlippageBasisPoints = 0m } },
             "order-book" => metrics with

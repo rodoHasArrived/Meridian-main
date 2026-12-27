@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
-using Meridian.Ui.Shared.Services;
+using Meridian.Reporting.ReadModels;
 
 namespace Meridian.Tests.Ui;
 

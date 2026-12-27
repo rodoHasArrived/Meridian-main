@@ -14,11 +14,12 @@ namespace Meridian.Tests.Ui;
 public sealed class DemoOperatorReadBudgetTests
 {
     private const int SmallBudget = 120;
+    private const int DemoReadBudget = 600;
 
     [Fact]
     public async Task DemoOperatorOnThisMachine_CanReloadTheWorkstationWithinAMinute()
-        => (await CountAcceptedAsync(SmallBudget + 1, demo: true, IPAddress.Loopback, HttpMethods.Get))
-            .Should().Be(SmallBudget + 1);
+        => (await CountAcceptedAsync(DemoReadBudget + 1, demo: true, IPAddress.Loopback, HttpMethods.Get))
+            .Should().Be(DemoReadBudget);
 
     [Theory]
     [InlineData(false, "127.0.0.1", "GET")]

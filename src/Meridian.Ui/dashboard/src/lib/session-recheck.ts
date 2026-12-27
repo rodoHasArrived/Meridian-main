@@ -32,7 +32,7 @@ export async function confirmSameOperator(
   signal: AbortSignal
 ): Promise<void> {
   const operator = await readOperator({ signal });
-  if ((operator?.identity ?? null) !== expectedIdentity) throw new OperatorChangedError();
+  if (!expectedIdentity || operator?.identity !== expectedIdentity) throw new OperatorChangedError();
 }
 
 /**

@@ -306,6 +306,19 @@ function ValidationSummaryPanel({ builder, counts, listAll }: {
           </ul>
         </div>
       ) : null}
+      {builder.expandedSeries ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">{pluralizeCount(builder.expandedSeries.length, "series", { plural: "series" })} calculated each day</summary>
+          <dl className="mt-2 max-h-64 space-y-1 overflow-y-auto text-xs">
+            {builder.expandedSeries.map((series) => (
+              <div key={series.name} className="min-w-0">
+                <dt className="font-mono font-semibold">{series.name}</dt>
+                <dd className="break-all font-mono text-muted-foreground">{series.expression}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
     </section>
   );
 }

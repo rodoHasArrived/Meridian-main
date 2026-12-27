@@ -74,11 +74,12 @@ describe("useWorkstationData session recheck", () => {
   });
 
   it.each([
-    ["another user on the same desk and role", { username: "second", identity: "second" }],
-    ["no one", null]
-  ])("clears every figure when the session stands but belongs to %s", async (_who, caller) => {
+    ["another user on the same desk and role", { username: "second", identity: "second" }, "first"],
+    ["no one", null, "first"],
+    ["an unconfirmed operator before and after the refusal", null, null]
+  ] as const)("clears every figure when the session stands but belongs to %s", async (_who, caller, operatorIdentity) => {
     const onOperatorChanged = vi.fn();
-    const view = renderHook(() => useWorkstationData({ activeWorkspace: "trading", operatorIdentity: "first", onOperatorChanged }));
+    const view = renderHook(() => useWorkstationData({ activeWorkspace: "trading", operatorIdentity, onOperatorChanged }));
     await waitFor(() => expect(view.result.current.strategy).not.toBeNull());
     await waitFor(() => expect(view.result.current.refreshStatus.inFlight).toBe(false));
     vi.mocked(authApi.getSignedInOperator).mockResolvedValue(caller as never);

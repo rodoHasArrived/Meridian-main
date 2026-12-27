@@ -60,6 +60,8 @@ public sealed partial class PostgresLedgerJournalStore
         AtomicTaxLotJournalCommand command,
         CancellationToken ct)
     {
+        using var admission = await LedgerPostingAdmission
+            .EnterAsync(_options.ConnectionString, LedgerPostingAdmission.LongestWait, ct).ConfigureAwait(false);
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await EnsureTenantRowAsync(connection, null, "accounting_periods", "period_id", command.Journal.PeriodId, false, ct,
             retainLock: false).ConfigureAwait(false);
@@ -108,7 +110,7 @@ public sealed partial class PostgresLedgerJournalStore
                         "Atomic tax-lot posting identity collision: the retained batch does not match the complete canonical fingerprint.");
                 }
 
-                _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+                _ = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
                 var replay = await LoadAtomicTaxLotResultAsync(
                         connection,
                         transaction,
@@ -1128,6 +1130,7 @@ public sealed partial class PostgresLedgerJournalStore
                 book_position_id,
                 proceeds_allocation_version,
                 disposal_sale_price,
+                proceeds_decimals,
                 corporate_action_instruction,
                 capital_return_instruction,
                 factor_paydown_instruction,
@@ -1151,6 +1154,7 @@ public sealed partial class PostgresLedgerJournalStore
                 @book_position_id,
                 @proceeds_allocation_version,
                 @disposal_sale_price,
+                @proceeds_decimals,
                 @corporate_action_instruction,
                 @capital_return_instruction,
                 @factor_paydown_instruction,
@@ -1176,6 +1180,8 @@ public sealed partial class PostgresLedgerJournalStore
             ? LedgerTaxLotReliefProjector.CurrentProceedsAllocationVersion : DBNull.Value;
         insert.Parameters.Add("disposal_sale_price", NpgsqlDbType.Numeric).Value = disposal
             ? (object?)command.DisposalSalePrice ?? DBNull.Value : DBNull.Value;
+        insert.Parameters.Add("proceeds_decimals", NpgsqlDbType.Smallint).Value =
+            disposal && ResolveProceedsDecimals(command) is { } decimals ? (short)decimals : DBNull.Value;
         insert.Parameters.Add("corporate_action_instruction", NpgsqlDbType.Jsonb).Value = command.CorporateAction is null
             ? DBNull.Value : JsonSerializer.Serialize(command.CorporateAction, JsonOptions);
         insert.Parameters.Add("capital_return_instruction", NpgsqlDbType.Jsonb).Value = command.CapitalReturn is null

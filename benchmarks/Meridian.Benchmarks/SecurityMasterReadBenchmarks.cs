@@ -1,7 +1,11 @@
+using System.Text.Json;
 using BenchmarkDotNet.Attributes;
+using Meridian.Application.SecurityMaster;
 using Meridian.Application.SecurityMaster.Validation;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Core.Serialization;
 using Meridian.Storage.SecurityMaster;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace Meridian.Benchmarks;
@@ -11,7 +15,8 @@ namespace Meridian.Benchmarks;
 /// validation that every posted fill, reconciliation line and report-pack symbol runs through
 /// <see cref="SecurityValidationGateService"/>. Needs a disposable database in
 /// <c>MERIDIAN_SECURITY_MASTER_CONNECTION_STRING</c>; each run creates and drops its own schema.
-/// Every security has four identifiers and two aliases, and every 500th pair shares one ISIN.
+/// Every security has four identifiers, two aliases and three retained definition events. Every 500th
+/// pair shares one ISIN, and every tenth security's newest event holds an older classification.
 /// </summary>
 [MemoryDiagnoser]
 public class SecurityMasterReadBenchmarks
@@ -21,6 +26,7 @@ public class SecurityMasterReadBenchmarks
     private SecurityMasterOptions _options = null!;
     private PostgresSecurityMasterStore _store = null!;
     private SecurityValidationService _validation = null!;
+    private SecurityMasterClassificationDriftReportService _drift = null!;
     private Guid _unique;
     private Guid _duplicated;
 
@@ -44,6 +50,8 @@ public class SecurityMasterReadBenchmarks
         await SeedAsync();
         _store = new PostgresSecurityMasterStore(_options);
         _validation = new SecurityValidationService(_store, AssetClassValidatorRegistry.CreateDefault());
+        _drift = new SecurityMasterClassificationDriftReportService(_store, new PostgresSecurityMasterEventStore(_options),
+            NullLogger<SecurityMasterClassificationDriftReportService>.Instance);
 
         // Guard the workload: every row must load, and only the shared ISIN may report a duplicate.
         var universe = await _store.LoadAllAsync();
@@ -53,6 +61,9 @@ public class SecurityMasterReadBenchmarks
         _unique = universe.Single(static r => r.DisplayName == "Security 000250").SecurityId;
         if (!await HasDuplicateAsync(_duplicated) || await HasDuplicateAsync(_unique))
             throw new InvalidOperationException("The seeded duplicate ISIN was not reported as expected.");
+        var drift = await ClassificationDriftReport();
+        if (drift.SecuritiesScanned != Securities || drift.DriftedSecurityCount != Securities / 10 || drift.UnreadableCount != 0)
+            throw new InvalidOperationException("The seeded classification drift was not reported as expected.");
     }
 
     [GlobalCleanup]
@@ -66,6 +77,9 @@ public class SecurityMasterReadBenchmarks
 
     [Benchmark]
     public Task<SecurityValidationReportDto> ValidateOneWithDuplicate() => _validation.ValidateSecurityAsync(_duplicated);
+
+    [Benchmark]
+    public Task<SecurityClassificationDriftReportDto> ClassificationDriftReport() => _drift.BuildReportAsync();
 
     private async Task<bool> HasDuplicateAsync(Guid id)
         => (await _validation.ValidateSecurityAsync(id)).Issues
@@ -112,9 +126,34 @@ public class SecurityMasterReadBenchmarks
                    scope, valid_from, is_enabled, created_by, created_at
             from {{s}}.security_aliases;
 
+            insert into {{s}}.security_events (
+                security_id, stream_version, event_type, event_timestamp, actor, payload, metadata, payload_type, payload_version)
+            select md5('security-' || i)::uuid, n, 'SecurityAmended', '2026-01-01Z'::timestamptz + n * interval '1 day', 'benchmark',
+                   '{{DefinitionPayload}}'::jsonb || jsonb_build_object('securityId', md5('security-' || i)::uuid, 'version', n,
+                       'assetFamily', case when i % 10 = 0 then 'OlderFamily' else 'CommonEquity' end),
+                   '{}', 'SecurityEconomicDefinition', 1
+            from generate_series(1, {{Securities}}) i cross join generate_series(1, 3) n;
+
+            analyze {{s}}.security_events;
             analyze {{s}}.securities; analyze {{s}}.security_identifiers;
             analyze {{s}}.security_aliases; analyze {{s}}.security_alias_revisions;
             """);
+    }
+
+    private static string DefinitionPayload
+    {
+        get
+        {
+            var from = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var empty = JsonSerializer.SerializeToElement(new { });
+            return JsonSerializer.Serialize(new SecurityEconomicDefinitionRecord(Guid.Empty, "Equity", "CommonEquity", "Equity", "Equity",
+                "Corporate", "US", SecurityStatusDto.Active, "Synthetic security", "USD",
+                JsonSerializer.SerializeToElement(new { assetClass = "Equity", assetFamily = "CommonEquity", typeName = "Equity" }),
+                JsonSerializer.SerializeToElement(new { displayName = "Synthetic security", currency = "USD", exchange = "XNYS", lotSize = 1, tickSize = 0.01m }),
+                empty, JsonSerializer.SerializeToElement(new { sourceSystem = "benchmark", updatedBy = "benchmark", asOf = from }),
+                1, from, null, [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "SYN", true, from)], null, null),
+                SecurityMasterJsonContext.Default.SecurityEconomicDefinitionRecord);
+        }
     }
 
     private async Task ExecuteAsync(string sql)

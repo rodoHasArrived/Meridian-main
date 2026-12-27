@@ -3,6 +3,7 @@ using System.Text.Json;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Store;
@@ -400,6 +401,11 @@ public sealed class DailyValuationScheduledWorker
 
         try
         {
+            // The host loop runs outside any request, so the ledger refuses it unless it names the
+            // schedule's tenant. A schedule without one stays refused where tenants are enforced.
+            using var authority = TenantReadPredicate.IsResolvedTenant(item.TenantId)
+                ? FundScopeTenantAuthority.Enter(item.TenantId!, $"daily-valuation:{item.ScheduleId}")
+                : null;
             var positionResolution = await _positionService
                 .ResolveConfiguredAsync(item, scheduledForUtc, ct)
                 .ConfigureAwait(false);
@@ -420,13 +426,24 @@ public sealed class DailyValuationScheduledWorker
                     ct).ConfigureAwait(false);
             }
 
+            foreach (var note in positionResolution.Notes)
+            {
+                _logger.LogWarning(
+                    "Daily valuation left a mark in place. ScheduleId={ScheduleId} Reason={Reason}",
+                    item.ScheduleId,
+                    note);
+            }
+
+            var noteSuffix = positionResolution.Notes.Count == 0
+                ? string.Empty
+                : $" Review: {string.Join(" ", positionResolution.Notes)}";
             if (positionResolution.Positions.Count == 0)
             {
                 return await CompleteAsync(
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required.",
+                    "Daily valuation completed from an authoritative flat-position snapshot; no unrealized adjustment was required." + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId: BuildBatchCorrelationId(item, scheduledForUtc),
                     positionResolution.EvidenceLinks,
@@ -456,7 +473,8 @@ public sealed class DailyValuationScheduledWorker
                     item.EntityId,
                     item.TenantId,
                     item.CompanyId,
-                    batchCorrelationId),
+                    batchCorrelationId)
+                { PositionsResolvedBySchedule = true },
                 ct).ConfigureAwait(false);
             batchCorrelationId = run.BatchCorrelationId ?? batchCorrelationId;
 
@@ -507,7 +525,7 @@ public sealed class DailyValuationScheduledWorker
                     running,
                     nowUtc,
                     DailyValuationScheduleStateDto.NoAdjustment,
-                    "Daily valuation completed with trusted marks and no unrealized adjustment to draft.",
+                    "Daily valuation completed with trusted marks and no unrealized adjustment to draft." + noteSuffix,
                     journalEntryIds: [],
                     batchCorrelationId,
                     evidenceLinks,
@@ -539,7 +557,7 @@ public sealed class DailyValuationScheduledWorker
                 running,
                 nowUtc,
                 state,
-                summary,
+                summary + noteSuffix,
                 journalEntryIds,
                 batchCorrelationId,
                 evidenceLinks,

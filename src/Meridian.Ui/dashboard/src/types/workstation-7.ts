@@ -109,8 +109,28 @@ export interface SecurityMasterOpenLotReadModel {
  * has more fields; the dashboard surfaces only the passport version (the governed-write concurrency
  * token) and the asset class / currency the editor header needs.
  */
+export interface BulkResolveSecurityMasterConflictsRequest {
+  conflictIds: string[];
+  resolvedBy: string;
+  reason?: string | null;
+  fundProfileId?: string | null;
+}
+
+export interface BulkResolveSecurityMasterConflictsResult {
+  requested: number;
+  eligible: number;
+  resolved: number;
+  skipped: number;
+  resolvedConflictIds: string[];
+  skippedReasons: Record<string, string>;
+}
+
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
+  security?: { securityId: string };
+  identity?: { securityId: string };
+  instrumentPassport?: import("./workstation-8").InstrumentPassport | null;
+  downstreamImpact?: { isScoped: boolean; fundProfileId?: string | null; summary?: string } | null;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
@@ -190,12 +210,10 @@ export interface ResolveConflictRequest {
 
 export type ProviderKind =
   | "polygon"
-  | "databento"
   | "alpaca"
-  | "interactivebrokers"
   | "plaid"
   | "yahoo"
-  | "custom";
+  | "synthetic";
 
 export interface ProviderKindMeta {
   kind: ProviderKind;
@@ -1875,6 +1893,8 @@ export interface InstrumentPassportIdentifierSummary {
 }
 
 export interface InstrumentPassportUsage {
+  isScoped?: boolean;
+  fundProfileId?: string | null;
   summary: string;
 }
 
