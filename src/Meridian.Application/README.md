@@ -15,8 +15,10 @@ last_reviewed: 2026-12-10
 
 The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers
 independent identity repair, file approvals, dated valuation and outbox recovery. Lifecycle
-proposals retain both versions for merges. A dedicated workflow binds each import row to its
-reviewed file, book and maker. The close workflow used to select the scope remains unchanged.
+proposals retain both versions for merges. Each individual draft gets its own workflow under
+the revision ID. A dedicated workflow also binds each import row to its reviewed file, book
+and maker. The selected close supplies accounting coordinates and remains unchanged. A retry
+checks the original decision and impact receipt before completing an interrupted approval.
 The change dispatcher proposes closed-period review and records the delivery decision before
 acknowledgement. Quote and DCF models use v3. The revised pool and swap schedules use
 cash-flow context v8. Version 7 is reserved for floating scenario fixings. The existing

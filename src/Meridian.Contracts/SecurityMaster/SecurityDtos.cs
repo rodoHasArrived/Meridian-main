@@ -105,6 +105,9 @@ public sealed record ResolveConflictRequest(
     string? PolicyRule = null,
     bool? IsPolicyDeviation = null)
 {
+    /// <summary>The affected fund for a provider choice that stages a governed edit.</summary>
+    public string? FundProfileId { get; init; }
+
     /// <summary>Whether this request dismisses rather than resolves.</summary>
     public bool IsDismissal => "Dismiss".Equals(Resolution, StringComparison.OrdinalIgnoreCase);
 }

@@ -49,6 +49,21 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 "withdrawal requires an unapplied replacement blocked by retirement or another owner. Retry publication for an applied change.");
     }
 
+    private async Task EnsureDraftCanBeDiscardedAsync(SecurityMasterRevisionRecord revision, CancellationToken ct)
+    {
+        // Check under the same mutation gate as submission, including when retiring a sibling.
+        // The external submission can survive a rollback of the revision binding. Do not
+        // leave a separate workflow approvable after its unbound draft has been discarded.
+        if (revision is { State: SecurityMasterRevisionStateDto.Draft, WorkflowId: null, RepairBatchId: null, ImportMember: null }
+            && await _approvalWorkflow.GetAsync(revision.RevisionId, ct).ConfigureAwait(false) is
+            {
+                Purpose: OperationsWorkflowPurposeDto.SecurityMasterRevision,
+                ApprovalState: OperationsApprovalStateDto.Submitted or OperationsApprovalStateDto.ReviewerAssigned or OperationsApprovalStateDto.Approved
+            })
+            throw new SecurityMasterRevisionStateException(revision.RevisionId,
+                "the approval submission was interrupted. Retry submission with the original accounting workflow and reviewer before discarding.");
+    }
+
     public async Task<SecurityMasterEditResultDto> DiscardRevisionAsync(
         DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
@@ -156,6 +171,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             {
                 // A historical identifier window proposal stages no overlay value, so its discard is
                 // the transition alone: there is no key to withdraw, restore, or re-attribute.
+                await EnsureDraftCanBeDiscardedAsync(revision, ct).ConfigureAwait(false);
                 var governsOverlayValue = !string.IsNullOrWhiteSpace(revision.FieldPath)
                     && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
                     && !SecurityLifecycleProposal.IsPath(revision.FieldPath)
@@ -244,6 +260,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         }
                     }
                 }
+
+                foreach (var sibling in supersededDraftSiblings)
+                    await EnsureDraftCanBeDiscardedAsync(sibling, ct).ConfigureAwait(false);
 
                 if (withdrawBlockedChange)
                 {

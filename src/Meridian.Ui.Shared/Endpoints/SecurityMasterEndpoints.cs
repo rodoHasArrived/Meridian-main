@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
@@ -1099,6 +1100,8 @@ public static partial class SecurityMasterEndpoints
             Guid conflictId,
             ResolveConflictRequest request,
             HttpContext context,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry,
             [FromServices] AppSecurityMaster.ISecurityMasterConflictService conflictService,
             [FromServices] AppSecurityMaster.ISecurityMasterWorkbenchCommandService? workbenchService,
             CancellationToken ct) =>
@@ -1152,6 +1155,10 @@ public static partial class SecurityMasterEndpoints
                         statusCode: StatusCodes.Status400BadRequest);
                 }
 
+                if (!string.IsNullOrWhiteSpace(request.FundProfileId)
+                    && await SecurityMasterWorkstationEndpoints.GuardReviewFundAsync(context, request.FundProfileId.Trim(),
+                        fundGuard, fundRegistry) is { } denied)
+                    return denied;
                 var (chosenWinnerSource, reason) = TranslateLegacyConflictAction(request, existing, resolvedBy);
 
                 Guid? pendingRevisionId;
@@ -1165,7 +1172,7 @@ public static partial class SecurityMasterEndpoints
                             ChosenWinnerSource: chosenWinnerSource,
                             Actor: resolvedBy,
                             Reason: reason)
-                        { DismissAsEquivalent = request.IsDismissal },
+                        { DismissAsEquivalent = request.IsDismissal, FundProfileId = request.FundProfileId },
                         ct).ConfigureAwait(false);
                     pendingRevisionId = decision?.PendingRevisionId;
                 }

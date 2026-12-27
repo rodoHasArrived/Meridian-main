@@ -61,6 +61,18 @@ async function stageReviewedDraft(draft: LifecycleDraft) {
   return result.revisionId;
 }
 
+function useReviewFund(selected?: string | null) {
+  const [entered, setEntered] = useState("");
+  const fund = selected?.trim() || entered.trim();
+  const field = selected?.trim()
+    ? <p className="break-all text-muted-foreground">Review fund · {fund}</p>
+    : <label className="grid gap-1">
+        <span>Fund profile ID for impact review</span>
+        <Input required value={entered} onChange={event => setEntered(event.target.value)} />
+      </label>;
+  return { fund, field };
+}
+
 function IdentifierReplacement({ identity, identifier, fundProfileId, complete, onBusy }: {
   identity: SecurityIdentityDrillIn;
   identifier: Identifier;
@@ -72,10 +84,11 @@ function IdentifierReplacement({ identity, identifier, fundProfileId, complete, 
   const [effective, setEffective] = useState("");
   const [evidence, setEvidence] = useState("");
   const [reason, setReason] = useState("");
+  const { fund, field } = useReviewFund(fundProfileId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState("");
-  const valid = replacement.trim() && replacement.trim().toUpperCase() !== identifier.value.trim().toUpperCase()
+  const valid = fund && replacement.trim() && replacement.trim().toUpperCase() !== identifier.value.trim().toUpperCase()
     && evidence.trim() && reason.trim();
   async function submit() {
     if (!valid || busy || revision) return;
@@ -91,7 +104,7 @@ function IdentifierReplacement({ identity, identifier, fundProfileId, complete, 
       const draft = await proposeSecurityIdentifierChange({
         securityId: identity.securityId, expectedVersion: identity.version, kind: identifier.kind,
         oldValue: identifier.value, newValue: replacement.trim(), provider: identifier.provider,
-        effectiveAt: at.toISOString(), evidenceReference: evidence.trim(), justification: reason.trim(), fundProfileId
+        effectiveAt: at.toISOString(), evidenceReference: evidence.trim(), justification: reason.trim(), fundProfileId: fund
       });
       if (draft.securityId !== identity.securityId || draft.state !== "Draft" || !draft.revisionId?.trim())
         throw new Error("The identifier draft could not be verified. Check pending revisions before retrying.");
@@ -107,6 +120,7 @@ function IdentifierReplacement({ identity, identifier, fundProfileId, complete, 
   if (revision) return <p role="status">Draft {revision} needs independent review and publication.</p>;
   return <fieldset disabled={busy} className="grid gap-2">
     <legend className="mb-1 break-all">Replace {identifier.kind} {identifier.value} · {identity.securityId} · v{identity.version}</legend>
+    {field}
     <p>Publication ends the old assignment and opens the replacement at the same time. Earlier history stays intact.</p>
     <label>Replacement identifier<Input value={replacement} onChange={event => setReplacement(event.target.value)} /></label>
     <label>Effective time in UTC (leave blank for now)<Input type="datetime-local" value={effective} onChange={event => setEffective(event.target.value)} /></label>
@@ -121,6 +135,7 @@ export function SecurityStatusProposal({ identity, fundProfileId }: {
   identity: SecurityIdentityDrillIn; fundProfileId?: string | null;
 }) {
   const [reason, setReason] = useState("");
+  const { fund, field } = useReviewFund(fundProfileId);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState("");
   const [error, setError] = useState("");
@@ -129,12 +144,12 @@ export function SecurityStatusProposal({ identity, fundProfileId }: {
     return null;
 
   async function stage() {
-    if (busy || !reason.trim() || revision) return;
+    if (busy || !fund || !reason.trim() || revision) return;
     setBusy(true);
     setError("");
     try {
       setRevision(await stageReviewedDraft({
-        securityId: identity.securityId, expectedVersion: identity.version, action, reason: reason.trim(), fundProfileId
+        securityId: identity.securityId, expectedVersion: identity.version, action, reason: reason.trim(), fundProfileId: fund
       }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Refresh the security and review its status before retrying.");
@@ -160,9 +175,10 @@ export function SecurityStatusProposal({ identity, fundProfileId }: {
         ? "Publication stops new purchases. Existing lots keep this identity and can still be reduced."
         : "Publication reactivates this identity from that time. A merged record with a redirect cannot be restored."}</p>
       {revision ? <p role="status">Draft {revision} needs independent review and publication.</p> : <>
+        {field}
         <Input aria-label="Reason for status change" placeholder="Reason for status change" disabled={busy}
           value={reason} onChange={event => setReason(event.target.value)} />
-        <Button type="button" size="sm" className="w-fit" disabled={!reason.trim() || busy} busy={busy} onClick={() => void stage()}>
+        <Button type="button" size="sm" className="w-fit" disabled={!fund || !reason.trim() || busy} busy={busy} onClick={() => void stage()}>
           {action === "Retire" ? "Stage retirement draft" : "Stage restoration draft"}
         </Button>
       </>}
@@ -177,6 +193,7 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
   const [aliases, setAliases] = useState<SecurityIdentityDrillIn["aliases"]>([]);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [reason, setReason] = useState("");
+  const { fund, field } = useReviewFund(fundProfileId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState("");
@@ -201,11 +218,11 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
   }
 
   async function stage() {
-    if (!choice || !("draft" in choice) || !reason.trim() || busy) return;
+    if (!choice || !("draft" in choice) || !reason.trim() || !fund || busy) return;
     setBusy(true);
     setError("");
     try {
-      setRevision(await stageReviewedDraft({ ...choice.draft, reason: reason.trim(), fundProfileId }));
+      setRevision(await stageReviewedDraft({ ...choice.draft, reason: reason.trim(), fundProfileId: fund }));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Draft refused. Refresh the records before retrying.");
       setChoices(null);
@@ -244,10 +261,11 @@ export function SecurityIdentityRepair({ conflict, fundProfileId }: { conflict: 
             <p className="text-muted-foreground">{choice.draft.action === "Merge"
               ? "Publication retires the duplicate. Existing lots keep their original security ID."
               : "Publication ends this identifier. Both securities stay active."}</p>
+            {field}
             <Input aria-label="Reason for repair" placeholder="Reason for repair" value={reason} onChange={event => setReason(event.target.value)} />
           </>}
           <div className="flex gap-2">
-            {choice && "draft" in choice && <Button size="sm" disabled={!reason.trim()} busy={busy} onClick={() => void stage()}>Stage draft</Button>}
+            {choice && "draft" in choice && <Button size="sm" disabled={!fund || !reason.trim()} busy={busy} onClick={() => void stage()}>Stage draft</Button>}
             <Button size="sm" variant="ghost" onClick={() => { setChoices(null); setChoice(null); setReason(""); }}>Cancel</Button>
           </div>
         </fieldset>

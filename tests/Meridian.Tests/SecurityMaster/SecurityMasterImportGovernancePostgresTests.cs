@@ -55,7 +55,7 @@ public sealed class SecurityMasterImportGovernancePostgresTests(SecurityMasterDa
         var governance = GovernanceRequirementsFor.NonProduction(new MutableWorkbenchOptionsMonitor(
             new SecurityMasterWorkbenchOptions { GovernanceProfile = SecurityMasterGovernanceProfile.Institutional }));
         var workflowId = Guid.NewGuid();
-        var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        var workflow = SecurityMasterTestReviewGate.Create();
         workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
             .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
         workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
@@ -122,7 +122,7 @@ public sealed class SecurityMasterImportGovernancePostgresTests(SecurityMasterDa
         var planner = new SecurityMasterImportPlanner(new SecurityMasterCsvParser(), store, validator);
         var workbench = new SecurityMasterWorkbenchCommandService(events, new PostgresOperatorOverridesStore(options),
             Substitute.For<ISecurityMasterConflictAuthorityPolicy>(), Substitute.For<ISecurityMasterConflictService>(),
-            Substitute.For<ISecurityMasterWorkbenchQueryService>(), Substitute.For<IOperationsContinuityWorkflowService>(), revisions,
+            Substitute.For<ISecurityMasterWorkbenchQueryService>(), SecurityMasterTestReviewGate.Create(), revisions,
             Substitute.For<IPeriodAwareRestatementResolver>(), Substitute.For<IAffectedLedgerBookResolver>(), [],
             NullLogger<SecurityMasterWorkbenchCommandService>.Instance, projectionStore: store,
             governanceRequirements: GovernanceRequirementsFor.Institutional(byProductionComposition: true), createValidator: validator);

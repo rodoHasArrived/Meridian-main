@@ -203,6 +203,7 @@ export interface SecurityMasterConflict {
 }
 
 export interface ResolveConflictRequest {
+  fundProfileId?: string | null;
   conflictId: string;
   resolution: "AcceptA" | "AcceptB" | "Dismiss";
   resolvedBy: string;

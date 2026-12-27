@@ -214,6 +214,35 @@ and cannot be swept. Check the Treasury liquidity override separately from the s
 After a rebuild, verify the version in the rebuild checkpoint and review the fund again.
 A host without a Treasury database keeps these checkpoints only until restart.
 
+## Review one security change
+
+1. Before staging an identity or provider change, confirm the affected fund. Under
+   Institutional controls, keep that same fund on the proposal for impact review.
+   Choosing another provider retains the source ranking, winning value and reason
+   with the proposed change. Confirm the security IDs and stream versions in the inbox.
+2. The original maker selects **Accounting workflow**, confirms the period and book for
+   that fund, names an independent reviewer and selects **Submit for approval**. The
+   selected close supplies accounting scope only. The security change receives its own
+   review workflow under the revision ID. Keep both IDs in the handoff. Check that
+   the close status and accounting approvals are unchanged.
+3. The assigned reviewer opens the item, confirms the proposed action and effective
+   window, inspects the retained impact evidence and records a rationale. After
+   approval, check the approved evidence again and publish. Verify the resulting
+   security version and resolution of any duplicate in the original provider scope.
+
+If submission is interrupted, reopen the draft and retry with the same close, maker
+and reviewer. A saved submission prevents discarding the draft. If the review shows
+an approval while the revision still shows **Submitted**, reopen it in the inbox.
+Inspect the original evidence and use **Complete recorded approval**. The original
+reviewer remains on the decision. A missing receipt, changed owner, stale impact or
+different workflow requires investigation. Do not create replacement evidence for an
+already recorded decision.
+
+Before upgrading a host, identify any legacy submitted revisions bound directly to
+a close. Finish their review under the existing controls or escalate to the accounting
+and reference-data owners. The new submission path cannot reuse a close as an approval
+for a security change. Keep the original approval history intact.
+
 ## Governed publication and recovery
 
 Coordinate deployment of all reviewed-write producers and Security Master change outbox claimants

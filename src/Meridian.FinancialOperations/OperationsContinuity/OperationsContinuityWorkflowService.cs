@@ -17,7 +17,7 @@ namespace Meridian.FinancialOperations.OperationsContinuity;
 /// Defines governed operations workflow creation, transitions, checklist controls, and close-
 /// readiness actions.
 /// </summary>
-public interface IOperationsContinuityWorkflowService
+public interface IOperationsContinuityWorkflowService : ISecurityMasterDraftReviewService
 {
     Task<OperationsApprovalCollaborationDto?> GetApprovalCollaborationAsync(Guid workflowId, CancellationToken ct = default)
         => Task.FromResult<OperationsApprovalCollaborationDto?>(null);

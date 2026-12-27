@@ -35,7 +35,7 @@ public sealed class SecurityMasterMergePostgresTests : IClassFixture<SecurityMas
         var from = await CreateEquityAsync(service, Ticker("OLD"));
         var to = await CreateEquityAsync(service, Ticker("NEW"));
         var workflowId = Guid.NewGuid();
-        var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        var workflow = SecurityMasterTestReviewGate.Create();
         workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
             .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
         workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())

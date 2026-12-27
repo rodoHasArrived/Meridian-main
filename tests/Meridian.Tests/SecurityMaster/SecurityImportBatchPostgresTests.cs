@@ -1,3 +1,4 @@
+using Meridian.Contracts.Tenancy;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
@@ -236,12 +237,15 @@ public sealed class SecurityImportBatchPostgresTests(SecurityMasterDatabaseFixtu
                 maker.Actor, "Attempt close binding", accounting.FundProfileId, source, before.Version, reviewer.Actor), ct))
                 .Should().ThrowAsync<ArgumentException>();
             var states = new[] { SecurityMasterRevisionStateDto.Draft };
-            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, scope, ct)).Should().ContainSingle();
+            var ownership = Substitute.For<IFundProfileTenancyRegistry>();
+            ownership.ResolveAsync(accounting.FundProfileId, ct)
+                .Returns(new FundProfileOwnership(accounting.FundProfileId, scope.TenantId, scope.CompanyId));
+            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, scope, ownership, ct)).Should().ContainSingle();
             var other = scope with { CompanyId = "other-company" };
-            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, other, ct)).Should().BeEmpty();
-            (await revisions.ListForReviewAsync(states, 1000, null, other, ct)).Should()
+            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, other, ownership, ct)).Should().BeEmpty();
+            (await revisions.ListForReviewAsync(states, 1000, null, other, ownership, ct)).Should()
                 .NotContain(r => r.ImportMember != null && r.ImportMember.BatchId == batchId);
-            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, null, ct)).Should().BeEmpty();
+            (await revisions.ListForReviewAsync(states, 1, first.Security.SecurityId, null, ownership, ct)).Should().BeEmpty();
             access.GetRequired().Returns(other);
             await FluentActions.Invoking(() => workbench.DiscardRevisionAsync(
                 new(first.Security.SecurityId, first.RevisionId, "other-steward", "Unrelated company"), ct))

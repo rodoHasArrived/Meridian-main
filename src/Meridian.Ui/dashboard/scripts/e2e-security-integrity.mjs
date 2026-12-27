@@ -162,6 +162,7 @@ try {
       await page.getByText("Import securities from CSV or JSON", { exact: true }).click();
       await button("Review duplicate").click();
       await page.getByLabel(/End Ticker POOL/).check();
+      await page.getByLabel("Fund profile ID for impact review").fill("sample-fund");
       await page.getByLabel("Reason for repair").fill("Duplicate vendor listing");
       await button("Stage draft").scrollIntoViewIfNeeded();
       await snapshot("identity-draft");

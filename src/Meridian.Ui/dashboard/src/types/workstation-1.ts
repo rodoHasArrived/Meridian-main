@@ -1825,6 +1825,8 @@ export interface OperationsApproverSeparation {
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  purpose?: "Close" | "SecurityMasterRevision";
+  subjectRevisionId?: string | null;
   closeSubject?: {
     scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
     accountName: string;

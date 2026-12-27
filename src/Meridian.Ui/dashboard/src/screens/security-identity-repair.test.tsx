@@ -91,13 +91,15 @@ describe("duplicate security review", () => {
 
   it("replaces provider decisions with versioned drafts, and never expires a primary identifier", async () => {
     expect(buildSecurityConflictRows([conflict], null)[0]?.actions).toEqual([]);
-    render(<SecurityIdentityRepair conflict={conflict} fundProfileId="fund-1" />);
+    render(<SecurityIdentityRepair conflict={conflict} />);
     fireEvent.click(screen.getByText("Review duplicate"));
     fireEvent.click(await screen.findByLabelText(/Merge one into two/));
     expect(screen.getAllByRole("radio")).toHaveLength(4);
     expect(screen.queryByLabelText(/End Ticker TEST on two/)).toBeNull();
     expect(screen.getByText("Stage draft")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Reason for repair"), { target: { value: "Matching listing" } });
+    expect(screen.getByText("Stage draft")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Fund profile ID for impact review"), { target: { value: " fund-1 " } });
     fireEvent.click(screen.getByText("Stage draft"));
     await waitFor(() => expect(proposeSecurityLifecycle).toHaveBeenCalledWith({
       action: "Merge", securityId: "one", expectedVersion: 3, survivorSecurityId: "two", survivorVersion: 7,

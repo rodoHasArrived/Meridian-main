@@ -122,13 +122,16 @@ public sealed record ResolveSourceConflictRequest(
     bool AcknowledgePolicyDeviation = false,
     string? CorrelationId = null)
 {
+    /// <summary>The affected fund for a provider choice that stages a governed edit.</summary>
+    public string? FundProfileId { get; init; }
+
     public bool DismissAsEquivalent { get; init; }
 }
 
 /// <summary>
-/// Transitions a draft revision into the governed approval gate. When <see cref="WorkflowId"/> is
-/// supplied, submission is routed through the operations-continuity approval workflow using the
-/// workflow's <see cref="ExpectedWorkflowVersion"/>, <see cref="Reviewer"/>, and <see cref="ReportPackId"/>.
+/// For an individual draft, WorkflowId and ExpectedWorkflowVersion identify the source accounting
+/// close. Use the submission result's dedicated workflow id and version for approval. Batch members
+/// already have a prepared review. The server derives the evidence reference for every revision.
 /// </summary>
 public sealed record SubmitSecurityMasterRevisionRequest(
     Guid SecurityId,
@@ -204,7 +207,11 @@ public sealed record SecurityMasterEditResultDto(
     Guid RevisionId,
     long NewVersion,
     SecurityMasterRevisionStateDto State,
-    SecurityMasterChangeHistoryItemDto ChangeEntry);
+    SecurityMasterChangeHistoryItemDto ChangeEntry)
+{
+    /// <summary>After submission, use this revision's own approval workflow and NewVersion.</summary>
+    public Guid? WorkflowId { get; init; }
+}
 
 /// <summary>Result of a governed source-conflict resolution, including any policy deviation.</summary>
 public sealed record SecurityMasterConflictResolutionDto(

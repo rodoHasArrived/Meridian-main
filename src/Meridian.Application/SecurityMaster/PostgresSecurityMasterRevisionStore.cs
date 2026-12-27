@@ -1,3 +1,4 @@
+using Meridian.Contracts.Tenancy;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -217,15 +218,50 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, CancellationToken ct = default)
         => ListRevisionsAsync(states, limit, null, null, scopeImports: false, ct);
 
-    /// <summary>Apply import ownership before paging so another company's batch cannot fill the inbox.</summary>
-    public Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListForReviewAsync(
+    /// <summary>
+    /// Apply batch ownership in SQL and check each distinct fund once across the candidate pages.
+    /// A page of another tenant's work cannot displace the reader's oldest visible revisions.
+    /// </summary>
+    public async Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListForReviewAsync(
         IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, Guid? securityId,
-        SecurityMasterImpactScope? scope, CancellationToken ct = default)
-        => ListRevisionsAsync(states, limit, securityId, scope, scopeImports: true, ct);
+        SecurityMasterImpactScope? scope, IFundProfileTenancyRegistry? ownership, CancellationToken ct = default)
+    {
+        var visible = new List<SecurityMasterRevisionRecord>();
+        var funds = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        SecurityMasterRevisionRecord? cursor = null;
+        var count = Math.Clamp(limit, 1, 1000);
+        var pageSize = Math.Max(count, 64);
+        while (visible.Count < count)
+        {
+            var candidates = await ListRevisionsAsync(states, pageSize, securityId, scope, scopeImports: true,
+                ct, cursor).ConfigureAwait(false);
+            foreach (var row in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(row.FundProfileId))
+                {
+                    if (!funds.TryGetValue(row.FundProfileId, out var authorized))
+                    {
+                        authorized = await SecurityMasterReviewOwnership.AllowsAsync(ownership, scope, row.FundProfileId, ct)
+                            .ConfigureAwait(false);
+                        funds.Add(row.FundProfileId, authorized);
+                    }
+                    if (!authorized)
+                        continue;
+                }
+                visible.Add(row);
+                if (visible.Count == count)
+                    break;
+            }
+            if (candidates.Count < pageSize)
+                break;
+            cursor = candidates[^1];
+        }
+        return visible;
+    }
 
     private async Task<IReadOnlyList<SecurityMasterRevisionRecord>> ListRevisionsAsync(
         IReadOnlyCollection<SecurityMasterRevisionStateDto> states, int limit, Guid? securityId,
-        SecurityMasterImpactScope? scope, bool scopeImports, CancellationToken ct)
+        SecurityMasterImpactScope? scope, bool scopeImports, CancellationToken ct, SecurityMasterRevisionRecord? after = null)
     {
         ArgumentNullException.ThrowIfNull(states);
         if (states.Count == 0)
@@ -241,6 +277,7 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
             from {Qualified(RevisionsTable)}
             where state = any(@states)
               and (@security_id is null or security_id = @security_id)
+              and (@cursor_time is null or (updated_at, revision_id) > (@cursor_time, @cursor_id))
               and (not @scope_imports or import_member is null or exists (
                 select 1 from {Qualified("security_master_import_batches")} b
                 where b.batch_id = (import_member ->> 'BatchId')::uuid and b.tenant_id = @tenant
@@ -254,6 +291,8 @@ public sealed partial class PostgresSecurityMasterRevisionStore : ISecurityMaste
         });
         command.Parameters.AddWithValue("limit", Math.Max(1, limit));
         command.Parameters.AddWithValue("security_id", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)securityId ?? DBNull.Value);
+        command.Parameters.AddWithValue("cursor_time", NpgsqlTypes.NpgsqlDbType.TimestampTz, (object?)after?.UpdatedAt.UtcDateTime ?? DBNull.Value);
+        command.Parameters.AddWithValue("cursor_id", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)after?.RevisionId ?? DBNull.Value);
         command.Parameters.AddWithValue("scope_imports", scopeImports);
         command.Parameters.AddWithValue("tenant", NpgsqlTypes.NpgsqlDbType.Text, (object?)scope?.TenantId ?? DBNull.Value);
         command.Parameters.AddWithValue("company", NpgsqlTypes.NpgsqlDbType.Text, (object?)scope?.CompanyId ?? DBNull.Value);

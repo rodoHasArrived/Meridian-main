@@ -25,8 +25,10 @@ service parameters. For optional dependencies, check permissions and scope befor
 the feature’s documented 501 or 503 response. A missing case or security remains a 404.
 
 The Security Master review routes validate fund scope and revision evidence before a file
-batch can advance. Identity, lifecycle and corporate action commands use the authenticated
-operator. The money market fund rebuild route reports a missing fund as 404 when the
+batch or an individual draft can advance. Apply the tenant and company check before limiting
+the review queue. Individual submission returns the new review workflow ID and its version.
+Use these values for approval. The selected accounting close stays separate. Identity,
+lifecycle and corporate action commands use the authenticated operator. The money market fund rebuild route reports a missing fund as 404 when the
 canonical projection cannot be recovered. See [operator recovery steps](../../docs/operators/security-master-repairs-and-evidence.md).
 
 [WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)

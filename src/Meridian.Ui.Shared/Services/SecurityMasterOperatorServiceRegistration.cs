@@ -1,4 +1,5 @@
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
@@ -19,10 +20,10 @@ internal static class SecurityMasterOperatorServiceRegistration
                 ? new PostgresSecurityRateRepairStore(store.ImpactGuardOptions)
                 : null!);
         services.TryAddSingleton<ISecurityMasterRevisionWorkflowAuthority>(provider =>
-            provider.GetService<ISecurityRateRepairStore>() is { } batches
-                && provider.GetService<ILedgerJournalStore>() is { } ledger
+            provider.GetService<ILedgerJournalStore>() is { } ledger
                 ? new SecurityRateRepairWorkflowAuthority(provider.GetRequiredService<ISecurityMasterRevisionStore>(),
-                    batches, provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>(), ledger)
+                    provider.GetService<ISecurityRateRepairStore>(), provider.GetRequiredService<ISecurityMasterImpactScopeAccessor>(),
+                    ledger, provider.GetService<IFundProfileTenancyRegistry>())
                 : null!);
         services.TryAddScoped<ISecurityRateRepairEvidenceResolver, WorkstationRateRepairEvidenceResolver>();
         services.TryAddScoped<SecurityRateRepairService>(provider =>

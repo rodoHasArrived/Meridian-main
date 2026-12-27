@@ -87,6 +87,34 @@ public sealed class SecurityRevisionWorkflowPurposeTests
     }
 
     [Fact]
+    public async Task ReassignReview_PreservesTheSubject_AndCannotAppointTheMaker()
+    {
+        var repository = new InMemoryOperationsContinuityRepository(new OperationsStatusDerivationService());
+        var authority = new Authority();
+        var service = new OperationsContinuityWorkflowService(repository, new InMemoryOperationsWorkflowAuditStore(),
+            new OperationsStatusDerivationService(), revisionWorkflowAuthority: authority);
+        var revision = Guid.NewGuid();
+        var workflow = Guid.NewGuid();
+        authority.Rows[revision] = new(workflow, revision, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid().ToString("D"),
+            "maker", "retained-evidence", new string('a', 64));
+        var started = await service.StartSecurityMasterRevisionWorkflowAsync(workflow, revision, "delegate");
+        var reference = $"security-master-revision:{revision:D}";
+        var submitted = await service.SubmitForApprovalAsync(workflow,
+            new(started.Workflow!.Version, "delegate", "first", $"Review [{reference}]", reference));
+        var assignment = submitted.Workflow!.Approvals.Last().ApprovalId;
+        var refused = await service.ReassignApprovalAsync(workflow,
+            new(submitted.Workflow.Version, assignment, "self-review", "delegate", "MAKER", "Coverage"));
+        refused.Success.Should().BeFalse();
+        var current = (await service.GetAsync(workflow))!;
+        var moved = await service.ReassignApprovalAsync(workflow,
+            new(current.Version, assignment, "rotate", "delegate", "second", "First reviewer is unavailable"));
+        moved.Success.Should().BeTrue();
+        moved.Workflow!.Approvals.Last().Rationale.Should().Contain($"[{reference}]");
+        (await service.ApproveWorkflowAsync(workflow, new(moved.Workflow.Version, "second", "second",
+            "Checked the source", reference))).Success.Should().BeTrue();
+    }
+
+    [Fact]
     public void MissingPurpose_RemainsClose_AndUnknownPurposeCannotBecomeExecutable()
     {
         JsonSerializer.Deserialize<OperationsContinuityWorkflow>("{}")!.Purpose.Should().Be(OperationsWorkflowPurposeDto.Close);

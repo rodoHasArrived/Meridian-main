@@ -239,9 +239,7 @@ public sealed class SecurityMasterImpactPreviewService(
         ArgumentException.ThrowIfNullOrWhiteSpace(scope.TenantId);
         if (!string.IsNullOrWhiteSpace(revision.FundProfileId))
         {
-            var owner = await ownership.ResolveAsync(revision.FundProfileId, ct).ConfigureAwait(false);
-            if (owner is null || !owner.IsHeldBy(scope.TenantId)
-                || !string.Equals(owner.CompanyId?.Trim(), scope.CompanyId?.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (!await SecurityMasterReviewOwnership.AllowsAsync(ownership, scope, revision.FundProfileId, ct).ConfigureAwait(false))
                 throw Refusal("ImpactScopeDenied", "The proposal's fund has no matching authenticated tenant and company ownership.");
         }
     }
@@ -279,7 +277,7 @@ public sealed class SecurityMasterImpactPreviewService(
                 value.WriteTo(writer);
         }
     }
-    private static string RevisionFingerprint(SecurityMasterRevisionRecord revision) => Hash(new
+    internal static string RevisionFingerprint(SecurityMasterRevisionRecord revision) => Hash(new
     {
         revision.RevisionId,
         revision.SecurityId,

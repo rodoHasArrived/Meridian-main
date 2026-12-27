@@ -17,6 +17,35 @@ public sealed record SecurityLifecycleProposal(
     internal const string Field = "security.lifecycle";
     internal static bool IsPath(string? path) => string.Equals(path?.Trim(), Field, StringComparison.OrdinalIgnoreCase);
 
+
+    /// <summary>Summarize the retained proposal without treating its staging time as publication.</summary>
+    public static string? DescribeIdentityChange(SecurityMasterRevisionRecord revision)
+    {
+        try
+        {
+            if (SecurityMasterIdentifierChange.IsChangeRevision(revision))
+            {
+                var change = SecurityMasterIdentifierChange.Parse(revision.RevisionId, revision.FieldValue);
+                return $"Change {change.Kind} from {change.OldValue} to {change.NewValue}";
+            }
+            if (!IsPath(revision.FieldPath))
+                return null;
+            var decision = Read(revision);
+            return decision.Action switch
+            {
+                "Retire" => "Retire security",
+                "Restore" => "Restore retired security",
+                "Merge" => "Merge duplicate into the reviewed survivor",
+                "EndIdentifier" => $"End {decision.IdentifierKind} {decision.IdentifierValue}",
+                _ => "Unknown identity proposal"
+            };
+        }
+        catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException)
+        {
+            return "Unreadable identity proposal";
+        }
+    }
+
     internal SecurityMasterEventEnvelope? AppliedEvent(IEnumerable<SecurityMasterEventEnvelope> events, Guid revisionId)
     {
         var expectedType = Action switch

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Tenancy;
+using Meridian.Contracts.Workstation;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -29,7 +30,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
             return await ExecuteImportAsync(async () =>
             {
                 var scope = await service.GetAccountingScopeAsync(request.SourceWorkflowId, ct);
-                var denied = await GuardImportFundAsync(context, scope.FundProfileId, guard, registry);
+                var denied = await GuardReviewFundAsync(context, scope.FundProfileId, guard, registry);
                 return denied ?? Results.Json(await service.StageAsync(request, scope, actor!, ct), jsonOptions);
             });
         }).WithName("StageSecurityImportBatch").RequirePermission(UserPermission.ModifySecurityMaster)
@@ -48,7 +49,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
             return await ExecuteImportAsync(async () =>
             {
                 var fund = await service.GetFundProfileIdAsync(batchId, actor!, ct);
-                var denied = await GuardImportFundAsync(context, fund, guard, registry);
+                var denied = await GuardReviewFundAsync(context, fund, guard, registry);
                 return denied ?? Results.Json(await service.GetAsync(batchId, actor!, ct), jsonOptions);
             });
         }).WithName("GetSecurityImportBatch").RequirePermission(UserPermission.ViewSecurityMaster)
@@ -76,7 +77,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 return await ExecuteImportAsync(async () =>
                 {
                     var fund = await service.GetFundProfileIdAsync(batchId, actor!, ct);
-                    var denied = await GuardImportFundAsync(context, fund, guard, registry);
+                    var denied = await GuardReviewFundAsync(context, fund, guard, registry);
                     return denied ?? Results.Json(await service.ExecuteAsync(batchId, command, request, actor!, ct), jsonOptions);
                 });
             }).WithName(name).RequirePermission(UserPermission.ModifySecurityMaster)
@@ -85,19 +86,19 @@ internal static partial class SecurityMasterWorkstationEndpoints
         }
     }
 
-    internal static async Task<IResult?> GuardImportFundAsync(HttpContext context, string fundProfileId,
+    internal static async Task<IResult?> GuardReviewFundAsync(HttpContext context, string fundProfileId,
         IFundProfileTenantGuard? guard, IFundProfileTenancyRegistry? registry)
     {
         if (guard is null || registry is null || string.IsNullOrWhiteSpace(fundProfileId))
-            return Results.Problem("Fund ownership must be verified before reviewing imports.", statusCode: 503);
+            return Results.Problem("Fund ownership must be verified before reviewing changes.", statusCode: 503);
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
         if (!tenant.HasTenantScope || !(await guard.EvaluateAsync(tenant, fundProfileId, context.RequestAborted)).IsAllowed)
             return EndpointHelpers.Forbidden();
         try
         {
             // A preview, malformed request or read must never claim ownership of an unbound fund.
-            var owner = await registry.ResolveAsync(fundProfileId, context.RequestAborted);
-            return owner?.IsHeldBy(tenant.TenantId) == true && (owner.CompanyId is null || owner.CompanyId == tenant.CompanyId)
+            return await SecurityMasterReviewOwnership.AllowsAsync(registry,
+                new SecurityMasterImpactScope(tenant.TenantId!, tenant.CompanyId), fundProfileId, context.RequestAborted)
                 ? null : EndpointHelpers.Forbidden();
         }
         catch (Exception error) when (error is not OperationCanceledException)

@@ -539,7 +539,7 @@ public sealed class IdentifierChangeGovernanceTests
     private sealed class Harness
     {
         private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
-        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
+        private readonly IOperationsContinuityWorkflowService _workflow = SecurityMasterTestReviewGate.Create();
         private readonly Guid _workflowId = Guid.NewGuid();
 
         public Harness()

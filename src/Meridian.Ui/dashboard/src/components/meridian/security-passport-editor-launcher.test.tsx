@@ -147,7 +147,7 @@ describe("SecurityPassportEditorLauncher", () => {
     const hash = "a".repeat(64);
     const result = (state: "Draft" | "Submitted" | "Approved") => ({ securityId: SECURITY_ID, revisionId: "revision-1", newVersion: 7, state, changeEntry: {} });
     const updateField = vi.fn().mockResolvedValue(result("Draft"));
-    const submit = vi.fn().mockResolvedValue(result("Submitted"));
+    const submit = vi.fn().mockResolvedValue({ ...result("Submitted"), workflowId: "revision-review", newVersion: 2 });
     const approve = vi.fn().mockResolvedValue(result("Approved"));
     const receipt: SecurityImpactPreviewReceipt = {
       contentSha256: hash, dependencyFingerprint: "b".repeat(64), securityId: SECURITY_ID, revisionId: "revision-1", canonicalVersion: 7,
@@ -186,7 +186,7 @@ describe("SecurityPassportEditorLauncher", () => {
     await screen.findByText("Retained fund profile: reviewed-fund.");
     await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /^approve/i }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ impactReceiptId: refreshed.contentSha256 })));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(SECURITY_ID, expect.objectContaining({ workflowId: "revision-review", expectedWorkflowVersion: 2, impactReceiptId: refreshed.contentSha256 })));
     expect(fund).toBeDisabled();
     expect(screen.getByRole("button", { name: "Refresh impact preview" })).toBeDisabled();
   });

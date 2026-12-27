@@ -37,7 +37,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 throw new SecurityMasterImpactPreviewException("ImpactApprovalMismatch", "The existing workflow approval did not review this exact impact receipt. Create a new governed draft and workflow.");
             await _revisions.BindImpactPreviewAsync(revision.RevisionId, revision.SecurityId,
                 SecurityMasterRevisionStateDto.Submitted, receipt.ContentSha256, receipt.CanonicalVersion, ct).ConfigureAwait(false);
-            return await ApproveRevisionCoreAsync(request with { Rationale = request.Rationale + " " + evidenceMarker }, ct).ConfigureAwait(false);
+            return await ApproveRevisionCoreAsync(request with { Rationale = request.Rationale + " " + evidenceMarker, ImpactReceiptId = receipt.ContentSha256 }, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
 

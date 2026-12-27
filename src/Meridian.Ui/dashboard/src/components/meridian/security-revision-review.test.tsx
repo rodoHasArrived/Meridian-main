@@ -36,13 +36,16 @@ function server(initial: SecurityMasterPendingRevision, window: SecurityCorrecti
   const move = (patch: Partial<SecurityMasterPendingRevision>) => { rows = [{ ...rows[0], ...patch }]; };
   const service = {
     listWorkflows: vi.fn().mockResolvedValue([
-      { workflowId: "wf-1", periodId: "2026-06", brokerSource: "custodian", status: "ApprovalPending", version: 5 },
-      { workflowId: "wf-0", periodId: "2026-05", brokerSource: "custodian", status: "Closed", version: 9 }
+      { workflowId: "wf-1", periodId: "2026-06", ledgerBookId: "book-1", brokerSource: "custodian", status: "ApprovalPending", version: 5 },
+      { workflowId: "wf-0", periodId: "2026-05", brokerSource: "custodian", status: "Closed", version: 9 },
+      { workflowId: "wf-older", periodId: "2026-04", ledgerBookId: "book-1", brokerSource: "custodian", status: "Closed", version: 12 }
     ]),
-    getWorkflow: vi.fn().mockResolvedValue({ workflowId: "wf-1", version: 5, reportPackReadiness: { reportPackId: "rp-1" }, ...workflowPatch }),
+    getWorkflow: vi.fn(async (workflowId: string) => ({
+      workflowId, fundAccountId: "account-1", ledgerBookId: "book-1", periodId: "2026-06", version: workflowId === "review-1" ? 2 : 5, reportPackReadiness: { reportPackId: null }, ...workflowPatch
+    })),
     getWindow: vi.fn().mockResolvedValue(window),
     createImpact: vi.fn().mockResolvedValue({ contentSha256: "receipt-1" }),
-    submit: vi.fn(async () => { move({ state: "Submitted", workflowId: "wf-1" }); }),
+    submit: vi.fn(async () => { move({ state: "Submitted", workflowId: "review-1" }); }),
     approve: vi.fn(async () => { move({ state: "Approved", impactReceiptId: initial.fieldPath === "security.create" ? null : "receipt-1" }); }),
     publish: vi.fn(async () => { rows = []; return { newVersion: 5 }; }),
     updateField: vi.fn().mockResolvedValue({})
@@ -64,12 +67,17 @@ describe("SecurityRevisionReview", () => {
     expect(onOpenSecurity).not.toHaveBeenCalled();
     expect(await screen.findByRole("heading", { name: creation.proposedSummary! })).toBeInTheDocument();
 
-    await userEvent.selectOptions(await screen.findByLabelText("Approval workflow"), await screen.findByRole("option", { name: /2026-06/ }));
+    await userEvent.selectOptions(await screen.findByLabelText("Accounting workflow"), await screen.findByRole("option", { name: /2026-06/ }));
+    const selected = await screen.findByLabelText("Selected accounting scope");
+    expect(selected).toHaveTextContent("account-1");
+    expect(selected).toHaveTextContent("book-1");
+    expect(selected).toHaveTextContent("2026-06");
     expect(screen.queryByRole("option", { name: /2026-05/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Closed.*2026-04/ })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Independent reviewer"), "analyst.b");
     await userEvent.click(await screen.findByRole("button", { name: "Submit for approval" }));
     expect(service.submit).toHaveBeenCalledWith("sec-new", {
-      revisionId: "rev-new", workflowId: "wf-1", expectedWorkflowVersion: 5, reviewer: "analyst.b", reportPackId: "rp-1", fundProfileId: "fund-1"
+      revisionId: "rev-new", workflowId: "wf-1", expectedWorkflowVersion: 5, reviewer: "analyst.b", reportPackId: "security-master-revision:rev-new", fundProfileId: "fund-1"
     });
     maker.unmount();
 
@@ -77,9 +85,10 @@ describe("SecurityRevisionReview", () => {
     mount();
     await open();
     await userEvent.type(await screen.findByLabelText("Approval rationale"), "Matches the prospectus.");
+    expect(screen.queryByLabelText("Report pack")).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect(service.approve).toHaveBeenCalledWith("sec-new", {
-      revisionId: "rev-new", workflowId: "wf-1", expectedWorkflowVersion: 5, rationale: "Matches the prospectus.", reportPackId: "rp-1"
+      revisionId: "rev-new", workflowId: "review-1", expectedWorkflowVersion: 2, rationale: "Matches the prospectus.", reportPackId: "security-master-revision:rev-new"
     });
     await userEvent.click(await screen.findByRole("button", { name: "Publish" }));
     expect(await screen.findByText("Published as version 5.")).toBeInTheDocument();
@@ -142,5 +151,46 @@ describe("SecurityRevisionReview", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("It now ends on 2026-05-01.");
     await waitFor(() => expect(service.getWindow).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("summarizes an identity proposal and keeps both reviewed versions available", async () => {
+    const { mount } = server({ ...edit, fieldPath: "security.lifecycle", proposedSummary: "End Ticker TEST",
+      fieldValue: JSON.stringify({ Action: "EndIdentifier", IdentifierValue: "TEST", ExpectedVersion: 7,
+        OtherSecurityId: "other", OtherVersion: 4, IdentifierValidFrom: "2026-11-12T00:00:00Z" }) });
+    mount();
+    await open();
+    expect(await screen.findByRole("heading", { name: "End Ticker TEST" })).toBeInTheDocument();
+    expect(screen.getByText("sec-1 · v7")).toBeInTheDocument();
+    expect(screen.getByText("other · v4")).toBeInTheDocument();
+    expect(screen.getByText(/takes effect at publication/)).toBeInTheDocument();
+    expect(screen.getByText("Inspect the retained proposal")).toBeInTheDocument();
+  });
+
+  it("recovers the approved impact digest after a disconnect without replacing the evidence", async () => {
+    const digest = "a".repeat(64);
+    const { service, mount } = server({ ...edit, state: "Submitted", workflowId: "wf-1" }, openEnded, {
+      purpose: "SecurityMasterRevision", subjectRevisionId: "rev-1", approvalState: "Approved",
+      approvals: [{ status: "Approved", reviewer: "checker", rationale: `Checked [security-master-impact:${digest}]` }]
+    });
+    mount();
+    await open();
+    const complete = await screen.findByRole("button", { name: "Complete recorded approval" });
+    expect(complete).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Create impact|Refresh impact/ })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "inspect " + digest }));
+    await userEvent.click(complete);
+    expect(service.createImpact).not.toHaveBeenCalled();
+    expect(service.approve).toHaveBeenCalledWith("sec-1", expect.objectContaining({ impactReceiptId: digest, workflowId: "wf-1" }));
+  });
+
+  it("cannot reconcile the receipt retained for another revision", async () => {
+    const { mount } = server({ ...edit, state: "Submitted", workflowId: "wf-1" }, openEnded, {
+      purpose: "SecurityMasterRevision", subjectRevisionId: "rev-2", approvalState: "Approved",
+      approvals: [{ status: "Approved", reviewer: "checker", rationale: `Checked [security-master-impact:${"a".repeat(64)}]` }]
+    });
+    mount();
+    await open();
+    expect(await screen.findByRole("button", { name: "Complete recorded approval" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /inspect [a-f0-9]/ })).not.toBeInTheDocument();
   });
 });

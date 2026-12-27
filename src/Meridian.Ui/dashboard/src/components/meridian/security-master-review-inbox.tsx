@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/security-master-workbench.api";
 
 import type { SecurityMasterQueueOutstandingProps } from "./security-master-queue-outstanding";
+import { isIdentityReview } from "./security-identity-review";
 import { isCreationRevision, SecurityRevisionReview, type SecurityRevisionReviewService } from "./security-revision-review";
 
 /**
@@ -139,8 +140,8 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
             rows={state.rows}
             getRowId={row => row.revisionId}
             columns={[
-              { id: "field", label: "Field", className: "font-mono text-xs", render: row => isCreationRevision(row) ? "New security" : row.fieldPath ?? "—" },
-              { id: "value", label: "Proposed value", render: row => row.proposedSummary ?? (isCreationRevision(row) ? null : row.fieldValue) ?? "—" },
+              { id: "field", label: "Field", className: "font-mono text-xs", render: row => isCreationRevision(row) ? "New security" : isIdentityReview(row) ? "Identity" : row.fieldPath ?? "—" },
+              { id: "value", label: "Proposed value", render: row => row.proposedSummary ?? (isIdentityReview(row) ? "Review identity proposal" : isCreationRevision(row) ? null : row.fieldValue) ?? "—" },
               { id: "actor", label: "Drafted by", render: row => row.draftedBy ?? row.actor },
               { id: "state", label: "State", render: row => row.state },
               { id: "waiting", label: "Waiting", render: row => formatRevisionAge(row.ageHours) },

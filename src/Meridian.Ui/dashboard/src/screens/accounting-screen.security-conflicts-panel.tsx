@@ -3,6 +3,7 @@ import { SecurityIdentityRepair } from "./security-identity-repair";
 import { SecurityMasterBulkReview } from "./security-master-bulk-review";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBadge } from "@/design-system/status";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { SecurityConflictReview, type SecurityConflictDecision } from "./account
 
 /** Open identifier conflicts across every security, each resolved through the reviewed decision dialog. */
 export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaster: ReturnType<typeof useSecurityMasterViewModel> }) {
+  const [reviewFund, setReviewFund] = useState("");
   const [conflictDecision, setConflictDecision] = useState<SecurityConflictDecision | null>(null);
   return (
     <Card className="panel-surface">
@@ -68,9 +70,18 @@ export function SecurityMasterConflictsPanel({ securityMaster }: { securityMaste
             )}
           </div>
         )}
+        {securityMaster.conflictRows.some(row => row.isOpen && row.conflictKind !== "IdentifierAmbiguity") && (
+          securityMaster.repairFundProfileId
+            ? <p className="mb-3 break-all text-sm">Review fund · {securityMaster.repairFundProfileId}</p>
+            : <label className="mb-3 grid max-w-md gap-1 text-sm">
+                <span>Fund profile ID for provider changes</span>
+                <Input value={reviewFund} onChange={event => setReviewFund(event.target.value)} />
+                <span className="text-xs text-muted-foreground">Needed when a provider value requires a new draft.</span>
+              </label>
+        )}
         <SecurityConflictReview
           decision={conflictDecision}
-          resolve={securityMaster.resolveConflict}
+          resolve={(id, action, reason) => securityMaster.resolveConflict(id, action, reason, reviewFund.trim())}
           onClose={() => setConflictDecision(null)}
         />
         {securityMaster.conflictActionErrorText && (
