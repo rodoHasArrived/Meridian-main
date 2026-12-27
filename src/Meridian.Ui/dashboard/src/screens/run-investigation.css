@@ -7,5 +7,5 @@
 .run-investigation [data-active=true] { background: hsl(var(--primary) / .09); }
 .run-investigation .impact { position: relative; min-width: 7rem; height: 12px; background: linear-gradient(to right,transparent 49.5%,currentColor 49.5% 50.5%,transparent 50.5%); }
 .run-investigation .impact i { position: absolute; inset-block: 2px; }
-.run-investigation .gain { left: 50%; background: var(--chart-equity, #2E7655); }
-.run-investigation .loss { right: 50%; background: var(--chart-drawdown, #B54B42); }
+.run-investigation .gain { left: 50%; background: var(--chart-equity, #2e7655); }
+.run-investigation .loss { right: 50%; background: var(--chart-drawdown, #b54b42); }

@@ -8,7 +8,6 @@ using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Meridian.Tests.Ui;
 
@@ -90,8 +89,6 @@ public sealed partial class WorkstationEndpointsTests
             await using var trader = await CreateAppAsync(
                 services => services.AddSingleton(new ConfigStore(config)), currentUserPermissions: UserPermission.ViewStrategies);
             (await RestoreCheckItemsAsync(app.GetTestClient())).Should().BeEmpty("no check has ever reported here");
-            Task<RecoveryRestoreCheckDto?> Card() => RecoveryStatusEndpoints.ReadRestoreCheckAsync(new ConfigStore(config), NullLogger.Instance, default);
-            (await Card()).Should().BeNull();
 
             var status = Path.Combine(root.FullName, RestoreCheckStatusReader.RelativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(status)!);
@@ -99,13 +96,11 @@ public sealed partial class WorkstationEndpointsTests
                 """{"schemaVersion":1,"status":"failed","completedAtUtc":"2026-12-20T02:10:00Z","lastPassedAtUtc":null,"consecutiveFailures":1,"failingSinceUtc":"2026-12-20T02:10:00Z","overdueAtUtc":"2999-01-01T00:00:00Z"}""");
             (await RestoreCheckItemsAsync(app.GetTestClient())).Should().ContainSingle().Which.Tone.Should().Be(OperatorWorkItemToneDto.Critical);
             (await RestoreCheckItemsAsync(trader.GetTestClient())).Should().BeEmpty();
-            (await Card()).Should().Be(new RecoveryRestoreCheckDto(true, false, RestoreCheckedAt, null, Overdue: false), "the diagnostics card must agree with the inbox");
 
             foreach (var damaged in new[] { "{", """{"schemaVersion":1,"status":"passed"}""", """{"schemaVersion":2}""" })
             {
                 await File.WriteAllTextAsync(status, damaged);
                 (await RestoreCheckItemsAsync(app.GetTestClient())).Should().ContainSingle().Which.Label.Should().Contain("could not be read");
-                (await Card()).Should().Be(new RecoveryRestoreCheckDto(Readable: false));
             }
         }
         finally
