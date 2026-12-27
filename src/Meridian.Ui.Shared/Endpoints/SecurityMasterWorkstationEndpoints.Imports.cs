@@ -32,7 +32,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 var denied = await GuardImportFundAsync(context, scope.FundProfileId, guard, registry);
                 return denied ?? Results.Json(await service.StageAsync(request, scope, actor!, ct), jsonOptions);
             });
-        }).WithName("StageSecurityImportBatch").RequirePermission(UserPermission.ModifySecurityMaster);
+        }).WithName("StageSecurityImportBatch").RequirePermission(UserPermission.ModifySecurityMaster)
+            .Produces<SecurityImportStageResult>().Produces(400).Produces(401).Produces(403).Produces(404)
+            .Produces(409).Produces(422).Produces(501).Produces(503);
 
         group.MapGet("/{batchId:guid}", async (Guid batchId, HttpContext context,
             [FromServices] SecurityMasterImportBatchService? service, [FromServices] IFundProfileTenantGuard? guard,
@@ -49,9 +51,16 @@ internal static partial class SecurityMasterWorkstationEndpoints
                 var denied = await GuardImportFundAsync(context, fund, guard, registry);
                 return denied ?? Results.Json(await service.GetAsync(batchId, actor!, ct), jsonOptions);
             });
-        }).WithName("GetSecurityImportBatch").RequirePermission(UserPermission.ViewSecurityMaster);
+        }).WithName("GetSecurityImportBatch").RequirePermission(UserPermission.ViewSecurityMaster)
+            .Produces<SecurityImportReview>().Produces(401).Produces(403).Produces(404)
+            .Produces(409).Produces(422).Produces(501).Produces(503);
 
-        foreach (var command in new[] { "submit", "approve", "publish" })
+        foreach (var (command, name) in new[]
+        {
+            ("submit", "SubmitSecurityImportBatch"),
+            ("approve", "ApproveSecurityImportBatch"),
+            ("publish", "PublishSecurityImportBatch"),
+        })
         {
             group.MapPost($"/{{batchId:guid}}/{command}", async (Guid batchId, ReviewSecurityImportRequest? request,
                 HttpContext context, [FromServices] SecurityMasterImportBatchService? service,
@@ -70,7 +79,9 @@ internal static partial class SecurityMasterWorkstationEndpoints
                     var denied = await GuardImportFundAsync(context, fund, guard, registry);
                     return denied ?? Results.Json(await service.ExecuteAsync(batchId, command, request, actor!, ct), jsonOptions);
                 });
-            }).WithName($"SecurityImportBatch{command}").RequirePermission(UserPermission.ModifySecurityMaster);
+            }).WithName(name).RequirePermission(UserPermission.ModifySecurityMaster)
+                .Produces<SecurityImportReview>().Produces(400).Produces(401).Produces(403).Produces(404)
+                .Produces(409).Produces(422).Produces(501).Produces(503);
         }
     }
 
