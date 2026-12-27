@@ -220,6 +220,31 @@ public sealed class ForwardCurveCashFlowTests
         await store.Received(1).GetLatestVersionAsOfAsync(sofr.CurveId, Arg.Any<DateOnly>(), null, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task EqualRatesWithQuarterlyAndSemiannualLegs_NetToZeroAcrossMidPeriodStep()
+    {
+        static void Configure(Dictionary<string, object?> leg, DateOnly start)
+        {
+            leg["legType"] = "Floating";
+            leg.Remove("fixedRate");
+            leg["index"] = "SOFR";
+            leg["currentIndexRate"] = 0.04m;
+            leg["spreadBps"] = 0m;
+            leg["notional"] = 100_000_000m;
+            leg["notionalSchedule"] = new[] { new { effectiveDate = start.AddMonths(3), notional = 80_000_000m } };
+        }
+        var (security, _) = FloatingSwap(0.04m, configureFixed: Configure, configureFloating: Configure);
+        var terms = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(security.AssetSpecificTerms)!;
+        terms["assetClassTermsVersion"] = JsonSerializer.SerializeToElement(4);
+        terms["rateUnit"] = JsonSerializer.SerializeToElement("Fraction");
+        security = security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+        var result = await Project(security, new InMemorySecurityForwardCurveProvider());
+        result.BlockedReason.Should().BeNull();
+        result.Schedule.Should().HaveCount(4);
+        result.Schedule[0].InterestAmount.Should().Be(-1_000_000m);
+        result.Schedule.Take(2).Sum(row => row.InterestAmount).Should().Be(0m);
+    }
+
     private static void ShouldBeBlockedOnTheUndeclaredFixedLeg(StructuredCashFlowProjectionDto projection)
     {
         projection.BlockedReason.Should().Be(UndeclaredFixedLegReason);

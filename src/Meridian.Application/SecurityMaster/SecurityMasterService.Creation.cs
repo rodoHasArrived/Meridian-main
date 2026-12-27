@@ -11,7 +11,7 @@ public sealed partial class SecurityMasterService
     /// Everything a create checks before it writes: the canonical class, unambiguous classification
     /// text, the profile override, the F# domain invariants, profile-catalog validity and asset-pack
     /// admission. Each refusal throws <see cref="SecurityMasterWriteRefusedException"/>. Shared by the
-    /// create itself and its dry run (<see cref="ValidateCreateAsync"/>), so the two cannot drift.
+    /// create itself and its dry run (<see cref="DryRunCreateAsync"/>), so the two cannot drift.
     /// </summary>
     private async Task<PreparedCreate> PrepareCreateAsync(CreateSecurityRequest request, CancellationToken ct)
     {
@@ -21,6 +21,13 @@ public sealed partial class SecurityMasterService
         request = request with { AssetClass = SecurityAssetClassCatalog.Canonicalize(request.AssetClass) };
         EnsureClassificationTextIsUnambiguous(request.AssetClass, request.AssetSpecificTerms);
         EnsureStructuredCreditTermsAreDeclared(request.AssetClass, request.AssetSpecificTerms);
+        if (SecurityAssetClassCatalog.GetOrDefault(request.AssetClass).CarriesBondCouponStructure
+            && request.AssetSpecificTerms.ValueKind == System.Text.Json.JsonValueKind.Object
+            && OrphanedCouponStructure(request.AssetSpecificTerms) is { Length: > 0 } orphaned)
+        {
+            throw new SecurityMasterWriteRefusedException(
+                $"The selected couponType cannot retain {string.Join(", ", orphaned)}. Supply only fields supported by that coupon type.");
+        }
         // Resolve the submitted profile and refuse contradictory metadata before domain mapping.
         var assetClassOverride = GetProfileBackedAssetClassOverride(request.AssetClass, request.AssetSpecificTerms);
         var result = SecurityMasterCommandFacade.Create(MapRequestOrRefuse(() => SecurityMasterMapping.ToCreateCommand(request)));
@@ -122,7 +129,18 @@ public sealed partial class SecurityMasterService
             await _canonicalWriteScope.ExecuteAsync(request.SecurityId, async () =>
             {
                 await _eventStore.AppendAsync(request.SecurityId, expectedVersion: 0, [envelope], ct).ConfigureAwait(false);
-                await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
+                try
+                {
+                    await _store.UpsertProjectionAsync(projection, ct).ConfigureAwait(false);
+                }
+                catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation
+                    && ex.ConstraintName is "ux_securities_normalized_primary_identifier" or "ux_securities_primary_identifier")
+                {
+                    // The event append and projection roll back together. Never release a retired
+                    // primary or silently create a different identity to recover a holding.
+                    throw new SecurityMasterWriteRefusedException(
+                        "This primary identifier is already reserved. Review the existing security and request a governed restore if it was retired in error.", ex);
+                }
                 await RecordFieldLineageInScopeAsync([], seededGovernedFields, projection, ct).ConfigureAwait(false);
                 return true;
             }, ct).ConfigureAwait(false);

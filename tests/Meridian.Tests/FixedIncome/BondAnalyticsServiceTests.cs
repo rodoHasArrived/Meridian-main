@@ -13,6 +13,22 @@ public sealed partial class BondAnalyticsServiceTests
     private static readonly Guid SecurityId = Guid.Parse("41345b58-1f08-4fb4-89b5-8d191343af82");
     private static readonly DateTimeOffset AsOf = new(2026, 1, 15, 0, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData("FixedToFloat", "BondResetTermsRequired")]
+    [InlineData("Convertible", "BondConversionTermsRequired")]
+    public async Task UnsupportedStructures_NeverReportVanillaRisk(string subclass, string code)
+    {
+        var security = Bond();
+        var payload = security.AssetSpecificTerms.Deserialize<Dictionary<string, JsonElement>>()!;
+        payload["subclass"] = JsonSerializer.SerializeToElement(subclass);
+        var service = Service(security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(payload) });
+        var result = (await service.CalculateAsync(Request(price: 100m)))!;
+        result.Blockers.Should().ContainSingle().Which.Code.Should().Be(code);
+        result.ModifiedDuration.Should().BeNull();
+        result.YieldToMaturity.Should().BeNull();
+        result.CashFlows.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ParBond_ProducesPriceYieldAndAnalyticalRisk()
     {

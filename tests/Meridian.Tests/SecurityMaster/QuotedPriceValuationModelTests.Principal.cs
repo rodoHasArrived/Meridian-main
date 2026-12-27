@@ -401,7 +401,7 @@ public sealed partial class QuotedPriceValuationModelTests
         opening.Input.ContentSha256.Should().HaveLength(64);
 
         var result = await QuoteAtPar(bond, cutoff, opening.OriginalFace, observations, knownAt);
-        result.ModelVersion.Should().Be("v2");
+        result.ModelVersion.Should().Be("v3");
         result.MarketValue.Should().Be(expected, "currency display precision must never round the holding");
         var input = result.Inputs.Should().ContainSingle(item => item.Kind == "OpeningPrincipal").Which;
         input.Should().Be(new SecurityValuationInputDto(opening.Input.Kind, opening.Input.Key, bond.SecurityId,
@@ -409,7 +409,7 @@ public sealed partial class QuotedPriceValuationModelTests
         return opening;
     }
 
-    private static Task<SecurityValuationResult> QuoteAtPar(SecurityDetailDto bond, DateTimeOffset cutoff, decimal quantity,
+    internal static Task<SecurityValuationResult> QuoteAtPar(SecurityDetailDto bond, DateTimeOffset cutoff, decimal quantity,
         ISecurityFactorObservationStore? observations = null, DateTimeOffset? known = null)
     {
         var knownAt = known ?? cutoff.AddHours(15);

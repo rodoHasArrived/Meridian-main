@@ -121,6 +121,8 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
                     SourceQuantityUnit = first.SourceQuantityUnit,
                     SourceQuantityMultiplier = first.SourceQuantityMultiplier,
                     SourceQuantityCurrency = first.SourceQuantityCurrency,
+                    FaceChanges = group.All(static row => row.FaceChanges is not null)
+                        ? group.SelectMany(static row => row.FaceChanges!).ToArray() : null,
                     IsShort = first.IsShort
                 };
             })
@@ -321,6 +323,26 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
     private static string AccountKey(string key)
         => Guid.TryParse(key, out var guid) ? guid.ToString("D") : key.ToUpperInvariant();
 
+    private static IReadOnlyList<StrategyFaceChange> ResolveFaceChanges(
+        StrategyPositionAccountingEvidence position, IReadOnlyList<StrategyPositionAccountingEvidence>? ledger)
+    {
+        // The signed fill history is authoritative for a native paper position.
+        // For a legacy snapshot, accept only one fully matching journal population.
+        // Empty is an explicit coverage failure, never an implied full-month holding.
+        if (position.FaceChanges is not null)
+            return position.FaceChanges;
+        if (ledger is null)
+            return [];
+        var matches = ledger.Where(row => row.SecurityId == position.SecurityId
+            && string.Equals(row.FinancialAccountId, position.FinancialAccountId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(row.Symbol, position.Symbol, StringComparison.OrdinalIgnoreCase)
+            && row.IsShort == position.IsShort && row.Quantity == position.Quantity
+            && row.QuantityUnit == position.QuantityUnit && row.Multiplier == position.Multiplier
+            && string.Equals(row.Currency, position.Currency, StringComparison.OrdinalIgnoreCase)
+            && row.CoverageFailure is null).Take(2).ToArray();
+        return matches is [{ FaceChanges: { } changes }] ? changes : [];
+    }
+
     private static List<SecurityMasterAccountingPosition> CollectPositions(StrategyRunDetail detail,
         out IReadOnlyList<SecurityMasterAccountingIssueDto> sourceIssues)
     {
@@ -347,6 +369,8 @@ public sealed partial class SecurityMasterAccountingEventSourceAdapter : ISecuri
                         IsShort = position.IsShort || position.Quantity.Value < 0m,
                         SourceQuantityUnit = unit,
                         SourceQuantityMultiplier = position.Multiplier,
+                        FaceChanges = unit == SecurityLotUnitKind.FaceValue
+                            ? ResolveFaceChanges(position, detail.Ledger?.AccountingPositions) : null,
                         SourceQuantityCurrency = position.Currency
                     });
                 else

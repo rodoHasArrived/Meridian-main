@@ -24,7 +24,7 @@ public sealed partial class StructuredCashFlowScheduleRowVersionTests
             var receipt = await service.CaptureProjectionAsync(Security().SecurityId, StructuredCashFlowScenario.Base,
                 new BondCalculationContext(AsOf));
 
-            receipt!.ModelVersion.Should().Be("bond-cash-flow-context-v5");
+            receipt!.ModelVersion.Should().Be("bond-cash-flow-context-v7");
             receipt.Projection.BlockedReason.Should().BeNull();
             receipt.Projection.Schedule.Should().HaveCount(2);
             receipt.Projection.Schedule.Should().OnlyContain(row => row.RowVersion == 2 &&

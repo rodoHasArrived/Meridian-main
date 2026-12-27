@@ -1,3 +1,4 @@
+using Meridian.Application.SecurityMaster.Valuation;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
@@ -108,6 +109,73 @@ public sealed class SecurityFactorObservationKnownAtTests
 
     private static Task<SecurityCashFlowCalculationReceipt> CaptureAsync(SecurityMasterCashFlowService service, DateTimeOffset knownAt)
         => service.EvaluateProjectionAsync(Bond(), Source(), StructuredCashFlowScenario.Base, new BondCalculationContext(AsOf, KnownAt: knownAt));
+
+    [Fact]
+    public async Task RevisedPoolFactorSuppliesQuoteProjectionAndClosingDiscountedValue()
+    {
+        var pool = Bond();
+        var factors = Restated();
+        var date = KnownNovember1.AddDays(1);
+        var service = Service(factors);
+        var quote = await QuotedPriceValuationModelTests.QuoteAtPar(pool, date, 1_000_000m, factors, KnownNovember5);
+        quote.MarketValue.Should().Be(861_000m);
+        var projection = await service.GetProjectionAsync(pool, StructuredCashFlowScenario.Base,
+            new BondCalculationContext(date, KnownAt: KnownNovember5, SecurityVersion: pool.Version), default);
+        projection!.BlockedReason.Should().BeNull();
+        projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(861_000m);
+        var definition = ValuationTestSecurities.DiscountDefinition();
+        var version = ValuationTestSecurities.Version(definition, October, (October, 1m), (October.AddYears(1), 1m));
+        var dcf = new DiscountedCashFlowValuationModel(service,
+            DiscountedCashFlowValuationModelTests.Curves(definition, version), NullLogger<DiscountedCashFlowValuationModel>.Instance);
+        var value = await dcf.ValueAsync(new(pool.SecurityId, date, Quantity: 1_000_000m, KnownAt: KnownNovember5), pool, default);
+        value.IsBlocked.Should().BeFalse(string.Join(", ", value.Blockers.Select(b => b.Reason)));
+        (value.MarketValue - projection.Schedule.Sum(row => row.InterestAmount)).Should().BeApproximately(861_000m, 0.01m);
+    }
+
+    [Fact]
+    public async Task FixedToFloatingCannotProjectALevelCouponBeyondAnUnknownReset()
+    {
+        var bond = Bond() with
+        {
+            AssetClass = "Bond",
+            AssetSpecificTerms = JsonSerializer.SerializeToElement(new
+            {
+                termsFormat = "flat",
+                subclass = "FixedToFloat",
+                couponType = "Fixed",
+                couponRate = 0.065m,
+                issueDate = "2026-01-01",
+                maturity = "2030-01-01",
+                par = 100m,
+                paymentFrequency = "SemiAnnual",
+                dayCount = "30/360",
+                assetClassTermsVersion = 2,
+                scheduleConventions = new { couponRateUnit = "Fraction", accrualAdjusted = false }
+            })
+        };
+        var projection = await Service(null).GetProjectionAsync(bond, StructuredCashFlowScenario.Base,
+            new BondCalculationContext(AsOf, SecurityVersion: bond.Version), default);
+        projection!.Blocker!.Code.Should().Be("BondResetTermsRequired");
+        projection.Schedule.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DeclaredPoolWithDatedPaydownsRefusesInsteadOfInventingABullet()
+    {
+        var pool = Bond();
+        var terms = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(pool.AssetSpecificTerms)!;
+        terms["assetClassTermsVersion"] = JsonSerializer.SerializeToElement(7);
+        terms["maturity"] = terms["maturityDate"];
+        terms["dayCount"] = terms["dayCountConvention"];
+        terms["originalFace"] = terms["par"];
+        terms["couponOrIndex"] = JsonSerializer.SerializeToElement("6");
+        terms["scheduleConventions"] = JsonSerializer.SerializeToElement(new { accrualAdjusted = false, couponRateUnit = "Percent" });
+        pool = pool with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+        var projection = await Service(null).GetProjectionAsync(pool, StructuredCashFlowScenario.Base,
+            new BondCalculationContext(AsOf, SecurityVersion: pool.Version), default);
+        projection!.BlockedReason.Should().Contain("paydowns");
+        projection.Schedule.Should().BeEmpty();
+    }
 
     private static SecurityMasterCashFlowService Service(ISecurityFactorObservationStore? observations, ISecurityCashFlowReceiptStore? receipts = null)
     {

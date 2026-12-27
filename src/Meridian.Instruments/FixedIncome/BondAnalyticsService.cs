@@ -136,6 +136,8 @@ public sealed partial class BondAnalyticsService : IBondAnalyticsService
             return Refuse("UnsupportedAssetClass", "This analytics model supports canonical Bond securities only.");
         if (Meridian.Contracts.CashFlows.SecurityContractualCashFlowTerms.IsDeclared(security.AssetClass, security.AssetSpecificTerms))
             return Refuse("UnsupportedCashFlowContract", model.CompanionRefusal);
+        if (SecurityBondCalculationSupport.UnsupportedStructure(security) is { } unsupportedBond)
+            return Refuse(unsupportedBond.Code, unsupportedBond.Reason);
         if (request.SelectionReceiptId is null && (request.CleanPrice is null) == (request.Yield is null))
             return Refuse("PriceOrYieldRequired", "Supply exactly one clean price per 100 face or annual yield fraction.");
         if (request.SelectionReceiptId is not null && (request.CleanPrice is not null || request.Yield is not null))
