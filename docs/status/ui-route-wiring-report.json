@@ -17789,6 +17789,22 @@
       "served_by_other_client": false
     },
     {
+      "path": "/api/portfolio/margin-loan-history",
+      "method": "GET",
+      "constant": "PortfolioMarginLoanHistory",
+      "files": [
+        "src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.MarginLoanHistory.cs"
+      ],
+      "obsolete_reason": null,
+      "state": "wired",
+      "excluded_reason": null,
+      "test_only_reference": false,
+      "called_by_wpf": false,
+      "called_by_desktop_services": false,
+      "called_by_mcp": false,
+      "served_by_other_client": false
+    },
+    {
       "path": "/api/portfolio/period-replay",
       "method": "POST",
       "constant": "PortfolioPeriodReplay",
