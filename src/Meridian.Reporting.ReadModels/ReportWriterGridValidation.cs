@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Meridian.Contracts.Workstation;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Reporting.ReadModels;
 
 /// <summary>
 /// The single owner of the validation checks shown for a retained report-writer grid when the
@@ -16,7 +16,7 @@ namespace Meridian.Ui.Shared.Services;
 /// here is the pack-delivery one, which is also the rule <c>ReportWriterGridEngine</c> applies
 /// when it renders a grid.
 /// </remarks>
-internal static class ReportWriterGridValidation
+public static class ReportWriterGridValidation
 {
     /// <summary>
     /// Returns the checks retained with <paramref name="grid"/>, or the fallback checks when

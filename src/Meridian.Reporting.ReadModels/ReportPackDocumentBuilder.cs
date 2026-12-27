@@ -1,20 +1,21 @@
-using System.Security.Cryptography;
 using Meridian.Contracts.Workstation;
-using Meridian.Reporting;
 using Meridian.Storage.Export;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Reporting.ReadModels;
 
-internal sealed record ReportPackFile(
+/// <summary>Presentation data for one compatibility artifact. Only the chosen format builds its worksheets.</summary>
+public sealed record ReportPackDocument(
+    IReadOnlyList<KeyValuePair<string, string>> Rows,
+    ReportBrandingThemeDto? Branding,
+    Func<IReadOnlyList<XlsxWorksheet>> CreateWorksheets);
+
+/// <summary>File identity and media type chosen by the delivery adapter.</summary>
+public sealed record ReportPackFile(
     string PackageId, string DistributionId, string ArtifactName, GovernanceReportArtifactFormatDto Format,
-    string RetainedPath, string VersionStamp)
-{
-    internal ReportPackFormatWriter Writer { get; } = ReportPackFormatWriter.Resolve(Format);
-    internal string ContentType => Writer.Format.ContentType;
-}
+    string RetainedPath, string VersionStamp, string ContentType);
 
 /// <summary>Projects a publication, released run or retained delivery into one document before format selection.</summary>
-internal static class ReportPackDocumentBuilder
+public static class ReportPackDocumentBuilder
 {
     private sealed record Publication(
         Guid ReportId,
@@ -51,7 +52,7 @@ internal static class ReportPackDocumentBuilder
         ReportBrandingThemeDto? BrandingTheme,
         string? BrandingThemeId);
 
-    internal static ReportPackDocument FromPublication(ReportPackFile file, ReportPackWorkflowRecordDto record) =>
+    public static ReportPackDocument FromPublication(ReportPackFile file, ReportPackWorkflowRecordDto record) =>
         ForPublication(file, new Publication(
             record.ReportId,
             record.Publication?.EvidenceHash,
@@ -71,7 +72,7 @@ internal static class ReportPackDocumentBuilder
             record.Restatement?.EvidenceLinks ?? [],
             record.Publication?.BrandingTheme));
 
-    internal static ReportPackDocument FromRun(ReportPackFile file, ReportingOutputManifest manifest) =>
+    public static ReportPackDocument FromRun(ReportPackFile file, ReportingOutputManifest manifest) =>
         ForRun(file, new ReleasedRun(
             manifest.RunId,
             manifest.TemplateId,
@@ -88,7 +89,7 @@ internal static class ReportPackDocumentBuilder
             manifest.BrandingTheme,
             manifest.BrandingThemeId));
 
-    internal static ReportPackDocument FromRetained(ReportPackFile file, ReportPackDeliveryPackageDto package) =>
+    public static ReportPackDocument FromRetained(ReportPackFile file, ReportPackDeliveryPackageDto package) =>
         string.IsNullOrWhiteSpace(package.ReportingRunId)
             ? ForPublication(file, new Publication(
                 package.ReportId,
@@ -611,7 +612,7 @@ internal static class ReportPackDocumentBuilder
             ? grid.DataDictionary
             : grid.Columns.Select(column => BuildReportWriterGridDataDictionaryField(grid, column)).ToArray();
 
-    internal static ReportWriterGridRenderDto EnrichReportWriterGridRender(ReportWriterGridRenderDto grid) =>
+    public static ReportWriterGridRenderDto EnrichReportWriterGridRender(ReportWriterGridRenderDto grid) =>
         grid with
         {
             DataDictionary = ResolveReportWriterGridDataDictionary(grid),
@@ -675,7 +676,7 @@ internal static class ReportPackDocumentBuilder
                 : "string";
     }
 
-    internal static IReadOnlyList<WorkstationGeneratedReportWriterGridPayload> ProjectGeneratedReportWriterGrids(
+    public static IReadOnlyList<WorkstationGeneratedReportWriterGridPayload> ProjectGeneratedReportWriterGrids(
         System.Collections.Immutable.ImmutableArray<ReportingRunReportWriterGridArtifact> grids,
         System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
     {
@@ -706,7 +707,7 @@ internal static class ReportPackDocumentBuilder
 
     // Lineage is a non-nullable reference, so only
     // populated snapshot/checkpoint ids prove a section's retained lineage binding.
-    internal static int CountLineageLinkedSections(
+    public static int CountLineageLinkedSections(
         System.Collections.Immutable.ImmutableArray<ReportingSectionManifest> sections) =>
         sections.IsDefaultOrEmpty ? 0 : sections.Count(static section =>
             !string.IsNullOrWhiteSpace(section.DatasetSnapshotId) && !string.IsNullOrWhiteSpace(section.ReconciliationCheckpointId));

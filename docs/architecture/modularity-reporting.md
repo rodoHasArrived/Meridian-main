@@ -12,6 +12,10 @@ when checking an older consumer.
 | Certified run | `ReportingArtifactDeclaration.Build` and `DeterministicReportingCertifiedArtifactProducer.ProduceAsync` | PDF, XLSX, CSV, client package (PDF and XLSX), or Evidence Vault JSON. The declaration separately enumerates preview, source, supporting and evidence files, writer grids, statement controls and the retained manifest when applicable. |
 | Publication or released-run download | `ReportPackDeliveryService` verifies publication or release, package completeness, access window and token. `ReportPackDocumentBuilder` projects the source or retained record. | `ReportPackFormatWriter` renders one JSON, CSV, HTML, XLSX or PDF file per selected format. It has no certified release authority. |
 
+`Meridian.Reporting.ReadModels` owns document projection and shared fallback grid
+checks. The download adapter picks the writer and passes its declared content type
+into the projection. The projected document has no dependency on a UI assembly.
+
 The physical extension and MIME type live in `ReportingDocumentFormat`. Changing
 that table alone grants no permission to produce an artifact. The certified producer
 checks the declaration against the manifest before writing. Ledger presentations

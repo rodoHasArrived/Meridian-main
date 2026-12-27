@@ -4,6 +4,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -121,10 +122,11 @@ public sealed partial class ReportPackDeliveryService
         byte[] content;
         if (!TryGetRetainedArtifactContent(artifact.RetainedPath, out content))
         {
+            var writer = ReportPackFormatWriter.Resolve(artifact.Format);
             var file = new ReportPackFile(package.PackageId, package.DistributionId, artifact.ArtifactName,
-                artifact.Format, artifact.RetainedPath, artifact.VersionStamp);
+                artifact.Format, artifact.RetainedPath, artifact.VersionStamp, writer.Format.ContentType);
             var document = ReportPackDocumentBuilder.FromRetained(file, package);
-            content = file.Writer.Render(document);
+            content = writer.Render(document);
             if (artifact.Format == GovernanceReportArtifactFormatDto.Pdf && !MatchesArtifact(artifact, content))
             {
                 // Old metadata-only packages used the issuing host's native line endings.
@@ -894,15 +896,16 @@ public sealed partial class ReportPackDeliveryService
         string token,
         GovernanceReportArtifactFormatDto format)
     {
-        var extension = ReportPackFormatWriter.Resolve(format).Format.Extension;
+        var writer = ReportPackFormatWriter.Resolve(format);
+        var extension = writer.Format.Extension;
         var artifactName = $"{record.TemplateId.Name}-v{record.TemplateId.Version}-{record.Period}-{policy.DistributionId}.{extension}";
         var retainedPath = $"workstation/reporting/deliveries/{record.ReportId:N}/{policy.DistributionId}/{packageId}/{artifactName}";
         var evidenceId = $"delivery-artifact:{record.ReportId:N}:{policy.DistributionId}:{format.ToString().ToLowerInvariant()}";
         var versionStamp = $"delivery-artifact:{record.ReportId:N}:{policy.DistributionId}:{record.Version}:{format.ToString().ToLowerInvariant()}";
-        var file = new ReportPackFile(packageId, policy.DistributionId, artifactName, format, retainedPath, versionStamp);
+        var file = new ReportPackFile(packageId, policy.DistributionId, artifactName, format, retainedPath, versionStamp, writer.Format.ContentType);
         var contentType = file.ContentType;
         var downloadRoute = BuildArtifactDownloadRoute(record.ReportId, attemptId, artifactName, token);
-        var content = file.Writer.Render(ReportPackDocumentBuilder.FromPublication(file, record));
+        var content = writer.Render(ReportPackDocumentBuilder.FromPublication(file, record));
         var byteSize = content.LongLength;
         var checksum = ComputeSha256Hex(content);
         return new DeliveryArtifactBuild(
@@ -928,16 +931,17 @@ public sealed partial class ReportPackDeliveryService
         string token,
         GovernanceReportArtifactFormatDto format)
     {
-        var extension = ReportPackFormatWriter.Resolve(format).Format.Extension;
+        var writer = ReportPackFormatWriter.Resolve(format);
+        var extension = writer.Format.Extension;
         var safeRunId = SanitizeArtifactName(manifest.RunId);
         var artifactName = $"{safeRunId}-{policy.DistributionId}.{extension}";
         var retainedPath = $"workstation/reporting/runs/{Uri.EscapeDataString(manifest.RunId)}/deliveries/{policy.DistributionId}/{packageId}/{artifactName}";
         var evidenceId = $"reporting-run-delivery:{safeRunId}:{policy.DistributionId}:{format.ToString().ToLowerInvariant()}";
         var versionStamp = $"reporting-run-delivery:{safeRunId}:{policy.DistributionId}:{manifest.AttemptCount}:{format.ToString().ToLowerInvariant()}";
-        var file = new ReportPackFile(packageId, policy.DistributionId, artifactName, format, retainedPath, versionStamp);
+        var file = new ReportPackFile(packageId, policy.DistributionId, artifactName, format, retainedPath, versionStamp, writer.Format.ContentType);
         var contentType = file.ContentType;
         var downloadRoute = BuildArtifactDownloadRoute(reportId, attemptId, artifactName, token);
-        var content = file.Writer.Render(ReportPackDocumentBuilder.FromRun(file, manifest));
+        var content = writer.Render(ReportPackDocumentBuilder.FromRun(file, manifest));
         var byteSize = content.LongLength;
         var checksum = ComputeSha256Hex(content);
         return new DeliveryArtifactBuild(

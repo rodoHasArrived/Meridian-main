@@ -1,6 +1,7 @@
-using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Reporting;
 
 namespace Meridian.Ui.Shared.Services;

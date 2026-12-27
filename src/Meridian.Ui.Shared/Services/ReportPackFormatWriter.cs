@@ -4,14 +4,10 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Export;
 
 namespace Meridian.Ui.Shared.Services;
-
-internal sealed record ReportPackDocument(
-    IReadOnlyList<KeyValuePair<string, string>> Rows,
-    ReportBrandingThemeDto? Branding,
-    Func<IReadOnlyList<XlsxWorksheet>> CreateWorksheets);
 
 /// <summary>Renders compatibility documents only. This catalog cannot declare or release a certified artifact.</summary>
 internal sealed record ReportPackFormatWriter(ReportingDocumentFormat Format, Func<ReportPackDocument, byte[]> Render)

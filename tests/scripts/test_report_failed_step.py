@@ -87,6 +87,73 @@ class FindingTests(unittest.TestCase):
         self.assertEqual("tests", kind)
         self.assertEqual(["FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables"], lines)
 
+    # Shaped like run 51958363637's verify-browser log, where the message alone said
+    # "expected [ …(2) ] to deeply equal []" and only the diff named the screen.
+    RATCHET_FAILURE = (
+        " FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables",
+        "AssertionError: Use DenseDataTable instead.: expected [ …(2) ] to deeply equal []",
+        "",
+        "- Expected",
+        "+ Received",
+        "",
+        "- []",
+        "+ [",
+        '+   "rawScreenTables: src/screens/a-screen.tsx has 1 (baseline 0)",',
+        '+   "rawScreenTextareas: src/screens/a-screen.tsx has 1 (baseline 0)",',
+        "+ ]",
+        "",
+        " ❯ src/design-system/ratchets.test.ts:139:133",
+        '    139|     expect(regressions, "Use DenseDataTable instead.").toEqual([]);',
+    )
+
+    def test_vitest_failure_shows_the_changed_lines_of_its_diff(self) -> None:
+        kind, lines = MODULE.finding(MODULE.read_lines_from_text("\n".join(self.RATCHET_FAILURE)))
+        self.assertEqual("tests", kind)
+        self.assertEqual([
+            "FAIL  src/design-system/ratchets.test.ts > ratchets > lets no screen add raw tables",
+            '  +   "rawScreenTables: src/screens/a-screen.tsx has 1 (baseline 0)",',
+            '  +   "rawScreenTextareas: src/screens/a-screen.tsx has 1 (baseline 0)",',
+        ], lines)
+
+    def test_object_diff_keeps_both_sides_and_skips_unchanged_lines(self) -> None:
+        kind, lines = MODULE.finding([
+            " FAIL  src/a.test.tsx > Panel > reports the inputs",
+            "AssertionError: expected last \"vi.fn()\" call to have been called with [ { …(3) } ]",
+            "- Expected",
+            "+ Received",
+            "",
+            "  Object {",
+            '-   "rate": "0.05",',
+            '+   "rate": null,',
+            '    "term": 12,',
+            "  }",
+            "",
+            "Number of calls: 1",
+        ])
+        self.assertEqual(["FAIL  src/a.test.tsx > Panel > reports the inputs",
+                          '  -   "rate": "0.05",', '  +   "rate": null,'], lines)
+
+    def test_every_failed_test_is_named_before_any_diff_line(self) -> None:
+        log = []
+        for n in range(7):
+            log += [line.replace("raw tables", f"raw tables {n}") for line in self.RATCHET_FAILURE]
+        _, lines = MODULE.finding(MODULE.read_lines_from_text("\n".join(log)))
+        names = [line for line in lines if line.startswith("FAIL")]
+        self.assertEqual(7, len(names))
+        # Eight lines in all: seven names, and the first test's first diff line in the room left.
+        self.assertEqual(8, len(lines))
+        self.assertEqual('  +   "rawScreenTables: src/screens/a-screen.tsx has 1 (baseline 0)",', lines[1])
+
+    def test_a_diff_is_never_taken_from_the_next_failed_test(self) -> None:
+        _, lines = MODULE.finding([
+            " FAIL  src/a.test.ts > first > throws",
+            "Error: boom",
+            *self.RATCHET_FAILURE,
+        ])
+        self.assertEqual("FAIL  src/a.test.ts > first > throws", lines[0])
+        self.assertTrue(lines[1].startswith("FAIL  src/design-system/ratchets.test.ts"))
+        self.assertEqual(4, len(lines))
+
     def test_compile_errors_are_named_once(self) -> None:
         error = "/w/src/A.cs(3,5): error CS0246: The type or namespace name 'Scope' could not be found [/w/src/A.csproj]"
         kind, lines = MODULE.finding([error, "Build FAILED.", error])
