@@ -44,6 +44,15 @@ export const STUDY_RUNNING_BLOCKER = "Wait for the study to finish. Studies run 
 
 export const STUDY_RUNNING_STATUS = "The study is running. It reruns the backtest many times, so it can take a while; the page can be left open.";
 
+export const BACKGROUND_START_HINT =
+  "Run in background: you can leave this page. The study keeps running while the host is running, and reads the stored bars from when it starts. Bars replaced while it runs can affect it unless you use a sealed working set.";
+
+export const BACKGROUND_RESULT_NOTICE =
+  "Kept here for reference. It is not recorded evidence and gives no authority to trade. Recording evidence runs the study again.";
+
+export const BACKGROUND_NOT_ACCEPTING =
+  "This host is not running background studies right now, so none can be started or cancelled here.";
+
 export const STUDY_SETTINGS_INVALID = "Fix the backtest settings above first: the study reuses them.";
 
 export const STUDY_STALE_TITLE = "These results are from an earlier version of the definition";

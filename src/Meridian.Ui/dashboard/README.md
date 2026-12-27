@@ -2194,6 +2194,9 @@ occurrence can be replaced safely. The existing `rawSelects` ratchet also covers
   keeps the baseline with the visit it recorded; because session storage outlives a sign-out, a
   later page load first reads the operator's last visit (`GET`, which records nothing) and reuses
   the cache only when that is still this tab's visit.
+- **What changed in your books.** Below Today's "since your last visit" line, `today-books-brief.tsx` shows a
+  closed section when there is an earlier visit. It reads `GET /api/workstation/operator/books-brief` on first
+  open, so a normal load of Today makes no extra request. Its rows are links and never count as attention.
 - **Queue keys.** `lib/queue-keyboard-map.ts` holds the break queue's key map; the handler, the
   `?` shortcut sheet and this table come from it, and `lib/queue-keyboard-map.test.ts` checks the
   table against the map. Keys work while focus is in the queue and not in a text field. The queue
@@ -4259,6 +4262,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
   authority to trade.
 
+- **Background walk-forward studies.** `strategy-builder-study-runs.tsx` lists them above the study
+  tabs and polls every 2 seconds while one is outstanding, every 30 seconds otherwise. Null progress
+  is worded as unknown, a failed list read never reads as empty, and `?studyRun=<id>` opens one
+  study. A retry after a lost response sends the same submission identifier. The page has no
+  permission source, so the controls are shown and the server's 403 is rendered.
 - **Security Master.** The symbol field searches the Security Master through the existing
   `searchSecurities` client and fills the symbol (and an empty alias); typing any symbol always
   works, and a refused search (401/403) is reported once and not retried. Each instrument shows the

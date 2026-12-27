@@ -8,13 +8,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import type { StrategyBuilderObjective } from "@/types";
-import { RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy";
+import { BACKGROUND_START_HINT, RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy";
 import { CombinationStudy, PeriodStudy } from "@/screens/strategy-builder-portfolio-studies";
 import { PlaceboStudy } from "@/screens/strategy-builder-placebo-study";
 import { SourceComparisonStudy } from "@/screens/strategy-builder-source-study";
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
 import { describeTrialCount } from "@/screens/strategy-builder-trial-count";
 import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-builder-studies.state";
+import { BackgroundStartButton, StrategyBuilderStudyRunsPanel } from "@/screens/strategy-builder-study-runs";
+import type { StrategyBuilderStudyRunsState } from "@/screens/strategy-builder-study-runs.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
 import {
   createParameterRangeDraft,
@@ -133,7 +135,11 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
   );
 }
 
-function WalkForwardStudy({ studies, onApplyParameters }: { studies: StrategyBuilderStudiesState; onApplyParameters: (parameters: Record<string, number>) => void }) {
+function WalkForwardStudy({ studies, onApplyParameters, background }: {
+  studies: StrategyBuilderStudiesState;
+  onApplyParameters: (parameters: Record<string, number>) => void;
+  background?: StrategyBuilderStudyRunsState;
+}) {
   const id = useId();
   const running = studies.running === "walkForward";
   const plan = studies.walkForwardPlan;
@@ -162,7 +168,9 @@ function WalkForwardStudy({ studies, onApplyParameters }: { studies: StrategyBui
           onCheckedChange={(anchoredTraining) => studies.updateWalkForwardForm({ anchoredTraining })} />
         <ObjectiveField id={`${id}-objective`} label="Choose in training, and report in testing, by" value={studies.walkForwardObjective}
           onChange={studies.setWalkForwardObjective} />
-        <StudyRunRow label="Run walk-forward study" busyLabel="Running walk-forward" running={running} blocker={blocker} plan={plan.text} />
+        <StudyRunRow label="Run walk-forward study" busyLabel="Running walk-forward" running={running} blocker={blocker} plan={plan.text}
+          secondary={background ? <BackgroundStartButton blocker={blocker} runs={background} prepare={studies.prepareBackgroundWalkForward} /> : null} />
+        {background ? <p className="text-xs leading-5 text-muted-foreground">{BACKGROUND_START_HINT}</p> : null}
       </StudyForm>
       <RequestError title="The walk-forward study could not be run" error={studies.walkForward.error} />
       {studies.walkForward.result ? <WalkForwardResults result={studies.walkForward.result} stale={studies.walkForward.stale}
@@ -202,9 +210,11 @@ function CostSensitivityStudy({ studies }: { studies: StrategyBuilderStudiesStat
   );
 }
 
-export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
+export function StrategyBuilderStudiesPanel({ studies, onApplyParameters, background }: {
   studies: StrategyBuilderStudiesState;
   onApplyParameters: (parameters: Record<string, number>) => void;
+  /** Walk-forward studies that keep running when the page is left. */
+  background?: StrategyBuilderStudyRunsState;
 }) {
   const [tab, setTab] = useState<StudyKind>("sweep");
   // While a study runs its tab stays in view, so the progress line and the result are not lost behind another tab.
@@ -217,7 +227,8 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
         <CardTitle>Studies</CardTitle>
         <CardDescription>{RESEARCH_STUDIES_NOTICE}</CardDescription>
       </CardHeader>
-      <CardContent className="p-4">
+      <CardContent className="space-y-4 p-4">
+        {background ? <StrategyBuilderStudyRunsPanel runs={background} /> : null}
         <Tabs
           value={active}
           tabs={TABS.map((item) => ({ ...item, disabled: runningTab !== null && runningTab !== item.id }))}
@@ -227,7 +238,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
           }}
         >
           <TabPanel>{active === "sweep" ? <SweepStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
-          <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
+          <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} onApplyParameters={onApplyParameters} background={background} /> : null}</TabPanel>
           <TabPanel>{active === "costSensitivity" ? <CostSensitivityStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "providerSensitivity" ? <SourceComparisonStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "periods" ? <PeriodStudy studies={studies} /> : null}</TabPanel>

@@ -150,6 +150,7 @@ public sealed class StudyReplayInputsTests : IDisposable
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
+    [InlineData("walk-forward with progress")]
     [InlineData("cost")]
     [InlineData("provider")]
     [InlineData("single")]
@@ -171,6 +172,9 @@ public sealed class StudyReplayInputsTests : IDisposable
                 "sweep" => Json(await research.SweepAsync(new StrategyBuilderSweepRequest(request, ranges))),
                 "walk-forward" => Json(await research.WalkForwardAsync(
                     new StrategyBuilderWalkForwardRequest(request, ranges, TrainingDays: 150, TestDays: 60))),
+                "walk-forward with progress" => Json(await research.WalkForwardAsync(
+                    new StrategyBuilderWalkForwardRequest(request, ranges, TrainingDays: 150, TestDays: 60),
+                    new Progress<StrategyBuilderStudyProgress>(), CancellationToken.None)),
                 "cost" => Json(await research.CostSensitivityAsync(new StrategyBuilderCostSensitivityRequest(request))),
                 "provider" => Json(await research.ProviderSensitivityAsync(new StrategyBuilderProviderSensitivityRequest(request))),
                 _ => Json(await backtests.RunAsync(request))

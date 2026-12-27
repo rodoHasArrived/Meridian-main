@@ -59,6 +59,7 @@ STANDALONE_MODULES = {
     # serializes enums as ordinals, so its execution shape differs from the barrel's
     # string-enum `MaintenanceExecution` in types/workstation-8.ts.
     "archive-maintenance.types",
+    "strategy-builder-study-runs.types",
     "execution-audit.types",
     "family-office.types",
     "execution-blotter.types",

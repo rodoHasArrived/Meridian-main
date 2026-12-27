@@ -1926,6 +1926,18 @@ returns the visit it replaced as `previousVisitAt`; reading records nothing. A s
 lowercase slug of at most 64 characters. Both routes require an authenticated session and only
 touch the caller's own records.
 
+`GET /api/workstation/operator/books-brief?since=<ISO time with offset>&fundAccountId=` lists the breaks that
+opened, reopened or closed and the corrections posted from the journal workbench after `since`. The caller
+passes the baseline it holds; the route records no visit. Each part has its own state (`Read`, `Partial`,
+`NotPermitted`, `Unavailable`) and gives a total only when it is `Read`. A break opened when the queue stored
+it (`RecordedAt`), because several sources set `DetectedAt` to a business date; a new case for an occurrence that
+an earlier case opened is counted as `FoundAgain`, not `Opened`. Consolidation eliminations are left out.
+Breaks need the break-queue permissions. Corrections need the workbench read permissions, and a fund the tenancy registry records as the
+caller's. It returns no change in account value: `GetValueBridgeAsync` withholds a period in which a UTC day
+has two balances, or whose last day is not fully read, so most rows would say only that the change cannot be
+explained (`ValueBridge_BalancesSyncedOverFiveDays_CountsThePairsThatCanBeExplained`). See
+[What changed in your books](../../docs/operators/books-brief.md).
+
 ## Valuation mark corrections
 
 `POST /api/ledger/journal-automation/valuation-mark-corrections` re-checks posted valuation marks
