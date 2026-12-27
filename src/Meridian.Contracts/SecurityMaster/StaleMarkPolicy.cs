@@ -1,3 +1,5 @@
+using static Meridian.Contracts.Text.TextPrimitives;
+
 namespace Meridian.Contracts.SecurityMaster;
 
 public enum MarkFreshness { Blocked, Fresh, Stale }
@@ -29,7 +31,7 @@ public static class StaleMarkPolicy
     private static StaleMarkDecision EvaluateV1(Guid securityId, string? accountId, SecurityPricingHierarchyDto? hierarchy,
         string? sourceId, DateTimeOffset priceAsOf, DateTimeOffset asOf)
     {
-        var account = Normalize(accountId);
+        var account = NormalizeOptional(accountId);
         var source = sourceId?.Trim() ?? string.Empty;
         StaleMarkDecision Blocked(string reason) => new(Id, 1, securityId, account, source, hierarchy?.AsOf ?? default,
             asOf, priceAsOf, null, null, MarkFreshness.Blocked, reason);
@@ -37,7 +39,7 @@ public static class StaleMarkPolicy
         if (securityId == Guid.Empty || source.Length == 0 || priceAsOf == default || asOf == default
             || hierarchy is null || hierarchy.AsOf == default || !HasSourceKeys(hierarchy))
             return Blocked("MissingMarkInput");
-        if (hierarchy.SecurityId != securityId || Normalize(hierarchy.AccountId) != account)
+        if (hierarchy.SecurityId != securityId || NormalizeOptional(hierarchy.AccountId) != account)
             return Blocked("HierarchyScopeMismatch");
         if (hierarchy.AsOf > asOf || priceAsOf > asOf)
             return Blocked("NotYetEffective");
@@ -66,6 +68,4 @@ public static class StaleMarkPolicy
             && selection.HierarchyAsOf == decision.EffectiveFrom && selection.DaysStale == decision.AgeDays
             && selection.IsStaleFallback == (decision.Outcome == MarkFreshness.Stale);
     }
-
-    private static string? Normalize(string? account) => string.IsNullOrWhiteSpace(account) ? null : account.Trim();
 }
