@@ -40,6 +40,14 @@ public sealed partial class CanonicalOpenLotConsumerTests
     }
 
     [Fact]
+    public void DurableRelief_RefusesAnUndefinedReliefMethod()
+    {
+        var lot = DurableLot(1);
+        var act = () => CanonicalOpenLotDisposalGuard.Validate([lot], [Selection(lot, 2.5m)], (LedgerTaxLotReliefMethod)99, "USD");
+        act.Should().Throw<LedgerValidationException>().WithMessage("*supported relief policy*");
+    }
+
+    [Fact]
     public void DurableRelief_RefusesUnselectedUnresolvedLotAndMixedPositionScope()
     {
         var first = DurableLot(1);

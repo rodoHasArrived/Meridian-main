@@ -8,6 +8,7 @@ import type {
   StrategyBuilderDiscoveryInput,
   StrategyBuilderDiscoveryReportedEvidence
 } from "@/types/strategy-builder-fundamentals.types";
+import type { StrategyBuilderJournalAction, StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
 import type {
   StrategyBuilderSelectionMember,
   StrategyComponent,
@@ -128,6 +129,8 @@ export interface StrategyDefinition {
   data: StrategyDataPolicy;
   maxOpenTrades: number;
   allowShort: boolean;
+  /** Absent on a definition saved before the version existed, which is `builder-v1`. */
+  expressionSemantics?: StrategyExpressionSemantics;
   // Absent unless used, so a definition without them keeps its saved revision.
   groups?: StrategyGroup[];
   components?: StrategyComponent[];
@@ -440,18 +443,6 @@ export interface StrategyBuilderFill {
   price: number;
   commission: number;
 }
-
-export type StrategyBuilderJournalAction =
-  | "EstablishBase"
-  | "Blocked"
-  | "Enter"
-  | "Exit"
-  | "Rebalance"
-  | "Halt"
-  | "Resume"
-  | "Select"
-  | "ScaleIn"
-  | "ScaleOut";
 
 export interface StrategyBuilderJournalEvent {
   rule: string | null;
