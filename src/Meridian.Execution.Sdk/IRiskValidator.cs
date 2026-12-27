@@ -38,6 +38,23 @@ public interface IRiskValidator
     Task<RiskValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default);
 }
 
+/// <summary>
+/// A validator that can write durable state about the order while it decides, such as an approval
+/// request or a halt, and first lets the caller put the submission's own records on disk. A plain
+/// <see cref="IRiskValidator"/> gives no such signal, so the OMS writes those records before calling it.
+/// </summary>
+public interface ISubmissionRetainingRiskValidator : IRiskValidator
+{
+    /// <summary>
+    /// Validates as <see cref="IRiskValidator.ValidateResolvedOrderAsync"/> does, and awaits
+    /// <paramref name="retainSubmission"/> before each durable write that names the order. It need not
+    /// be called for an order that causes no such write, and may be called more than once. If it
+    /// fails, an approval request must not be written; a halt must still take effect.
+    /// </summary>
+    Task<RiskValidationResult> ValidateResolvedOrderAsync(
+        GatewayResolvedOrder order, Func<CancellationToken, Task> retainSubmission, CancellationToken ct = default);
+}
+
 /// <summary>Result of a risk validation check.</summary>
 public sealed record RiskValidationResult
 {

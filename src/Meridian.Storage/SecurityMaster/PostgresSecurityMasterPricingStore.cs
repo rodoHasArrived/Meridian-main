@@ -209,7 +209,8 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
             || hierarchy.SecurityId != selection.SecurityId
             || NormalizeAccountId(hierarchy.AccountId) != NormalizeAccountId(accountId)
             || selection.EvaluatedAsOf is null || selection.KnowledgeAsOf is null
-            || selection.HierarchyAsOf != hierarchy.AsOf || selection.Unit == SecurityPriceUnit.Unspecified)
+            || selection.HierarchyAsOf != hierarchy.AsOf || selection.Unit == SecurityPriceUnit.Unspecified
+            || !StaleMarkPolicy.MatchesReceipt(selection, accountId))
             throw new ArgumentException("A selection receipt requires complete retained pricing evidence and matching security/account scope.", nameof(selection));
 
         var payload = JsonSerializer.Serialize(selection, JsonOptions);
@@ -265,6 +266,8 @@ public sealed partial class PostgresSecurityMasterPricingStore : ISecurityMaster
             || selection.HierarchySnapshot is not { } hierarchy || hierarchy.SecurityId != securityId
             || NormalizeAccountId(hierarchy.AccountId) != NormalizeAccountId(accountId))
             throw new InvalidOperationException("The retained price-selection receipt does not match its indexed scope.");
+        if (!StaleMarkPolicy.MatchesReceipt(selection, accountId))
+            throw new InvalidOperationException("The retained price-selection receipt has inconsistent mark evidence.");
         return selection;
     }
 

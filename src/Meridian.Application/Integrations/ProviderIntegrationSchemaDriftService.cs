@@ -65,6 +65,13 @@ public sealed class ProviderIntegrationSchemaDriftService
             ?? throw new KeyNotFoundException($"Provider integration raw payload '{request.RawPayloadId}' was not found for sync run '{request.SyncRunId}'.");
 
         ValidateScope(request, manifest, connection, payload);
+        // An error reply says nothing about the shape of the provider's records.
+        if (ProviderIntegrationHttpCompleteness.RetainedFailureStatus(payload.RequestMetadata) is { } failed)
+        {
+            throw new InvalidOperationException(
+                $"The retained response is HTTP {failed}, not provider records. Run the endpoint successfully before checking for schema drift.");
+        }
+
         var endpoint = manifest.Endpoints.FirstOrDefault(candidate =>
                 StringComparer.OrdinalIgnoreCase.Equals(candidate.EndpointKey, request.EndpointKey) &&
                 candidate.Capability == request.Capability)

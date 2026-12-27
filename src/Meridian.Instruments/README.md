@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Instruments
 
+A compiled `IInstrumentProjectionModule` calculates schedules from selected terms. See the [bond pilot](../../docs/architecture/modularity-domain.md) for the admission, evidence and posting boundaries.
+
 `BondPortfolioRiskService` can opt into simultaneous parallel-rate and credit-spread shocks through
 the existing `BondWorkflowService`. `BondPortfolioScenarioAnalysisBuilder` composes currency-specific
 paired-population totals and rate/spread/interaction attribution, without introducing another pricing
@@ -44,9 +46,9 @@ obligations supplied by the host and reports likely or possible duplicates witho
 evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
 See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
 
-`AssetLiabilityAlternativeService` (`alm-alternatives-v2`) applies hypothetical trades, new money and
+`AssetLiabilityAlternativeService` (`alm-alternatives-v3`) applies hypothetical trades, new money and
 assumed exercises to one retained asset-liability run and passes both populations through the same
-`AssetLiabilityEngine`. It refuses a base run that no longer reproduces. See
+`AssetLiabilityEngine`. It repeats declared funding stresses and refuses a base run that no longer reproduces. See
 [portfolio alternatives](../../docs/operators/bond-workflows.md#test-portfolio-alternatives-before-deciding).
 
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay

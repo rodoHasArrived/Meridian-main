@@ -93,18 +93,42 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
 
     public StatementConnectorDescriptor Descriptor { get; }
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
-        var extension = Path.GetExtension(document.FileName);
-        if (!string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
+        // Only a root provider identifier is evidence. Notes or nested activity
+        // rows can mention other providers. The full parser still enforces all limits.
+        var prefix = document.Content.Span;
+        var reader = new Utf8JsonReader(prefix[..Math.Min(4096, prefix.Length)], isFinalBlock: false, state: default);
+        try
         {
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                return false;
+            while (reader.Read())
+            {
+                if (IsProviderProperty(ref reader))
+                    return reader.Read() && reader.TokenType == JsonTokenType.String
+                        && string.Equals(reader.GetString(), ProviderId, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // An incomplete or malformed UTF-8 discriminator provides no evidence.
             return false;
         }
+        return false;
+    }
 
-        var span = document.Content.Span;
-        var head = Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
-        return head.Contains("\"providerId\"", StringComparison.OrdinalIgnoreCase)
-            && head.Contains(ProviderId, StringComparison.OrdinalIgnoreCase);
+    private static bool IsProviderProperty(ref Utf8JsonReader reader)
+    {
+        // Each of the ten characters can be encoded as a six-byte JSON escape.
+        if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName || reader.ValueSpan.Length > 60)
+            return false;
+        Span<char> name = stackalloc char[60];
+        var count = reader.CopyString(name);
+        return name[..count].Equals("providerId", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<StatementSourceDocument> FetchAsync(StatementFetchRequest request, CancellationToken ct = default)
@@ -227,6 +251,17 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                 issues.Add(StatementParseIssue.Error("INVALID_SNAPSHOT", "The file is not a valid Alpaca statement snapshot."));
             }
 
+            return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
+        }
+
+        if (!string.Equals(snapshot.ProviderId, ProviderId, StringComparison.OrdinalIgnoreCase)
+            || snapshot.Activity is { ProviderId: { Length: > 0 } activityProvider }
+                && !string.Equals(activityProvider, ProviderId, StringComparison.OrdinalIgnoreCase)
+            || snapshot.Portfolio?.Account.ProviderId is { Length: > 0 } portfolioProvider
+                && !string.Equals(portfolioProvider, ProviderId, StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(StatementParseIssue.Error("ALPACA_PROVIDER_MISMATCH",
+                "The statement snapshot must identify Alpaca as its provider."));
             return Task.FromResult(EmptyResult(document.MappingProfileId, issues));
         }
 
@@ -760,6 +795,7 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
             content,
             new JsonReaderOptions { MaxDepth = _jsonDepthCeiling });
         var tokens = 0;
+        var hasProvider = false;
 
         try
         {
@@ -770,6 +806,14 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     return _limits.TooManyNodes();
                 }
 
+                if (IsProviderProperty(ref reader))
+                {
+                    if (hasProvider)
+                        return StatementParseIssue.Error("ALPACA_PROVIDER_DUPLICATE",
+                            "A statement snapshot must identify its provider exactly once.");
+                    hasProvider = true;
+                }
+
                 // Object count is not predicted here. AlpacaMaterializationBudget charges each object as
                 // the deserializer builds it, so objects under skipped unknown properties cost nothing.
                 if (reader.CurrentDepth > _limits.MaxNestingDepth)
@@ -777,6 +821,10 @@ public sealed partial class AlpacaActivityStatementConnector : IFetchingStatemen
                     return _limits.NestingTooDeep();
                 }
             }
+        }
+        catch (InvalidOperationException)
+        {
+            return StatementParseIssue.Error("INVALID_SNAPSHOT", "The snapshot has an invalid JSON property name.");
         }
         catch (JsonException)
         {

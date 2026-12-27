@@ -86,16 +86,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             request.ExternalAccountId);
     }
 
-    public bool CanHandle(StatementSourceDocument document)
-    {
-        var extension = Path.GetExtension(document.FileName);
-        var extensionMatches = Descriptor.FileExtensions.Any(candidate =>
-            string.Equals(candidate, extension, StringComparison.OrdinalIgnoreCase));
-        var span = document.Content.Span;
-        var head = Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
-        var looksLikeFlex = head.Contains($"<{FlexRootElement}", StringComparison.OrdinalIgnoreCase);
-        return looksLikeFlex && (extensionMatches || head.TrimStart().StartsWith("<", StringComparison.Ordinal));
-    }
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
+    public bool CanHandle(StatementSourceDocument document) =>
+        StatementXmlEnvelope.HasRoot(document, FlexRootElement);
 
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
     {

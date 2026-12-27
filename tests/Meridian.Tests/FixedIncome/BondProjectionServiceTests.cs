@@ -10,9 +10,10 @@ namespace Meridian.Tests.FixedIncome;
 public sealed class BondProjectionServiceTests
 {
     [Fact]
+    [Trait("Category", "ModularityBaseline")]
     public async Task GetReferenceAsync_ReturnsLifecycleAndAccrualConvention_ForBondProjection()
     {
-        var securityId = Guid.NewGuid();
+        var securityId = Guid.Parse("109a7046-2780-44cc-a177-11c4ca4ca10e");
         var securityStore = Substitute.For<ISecurityMasterStore>();
         var projectionStore = Substitute.For<IBondReferenceProjectionStore>();
         securityStore.GetProjectionAsync(securityId, Arg.Any<CancellationToken>())
@@ -70,7 +71,13 @@ public sealed class BondProjectionServiceTests
         var result = await service.GetReferenceAsync(securityId);
 
         result.Should().NotBeNull();
-        result!.IssuerName.Should().Be("Meridian Treasury LLC");
+        var dated = await service.GetReferenceAsOfAsync(securityId, new DateOnly(2030, 1, 1));
+        dated.Should().BeEquivalentTo(result);
+        result!.SecurityId.Should().Be(securityId);
+        result.Version.Should().Be(9);
+        result.Currency.Should().Be("USD");
+        result.PrimaryIdentifier.Should().Be("M2032");
+        result.IssuerName.Should().Be("Meridian Treasury LLC");
         result.Seniority.Should().Be("SeniorUnsecured");
         result.Lifecycle.Should().NotBeNull();
         result.Lifecycle!.LifecycleStat.Should().Be(Meridian.Contracts.FixedIncome.BondLifecycleStat.Callable);
@@ -83,6 +90,25 @@ public sealed class BondProjectionServiceTests
         result.AccrualConvention.Should().NotBeNull();
         result.AccrualConvention!.DayCountConvention.Should().Be("30/360");
         result.AccrualConvention.FixedCouponRate.Should().Be(5.125m);
+    }
+
+    [Fact]
+    [Trait("Category", "ModularityBaseline")]
+    public async Task GetReferenceAsOfAsync_RejectsNonBondBeforeLoadingInstrumentRows()
+    {
+        var securityId = Guid.Parse("97543f58-6028-41bc-b821-e24b45fd7088");
+        var securityStore = Substitute.For<ISecurityMasterStore>();
+        var rows = Substitute.For<IBondReferenceProjectionStore>();
+        securityStore.GetProjectionAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(CreateBondProjection(securityId) with { AssetClass = "Equity" });
+        var service = new BondProjectionService(securityStore, rows, new FixedClock());
+
+        var result = await service.GetReferenceAsOfAsync(securityId, new DateOnly(2030, 1, 1));
+
+        result.Should().BeNull();
+        securityStore.ReceivedCalls().Should().ContainSingle();
+        await securityStore.Received(1).GetProjectionAsync(securityId, Arg.Any<CancellationToken>());
+        rows.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -186,7 +212,7 @@ public sealed class BondProjectionServiceTests
             }),
             JsonSerializer.SerializeToElement(new { sourceSystem = "tests", updatedBy = "codex" }),
             9,
-            DateTimeOffset.UtcNow.AddDays(-1),
+            new DateTimeOffset(2029, 12, 31, 0, 0, 0, TimeSpan.Zero),
             null,
             Array.Empty<SecurityIdentifierDto>(),
             Array.Empty<SecurityAliasDto>());

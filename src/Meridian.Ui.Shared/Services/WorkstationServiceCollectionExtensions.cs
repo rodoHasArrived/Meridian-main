@@ -5,15 +5,11 @@ using Meridian.Storage.Archival;
 using Meridian.Core.IO;
 using Meridian.Application.Accounting;
 using Meridian.Application.Composition;
-using Meridian.Application.Config.Credentials;
-using Meridian.Application.DirectLending;
 using Meridian.Application.FundStructure;
 using Meridian.Application.Integrations;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.Reconciliation;
 using Meridian.Application.SecurityMaster;
-using Meridian.Application.Services;
-using Meridian.Application.UI;
 using Meridian.Audit.Compliance;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
@@ -31,13 +27,11 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Core.Contracts;
 using Meridian.DataIntegration.AccountingSystem.Fixtures;
 using Meridian.DataIntegration.AccountingSystem;
 using Meridian.DataIntegration.AccountingSystem.QuickBooks;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Documents;
-using Meridian.Domain.Collectors;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.AccountingClose;
@@ -63,12 +57,10 @@ using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Operations;
 using Meridian.Storage.Reporting;
-using Meridian.Storage.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
-using Meridian.Ui.Shared;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Extensibility;
@@ -247,7 +239,8 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton(sp => new FirstRunExperienceService(
             sp.GetRequiredService<ConfigStore>(),
             sp.GetService<DemoTenantProvisioner>(),
-            () => sp.GetService<StorageOptions>()?.RootPath));
+            () => sp.GetService<StorageOptions>()?.RootPath,
+            () => sp.GetService<Meridian.Execution.Services.PaperTradingPortfolio>()?.SampleMarks is not null));
         services.TryAddSingleton(sp => new Meridian.Application.Setup.SetupAssistantService(
             sp.GetRequiredService<ConfigStore>().CoreStore,
             sp,
@@ -407,8 +400,7 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetService<ISecurityCorporateActionsQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetService<CostAndFillPresetStore>()));
-        services.TryAddSingleton<StrategyEngineRegistry>();
-        services.TryAddSingleton<StrategyEngineValidationService>();
+        services.AddWorkstationStrategyDefinitions();
         services.TryAddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();
         services.TryAddSingleton<PortfolioReadService>();
         services.AddBookReceiptQueueServices(ResolveWorkstationDataDirectory);
@@ -581,13 +573,17 @@ public static partial class WorkstationServiceCollectionExtensions
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
             new PlaidHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(PlaidHttpClient))));
-        services.TryAddSingleton(sp => new PlaidSyncScopeResolver(
-            sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
-            sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
-            sp.GetRequiredService<IFinancialSyncCaller>(),
-            sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
-            PlaidConnectionBinding.Read(hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()),
-            sp.GetRequiredService<ProviderCredentialOwnershipPolicy>()));
+        services.TryAddSingleton(sp =>
+        {
+            var configuration = hostConfiguration ?? sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build();
+            return new PlaidSyncScopeResolver(
+                sp.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+                sp.GetRequiredService<Meridian.DataIntegration.Credentials.IProviderCredentialStore>(),
+                sp.GetRequiredService<IFinancialSyncCaller>(),
+                sp.GetService<IFundAccountService>(), sp.GetRequiredService<PlaidOptions>(),
+                PlaidConnectionBinding.Read(configuration), sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
+                PlaidLinkTarget.Read(configuration));
+        });
         services.TryAddSingleton(sp => new PlaidWorkstationService(
             sp.GetRequiredService<IPlaidClient>(), sp.GetRequiredService<IPlaidConnectionRepository>(),
             sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>(), sp.GetRequiredService<PlaidOptions>(),
@@ -901,6 +897,9 @@ public static partial class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<StrategyRunReviewPacketService>();
         services.TryAddSingleton<BacktestToLivePromoter>();
         services.TryAddSingleton<PromotionService>();
+        services.TryAddSingleton<SecurityMasterDownstreamImpactReader>();
+        services.TryAddSingleton<ISecurityMasterImpactReader>(sp => sp.GetRequiredService<SecurityMasterDownstreamImpactReader>());
+        services.TryAddSingleton<ISecurityMasterBulkConflictCommand, SecurityMasterBulkConflictCommand>();
         services.TryAddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
         services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
         services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
@@ -1212,6 +1211,7 @@ public static partial class WorkstationServiceCollectionExtensions
                 sp.GetService<IReportingRecipientDestinationResolver>(),
                 sp.GetRequiredService<IReportingDeploymentReadinessService>())
             {
+                Clock = sp.GetRequiredService<TimeProvider>(),
                 // Period-close schedules take their accounting period from the durable ledger.
                 PeriodResolver = sp.GetService<ILedgerJournalStore>() is { } journalStore
                     ? new LedgerReportingSchedulePeriodResolver(journalStore)
@@ -1695,7 +1695,7 @@ public static partial class WorkstationServiceCollectionExtensions
             new SecurityMasterExceptionCaseworkService(
                 sp.GetService<IReconciliationBreakQueueRepository>(),
                 sp.GetRequiredService<ILogger<SecurityMasterExceptionCaseworkService>>()));
-        services.TryAddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.TryAddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.TryAddSingleton<Meridian.Contracts.Reconciliation.IReconciliationApiService>(sp =>
             new ReconciliationApiService(

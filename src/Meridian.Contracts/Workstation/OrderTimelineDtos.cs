@@ -11,7 +11,8 @@ namespace Meridian.Contracts.Workstation;
 /// </param>
 /// <param name="Status">
 /// <c>Recorded</c>, <c>InProgress</c>, <c>Refused</c>, <c>Unknown</c> (an outcome at the broker is not
-/// established), <c>NotRecorded</c> (no retained evidence), <c>NotApplicable</c> or <c>NotChecked</c>
+/// established), <c>Failed</c> (booking only: a fill could not be posted), <c>NotRecorded</c> (no retained evidence),
+/// <c>NotApplicable</c> or <c>NotChecked</c>
 /// (this view does not read the source that would establish it).
 /// </param>
 /// <param name="At">When the stage's evidence was recorded; null when none is retained.</param>
@@ -56,4 +57,44 @@ public sealed record OrderTimelineDto(
     string OutcomeDetail,
     IReadOnlyList<OrderTimelineStepDto> Steps,
     IReadOnlyList<string> Unresolved,
-    DateTimeOffset AsOf);
+    DateTimeOffset AsOf)
+{
+    /// <summary>
+    /// How each fill stands in the ledger. Null when there is no fill to book or the ledger was not
+    /// read; the <c>Booking</c> stage says which.
+    /// </summary>
+    public OrderBookingDto? Booking { get; init; }
+}
+
+/// <summary>What the ledger and the posting handoff retain for one order's fills.</summary>
+/// <param name="LedgerBookId">The ledger book that was read.</param>
+/// <param name="BookedQuantity">Filled quantity with a posted entry in effect, as an exact decimal.</param>
+/// <param name="UnbookedQuantity">
+/// Filled quantity with no posted entry in effect, as an exact decimal; null when it could not be established.
+/// </param>
+/// <param name="Fills">One row per fill, or one row for a remainder that cannot be tied to a single fill.</param>
+public sealed record OrderBookingDto(
+    Guid LedgerBookId,
+    string BookedQuantity,
+    string? UnbookedQuantity,
+    IReadOnlyList<OrderFillBookingDto> Fills);
+
+/// <summary>One fill's booking state.</summary>
+/// <param name="FillId">The fill's identity; null for a remainder that cannot be tied to one fill.</param>
+/// <param name="Quantity">Filled quantity this row covers, as an exact decimal.</param>
+/// <param name="Status">
+/// <c>Booked</c> (a posted entry is in effect), <c>HandedOff</c> (accepted for posting, not posted yet),
+/// <c>Failed</c>, <c>NotBooked</c> or <c>NotChecked</c>.
+/// </param>
+/// <param name="Detail">Why, in words.</param>
+/// <param name="Entries">The posted journal entries found for the fill.</param>
+public sealed record OrderFillBookingDto(
+    Guid? FillId,
+    string Quantity,
+    string Status,
+    string Detail,
+    IReadOnlyList<OrderFillPostedEntryDto> Entries);
+
+/// <summary>A posted journal entry, with what a link to it needs.</summary>
+/// <param name="ReversedBy">The entry that reversed it; null while it is in effect.</param>
+public sealed record OrderFillPostedEntryDto(Guid JournalEntryId, Guid PeriodId, DateTimeOffset PostedAt, Guid? ReversedBy);

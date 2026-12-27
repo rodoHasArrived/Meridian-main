@@ -7,10 +7,15 @@ path: src/Meridian.Wpf
 status: active
 owner_lane: Workstation Shell and UX
 
-last_reviewed: 2026-11-23
+last_reviewed: 2026-12-26
 ---
 
 # src/Meridian.Wpf
+
+`SecurityMasterConflictSectionViewModel` owns the selected security's conflict
+preview. `AccountingChartAccountViewModel` owns the chart draft and save command.
+The parent view models keep the public bindings. See the [scope and recovery
+guide](../../docs/architecture/modularity-presentation.md).
 
 ## Review financial evidence and recover interrupted work
 
@@ -846,9 +851,9 @@ Setup Wizard backend readiness checks also use the remote seam, so first-run wor
 validates the configured remote host instead of issuing a page-local direct HTTP health probe.
 The Symbols page Security Master bridge also resolves selected tickers through the same remote
 client and shared workstation Security Master route instead of issuing page-local HTTP calls.
-Ticker Strip quote polling also uses the remote client for `/api/live/{symbol}/quote`, preserving
-the existing no-op offline behavior on non-success responses while keeping the service URL and HTTP
-client lifecycle centralized for deployable desktop workstations.
+Ticker Strip quote polling also uses the remote client. Each poll reads every symbol on the strip
+with one `/api/data/quotes-snapshot` request and applies the quotes in one dispatcher call. A
+non-success response, or a symbol the snapshot leaves out, keeps the last display.
 Before login is enabled, the startup window queries the host lifecycle projection and requires a
 Ready or Degraded snapshot that is accepting work. Closing WPF ends only the desktop client; it does
 not implicitly stop the persistent installed host or its dedicated database. The compatibility
@@ -940,10 +945,8 @@ strategy-run store and operational case-history store; lifecycle state, attempts
 artifacts, exceptions, and recovery events survive desktop restart rather than falling back to an
 in-memory production history.
 
-The desktop pending-operations store persists a versioned queue envelope. Unknown operation types
-remain durable for a later handler, while the retired authentication-sensitive
-`reconciliation.review-break` and `reconciliation.resolve-break` replay types move once into
-payload-free quarantine so operator notes and evidence are not retained in an unsafe replay record.
+The desktop does not queue failed operations for replay. A `pending-operations.json` left by an earlier
+version is neither read nor cleaned, so it can still hold operator notes; delete it if it is not needed.
 
 After mutation, the desktop refreshes the queue from the shared break read model after
 review/resolve/dismiss and keeps the selected decision
@@ -1399,6 +1402,17 @@ of falling back to a generic readiness review.
 The desktop position blotter also stamps the active account-scoped operating context onto
 close/upsize action requests when the context resolves to a fund-account GUID, so generated broker
 orders evaluate the same account-scoped W7 readiness gate as browser trading actions.
+The blotter refreshes every 5 seconds while its page is visible and updates its rows in place.
+`PositionBlotterRowKeys` identifies a position from one poll to the next, because `PositionKey`
+changes with every broker read. `KeyedCollectionSync` then changes only the rows that differ, so
+selection, collapsed groups and scroll position survive a refresh. A position that flips direction
+is a new row and is not selected, and a close or upsize clears the selection. A row that a filter
+hides is deselected, so an action only ever covers rows the page shows as selected. A timer tick is
+dropped while a refresh is in flight. Leaving a docked blotter tab stops the refresh, and returning
+to it reads again at once; a close or upsize batch that has started still finishes. When a read
+fails, the last rows stay with a notice of when they were read, and close and upsize are disabled
+until a read succeeds. A 401 or 403 clears the rows. The page binds one flat list, `DisplayRows`, so its list
+virtualizes; do not wrap that list in a `ScrollViewer` or `StackPanel`.
 Trading shell fallback and context-handoff copy routes reconciliation and kill-switch handoffs
 through Accounting wording while preserving retained `GovernanceShell` target tags for route
 compatibility.

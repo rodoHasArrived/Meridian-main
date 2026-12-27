@@ -166,7 +166,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         if (Resolve<LiveBrokeragePortfolioSyncService>()?.IsActive == true)
         {
             acceptanceGates.Add(new TradingAcceptanceGateDto(
-                "brokerage-portfolio-recovery", "Broker portfolio synchronization",
+                "brokerage-portfolio-recovery", brokerageRecovery.Status == "Ready" ? "Broker portfolio synchronization" : "Broker portfolio not synchronized",
                 brokerageRecovery.Status == "Ready" ? TradingAcceptanceGateStatusDto.Ready : TradingAcceptanceGateStatusDto.Blocked,
                 brokerageRecovery.Detail,
                 LastEvidenceAt: brokerageRecovery.Portfolio?.LastSuccessfulAt,
@@ -881,7 +881,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         AddWorkItem(
             workItems,
             OperatorWorkItemKindDto.BrokerExecutionReconciliation,
-            "Broker execution reconciliation",
+            ExecutionReconciliationLabel(reconciliation),
             reconciliation.Detail,
             reconciliation.Status is TradingAcceptanceGateStatusDto.Blocked
                 ? OperatorWorkItemToneDto.Critical
@@ -1673,7 +1673,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         return new TradingAcceptanceGateDto(
             GateId: "brokerage-sync",
-            Label: "Brokerage sync",
+            Label: BrokerageSyncGateLabel(brokerageStatus.Health),
             Status: status,
             Detail: brokerageStatus.Warnings.FirstOrDefault()
                 ?? brokerageStatus.LastError
@@ -1684,7 +1684,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         TradingExecutionReconciliationReadinessDto reconciliation)
         => new(
             GateId: "broker-execution-reconciliation",
-            Label: "Broker execution reconciliation",
+            Label: ExecutionReconciliationLabel(reconciliation),
             Status: reconciliation.Status,
             Detail: reconciliation.Detail,
             AuditReference: reconciliation.GatewayId,
@@ -1713,7 +1713,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "session",
-                Label: "Session active",
+                Label: "No matching paper session",
                 Status: TradingAcceptanceGateStatusDto.Blocked,
                 Detail: mismatchDetail,
                 RunId: latestRun?.Summary.RunId);
@@ -1723,7 +1723,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "session",
-                Label: "Session restore",
+                Label: "Paper session needs restoring",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Restore a retained paper session before treating the cockpit as operator-ready.",
                 SessionId: sessions[0].SessionId);
@@ -1731,7 +1731,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         return new TradingAcceptanceGateDto(
             GateId: "session",
-            Label: "Session active",
+            Label: "No active paper session",
             Status: TradingAcceptanceGateStatusDto.Blocked,
             Detail: "Create a paper session so orders, fills, and portfolio state have a durable acceptance scope.");
     }
@@ -1744,7 +1744,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "replay",
-                Label: "Replay verified",
+                Label: "Replay not checked: no active session",
                 Status: TradingAcceptanceGateStatusDto.Blocked,
                 Detail: "An active paper session is required before replay evidence can satisfy cockpit readiness.",
                 SessionId: activeSession?.SessionId,
@@ -1755,7 +1755,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "replay",
-                Label: "Replay verified",
+                Label: "Replay not checked",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: $"Run replay verification for paper session {activeSession.SessionId}.",
                 SessionId: activeSession.SessionId);
@@ -1765,7 +1765,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "replay",
-                Label: "Replay verified",
+                Label: "Replay does not match the session",
                 Status: TradingAcceptanceGateStatusDto.Blocked,
                 Detail: replay.MismatchReasons.FirstOrDefault() ?? "Replay verification recorded a mismatch.",
                 SessionId: replay.SessionId,
@@ -1777,7 +1777,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "replay",
-                Label: "Replay verified",
+                Label: "Replay check is out of date",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: replayFreshness.Detail,
                 SessionId: replay.SessionId,
@@ -1819,7 +1819,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "risk-rules",
-                Label: "Risk rules healthy",
+                Label: "Risk rule status unavailable",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Runtime risk-rule status is unavailable.");
         }
@@ -1830,7 +1830,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "risk-rules",
-                Label: "Risk rules healthy",
+                Label: $"{constrained.RuleName} is constraining trading",
                 Status: TradingAcceptanceGateStatusDto.Blocked,
                 Detail: $"{constrained.RuleName}: {constrained.Summary}");
         }
@@ -1841,7 +1841,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "risk-rules",
-                Label: "Risk rules healthy",
+                Label: $"{observed.RuleName} needs review",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: $"{observed.RuleName}: {observed.Summary}");
         }
@@ -1859,7 +1859,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "promotion",
-                Label: "Promotion trace complete",
+                Label: "Promotion decision needed",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Evaluate and record the paper promotion decision before accepting the cockpit.");
         }
@@ -1877,7 +1877,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
 
         return new TradingAcceptanceGateDto(
             GateId: "promotion",
-            Label: "Promotion trace complete",
+            Label: string.IsNullOrWhiteSpace(promotion.ApprovalStatus) ? "Promotion decision needed" : "Promotion evidence incomplete",
             Status: string.IsNullOrWhiteSpace(promotion.ApprovalStatus)
                 ? TradingAcceptanceGateStatusDto.ReviewRequired
                 : TradingAcceptanceGateStatusDto.Blocked,
@@ -1893,7 +1893,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         var status = ResolveTrustGateAcceptanceStatus(trustGate);
         return new TradingAcceptanceGateDto(
             GateId: "dk1-trust",
-            Label: "DK1 trust gate",
+            Label: TrustGateLabel(trustGate, status),
             Status: status,
             Detail: trustGate.Detail,
             AuditReference: trustGate.PacketPath);
@@ -1902,7 +1902,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
     private static TradingAcceptanceGateDto BuildReportPackGate(TradingReportPackReadinessDto reportPack)
         => new(
             GateId: "report-pack",
-            Label: "Report pack lineage",
+            Label: ReportPackGateLabel(reportPack.Status),
             Status: reportPack.Status,
             Detail: reportPack.Detail,
             RunId: reportPack.RelatedRunIds.FirstOrDefault(),
@@ -1951,14 +1951,14 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         {
             return new TradingAcceptanceGateDto(
                 GateId: "reconciliation",
-                Label: "Reconciliation policy",
+                Label: "Reconciliation check unavailable",
                 Status: TradingAcceptanceGateStatusDto.ReviewRequired,
                 Detail: "Reconciliation policy evaluation is not available.");
         }
 
         return new TradingAcceptanceGateDto(
             GateId: "reconciliation",
-            Label: "Reconciliation policy",
+            Label: evaluation.Status is TradingAcceptanceGateStatusDto.Ready ? "Reconciliation policy" : "Reconciliation check needs attention",
             Status: evaluation.Status,
             Detail: evaluation.Detail);
     }
@@ -1970,7 +1970,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             AddWorkItem(
                 workItems,
                 OperatorWorkItemKindDto.ReconciliationBreak,
-                "Reconciliation policy unavailable",
+                "Reconciliation check unavailable",
                 "Reconciliation policy evaluation is not available.",
                 OperatorWorkItemToneDto.Warning,
                 runId,
@@ -1986,7 +1986,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         AddWorkItem(
             workItems,
             OperatorWorkItemKindDto.ReconciliationBreak,
-            "Reconciliation policy requires attention",
+            "Reconciliation check needs attention",
             evaluation.Detail,
             evaluation.Status == TradingAcceptanceGateStatusDto.Blocked ? OperatorWorkItemToneDto.Critical : OperatorWorkItemToneDto.Warning,
             runId,

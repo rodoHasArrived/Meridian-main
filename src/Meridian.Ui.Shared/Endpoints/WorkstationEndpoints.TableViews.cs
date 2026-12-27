@@ -34,7 +34,7 @@ public static partial class WorkstationEndpoints
             {
                 return Results.Problem("Personal table views are unavailable for this host.", statusCode: 501);
             }
-        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSession()
+        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSessionOrDemoOperatorRead()
             .Produces<IReadOnlyList<WorkstationTableViewDto>>(200).Produces(403).Produces(501);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationTableViews), async (
@@ -198,18 +198,20 @@ public static partial class WorkstationEndpoints
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
-            "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
+            "execution-journal", "trading-refused-orders", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
             "broker-financing-currency-totals", "broker-financing-accounts",
             // Mirrors /api/portfolio/broker-account-changes.
-            "broker-account-changes");
+            "broker-account-changes",
+            // Mirrors /api/portfolio/margin-loan-history.
+            "margin-loan-history-accounts", "margin-loan-history-days");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
             "source-agreement-saved");
-        // Mirrors /api/fund-structure/nav-comparison.
+        // Mirrors /api/fund-structure/nav-comparison and /nav-known-on.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
-            "portfolio-nav-comparison");
+            "portfolio-nav-comparison", "portfolio-nav-known-on");
         // Mirrors /api/accounting-system/reconciliation/latest.
         Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "accounting-trial-balance-file-comparison");

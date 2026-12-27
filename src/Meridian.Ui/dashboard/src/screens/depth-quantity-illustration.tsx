@@ -66,6 +66,7 @@ export function DepthQuantityIllustration({ book: latestBook }: { book: OrderBoo
         {(inspection) => (
           <div className="h-64 rounded-sm border border-border/70">
             <DepthChart
+              accessibleData="shown-in-page"
               ariaLabel={`Order-book depth profile for ${book.symbol}`}
               ariaDescription="Cumulative bid and ask size. The quantity coverage table identifies fully and partly used displayed levels."
               profile={profile}

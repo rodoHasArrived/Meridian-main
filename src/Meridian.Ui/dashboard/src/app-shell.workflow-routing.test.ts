@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { attentionGroupForWorkItem } from "@/lib/attention-groups";
 import { describe, expect, it } from "vitest";
 import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { appendOperatingScopeToRoute, buildOperatingScopeFromSearch, carryOperatingScopeIntoSearch } from "@/app-shell.operating-scope";
@@ -13,6 +14,37 @@ function workItem(overrides: Partial<OperatorWorkItem> = {}): OperatorWorkItem {
 }
 
 describe("operator attention routes", () => {
+  it("lists a failed restore check under Not working and opens diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workItemId: "restore-check:failed", targetRoute: "/settings/diagnostics", fundAccountId: null });
+    expect(attentionGroupForWorkItem(item.workItemId, item.kind)).toBe("notWorking");
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
+  });
+
+  it("sends a parked order to the approvals panel and never decides it from the row", () => {
+    const item = workItem({ kind: "RiskEscalationApproval", targetRoute: "/trading/risk", fundAccountId: null });
+    expect(routeForOperatorWorkItem(item)).toBe("/trading/risk#risk-approvals");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open Trading approvals");
+  });
+
+  it("opens a pending payment on the approvals page with its own entity, whatever scope is remembered", () => {
+    const entityId = "9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24";
+    const item = workItem({ workItemId: "payment-approval-1", kind: "PaymentApproval", workspace: "Accounting",
+      targetRoute: `/accounting/approvals?entityId=${entityId}`, targetPageTag: "AccountingShell" });
+    const route = routeForOperatorWorkItem(item);
+    expect(route).toBe(`/accounting/approvals?entityId=${entityId}`);
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Review payment");
+
+    const target = new URL(route, "http://workstation.test");
+    const carried = carryOperatingScopeIntoSearch(target.pathname, target.search, { entityId: "entity-a", fundId: "fund-a" });
+    expect(new URLSearchParams(carried).get("entityId")).toBe(entityId);
+
+    const unlisted = workItem({ kind: "PaymentApproval", targetRoute: "/accounting/approvals" });
+    expect(routeForOperatorWorkItem(unlisted)).toBe("/accounting/approvals");
+    expect(actionLabelForOperatorWorkItem(unlisted)).toBe("Open payment approvals");
+    expect(routeForOperatorWorkItem(workItem({ kind: "PaymentApproval" }))).toBe("/accounting/approvals");
+  });
+
   it("retains record context and uses the source account instead of conflicting target or remembered scope", () => {
     const route = routeForOperatorWorkItem(workItem({
       fundAccountId: "account-b",

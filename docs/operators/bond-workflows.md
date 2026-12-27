@@ -713,6 +713,13 @@ accepted bond holdings with a liability profile you supply. The current methodol
   recovery and signed cash flows. For example, with zero opening cash and reserve, a 40 USD coupon
   on January 1 funds a 40 USD claim on January 5. A ten-day delay leaves a 40 USD gap until January 11
   even though both paths close at zero. The receipt is marked missing at the first breach.
+  Select **Compare cash through** to inspect each breach, worst known gap or recovery date.
+  Each row subtracts the base signed cash through that day from the stressed signed cash through
+  that day, including same-day movements. The delayed coupon changes cash by −40 USD on January 5
+  and zero on January 11. An accelerated payment reduces cash until its original due date, when
+  only any amount increase remains. The total requires complete base and stress ladders.
+  Retained amounts keep their precision, so the change can differ from subtracting rounded closes.
+  This change excludes opening cash and does not measure the reserve deficit.
   Asset references use the original zero-based position and flow indices within the run plus security ID.
   Removed receipts have no stressed date. A dated payment with an unavailable amount remains unknown.
   Changed payments outside the horizon explain counts only. Older summaries without movements cannot
@@ -889,7 +896,7 @@ refused. A proposal is analytical: it creates no order, holding, journal, transf
 **Test portfolio alternatives** (below the dedicated funding proposal) answers: *if I made these trades, or
 this bond were called, which liability measures would improve and which would worsen?* It starts from one
 retained asset-liability run, so the liabilities, discount basis, dates and stated assumptions stay the same.
-The methodology is `alm-alternatives-v2`, routed at
+The methodology is `alm-alternatives-v3`, routed at
 `POST /api/ledger/books/{book}/accounts/{account}/asset-liability-alternatives`, with `GET` on the same route
 for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for one request and result.
 
@@ -910,7 +917,7 @@ for retained evaluations and `GET …/asset-liability-alternatives/{runId}` for 
   principal is received at the declared price and later interest is lost. The redemption appears under
   forecast receipts because the exercise is not confirmed. Only funding is evaluated: economic value, surplus
   and rate exposure are unavailable. Floating, inflation-linked and mid-coupon exercises are refused, including
-  a call moved off its coupon date by a business-day calendar. The base run's funding stresses are not re-run.
+  a call moved off its coupon date by a business-day calendar. Version 3 reruns the same funding stresses on each changed portfolio. Compare each scenario with its stressed base by currency. Check the notes for an unaffected scenario, for example a default on a sold security. Earlier evaluations have no stress comparison. Reopen the original result for history or evaluate again for new evidence.
 - **Results.** For each currency: the largest shortfall, funding headroom (since `alm-alternatives-v2`), surplus
   including cash, net DV01 and the largest net key-rate DV01, each marked improved, unchanged, worsened or unavailable. Immunization checks that change
   status are listed. Measures are not weighted or scored, and no alternative is recommended.

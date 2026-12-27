@@ -433,9 +433,9 @@
       "target_schema": "banking"
     },
     {
-      "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
+      "fingerprint": "9bf034f9130255b3fecb174f292e34a951e267040b7b9d704392d6c5cc1a1e71",
       "kind": "normal",
-      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
       "source_kind": "table constraint",
       "source_name": null,
       "source_schema": "banking",
@@ -445,9 +445,9 @@
       "target_schema": "banking"
     },
     {
-      "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
+      "fingerprint": "cb684a94bd56adda21f9758bcf9314b08bde6d457607d3a39548f8175a15e0ff",
       "kind": "normal",
-      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
       "source_kind": "table constraint",
       "source_name": null,
       "source_schema": "banking",
@@ -457,9 +457,9 @@
       "target_schema": "banking"
     },
     {
-      "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
+      "fingerprint": "4791753390699ed7fb6148338126d40fd481c2f58de53819ecdb9c106bf1d9c1",
       "kind": "normal",
-      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
       "source_kind": "table constraint",
       "source_name": null,
       "source_schema": "banking",
@@ -32954,8 +32954,8 @@
       "object": "constraint:banking.pending_payments.ck_pending_payments_amount_positive"
     },
     {
-      "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
-      "object": "constraint:banking.pending_payments.ck_pending_payments_book_binding"
+      "fingerprint": "70a7a8fb7b01928cd68b181bb402abf57db7ac740f157b4c7cdc41b7ec238a38",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_company_scope"
     },
     {
       "fingerprint": "0f0895bdbd9ad16d1df3beb494f13ab8331eedc4b2c1148061986618ed78dd9c",
@@ -38038,16 +38038,16 @@
       "object": "dependency:banking.ck_pending_payments_amount_positive on banking.pending_payments->banking.pending_payments.status:normal"
     },
     {
-      "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
-      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.company_id:normal"
+      "fingerprint": "9bf034f9130255b3fecb174f292e34a951e267040b7b9d704392d6c5cc1a1e71",
+      "object": "dependency:banking.ck_pending_payments_company_scope on banking.pending_payments->banking.pending_payments.company_id:normal"
     },
     {
-      "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
-      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.ledger_book_id:normal"
+      "fingerprint": "cb684a94bd56adda21f9758bcf9314b08bde6d457607d3a39548f8175a15e0ff",
+      "object": "dependency:banking.ck_pending_payments_company_scope on banking.pending_payments->banking.pending_payments.ledger_book_id:normal"
     },
     {
-      "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
-      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.tenant_id:normal"
+      "fingerprint": "4791753390699ed7fb6148338126d40fd481c2f58de53819ecdb9c106bf1d9c1",
+      "object": "dependency:banking.ck_pending_payments_company_scope on banking.pending_payments->banking.pending_payments.tenant_id:normal"
     },
     {
       "fingerprint": "384fa8323142aad546a80c041af685071d595d6b8ed663d3bfdb08cc15c9f03b",
@@ -44342,6 +44342,10 @@
       "object": "index:banking.ix_bank_transactions_pending_payment_id"
     },
     {
+      "fingerprint": "73ccd5693ed18505e1fed5cadcc2ac1b0781f3cee8a6b7e315233d4aaa00fa5c",
+      "object": "index:banking.ix_pending_payments_company_pending"
+    },
+    {
       "fingerprint": "d8ff81c37f99ca31dd2b439a9a2785b04dbbc7f573c99cadcab11c9d8d9062a1",
       "object": "index:banking.ix_pending_payments_entity_id"
     },
@@ -49166,7 +49170,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
+      "fingerprint": "caa36aead15b46259cdbb4d61534e94521fc48646ca54e9a82dd11e4ea241e6d",
       "object": "table:banking.pending_payments"
     },
     {
@@ -64138,9 +64142,9 @@
           "target_schema": "banking"
         },
         {
-          "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
+          "fingerprint": "9bf034f9130255b3fecb174f292e34a951e267040b7b9d704392d6c5cc1a1e71",
           "kind": "normal",
-          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
           "source_kind": "table constraint",
           "source_name": null,
           "source_schema": "banking",
@@ -64150,9 +64154,9 @@
           "target_schema": "banking"
         },
         {
-          "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
+          "fingerprint": "cb684a94bd56adda21f9758bcf9314b08bde6d457607d3a39548f8175a15e0ff",
           "kind": "normal",
-          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
           "source_kind": "table constraint",
           "source_name": null,
           "source_schema": "banking",
@@ -64162,9 +64166,9 @@
           "target_schema": "banking"
         },
         {
-          "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
+          "fingerprint": "4791753390699ed7fb6148338126d40fd481c2f58de53819ecdb9c106bf1d9c1",
           "kind": "normal",
-          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source": "banking.ck_pending_payments_company_scope on banking.pending_payments",
           "source_kind": "table constraint",
           "source_name": null,
           "source_schema": "banking",
@@ -65303,12 +65307,12 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text AND ledger_book_id IS NOT NULL) NOT VALID",
+              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text) NOT VALID",
               "delete_action": null,
-              "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
+              "fingerprint": "70a7a8fb7b01928cd68b181bb402abf57db7ac740f157b4c7cdc41b7ec238a38",
               "initially_deferred": false,
               "match_type": null,
-              "name": "ck_pending_payments_book_binding",
+              "name": "ck_pending_payments_company_scope",
               "no_inherit": false,
               "referenced_columns": [],
               "referenced_schema": null,
@@ -65404,10 +65408,34 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
+          "fingerprint": "caa36aead15b46259cdbb4d61534e94521fc48646ca54e9a82dd11e4ea241e6d",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_pending_payments_company_pending ON banking.pending_payments USING btree (lower(btrim(tenant_id)), lower(btrim(company_id)), initiated_at) WHERE (status = 0)",
+              "expression": "lower(btrim(tenant_id)), lower(btrim(company_id))",
+              "fingerprint": "73ccd5693ed18505e1fed5cadcc2ac1b0781f3cee8a6b7e315233d4aaa00fa5c",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "lower(btrim(tenant_id))",
+                "lower(btrim(company_id))",
+                "initiated_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_pending_payments_company_pending",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "status = 0",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_pending_payments_entity_id ON banking.pending_payments USING btree (entity_id)",
@@ -66700,12 +66728,12 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text AND ledger_book_id IS NOT NULL) NOT VALID",
+              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text) NOT VALID",
               "delete_action": null,
-              "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
+              "fingerprint": "70a7a8fb7b01928cd68b181bb402abf57db7ac740f157b4c7cdc41b7ec238a38",
               "initially_deferred": false,
               "match_type": null,
-              "name": "ck_pending_payments_book_binding",
+              "name": "ck_pending_payments_company_scope",
               "no_inherit": false,
               "referenced_columns": [],
               "referenced_schema": null,
@@ -66801,10 +66829,34 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "591ff743a2bcc13320e830bf11ffc295d782b29b89ed1bbd908cfdbdcc3313b4",
+          "fingerprint": "caa36aead15b46259cdbb4d61534e94521fc48646ca54e9a82dd11e4ea241e6d",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_pending_payments_company_pending ON banking.pending_payments USING btree (lower(btrim(tenant_id)), lower(btrim(company_id)), initiated_at) WHERE (status = 0)",
+              "expression": "lower(btrim(tenant_id)), lower(btrim(company_id))",
+              "fingerprint": "73ccd5693ed18505e1fed5cadcc2ac1b0781f3cee8a6b7e315233d4aaa00fa5c",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "lower(btrim(tenant_id))",
+                "lower(btrim(company_id))",
+                "initiated_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_pending_payments_company_pending",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "status = 0",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_pending_payments_entity_id ON banking.pending_payments USING btree (entity_id)",

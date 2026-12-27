@@ -221,6 +221,10 @@ public sealed class BackfillExecution
     [JsonPropertyName("errorMessage")]
     public string? ErrorMessage { get; set; }
 
+    /// <summary>True when the host stopped while this job was running.</summary>
+    [JsonPropertyName("interruptedByRestart")]
+    public bool InterruptedByRestart { get; set; }
+
     /// <summary>
     /// Gets or sets the inclusive requested range.
     /// </summary>

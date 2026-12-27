@@ -174,6 +174,7 @@ describe("AccountAssetLiabilityPanel", () => {
     expect(table.textContent).toContain("asset:0:0 note");
     expect(table.textContent).toContain("2027-01-15 · 20,000");
     expect(table.textContent).toContain("2027-01-25 · 20,000");
+    expect(screen.getByText("Cash change through 2027-01-20 · -20,000 USD")).toBeTruthy();
     expect(table.textContent).toContain("Missing at first breach on 2027-01-20");
     expect(table.textContent).toContain("-50,000");
     fireEvent.click(screen.getByText("Investigate USD shortfall on 2027-01-20"));

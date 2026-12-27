@@ -10,6 +10,7 @@ import { parseExactDecimal } from "@/lib/exact-financial-value";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { formatAccountingDate } from "./accounting-screen.formatting";
 import type { ReconciliationBreakQueueItem } from "@/types";
+import { ReconciliationMatchCheck } from "./reconciliation-match-check";
 import { caseMeasure, caseVarianceLabel, formatReconciliationValue, retainedMeasureResidual } from "./reconciliation-case-values";
 
 function residualSummary(item: ReconciliationBreakQueueItem) {
@@ -148,10 +149,13 @@ export function CaseAdjustment({ item, onUpdated, disabled }: {
   const [open, setOpen] = useState(false);
   if (hasAdjustment(item)) {
     const relink = item.adjustmentReview?.status === "Rejected" && available ? item.bankProposal : null;
-    return <><JournalReview item={item} />
+    return <div className="space-y-3">
+      <JournalReview item={item} />
+      <ReconciliationMatchCheck item={item} disabled={disabled} onUpdated={onUpdated} />
       {relink?.settlements ? <><p className="text-sm">This journal was rejected. Choose again to prepare it with new terms.</p>
         <BankProposalForm key={relink.fingerprint} item={item} proposal={relink} disabled={disabled || !available?.enabled} onUpdated={onUpdated} /></> :
-        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}</>;
+        item.adjustmentReview?.status === "Rejected" && available?.disabledReason ? <p className="text-sm">{available.disabledReason}</p> : null}
+    </div>;
   }
   if (!available) return null;
   // A new fingerprint is a different proposal: remount so no earlier account choice carries over.

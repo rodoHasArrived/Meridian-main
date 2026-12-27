@@ -67,6 +67,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     private readonly bool _includePerEventLogScopes;
     private int _disposed;
     private int _activeConsumers;
+    // Each consumer owns one slot. A timestamp of zero is valid for a custom TimeProvider.
+    private readonly long[] _batchStarted;
 
     // Events in a batch retained for in-place retry: drained from the channel but not yet
     // counted as consumed. FlushAsync must treat them as outstanding work — the consumer's
@@ -299,9 +301,11 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         // Start one or more long-running consumers. Multi-consumer mode is enabled only
         // when WAL / dedup / validation side effects are disabled so ordering-sensitive
         // persistence remains single-threaded by default.
+        _batchStarted = new long[_consumerCount];
+        Array.Fill(_batchStarted, long.MinValue);
         _consumers = Enumerable.Range(0, _consumerCount)
-            .Select(_ => Task.Factory.StartNew(
-                () => ConsumeAsync(),
+            .Select(index => Task.Factory.StartNew(
+                () => ConsumeAsync(index),
                 _cts.Token,
                 TaskCreationOptions.LongRunning,
                 TaskScheduler.Default).Unwrap())
@@ -719,7 +723,25 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             ConsumerIterationFailures: Interlocked.Read(ref _consumerIterationFailures),
             LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null,
             TimeSinceLastPublish: TimeSinceLastPublish
-        );
+        )
+        {
+            OldestInFlightAge = GetOldestInFlightAge()
+        };
+    }
+
+    private TimeSpan GetOldestInFlightAge()
+    {
+        var oldest = _checkpointer?.ActiveCheckpointAge ?? TimeSpan.Zero;
+        foreach (ref var slot in _batchStarted.AsSpan())
+        {
+            var started = Volatile.Read(ref slot);
+            if (started == long.MinValue)
+                continue;
+            var age = _timeProvider.GetElapsedTime(started);
+            if (age > oldest)
+                oldest = age;
+        }
+        return oldest;
     }
 
     internal async ValueTask<bool> HasDurableBackfillRowAsync(MarketEvent row, CancellationToken ct)
@@ -760,7 +782,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         }
     }
 
-    private async Task ConsumeAsync(CancellationToken ct = default)
+    private async Task ConsumeAsync(int index, CancellationToken ct = default)
     {
         // Long-running consumers must not inherit the activity that happened to be
         // current during host composition. Every batch restores its queue context.
@@ -810,6 +832,10 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                         {
                             batchBuffer.Add(evt);
                         }
+
+                        // Retried batches keep the original timestamp until resolved.
+                        if (batchBuffer.Count > 0)
+                            Volatile.Write(ref _batchStarted[index], _timeProvider.GetTimestamp());
                     }
 
                     // A batch may contain independent producer traces. Parent it to the
@@ -1331,6 +1357,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                 }
                 finally
                 {
+                    if (!retryPendingBatch)
+                        Volatile.Write(ref _batchStarted[index], long.MinValue);
                     batchActivity?.Dispose();
                     Interlocked.Decrement(ref _activeConsumers);
                 }
@@ -1346,6 +1374,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         catch (OperationCanceledException) { }
         finally
         {
+            Volatile.Write(ref _batchStarted[index], long.MinValue);
             // The consumer is exiting for good: nothing here is retained work any more (the
             // final flush below promotes what it can), so unblock any explicit FlushAsync.
             Volatile.Write(ref _retainedBatchEventCount, 0);

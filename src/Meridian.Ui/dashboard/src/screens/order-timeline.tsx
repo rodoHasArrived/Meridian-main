@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { workstationRouteWithQuery } from "@/lib/workspace";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { TimeText } from "@/components/ui/time-text";
 import { getOrderTimeline } from "@/lib/api/execution-workflows.api";
-import type { OrderTimeline, OrderTimelineStep } from "@/types/order-timeline";
+import type { OrderBooking, OrderTimeline, OrderTimelineStep } from "@/types/order-timeline";
 
 const STAGE_LABELS: Record<string, string> = {
   Intent: "Intent",
@@ -19,10 +22,28 @@ const STATUS_LABELS: Record<string, string> = {
   Recorded: "Recorded",
   InProgress: "In progress",
   Refused: "Refused",
+  Failed: "Failed",
   Unknown: "Outcome unknown",
   NotRecorded: "No evidence retained",
   NotApplicable: "Not applicable",
   NotChecked: "Not checked here"
+};
+
+// The booking stage answers "is it in the ledger", so it uses its own words for the shared statuses.
+const BOOKING_STATUS_LABELS: Record<string, string> = {
+  Recorded: "Booked",
+  InProgress: "Waiting to be posted",
+  Failed: "Posting failed",
+  NotRecorded: "Not booked",
+  NotChecked: "Not checked"
+};
+
+const FILL_BOOKING_LABELS: Record<string, string> = {
+  Booked: "Booked",
+  HandedOff: "Waiting to be posted",
+  Failed: "Posting failed",
+  NotBooked: "Not booked",
+  NotChecked: "Not checked"
 };
 
 export const OUTCOME_LABELS: Record<string, string> = {
@@ -42,14 +63,14 @@ export const OUTCOME_LABELS: Record<string, string> = {
 
 function StepMarker({ status }: { status: string }) {
   // Shape and text carry the state; colour is never the only cue.
-  const glyph = status === "Recorded" ? "●" : status === "Unknown" ? "?" : status === "Refused" ? "✕" : status === "InProgress" ? "◐" : "○";
+  const glyph = status === "Recorded" ? "●" : status === "Unknown" ? "?" : status === "Refused" || status === "Failed" ? "✕" : status === "InProgress" ? "◐" : "○";
   return <span aria-hidden="true" className="absolute -left-[1.45rem] top-0.5 w-3 text-center font-mono text-xs">{glyph}</span>;
 }
 
 function Step({ step }: { step: OrderTimelineStep }) {
   const label = STAGE_LABELS[step.stage] ?? step.stage;
-  const status = STATUS_LABELS[step.status] ?? step.status;
-  const emphasis = step.status === "Unknown" || step.status === "Refused";
+  const status = (step.stage === "Booking" ? BOOKING_STATUS_LABELS[step.status] : undefined) ?? STATUS_LABELS[step.status] ?? step.status;
+  const emphasis = step.status === "Unknown" || step.status === "Refused" || step.status === "Failed";
   return <li className="relative" data-stage={step.stage} data-status={step.status}>
     <StepMarker status={step.status} />
     <div className="flex flex-wrap items-baseline gap-x-2">
@@ -61,25 +82,46 @@ function Step({ step }: { step: OrderTimelineStep }) {
   </li>;
 }
 
+/** How each fill stands in the ledger. Only a posted entry that is still in effect reads as booked. */
+function FillBookings({ booking, orderId }: { booking: OrderBooking; orderId: string }) {
+  return <section aria-label="Fill booking" className="space-y-1">
+    <p className="text-xs font-semibold">Fills in the ledger</p>
+    <p className="text-xs tabular-nums text-muted-foreground">
+      {booking.bookedQuantity} booked · {booking.unbookedQuantity == null ? "not booked: unknown" : `${booking.unbookedQuantity} not booked`}
+    </p>
+    <DenseDataTable rows={booking.fills} getRowId={(fill) => fill.fillId ?? `rest:${fill.quantity}`} maxVisibleRows={20}
+      ariaLabel={`Fill booking for ${orderId}`} emptyText="No fill was found."
+      columns={[
+        { id: "quantity", label: "Quantity", align: "right", className: "tabular-nums", render: (fill) => fill.quantity },
+        { id: "status", label: "Ledger", render: (fill) => FILL_BOOKING_LABELS[fill.status] ?? fill.status },
+        { id: "detail", label: "Detail", render: (fill) => <span className="whitespace-normal">{fill.detail}</span> },
+        { id: "entries", label: "Journal entry", render: (fill) => fill.entries.length === 0 ? "None" : <ul>{fill.entries.map((entry) => <li key={entry.journalEntryId}>
+          <Link className="break-all font-mono underline underline-offset-4" to={workstationRouteWithQuery("accountingJournalEntryDetail", { journalEntryId: entry.journalEntryId, periodId: entry.periodId })}>{entry.journalEntryId}</Link>
+          {entry.reversedBy ? " (reversed)" : ""}
+        </li>)}</ul> }
+      ]} />
+  </section>;
+}
+
 /**
  * One order's retained life, read from the shared server timeline: intent, controls, approval,
  * submission, broker acknowledgement, fills and booking. When the broker outcome is not
  * established, the outcome reads "Outcome unknown at broker" and is never shown as finished.
  */
-export function OrderTimelinePanel({ accountId, orderId }: { accountId: string; orderId: string }) {
+export function OrderTimelinePanel({ accountId, orderId, attemptId }: { accountId: string; orderId: string; attemptId?: string }) {
   const [read, setRead] = useState<{ key: string; timeline?: OrderTimeline; error?: string } | null>(null);
   const [revision, setRevision] = useState(0);
-  const key = `${accountId}:${orderId}`;
+  const key = `${accountId}:${orderId}:${attemptId ?? ""}`;
   useEffect(() => {
     const controller = new AbortController();
     let current = true;
-    getOrderTimeline(accountId, orderId, { signal: controller.signal }).then((timeline) => {
+    getOrderTimeline(accountId, orderId, { signal: controller.signal }, attemptId).then((timeline) => {
       if (current) setRead({ key, timeline });
     }).catch((error: unknown) => {
       if (current) setRead({ key, error: error instanceof Error ? error.message : "Order timeline unavailable." });
     });
     return () => { current = false; controller.abort(); };
-  }, [accountId, orderId, key, revision]);
+  }, [accountId, orderId, attemptId, key, revision]);
   const scoped = read?.key === key ? read : null;
   const timeline = scoped?.timeline;
   const unknown = timeline?.outcome === "OutcomeUnknown";
@@ -90,7 +132,7 @@ export function OrderTimelinePanel({ accountId, orderId }: { accountId: string; 
         <CardTitle className="text-base">Order timeline · {orderId}</CardTitle>
         <PanelReload reload={() => setRevision((value) => value + 1)} failed={Boolean(scoped?.error)} what="the order timeline" />
       </div>
-      <CardDescription>What the retained execution journal establishes, from intent to booking. Reading it changes nothing.</CardDescription>
+      <CardDescription>What the kept records establish, from intent to booking. Reading it changes nothing.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-3 text-sm">
       {!scoped ? <p role="status">Loading the order timeline…</p> : null}
@@ -107,6 +149,7 @@ export function OrderTimelinePanel({ accountId, orderId }: { accountId: string; 
         <ol className="space-y-2 border-l border-border pl-5" aria-label={`Stages for ${orderId}`}>
           {timeline.steps.map((step) => <Step key={step.stage} step={step} />)}
         </ol>
+        {timeline.booking ? <FillBookings booking={timeline.booking} orderId={orderId} /> : null}
         {timeline.unresolved.length > 0 ? <section aria-label="Still open">
           <p className="text-xs font-semibold">Still open</p>
           <ul className="list-disc pl-5 text-xs">{timeline.unresolved.map((item) => <li key={item}>{item}</li>)}</ul>

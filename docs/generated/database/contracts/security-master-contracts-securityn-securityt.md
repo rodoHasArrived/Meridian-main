@@ -7,8 +7,6 @@ Contracts whose names start with these letters. References to other pages remain
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_SecurityMaster_SecurityNoticeDateRole["SecurityNoticeDateRole"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityOptionRight["SecurityOptionRight"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityOverrideApprovalStatusDto["SecurityOverrideApprovalStatusDto"] {
@@ -29,12 +27,11 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceBasis["SecurityPriceBasis"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityPriceCurrency["SecurityPriceCurrency"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityPriceGoldenCopyDto["SecurityPriceGoldenCopyDto"] {
         +IReadOnlyList~SecurityComparisonPriceDto~ ComparisonPrices
         +int? DaysStale
         +DateTimeOffset? EvaluatedAsOf
+        +StaleMarkDecision? Freshness
         +decimal GoldenCopyPrice
         +DateTimeOffset? HierarchyAsOf
         +SecurityPricingHierarchyDto? HierarchySnapshot
@@ -43,12 +40,6 @@ classDiagram
         +DateTimeOffset PriceAsOf
         +SecurityPriceKind PriceKind
         +SecurityPriceQuotationEvidence? Quotation
-        +string? QuoteCurrency
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityPriceInCurrency["SecurityPriceInCurrency"] {
-        +SecurityValuationBlockerDto? Blocker
-        +string? Diagnostic
-        +decimal? Price
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceKind["SecurityPriceKind"] {
     }
@@ -142,7 +133,6 @@ classDiagram
         +decimal Price
         +DateTimeOffset PriceAsOf
         +SecurityPriceQuotationEvidence? Quotation
-        +string? QuoteCurrency
         +string SourceId
         +SecurityPriceUnit Unit
     }
@@ -166,30 +156,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile["SecurityRecurringAccrualProfile"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityReplayTerms["SecurityReplayTerms"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityResolutionStatus["SecurityResolutionStatus"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRevisionUsageDto["SecurityRevisionUsageDto"] {
-        +IReadOnlyList~SecurityRevisionUsageItemDto~ Items
-        +Guid SecurityId
-        +bool Truncated
-        +IReadOnlyList~SecurityRevisionUsageGapDto~ Untraced
-        +long Version
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRevisionUsageGapDto["SecurityRevisionUsageGapDto"] {
-        +string Kind
-        +string Reason
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRevisionUsageItemDto["SecurityRevisionUsageItemDto"] {
-        +DateTimeOffset? AsOf
-        +string Id
-        +Guid? JournalEntryId
-        +string Kind
-        +string Label
-        +string? Status
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityRevisionUsageKinds["SecurityRevisionUsageKinds"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityScheduleDecimal["SecurityScheduleDecimal"] {
     }
@@ -345,8 +312,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceUnit
     Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy
     Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile
-    Meridian_Contracts_SecurityMaster_SecurityRevisionUsageDto --> Meridian_Contracts_SecurityMaster_SecurityRevisionUsageGapDto
-    Meridian_Contracts_SecurityMaster_SecurityRevisionUsageDto --> Meridian_Contracts_SecurityMaster_SecurityRevisionUsageItemDto
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecuritySchedulePresence
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic

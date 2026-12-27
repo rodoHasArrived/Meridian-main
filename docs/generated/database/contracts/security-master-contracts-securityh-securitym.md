@@ -316,6 +316,7 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterOptions["SecurityMasterOptions"] {
         +string ConnectionString
+        +bool EnableCorporateActionRefresh
         +bool EnableSinglePrincipalCashDividendAttestations
         +bool IdentifierHistoryMigrationLegacyWritersRetired
         +bool IdentifierHistoryMigrationWritersStopped

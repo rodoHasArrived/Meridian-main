@@ -11,8 +11,43 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains how the catalog reports workstation prerequisites. The endpoint still checks permissions on every action.
+
+The [reporting guide](../../docs/architecture/modularity-reporting.md) follows a scheduled run through preparation, approval, release checks, leased delivery attempts and retained receipts. It also documents how to reopen older report packs.
+
+Security Master and fund casework capture the caller, selection and time once. The close command center still owns the close decision. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+`WorkstationEndpoints` owns the shared tenant route group. Add workstation security reads
+in `SecurityMasterWorkstationEndpoints` and statement, queue or reconciliation routes in
+`ReconciliationWorkstationEndpoints`. The governed Security Master command and rate repair
+groups retain their independent `/api/security-master` prefix and tenant filter. Use typed
+service parameters. For optional dependencies, check permissions and scope before returning
+the feature’s documented 501 or 503 response. A missing case or security remains a 404.
+
+[WorkstationFeatureRouteContractTests](../../tests/Meridian.Tests/Ui/WorkstationFeatureRouteContractTests.cs)
+compares the mapped application with the [121 route signatures](../../tests/fixtures/http/workstation-feature-routes.txt)
+captured at `b7b3cf0ff7`. Each row contains HTTP methods, path, name, scope, permissions,
+rate policy, handler inputs, accepted payload, request media types and declared responses.
+Review intentional changes with both clients before updating this fixture.
+Run this test with `WorkstationEndpointsTests` and `DesktopClientRouteContractTests`
+to check actual requests. To restore the prior mapping, revert the registration and
+handler moves together. Never register both maps in one host.
+
+The [domain guide](../../docs/architecture/modularity-domain.md) describes reconciliation contributors and how trust reads and bulk conflict decisions share an assessment policy.
+
+The [registration guide](../../docs/architecture/modularity-registration.md) explains
+how `WorkflowRegistry` validates action aliases, routes and shared definitions for both
+the workflow library and the extensibility catalog. A shared catalog entry lists all
+member IDs followed by the action ID. Workflow entries retain their own evidence tags.
+The configuration permission check still governs catalog reads.
+
+The scoped Designer backtest binds saved rules to the selected account, evidence
+and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
+snapshots and report submissions separately from fills. Replay remains simulated. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 Margin stress execution accepts an optional retained source run and exposes a comparison POST
-through `WorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
+through `ReconciliationWorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
 tenant/company context, current owner registry and calculation rate limit. The Risk service owns
 all calculation, frozen-input validation and comparison eligibility. A hidden source/candidate is
 not found; incompatible visible evidence returns no deltas. These routes retain analytical
@@ -50,7 +85,8 @@ The broker cash endpoints authorize a statement run and use Financial Operations
 comparison and retention. Brokerage sync supplies the verified, scoped raw delivery.
 The statement-run broker cash routes require reconciliation visibility and account-scoped
 brokerage access. The host stores immutable comparisons and investigation claims under
-`reconciliation/broker-statement-cash`. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+`reconciliation/broker-statement-cash`. An operator can open one ordinary reconciliation case from a
+finding; the case queue owns it from then on, and no journal is created. See the [operator procedure](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
 
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
@@ -90,6 +126,17 @@ See [the methodology](../../docs/domain/financial-arrangement-builder.md#account
 The strategy run diff compares retained position quantities, average cost bases and the
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.
+
+The diff also compares what the two backtests were run on: date window, instruments, starting capital and
+dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
+`compatibilityLevel` `DifferentBasis`, and so does a known difference in currency, provider mix, security
+inputs, or cost and fill assumptions, which `assumptionChanges` and the warnings name. A value either run
+did not record is `NotEstablished`, never `Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
+the bars a Strategy Designer backtest captured are identified in different ways, so a pair of those is
+also not established.
+
+`GET /api/workstation/strategy` lists only the most recent runs. `GET /api/workstation/strategy/runs/{runId}`
+returns any other retained run in the caller's scope as the same card, so a link to an older run still opens.
 
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.
@@ -943,6 +990,13 @@ The operator inbox adds undecided notices from `IBondExerciseNoticeStore.ListAwa
 callers with `ModifySecurityMaster`: a warning when they can decide, information when they recorded it.
 The items reuse the `SecurityMasterCoverage` kind and target the asset page. A damaged record adds its own
 warning, and `GET /api/security-master/{id}/exercise-notices` then returns `503` rather than a partial list.
+
+The operator inbox adds the caller company's pending bank payments (`PaymentApproval`) for callers with
+both `ViewDirectLending` and `ManageDirectLending`: a warning when they can approve, information when they
+started the payment. Ten are listed and the rest counted. A failed read adds a `payment-approval-unavailable`
+warning. Payments with no recorded company are announced without a count, amount or id. The banking entity
+routes answer `404` for a payment that records another tenant or company. See
+[Bank payment approvals](../../docs/operators/payment-approvals.md).
 
 Capital-call intake resolves frozen call plans and approved commitment terms from durable
 private-capital authority. Legacy caller-supplied totals are consistency checks. Trusted automated
@@ -1872,6 +1926,18 @@ returns the visit it replaced as `previousVisitAt`; reading records nothing. A s
 lowercase slug of at most 64 characters. Both routes require an authenticated session and only
 touch the caller's own records.
 
+`GET /api/workstation/operator/books-brief?since=<ISO time with offset>&fundAccountId=` lists the breaks that
+opened, reopened or closed and the corrections posted from the journal workbench after `since`. The caller
+passes the baseline it holds; the route records no visit. Each part has its own state (`Read`, `Partial`,
+`NotPermitted`, `Unavailable`) and gives a total only when it is `Read`. A break opened when the queue stored
+it (`RecordedAt`), because several sources set `DetectedAt` to a business date; a new case for an occurrence that
+an earlier case opened is counted as `FoundAgain`, not `Opened`. Consolidation eliminations are left out.
+Breaks need the break-queue permissions. Corrections need the workbench read permissions, and a fund the tenancy registry records as the
+caller's. It returns no change in account value: `GetValueBridgeAsync` withholds a period in which a UTC day
+has two balances, or whose last day is not fully read, so most rows would say only that the change cannot be
+explained (`ValueBridge_BalancesSyncedOverFiveDays_CountsThePairsThatCanBeExplained`). See
+[What changed in your books](../../docs/operators/books-brief.md).
+
 ## Valuation mark corrections
 
 `POST /api/ledger/journal-automation/valuation-mark-corrections` re-checks posted valuation marks
@@ -2094,7 +2160,7 @@ without endpoint or workstation orchestration. The larger cross-domain workflows
 - `Evidence/StatementReconciliationReportWorkflowService.cs` - tenant/company-scoped persisted coordinator for
   statement retention, import, Evidence Vault linkage, reconciliation gating, restart recovery, and
   hash-verified JSON/CSV reconciliation support artifacts.
-- `Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs` - authenticated start, status,
+- `Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs` - authenticated start, status,
   resume, and integrity-checked artifact-download adapters for that bounded workflow.
 - `Services/ReportingDeploymentReadinessService.cs` - independent fail-closed Reporting deployment
   capability over the resolved production persistence, rendering, recipient, and migration graph.
@@ -4742,7 +4808,7 @@ migration or inferred deadline is introduced.
 ## Security Master governance controls (2026-11)
 
 - **Stale field proposals.** The workbench publish route answers a `StaleFieldProposalException` with 409 `stale-field-proposal`, carrying the base and current versions. A successful publish carries `canonicalMerge`, which says whether the approved edit changed the golden record.
-- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
+- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`SecurityMasterWorkstationEndpoints.Commands.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
 - **Identifier change route.** `POST /api/security-master/{securityId}/workbench/identifier-change` stages a governed identifier rename through `ProposeIdentifierChangeAsync`, with the same permission, tenant scope, session-actor and fund-profile guards as the historical-window route. `AddWorkstationSharedServices` registers `ApprovedIdentifierChangeHandler` (order 7) and `CorporateActionIdentifierChangeRouter`; corporate-action source-proposal acceptance calls the router after it commits (also on a replayed acceptance) and logs, rather than fails, a routing fault. `LedgerMarkToMarketCarryingValueSource` takes the optional `ISecurityResolver` so legacy ticker-keyed balances are merged by the era their ticker named the security, and `DailyValuationPositionService` prices a SecurityId-keyed snapshot position by the ticker in force on the valuation date (a security that never carries a ticker keeps its captured canonical symbol). A legacy account whose ticker was ambiguous over its posting window and may hold the security's balance makes the carrying-value read fail closed.
 - **Governed creation routes (review Priority 3).** `POST /api/security-master/workbench/create` stages a creation draft through `ProposeSecurityCreationAsync`, with the same permission, tenant, session-actor and fund-profile guards as the other workbench proposals. A refusal answers 422 with the existing `error` and `message` plus `issues`: each reason's code, message, affected fields and suggested action (`SecurityCreationRefusedException`). Under the Institutional governance profile the direct `POST /api/security-master` and `POST /api/security-master/import` refuse with 403 `GovernedCreationRequired` and point to the draft path; the Standard profile keeps them. `POST /api/security-master/import/plan?stageDrafts=true` (ModifySecurityMaster) also stages a creation draft for each valid create row and returns its `PendingRevisionId`. `AddWorkstationSharedServices` registers `ApprovedSecurityCreationHandler` (order 4).
 - **Governed term-amendment refusal.** The Security Master endpoints build their HTTP 403 problem from `GovernedTermAmendmentPolicy.RefusalTitle` and `RefusalDetail`, so the API and the WPF editor show the same guidance when governed term amendments are required. The routes read the effective requirement from `ISecurityMasterGovernanceRequirements`, so they refuse when `RequireGovernedTermAmendments` is on or the Institutional governance profile is in force (declared by `SecurityMasterWorkbench:GovernanceProfile`, or implied by a production composition). Once the profile is in force on a running host it stays in force until restart. The direct write routes also answer the service's own `GovernedTermAmendmentRequiredException` with that same 403. `AddWorkstationSharedServices` binds the `SecurityMasterWorkbench` section and calls `AddSecurityMasterGovernanceRequirements`; a host that maps these routes must register that seam.

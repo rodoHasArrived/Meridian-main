@@ -3,6 +3,7 @@ using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.ReferenceRates;
 using Meridian.Storage.Backfill;
+using Meridian.Storage.Lifecycle;
 
 namespace Meridian.Backtesting.StrategyBuilder;
 
@@ -20,6 +21,7 @@ public sealed class StrategyBuilderBacktestService(
     Func<(string TenantId, string CompanyId)?>? economicScope = null)
 {
     private readonly StrategyBuilderReferenceService _references = references ?? new StrategyBuilderReferenceService(null);
+    private readonly AsyncLocal<(string TenantId, string CompanyId)?> _workerScope = new();
 
     /// <summary>Longest window a single request may cover.</summary>
     public const int MaxYears = 40;
@@ -143,36 +145,15 @@ public sealed class StrategyBuilderBacktestService(
                 Description: "Strategy builder cash event"))
             .ToArray();
 
-        var engineRequest = new BacktestRequest(
-            request.From,
-            request.To,
-            Symbols: strategy.Symbols,
-            InitialCash: request.InitialCash,
-            DataRoot: dataRoot,
-            AssetEvents: cashEvents.Length > 0 ? cashEvents : null,
-            FailOnUnknownSymbols: request.RequireSecurityMaster,
-            SlippageBasisPoints: request.SlippageBasisPoints,
-            CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
-            CommissionRate: request.CommissionPerShare,
-            CommissionMinimum: request.CommissionMinimum,
-            // Actions applied to positions and cash are only correct against unadjusted prices:
-            // adjusted prices already contain them, and applying both would count income twice.
-            AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
-            MaxParticipationRate: request.MaxParticipationRate,
-            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
-            // Master records as inactive did stop trading, so it is liquidated when its data ends.
-            DelistingPolicy: DelistingPolicy.Hold)
-        {
-            DelistedSymbols = reference.Instruments
+        var engineRequest = EngineRequest(
+            request,
+            strategy.Symbols,
+            dataRoot,
+            cashEvents,
+            reference.Instruments
                 .Where(static card => card.Status == StrategyBuilderInstrumentStatus.Inactive)
                 .Select(static card => card.Symbol)
-                .ToArray() is { Length: > 0 } inactive ? inactive : null,
-            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
-            BarSources = request.BarSources,
-            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
-            WarmupFrom = request.WarmupFrom,
-            DataReceivedThroughUtc = request.DataReceivedThroughUtc
-        };
+                .ToArray());
 
         // The run and its rules-off baseline read the same bars, so even a single backtest shares them.
         if (request.Definition.Rules.Count > 0)
@@ -335,6 +316,43 @@ public sealed class StrategyBuilderBacktestService(
         };
     }
 
+    /// <summary>
+    /// The engine settings a builder request stands for. A run copied into strategy history states its
+    /// costs through this too, so the two cannot drift apart.
+    /// </summary>
+    internal static BacktestRequest EngineRequest(
+        StrategyBuilderBacktestRequest request,
+        IReadOnlyList<string> symbols,
+        string dataRoot,
+        IReadOnlyList<AssetEvent> cashEvents,
+        IReadOnlyList<string> inactiveSymbols) => new(
+            request.From,
+            request.To,
+            Symbols: symbols,
+            InitialCash: request.InitialCash,
+            DataRoot: dataRoot,
+            AssetEvents: cashEvents.Count > 0 ? cashEvents : null,
+            FailOnUnknownSymbols: request.RequireSecurityMaster,
+            SlippageBasisPoints: request.SlippageBasisPoints,
+            CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
+            CommissionRate: request.CommissionPerShare,
+            CommissionMinimum: request.CommissionMinimum,
+            // Actions applied to positions and cash are only correct against unadjusted prices:
+            // adjusted prices already contain them, and applying both would count income twice.
+            AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
+            MaxParticipationRate: request.MaxParticipationRate,
+            // Thin instruments have multi-day gaps; a gap is not a delisting. A name the Security
+            // Master records as inactive did stop trading, so it is liquidated when its data ends.
+            DelistingPolicy: DelistingPolicy.Hold)
+        {
+            DelistedSymbols = inactiveSymbols.Count > 0 ? inactiveSymbols : null,
+            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
+            BarSources = request.BarSources,
+            ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
+            WarmupFrom = request.WarmupFrom,
+            DataReceivedThroughUtc = request.DataReceivedThroughUtc
+        };
+
     // Engine bias items the Builder reports itself or that hold for every Builder run: an explicit
     // universe, the single-period caveat (the review has its own out-of-sample requirement), the
     // always-on hold policy (the run-specific "delisting-held" item names what it affected) and the
@@ -466,6 +484,26 @@ public sealed class StrategyBuilderBacktestService(
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
+    }
+
+    /// <summary>
+    /// How the stored data now differs from the request's sealed working set, or null when it still
+    /// matches or the set could not be checked.
+    /// </summary>
+    internal async Task<string?> SealedDataChangeAsync(StrategyBuilderBacktestRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.WorkingSetId) || request.Definition is null)
+            return null;
+        var symbols = request.Definition.Instruments.Select(instrument => instrument.Symbol).ToArray();
+        Task<ResearchWorkingSetReplayDecision> CheckAsync(DateOnly from) => FileResearchWorkingSetStore
+            .CheckReplayAsync(dataRoot, request.WorkingSetId.Trim(), symbols, from, request.To, ct: ct);
+
+        var from = request.WarmupFrom is { } warmup && warmup < request.From ? warmup : request.From;
+        var decision = await CheckAsync(from).ConfigureAwait(false);
+        // The engine shortens a warm-up that starts before the sealed range; check what it reads.
+        if (decision.Manifest is { } manifest && from < manifest.From && manifest.From <= request.From)
+            decision = await CheckAsync(manifest.From).ConfigureAwait(false);
+        return decision.Verification is { Integrity: ResearchWorkingSetIntegrity.Changed } ? decision.Reason : null;
     }
 
     /// <summary>One reading of the stored bars for a study whose runs lie inside <paramref name="request"/>'s warm-up and window.</summary>
@@ -648,6 +686,34 @@ public sealed class StrategyBuilderBacktestService(
             tradingDays);
     }
 
+    /// <summary>
+    /// Makes backtests started by the calling flow read retained inputs as the given tenant and
+    /// company, until disposed. For the background study worker, which has no request to take a
+    /// scope from; the scope must be the one saved from the authenticated submission.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A scope is already in use, or the host is acting for another one.</exception>
+    internal IDisposable UseScope(string tenantId, string companyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
+        if (_workerScope.Value is not null)
+            throw new InvalidOperationException("A background scope is already in use and cannot be nested.");
+        if (!CanUseScope(tenantId, companyId))
+            throw new InvalidOperationException("The host is acting for a different tenant or company.");
+        _workerScope.Value = (tenantId, companyId);
+        return new WorkerScope(_workerScope);
+    }
+
+    /// <summary>False when the host itself is signed in as, or answering, a different tenant or company.</summary>
+    internal bool CanUseScope(string tenantId, string companyId) =>
+        economicScope?.Invoke() is not { } host
+        || (string.Equals(host.TenantId, tenantId, StringComparison.Ordinal) && string.Equals(host.CompanyId, companyId, StringComparison.Ordinal));
+
+    private sealed class WorkerScope(AsyncLocal<(string TenantId, string CompanyId)?> scope) : IDisposable
+    {
+        public void Dispose() => scope.Value = null;
+    }
+
     private async Task<IReadOnlyDictionary<string, RetainedFredEconomicDataset>> LoadEconomicDatasetsAsync(
         StrategyDefinition definition, CancellationToken ct)
     {
@@ -656,7 +722,7 @@ public sealed class StrategyBuilderBacktestService(
             .Select(series => series.EconomicInput!).ToArray();
         if (bindings.Length == 0)
             return datasets;
-        if (economicStore is null || economicScope?.Invoke() is not { } scope
+        if (economicStore is null || (_workerScope.Value ?? economicScope?.Invoke()) is not { } scope
             || string.IsNullOrWhiteSpace(scope.TenantId) || string.IsNullOrWhiteSpace(scope.CompanyId))
             throw new InvalidOperationException("Retained economic research requires an authenticated tenant/company scope.");
         if (bindings.Select(binding => binding.ReceiptSha256).Distinct(StringComparer.Ordinal).Count() > 16)

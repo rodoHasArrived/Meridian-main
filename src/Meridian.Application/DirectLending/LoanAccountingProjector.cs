@@ -367,7 +367,7 @@ public sealed class LoanAccountingProjector
                 owner.TenantId, owner.CompanyId, book.FundProfileId, book.LedgerBookId,
                 path, line.Account.AccountType.ToString(), mappingRevision,
                 line.Account.Symbol, line.Account.FinancialAccountId), ct).ConfigureAwait(false);
-            if (line.Account.Name == "Cash" && !node.AccountName.StartsWith("Cash", StringComparison.OrdinalIgnoreCase))
+            if (line.Account.Name == "Cash" && !LedgerCashAccounts.HasCashName(node.AccountName))
                 throw new LedgerValidationException("Configured loan cash account must retain the supported Cash account classification.");
             resolved.Add(new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp,
                 line.Account with { Name = node.AccountName }, line.Debit, line.Credit,

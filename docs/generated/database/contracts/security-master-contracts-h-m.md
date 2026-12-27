@@ -165,6 +165,8 @@ classDiagram
         +decimal Multiplier
         +SecurityLotUnitKind UnitKind
     }
+    class Meridian_Contracts_SecurityMaster_MarkFreshness["MarkFreshness"] {
+    }
     class Meridian_Contracts_SecurityMaster_MultiAssetCoverageSpecification["MultiAssetCoverageSpecification"] {
         +string AssetClass
         +string DisplayName

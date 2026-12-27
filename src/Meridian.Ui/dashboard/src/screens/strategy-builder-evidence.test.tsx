@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import type { StrategyBuilderEvidenceEntry, StrategyBuilderResearchFile, Strateg
 import { DIRTY_RECORD_REASON, SAVE_FIRST_EMPTY_STATE, TOLERANCE_RECORD_REASON } from "./strategy-builder-evidence.view-model";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -129,7 +131,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue({ isRunnable: true, diagnostics: [] });
   vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile());
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
 });
 
 describe("Strategy Builder retained research", () => {

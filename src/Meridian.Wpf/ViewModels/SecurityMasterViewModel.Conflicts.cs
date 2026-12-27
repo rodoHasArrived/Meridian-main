@@ -123,36 +123,11 @@ public sealed partial class SecurityMasterViewModel
 
     private void RebuildFilteredConflicts(Guid? preferredConflictId)
     {
-        IEnumerable<SecurityMasterConflict> source = SelectedTrustSnapshot?.ConflictAssessments.Select(assessment => assessment.Conflict)
-            ?? OpenConflicts;
-
-        if (ShowOnlySelectedSecurityConflicts && SelectedSecurity is not null)
-        {
-            source = source.Where(conflict => conflict.SecurityId == SelectedSecurity.SecurityId);
-        }
-
-        var baseConflicts = source.ToArray();
-        var filtered = baseConflicts
-            .Where(conflict => !ShowHighImpactConflictsOnly ||
-                               GetSelectedConflictAssessment(conflict.ConflictId)?.ImpactSeverity == SecurityMasterImpactSeverity.High)
-            .Where(conflict => !ShowBulkEligibleConflictsOnly ||
-                               GetSelectedConflictAssessment(conflict.ConflictId)?.IsBulkEligible == true)
-            .OrderByDescending(conflict => SecurityMasterPresentation.GetImpactSeverityRank(GetSelectedConflictAssessment(conflict.ConflictId)?.ImpactSeverity ?? SecurityMasterImpactSeverity.Unknown))
-            .ThenByDescending(conflict => conflict.DetectedAt)
-            .ToArray();
-
-        FilteredConflicts.Clear();
-        foreach (var conflict in filtered)
-        {
-            FilteredConflicts.Add(conflict);
-        }
-
-        ConflictFilterSummaryText = BuildConflictFilterSummary(baseConflicts.Length, filtered.Length);
-        BulkPreviewSummaryText = BuildBulkPreviewSummary();
-        CanApplyBulkRecommendedResolutions = GetVisibleConflictAssessments().Any(assessment => assessment.IsBulkEligible);
-
-        var nextSelectedConflict = filtered.FirstOrDefault(conflict => preferredConflictId.HasValue && conflict.ConflictId == preferredConflictId.Value)
-            ?? filtered.FirstOrDefault();
+        var nextSelectedConflict = _conflictSection.Filter(
+            SelectedSecurity?.SecurityId, preferredConflictId, ShowOnlySelectedSecurityConflicts,
+            ShowHighImpactConflictsOnly, ShowBulkEligibleConflictsOnly);
+        ConflictFilterSummaryText = _conflictSection.FilterSummary;
+        PublishBulkPreview();
         SelectedConflict = nextSelectedConflict;
 
         if (nextSelectedConflict is null)
@@ -259,26 +234,7 @@ public sealed partial class SecurityMasterViewModel
     }
 
     private SecurityMasterConflictAssessmentDto? GetSelectedConflictAssessment(Guid? conflictId = null)
-    {
-        var effectiveConflictId = conflictId ?? SelectedConflict?.ConflictId;
-        return effectiveConflictId.HasValue && _conflictAssessmentById.TryGetValue(effectiveConflictId.Value, out var assessment)
-            ? assessment
-            : null;
-    }
-
-    private IEnumerable<SecurityMasterConflictAssessmentDto> GetVisibleConflictAssessments()
-    {
-        if (SelectedTrustSnapshot is null || FilteredConflicts.Count == 0)
-        {
-            return [];
-        }
-
-        var visibleIds = FilteredConflicts
-            .Select(conflict => conflict.ConflictId)
-            .ToHashSet();
-        return SelectedTrustSnapshot.ConflictAssessments
-            .Where(assessment => visibleIds.Contains(assessment.Conflict.ConflictId));
-    }
+        => _conflictSection.Assessment(conflictId ?? SelectedConflict?.ConflictId);
 
     private void ResetConflictFilters()
     {
@@ -298,13 +254,20 @@ public sealed partial class SecurityMasterViewModel
 
     private void PreviewBulkRecommendedResolutions()
     {
-        BulkPreviewSummaryText = BuildBulkPreviewSummary();
-        CanApplyBulkRecommendedResolutions = GetVisibleConflictAssessments().Any(assessment => assessment.IsBulkEligible);
+        _conflictSection.RefreshPreview();
+        PublishBulkPreview();
+    }
+
+    private void PublishBulkPreview()
+    {
+        BulkPreviewSummaryText = _conflictSection.Preview;
+        RaisePropertyChanged(nameof(CanApplyBulkRecommendedResolutions));
+        ApplyBulkRecommendedResolutionsCommand?.NotifyCanExecuteChanged();
     }
 
     private async Task ApplyBulkRecommendedResolutionsAsync(CancellationToken ct = default)
     {
-        if (_conflictListUnavailable)
+        if (_disposed || _conflictListUnavailable || IsTrustSnapshotLoading || ct.IsCancellationRequested)
             return;
 
         if (string.IsNullOrWhiteSpace(ConflictOperatorText))
@@ -313,74 +276,62 @@ public sealed partial class SecurityMasterViewModel
             return;
         }
 
-        var eligibleAssessments = GetVisibleConflictAssessments()
-            .Where(assessment => assessment.IsBulkEligible)
-            .ToArray();
-        if (eligibleAssessments.Length == 0)
+        var fund = GetCurrentFundProfileId();
+        if (SelectedSecurity?.SecurityId is not { } id || !_conflictSection.CanApply(id, fund))
         {
             PreviewBulkRecommendedResolutions();
-            _notificationService.ShowNotification("Security Master", "No low-risk conflicts qualify for bulk assist in the current filter.", NotificationType.Info);
             return;
         }
 
+        var selection = _selectedSecurityLoadRevision;
+        bool Current() => !_disposed && !ct.IsCancellationRequested && SelectedSecurity?.SecurityId == id &&
+            string.Equals(fund, GetCurrentFundProfileId(), StringComparison.OrdinalIgnoreCase);
         try
         {
-            var response = await _workstationSecurityMasterApiClient
-                .BulkResolveConflictsAsync(
-                    new BulkResolveSecurityMasterConflictsRequest(
-                        ConflictIds: eligibleAssessments.Select(assessment => assessment.Conflict.ConflictId).ToArray(),
-                        ResolvedBy: ConflictOperatorText.Trim(),
-                        Reason: string.IsNullOrWhiteSpace(ConflictNoteText) ? null : ConflictNoteText.Trim(),
-                        FundProfileId: GetCurrentFundProfileId()),
-                    ct)
-                .ConfigureAwait(false);
+            var response = await _conflictSection.ApplyAsync(
+                _workstationSecurityMasterApiClient, id, fund, ConflictOperatorText, ConflictNoteText, ct).ConfigureAwait(true);
+            if (response is null || !Current() || selection != _selectedSecurityLoadRevision)
+                return;
 
             if (!response.Success || response.Data is null)
             {
-                var errorMessage = string.IsNullOrWhiteSpace(response.ErrorMessage)
-                    ? "Bulk conflict resolution failed."
-                    : $"Bulk conflict resolution failed: {response.ErrorMessage}";
-                _notificationService.ShowNotification("Security Master", errorMessage, NotificationType.Error);
+                BulkPreviewSummaryText = response.StatusCode is 401 or 403
+                    ? "Permission denied. No bulk resolution was applied."
+                    : "Bulk conflict resolution failed. Refresh before retrying.";
+                _notificationService.ShowNotification("Security Master", BulkPreviewSummaryText, NotificationType.Error);
                 return;
             }
 
             var result = response.Data;
+            var summary = SecurityMasterConflictSectionViewModel.Describe(result);
+            await RefreshOperatorWorkflowAsync(ct).ConfigureAwait(true);
+            if (!Current() || selection != _selectedSecurityLoadRevision)
+                return;
 
-            var summary = $"{result.Resolved} of {result.Requested} requested conflict(s) resolved.";
-            if (result.Skipped > 0)
-            {
-                var skipDetail = string.Join("; ", result.SkippedReasons.Values.Take(2));
-                summary = $"{summary} {result.Skipped} skipped{(string.IsNullOrWhiteSpace(skipDetail) ? "." : $": {skipDetail}.")}";
-            }
+            await LoadSelectedTrustSnapshotAsync(id, ct).ConfigureAwait(true);
+            if (!Current() || _selectedSecurityLoadRevision != selection + 1)
+                return;
 
-            await RefreshOperatorWorkflowAsync(ct).ConfigureAwait(false);
-            if (SelectedSecurity is not null)
-            {
-                await LoadSelectedTrustSnapshotAsync(SelectedSecurity.SecurityId, ct).ConfigureAwait(false);
-            }
-
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-            {
-                ConflictNoteText = string.Empty;
-                BulkPreviewSummaryText = summary;
-                _notificationService.ShowNotification(
-                    "Security Master",
-                    summary,
-                    result.Resolved > 0 && result.Skipped == 0 ? NotificationType.Success : NotificationType.Warning);
-            });
+            ConflictNoteText = string.Empty;
+            BulkPreviewSummaryText = summary;
+            _notificationService.ShowNotification(
+                "Security Master", summary,
+                result.Resolved > 0 && result.Skipped == 0 ? NotificationType.Success : NotificationType.Warning);
         }
         catch (OperationCanceledException)
         {
-            // Cancellation is expected when the view is torn down mid-operation; benign.
-            _loggingService.LogDebug(
-                "Security Master operation cancelled.",
-                ("view", GetType().Name));
+            _loggingService.LogDebug("Security Master operation cancelled.", ("view", GetType().Name));
         }
         catch (Exception ex)
         {
             _loggingService.LogError("Failed to apply bulk Security Master resolutions", ex);
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-                _notificationService.ShowNotification("Security Master", "Bulk conflict resolution failed.", NotificationType.Error));
+            if (Current() && selection == _selectedSecurityLoadRevision)
+                _notificationService.ShowNotification("Security Master", "Bulk conflict resolution failed.", NotificationType.Error);
+        }
+        finally
+        {
+            if (!_disposed)
+                NotifyConflictWorkflowCommandsChanged();
         }
     }
 
@@ -414,60 +365,6 @@ public sealed partial class SecurityMasterViewModel
         SelectedConflict = FilteredConflicts.FirstOrDefault(conflict => conflict.ConflictId == assessment.Conflict.ConflictId)
             ?? assessment.Conflict;
         await ResolveSelectedConflictAsync(assessment.RecommendedResolution, ct).ConfigureAwait(false);
-    }
-
-    private string BuildConflictFilterSummary(int baseCount, int filteredCount)
-    {
-        var activeFilters = new List<string>();
-        if (ShowOnlySelectedSecurityConflicts)
-        {
-            activeFilters.Add("selected security");
-        }
-
-        if (ShowHighImpactConflictsOnly)
-        {
-            activeFilters.Add("high impact");
-        }
-
-        if (ShowBulkEligibleConflictsOnly)
-        {
-            activeFilters.Add("bulk eligible");
-        }
-
-        var filterText = activeFilters.Count == 0
-            ? "all open conflicts"
-            : string.Join(", ", activeFilters);
-
-        return filteredCount == 0
-            ? $"No conflicts match the current filter set ({filterText})."
-            : $"{filteredCount} of {baseCount} conflict(s) shown for {filterText}.";
-    }
-
-    private string BuildBulkPreviewSummary()
-    {
-        if (SelectedTrustSnapshot is null)
-        {
-            return "Load a selected security to preview low-risk bulk resolutions.";
-        }
-
-        var visibleAssessments = GetVisibleConflictAssessments().ToArray();
-        if (visibleAssessments.Length == 0)
-        {
-            return "No conflicts match the current filters.";
-        }
-
-        var eligibleCount = visibleAssessments.Count(assessment => assessment.IsBulkEligible);
-        if (eligibleCount == 0)
-        {
-            var firstReason = visibleAssessments
-                .Select(assessment => assessment.BulkIneligibilityReason)
-                .FirstOrDefault(reason => !string.IsNullOrWhiteSpace(reason));
-            return string.IsNullOrWhiteSpace(firstReason)
-                ? $"0 of {visibleAssessments.Length} filtered conflict(s) qualify for low-risk bulk assist."
-                : $"0 of {visibleAssessments.Length} filtered conflict(s) qualify for low-risk bulk assist. {firstReason}";
-        }
-
-        return $"{eligibleCount} of {visibleAssessments.Length} filtered conflict(s) qualify for low-risk bulk assist.";
     }
 
     private async Task<KeyValuePair<Guid, SecurityConflictSecurityContext>?[]> LoadMissingConflictContextsAsync(
@@ -622,17 +519,26 @@ public sealed partial class SecurityMasterViewModel
             return;
         }
 
+        var selectedSecurityId = SelectedSecurity?.SecurityId;
+        var fund = GetCurrentFundProfileId();
+        var revision = _selectedSecurityLoadRevision;
+        var conflict = SelectedConflict;
+        var note = ConflictNoteText;
+        bool Current() => !_disposed && !ct.IsCancellationRequested && SelectedSecurity?.SecurityId == selectedSecurityId &&
+            string.Equals(fund, GetCurrentFundProfileId(), StringComparison.OrdinalIgnoreCase);
         try
         {
-            var selectedSecurityId = SelectedSecurity?.SecurityId;
             var updated = await _workflowClient
                 .ResolveConflictAsync(
-                    SelectedConflict.ConflictId,
+                    conflict.ConflictId,
                     resolution,
                     ConflictOperatorText.Trim(),
                     string.IsNullOrWhiteSpace(ConflictNoteText) ? null : ConflictNoteText.Trim(),
                     ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(true);
+
+            if (!Current() || revision != _selectedSecurityLoadRevision)
+                return;
 
             if (updated is null)
             {
@@ -640,11 +546,22 @@ public sealed partial class SecurityMasterViewModel
                 return;
             }
 
-            ConflictNoteText = string.Empty;
-            await RefreshOperatorWorkflowAsync(ct).ConfigureAwait(false);
+            if (updated.ConflictId != conflict.ConflictId || updated.SecurityId != conflict.SecurityId)
+            {
+                _notificationService.ShowNotification("Security Master", "The response did not match the reviewed conflict.", NotificationType.Warning);
+                return;
+            }
+
+            if (SelectedConflict?.ConflictId == conflict.ConflictId && ConflictNoteText == note)
+                ConflictNoteText = string.Empty;
+            await RefreshOperatorWorkflowAsync(ct).ConfigureAwait(true);
+            if (!Current() || revision != _selectedSecurityLoadRevision)
+                return;
             if (selectedSecurityId.HasValue && updated.SecurityId == selectedSecurityId.Value)
             {
-                await LoadSelectedTrustSnapshotAsync(selectedSecurityId.Value, ct).ConfigureAwait(false);
+                await LoadSelectedTrustSnapshotAsync(selectedSecurityId.Value, ct).ConfigureAwait(true);
+                if (!Current() || revision + 1 != _selectedSecurityLoadRevision)
+                    return;
             }
 
             _notificationService.ShowNotification(
@@ -661,7 +578,8 @@ public sealed partial class SecurityMasterViewModel
         catch (Exception ex)
         {
             _loggingService.LogError("Failed to resolve Security Master conflict", ex);
-            _notificationService.ShowNotification("Security Master", "Conflict resolution failed.", NotificationType.Error);
+            if (Current() && revision == _selectedSecurityLoadRevision)
+                _notificationService.ShowNotification("Security Master", "Conflict resolution failed.", NotificationType.Error);
         }
     }
 }

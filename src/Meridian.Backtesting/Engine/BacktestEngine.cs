@@ -115,12 +115,8 @@ public sealed partial class BacktestEngine(
 
         if (backtestPreflightService is not null)
         {
-            var preflightReport = await backtestPreflightService
-                .RunAsync(new BacktestPreflightRequestDto(request.From, request.To, request.DataRoot, request.Symbols, request.DefaultExecutionModel.ToString())
-                {
-                    RequireTermsRecordedByEnd = request.RequireTermsRecordedByEnd
-                }, ct)
-                .ConfigureAwait(false);
+            var preflightReport = await BacktestPreflightService
+                .RunHostedAsync(backtestPreflightService, request, studyInputs, ct).ConfigureAwait(false);
 
             progress?.Report(new BacktestProgressEvent(
                 ProgressFraction: 0d,
@@ -720,7 +716,7 @@ public sealed partial class BacktestEngine(
         {
             // JsonlReplayer filters selected symbols before sorting and uses the same ranks as the
             // outer merge. Shared roots are therefore captured once, rather than once per symbol.
-            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, ct);
+            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, studyInputs?.Substitution, ct);
             if (inputEvidence is not null)
                 source = inputEvidence.VerifyAsync(inputEvidence.ReceivedByCutoffAsync(source, ct), ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
@@ -1017,16 +1013,15 @@ public sealed partial class BacktestEngine(
         DateOnly from,
         DateOnly to,
         IReadOnlySet<string>? allowedSources,
+        BarSourceSubstitution? substitution,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         await foreach (var evt in source.WithCancellation(ct))
         {
             if (!symbols.ContainsKey(evt.EffectiveSymbol))
                 continue;
-            if (allowedSources is not null && !allowedSources.Contains(BacktestInputEvidence.SourceLabel(evt.Source)))
-                continue;
             var date = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
-            if (date < from || date > to)
+            if (date < from || date > to || !BarSourceSubstitution.Reads(substitution, allowedSources, evt, date))
                 continue;
             yield return evt;
         }

@@ -1469,6 +1469,10 @@ export type StrategyRunPromotionState =
   | "LiveManaged";
 
 export interface StrategyRunSummary {
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeRatio?: number | null;
+  sharpeMethodology?: string | null;
   fundAccountId?: string | null;
   runId: string;
   strategyId: string;
@@ -1656,6 +1660,7 @@ export interface StrategyRunCashFlowDigest {
 }
 
 export interface ReconciliationRunSummary {
+  hasExplicitCheckScopes?: boolean;
   reconciliationRunId: string;
   runId: string;
   bankEntityId?: string | null;

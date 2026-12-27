@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Meridian.Contracts.Integrity;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -19,6 +18,7 @@ public sealed class CsvStatementConnector(
 
     public const string ConnectorId = "csv-mapped";
 
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly char[] CandidateDelimiters = [',', ';', '\t', '|'];
 
     public StatementConnectorDescriptor Descriptor { get; } = new(
@@ -40,6 +40,9 @@ public sealed class CsvStatementConnector(
             [issue],
             new StatementFormatFingerprint(string.Empty, [], "csv-mapped"));
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Fallback : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
         var extension = Path.GetExtension(document.FileName);
@@ -50,39 +53,26 @@ public sealed class CsvStatementConnector(
     public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
     {
         var issues = new List<StatementParseIssue>();
-        var profileId = string.IsNullOrWhiteSpace(document.MappingProfileId)
-            ? Descriptor.DefaultProfileId!
-            : document.MappingProfileId.Trim();
-        // Refuse before decoding, as camt.053, BAI2 and IB Flex already do. StatementImportService
-        // checks this cap too, but ParseAsync is public connector API reached directly by in-process
-        // callers and by these tests, and the decode below materializes the whole payload as a UTF-16
-        // string: a document whose single leaf is enormous stays under the node, entry and depth bounds
-        // while allocating twice its byte size. The bound has to be checked where the allocation is.
-        if (document.Content.Length > _ingressLimits.MaxDocumentBytes)
-        {
-            issues.Add(_ingressLimits.DocumentTooLarge(document.Content.Length));
-            return EmptyResult(profileId, issues, []);
-        }
-
-        var profile = await catalog.FindAsync(profileId, ct).ConfigureAwait(false);
+        var (profileId, profile) = await MappedStatementRows.ResolveProfileAsync(
+            document, Descriptor, StatementMappingProfileDocument.CsvFormat, catalog, _ingressLimits, issues, ct)
+            .ConfigureAwait(false);
         if (profile is null)
-        {
-            issues.Add(StatementParseIssue.Error("PROFILE_NOT_FOUND", $"Mapping profile '{profileId}' is not registered."));
             return EmptyResult(profileId, issues, []);
-        }
-
-        if (!string.Equals(profile.Format, StatementMappingProfileDocument.CsvFormat, StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(StatementParseIssue.Error(
-                "PROFILE_FORMAT_MISMATCH",
-                $"Mapping profile '{profile.ProfileId}' targets format '{profile.Format}', not CSV."));
-            return EmptyResult(profileId, issues, []);
-        }
 
         if (profile.Csv?.Bank is not null)
             return BankStatementCsv.Parse(document, profile, _ingressLimits, ct);
 
-        var content = Encoding.UTF8.GetString(document.Content.Span);
+        string content;
+        try
+        {
+            content = StrictUtf8.GetString(document.Content.Span);
+        }
+        catch (DecoderFallbackException)
+        {
+            issues.Add(StatementParseIssue.Error("CSV_INVALID_UTF8",
+                "The CSV contains invalid UTF-8 bytes. Obtain a UTF-8 export before importing."));
+            return EmptyResult(profileId, issues, []);
+        }
         // Its own bound, not a MaxRecords derivation. This was MaxRecords * 2 + 4, and the allowance was
         // built to cover a header, the terminal empty segment a trailing newline leaves, and an equal
         // number of blank lines - but it still scaled with the record cap, so rejected rows were charged
@@ -185,11 +175,9 @@ public sealed class CsvStatementConnector(
                 [StatementParseIssue.Error("CSV_INVALID_SYNTAX", "The CSV header or first record contains malformed quoting or a null character.")], []);
         }
 
-        var columnMappings = StatementColumnConfidenceScorer.MapColumns(detectedColumns, profile);
-        var fingerprint = new StatementFormatFingerprint(
-            Sha256Digest.Compute(document.Content.Span),
-            detectedColumns.Select(static column => column.Trim().ToLowerInvariant()).ToArray(),
-            delimiter.ToString());
+        var mappingSession = new MappedStatementRows(
+            ConnectorId, document, profile, detectedColumns, delimiter.ToString(), _ingressLimits, issues);
+        var columnMappings = mappingSession.Mappings;
 
         foreach (var field in profile.Fields.Where(static field => field.Required))
         {
@@ -222,8 +210,6 @@ public sealed class CsvStatementConnector(
                 }
             }
 
-            var activityCodeMap = StatementRecordMapper.BuildActivityCodeMap(profile);
-            var reportedUnknownCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var lineIndex = dataStartIndex; lineIndex < lines.Count; lineIndex++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -263,21 +249,13 @@ public sealed class CsvStatementConnector(
                     }
                 }
 
-                var record = StatementRecordMapper.MapRecord(
-                    mappedValues, profile, activityCodeMap, rowNumber, issues, reportedUnknownCodes,
-                    retainedReplay: document.RetainedReplay);
+                var record = mappingSession.Map(mappedValues, rowNumber, retainedReplay: document.RetainedReplay);
                 if (record is not null)
                     record = WithReceiptMetadata(record, detectedColumns, values, rowNumber, issues);
                 if (record is not null)
                 {
-                    // Stop accumulating at the bound rather than building the whole set and having the
-                    // import service reject it afterwards: a compact CSV inside the byte cap can still
-                    // carry millions of rows, and the peak allocation is what the cap exists to avoid.
-                    if (records.Count >= _ingressLimits.MaxRecords)
-                    {
-                        issues.Add(_ingressLimits.TooManyRecords());
+                    if (!mappingSession.CanRetain(records.Count))
                         break;
-                    }
 
                     records.Add(record);
                     sourceLines.Add(rowNumber);
@@ -287,18 +265,8 @@ public sealed class CsvStatementConnector(
                     rejectedAccounts[rowNumber] = mappedValues.GetValueOrDefault(StatementCanonicalField.Account);
                 }
 
-                // The record cap above bounds what a row produces; it does not bound what a row that
-                // produces nothing still retains. MapRecord returns null for a rejected row and keeps its
-                // error, so a file of unparseable rows accumulates diagnostics while records.Count stays
-                // put and this cap never fires. The line pre-check bounds the iteration count, so the
-                // growth is bounded rather than unbounded - but at roughly two issues per row it is
-                // bounded well above the record allowance, and diagnostics are retained and projected
-                // into the preview exactly like records.
-                if (issues.Count > _ingressLimits.MaxDiagnostics)
-                {
-                    issues.Add(_ingressLimits.TooManyDiagnostics());
+                if (!mappingSession.WithinDiagnosticLimit())
                     break;
-                }
             }
 
             if (records.Count == 0)
@@ -307,16 +275,8 @@ public sealed class CsvStatementConnector(
             }
         }
 
-        return new StatementParseResult(
-            ConnectorId,
-            profile.ProfileId,
-            detectedColumns,
-            columnMappings,
-            records,
-            issues,
-            fingerprint)
+        return mappingSession.Complete(records) with
         {
-            ExecutedMappingFingerprint = StatementMappingExecutionEvidence.ForProfile(ConnectorId, profile),
             CsvSourceLines = sourceLines,
             CsvRejectedAccounts = rejectedAccounts
         };

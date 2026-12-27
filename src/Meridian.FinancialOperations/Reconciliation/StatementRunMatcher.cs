@@ -222,11 +222,16 @@ internal static class StatementRunMatcher
         IReadOnlyList<string> conversions = [];
         if (populations.BankActivity is not null && limitCurrency is not null)
             (absorbed, conversions) = StatementToleranceAbsorption.RestateIn(absorbed, limitCurrency, statementPeriodEnd, fxRateProvider);
-        if (StatementToleranceAbsorption.BreakCodeFor(absorbed, toleranceProfile.AbsorbedVarianceCap, limitCurrency) is { } absorbedBreakCode)
+        var aggregate = StatementVariancePolicy.Evaluate(StatementVariancePolicy.ScopeOf(import), toleranceProfile,
+            absorbed, limitCurrency);
+        if (aggregate.Outcome == Meridian.Contracts.Reconciliation.StatementVarianceOutcome.Blocked)
+            throw new InvalidDataException($"Cannot assess the statement variance limit. {aggregate.Reason}.");
+        if (aggregate.BreakCode is { } absorbedBreakCode)
             breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, absorbedBreakCode, matchGroups, absorbed, conversions,
                 toleranceProfile.AbsorbedVarianceCap!.Value, limitCurrency, createdAtUtc, matchEvidence, ref breakOrdinal));
 
-        return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
+        return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations)
+        { Aggregate = earlierRevision ? null : aggregate };
     }
 
     /// <summary>True when upper-casing a compared currency would turn a minor unit into its major currency.</summary>
@@ -714,7 +719,10 @@ internal sealed record StatementRunMatchResult(
     IReadOnlyList<StatementRunBreak> Breaks,
     int MatchCount,
     IReadOnlyList<StatementRunMatchGroupRecord> MatchGroups,
-    IReadOnlyDictionary<string, RetainedStatementMatchEvidence> GroupAllocations);
+    IReadOnlyDictionary<string, RetainedStatementMatchEvidence> GroupAllocations)
+{
+    public StatementVarianceDecision? Aggregate { get; init; }
+}
 
 /// <summary>
 /// A single break produced by the match pass, carrying the persisted record, the originating engine

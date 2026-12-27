@@ -125,6 +125,28 @@ public sealed class StrategyBuilderTrialLedgerTests : IDisposable
     }
 
     [Fact]
+    public async Task CountedRuns_SayHowFarOtherDefinitionsUsedTheWindow_AndLeaveTheSelectionFiguresAlone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        await StoreWeeksAsync(ct);
+        var first = await SaveAsync(Definition(new() { ["threshold"] = 70 }), null, ct);
+        var other = Definition(new() { ["threshold"] = 70 }, holdingDays: 3);
+        other.Name = "Another idea on the same weeks";
+        var second = await SaveAsync(other, null, ct);
+        var service = Open();
+
+        var alone = await service.SweepAsync(Tenant, Company, first.DefinitionId, Sweep(first.Definition, 70, 95), ct);
+        var backtest = await service.BacktestAsync(Tenant, Company, second.DefinitionId, Backtest(second.Definition), ct);
+        var sweep = await service.SweepAsync(Tenant, Company, second.DefinitionId, Sweep(second.Definition, 70, 95), ct);
+
+        alone!.WindowUse.Should().BeNull("no other definition had been tried");
+        backtest!.WindowUse.Should().Be(new StrategyBuilderWindowUse(1, 2, 0, 0, 0));
+        sweep!.WindowUse.Should().Be(new StrategyBuilderWindowUse(1, 2, 0, 0, 0));
+        sweep.Selection!.PriorTrials.Should().Be(0, "another definition's variants are a notice, not part of the allowance");
+    }
+
+    [Fact]
     public async Task Sweep_AfterTheDefinitionIsEdited_StillCountsWhatWasTriedBeforeTheEdit()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

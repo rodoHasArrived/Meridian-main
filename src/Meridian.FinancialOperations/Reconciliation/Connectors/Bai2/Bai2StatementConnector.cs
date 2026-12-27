@@ -66,6 +66,9 @@ public sealed class Bai2StatementConnector : IStatementConnector
         RequiresMappingProfile: false,
         DefaultProfileId: null);
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
         // BAI2 files begin with a "01," File Header record. Content-sniff so a .txt export is routed

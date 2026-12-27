@@ -250,6 +250,38 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BlockedCheckpoint_RemainsVisibleAfterLastBatchIsConsumed()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var run = await Run.StartAsync(Path.Combine(_root, "live"), Never,
+            write: async (_, _, ct) =>
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(ct);
+            });
+        await run.PublishAsync(1, 1);
+        await WaitUntilAsync(() => run.Pipeline.GetStatistics().ActiveConsumers == 0);
+        var flush = run.Pipeline.FlushAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var blocked = run.Pipeline.GetStatistics();
+            blocked.CurrentQueueSize.Should().Be(0);
+            blocked.ConsumedCount.Should().Be(1);
+            blocked.ActiveConsumers.Should().Be(0);
+            blocked.OldestInFlightAge.Should().BeGreaterThan(TimeSpan.Zero);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await flush.WaitAsync(TimeSpan.FromSeconds(5));
+        run.Pipeline.GetStatistics().OldestInFlightAge.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
     public async Task FailingSink_StopsTheConsumerAtTheWindowLimitAndLosesNothing()
     {
         var failing = true;

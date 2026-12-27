@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { CorporateActionImpactSection } from "@/screens/data-screen.corporate-action-impact";
 import { CorporateActionEventCalendar } from "@/screens/corporate-action-event-calendar";
 import { CashDividendAttestationPanel } from "@/components/meridian/cash-dividend-attestation-panel";
 import type {
@@ -481,7 +482,7 @@ function AcceptCanonicalFactDialog({ panel }: { panel: CorporateActionInboxViewM
   return (
     <Dialog open={Boolean(row)} onOpenChange={(open) => { if (!open) panel.cancelAcceptance(); }}>
       {row ? (
-        <DialogContent className="max-w-lg" aria-labelledby={titleId} aria-describedby={descriptionId}>
+        <DialogContent className="max-w-3xl" aria-labelledby={titleId} aria-describedby={descriptionId}>
           <DialogHeader>
             <DialogTitle id={titleId}>Accept {row.actionType} as a canonical fact?</DialogTitle>
             <DialogDescription id={descriptionId}>
@@ -498,6 +499,13 @@ function AcceptCanonicalFactDialog({ panel }: { panel: CorporateActionInboxViewM
             <div><dt className="text-muted-foreground">Scope</dt><dd className="font-mono">{row.acceptanceScope ? `${row.acceptanceScope.tenantId} / ${row.acceptanceScope.companyId}` : VALUE_STATE_LABELS.unavailable}</dd></div>
             <div><dt className="text-muted-foreground">Idempotency key</dt><dd className="break-all font-mono">{panel.pendingAcceptanceRequest?.idempotencyKey ?? VALUE_STATE_LABELS.unavailable}</dd></div>
           </dl>
+          {panel.pendingAcceptanceRequest ? (
+            <CorporateActionImpactSection
+              key={`${panel.pendingAcceptanceRequest.proposalId}:${panel.pendingAcceptanceRequest.expectedVersion}`}
+              proposalId={panel.pendingAcceptanceRequest.proposalId}
+              proposalVersion={panel.pendingAcceptanceRequest.expectedVersion}
+            />
+          ) : null}
           {panel.acceptErrors[row.rowId] ? <StatusBanner role="alert" tone="danger" title="Canonical fact not accepted" detail={panel.acceptErrors[row.rowId]} /> : null}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={panel.cancelAcceptance} disabled={panel.acceptingKey !== null}>Cancel</Button>

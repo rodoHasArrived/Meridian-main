@@ -56,7 +56,7 @@ public sealed partial class PostgresLedgerJournalStore
             if (entry.Lines.Count != 2 || entry.Lines.SingleOrDefault(line => line.Account == account) is not { } moved)
                 throw new LedgerValidationException(InvalidLoanCash);
             var bank = entry.Lines.Single(line => line != moved);
-            if (!LoanCashSettlements.IsCash(bank.Account) || string.IsNullOrWhiteSpace(bank.Account.FinancialAccountId) ||
+            if (!LedgerCashAccounts.IsCash(bank.Account) || string.IsNullOrWhiteSpace(bank.Account.FinancialAccountId) ||
                 (await ReadAsync(new(LedgerBookId: bookId) { RuleIds = LoanCashSettlements.CashEvents, FinancialAccountIds = [bank.Account.FinancialAccountId] })
                     .ConfigureAwait(false)).Count > 0)
                 throw new LedgerValidationException(InvalidLoanCash);

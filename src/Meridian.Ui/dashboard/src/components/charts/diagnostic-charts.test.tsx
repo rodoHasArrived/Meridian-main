@@ -26,7 +26,7 @@ describe("TimeSeriesChart", () => {
 
   it("draws a path per run, a dot for an isolated value, threshold rules and both marker shapes", () => {
     const { container } = render(
-      <TimeSeriesChart labels={labels} series={[line]}
+      <TimeSeriesChart accessibleData="shown-in-page" labels={labels} series={[line]}
         thresholds={[{ label: "entry_z = 2", value: 2 }]}
         markers={[
           { id: "e", index: 1, value: 2, shape: "up", color: "orange", title: "rule entered on 2024-01-03" },
@@ -45,7 +45,7 @@ describe("TimeSeriesChart", () => {
   it("places markers by their own index whatever points the line keeps", () => {
     const sparse = { ...line, points: [{ index: 0, value: 1 }, { index: 4, value: 5 }] };
     const { container } = render(
-      <TimeSeriesChart labels={labels} series={[sparse]} markers={[{ id: "m", index: 2, value: 3, shape: "up", color: "red", title: "t" }]} />
+      <TimeSeriesChart accessibleData="shown-in-page" labels={labels} series={[sparse]} markers={[{ id: "m", index: 2, value: 3, shape: "up", color: "red", title: "t" }]} />
     );
     // jsdom has no layout, so the fallback 960-wide canvas applies: plot from 64 to 948, five days.
     const first = container.querySelector("[data-chart-markers] polygon")!.getAttribute("points")!.split(" ")[0]!;
@@ -54,14 +54,14 @@ describe("TimeSeriesChart", () => {
 
   it("reports crosshair moves from the keyboard and draws the crosshair it is given", () => {
     const onCrosshairChange = vi.fn();
-    const { container } = render(<TimeSeriesChart labels={labels} series={[line]} crosshairIndex={2} onCrosshairChange={onCrosshairChange} />);
+    const { container } = render(<TimeSeriesChart accessibleData="shown-in-page" labels={labels} series={[line]} crosshairIndex={2} onCrosshairChange={onCrosshairChange} />);
     fireEvent.keyDown(screen.getByRole("slider"), { key: "ArrowRight" });
     expect(onCrosshairChange).toHaveBeenCalledWith(3);
     expect(container.querySelector("[data-chart-crosshair]")).not.toBeNull();
   });
 
   it("renders an empty plot without series", () => {
-    render(<TimeSeriesChart labels={[]} series={[]} />);
+    render(<TimeSeriesChart accessibleData="shown-in-page" labels={[]} series={[]} />);
     expect(screen.getByRole("img", { name: "Time series chart" })).toBeInTheDocument();
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   });
@@ -70,7 +70,7 @@ describe("TimeSeriesChart", () => {
 describe("DivergingBars", () => {
   it("draws gains and losses either side of zero with their printed figures", () => {
     const { container } = render(
-      <DivergingBars ariaLabel="P&L by exit reason" rows={[
+      <DivergingBars accessibleData="shown-in-page" ariaLabel="P&L by exit reason" rows={[
         { id: "a", label: "z_reverted", values: [2607.06], valueLabels: ["+2,607.06"] },
         { id: "b", label: "stop_loss", values: [-415.38], valueLabels: ["-415.38"] },
         { id: "c", label: "none", values: [null], valueLabels: ["Not available"] }
@@ -89,7 +89,7 @@ describe("DivergingBars", () => {
 
   it("draws one bar per series with a legend, and sizes itself by rows", () => {
     const { container } = render(
-      <DivergingBars series={[{ label: "Training", color: "grey" }, { label: "Test", color: "black" }]}
+      <DivergingBars accessibleData="shown-in-page" series={[{ label: "Training", color: "grey" }, { label: "Test", color: "black" }]}
         rows={[{ id: "w1", label: "Window 1", values: [1000, -100], valueLabels: ["+1,000.00", "-100.00"] }]} />
     );
     expect(container.querySelectorAll("[data-bar-row='w1'] rect")).toHaveLength(2);
@@ -107,7 +107,7 @@ describe("CoverageStrip", () => {
 
   it("draws a cell per period with hover text and lists only the levels present", () => {
     const { container } = render(
-      <CoverageStrip ariaLabel="Days with a bar" legend={{ full: "A bar every day", none: "No bars" }} ticks={[{ index: 0, label: "2024" }]}
+      <CoverageStrip accessibleData="shown-in-page" ariaLabel="Days with a bar" legend={{ full: "A bar every day", none: "No bars" }} ticks={[{ index: 0, label: "2024" }]}
         rows={[{ id: "A", label: "A · AAA", cells: [{ label: "Jan 2024", covered: 21, total: 21 }, { label: "Feb 2024", covered: 0, total: 20 }] }]} />
     );
     expect(screen.getByRole("img", { name: "Days with a bar" })).toBeInTheDocument();

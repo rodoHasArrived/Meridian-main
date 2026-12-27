@@ -252,11 +252,12 @@ reconciliation and Security Master tools. Start the intended host first and conf
 [MCP host URL and operator session](../../src/Meridian.Mcp/README.md#accounting-reads).
 
 ```bash
-dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj
+dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj -- --profile analyst
 ```
 
-**Not covered:** the MCP server also exposes repository-maintenance tools that can edit files
-(`apply_repo_edit`); the accounting tools are read-only and cannot post journals.
+**Not covered:** the `analyst` profile offers only read-only product tools, which cannot post journals.
+Without it the server also offers the repository tools developers use, including one that can edit
+files (`apply_repo_edit`).
 
 To investigate a booked change, compare compatible posted periods in the browser and select
 **Explain change**. Check the scope and cutoff, then open the contributing journal and its proof.

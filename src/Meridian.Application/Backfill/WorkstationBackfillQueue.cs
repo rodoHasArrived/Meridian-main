@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace Meridian.Application.Backfill;
 
 /// <summary>Retains one-off workstation jobs and executes them through the shared coordinator.</summary>
-public sealed class WorkstationBackfillQueue(
+public sealed partial class WorkstationBackfillQueue(
     BackfillCoordinator coordinator, BackfillExecutionHistory history, ILogger<WorkstationBackfillQueue> logger,
     TimeProvider? timeProvider = null) : BackgroundService
 {
@@ -90,6 +90,7 @@ public sealed class WorkstationBackfillQueue(
             await RetainCompletionAsync(interrupted with
             {
                 Status = ExecutionStatus.Failed,
+                InterruptedByRestart = true,
                 CompletedAt = _clock.GetUtcNow(),
                 ErrorMessage = "The host stopped during this backfill. Review stored coverage before submitting it again."
             }, stoppingToken).ConfigureAwait(false);

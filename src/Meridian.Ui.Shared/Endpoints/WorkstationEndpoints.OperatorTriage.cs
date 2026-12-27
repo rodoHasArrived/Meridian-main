@@ -25,9 +25,14 @@ public static partial class WorkstationEndpoints
             if (!await CanReadInboxAccountAsync(fundAccountId, context).ConfigureAwait(false))
                 return EndpointHelpers.Forbidden();
             var inbox = await BuildOperatorInboxAsync(fundAccountId, context).ConfigureAwait(false);
-            var store = context.RequestServices.GetService<IOperatorTriageStore>();
+            // The local operator can read the queue but owns no triage of their own: every triage command
+            // needs a signed-in operator, so no saved triage is read, written or offered here.
+            var signedIn = !EndpointAuthorization.IsNonSessionPrincipal(context);
+            var store = signedIn ? context.RequestServices.GetService<IOperatorTriageStore>() : null;
             var available = store is not null;
-            var unavailable = available ? null : "Durable operator triage is not configured.";
+            var unavailable = available ? null
+                : signedIn ? "Durable operator triage is not configured."
+                : "Sign in to assign, acknowledge or snooze items. You can still open each one.";
             var items = new List<OperatorTriageItemDto>();
             try
             {
@@ -48,7 +53,7 @@ public static partial class WorkstationEndpoints
                 items = inbox.Items.Select(work => BuildTriageItem(work, null, OperatorTriageState.Empty, actor, context, false)).ToList();
             }
             return Results.Json(new OperatorInboxTriageDto(inbox.AsOf, actor, items, available, unavailable), jsonOptions);
-        }).WithName("GetOperatorInboxTriage").RequireAuthenticatedSession().RequireWorkstationTenantCompanyScope();
+        }).WithName("GetOperatorInboxTriage").RequireAuthenticatedSessionOrDemoOperatorRead().RequireWorkstationTenantCompanyScope();
 
         group.MapPost("/operator/triage/{workItemId}/actions", async (
             string workItemId, OperatorTriageCommand request, HttpContext context) =>
@@ -144,12 +149,13 @@ public static partial class WorkstationEndpoints
                 && !string.IsNullOrWhiteSpace(work.AuditReference),
             OperatorWorkItemKindDto.PaperReplay or OperatorWorkItemKindDto.PromotionReview =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageStrategies, UserPermission.AdminMaintenance),
-            OperatorWorkItemKindDto.LedgerPeriodClose =>
+            OperatorWorkItemKindDto.LedgerPeriodClose or OperatorWorkItemKindDto.PaymentApproval =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance),
             OperatorWorkItemKindDto.SecurityMasterCoverage =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance),
             OperatorWorkItemKindDto.ReportPackApproval =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageReporting, UserPermission.AdminMaintenance),
+            OperatorWorkItemKindDto.RiskEscalationApproval or
             OperatorWorkItemKindDto.BrokerageSync or OperatorWorkItemKindDto.ProviderTrustGate
                 or OperatorWorkItemKindDto.ExecutionControl or OperatorWorkItemKindDto.BrokerExecutionReconciliation =>
                 EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageOrders, UserPermission.AdminMaintenance),
@@ -188,7 +194,7 @@ public static partial class WorkstationEndpoints
                 || activity.SubjectActorId == actor).ToArray(),
             work.FundAccountId ?? (Guid.TryParse(source?.FundAccountId, out var sourceAccountId) ? sourceAccountId : null),
             work.RunId, work.Scope, work.Kind, work.TargetPageTag,
-            BreakId: breakId);
+            BreakId: breakId, Amount: work.Amount);
     }
 
     private static async Task<OperatorTriageResult> ApplyOperatorTriageAsync(string workItemId, OperatorTriageCommand request,

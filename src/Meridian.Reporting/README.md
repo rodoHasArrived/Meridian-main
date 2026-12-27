@@ -11,6 +11,8 @@ last_reviewed: 2026-11-12
 
 # src/Meridian.Reporting
 
+The certified path declares its exact files through `ReportingArtifactDeclaration`. Rendering and compatibility downloads share physical format metadata. The [reporting guide](../../docs/architecture/modularity-reporting.md) lists the formats and release checks for each path.
+
 New reconciliation receipt creation rejects reserved W14 preparer-assertion references in ordinary
 approval fields. Historical receipt validation preserves the retained classification and bytes;
 opaque reference text does not authenticate an independent reviewer.

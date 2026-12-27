@@ -383,7 +383,13 @@ record before applying it and rebuilds the book by replay, so a split applies on
 restart, and lands at its ex-date among the fills (lot quantities scale by the ratio; total cost is
 unchanged; no cash moves). A different ratio for the same action fails closed. A session with a
 durable journal refuses a split once fills of that symbol on or after the ex-date are posted,
-since posted effects cannot be rewritten. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
+since posted effects cannot be rewritten. A late fill stamped before a split is adjusted by it until a fill
+stamped after the split is recorded; from then on such a late fill is refused with
+`NotSupportedException` before it is stored, and a new split that would miss an already recorded late
+fill is refused the same way. A durable session likewise refuses a late futures fill that would change a
+posted settlement. The refused execution stays in the unresolved-fill audit evidence and needs a manual
+adjustment; the session keeps accepting other fills. Without a durable journal, a fill that a failed
+attempt had already stored is not refused on retry: it is applied at its stored place, as a restart does. `PaperStockSplitService` (registered by Ui.Shared, opt-in through
 `PaperTrading:StockSplits:Enabled`) applies due Security Master splits to open paper equity
 positions; other action types are not applied. Focused coverage: `PaperStockSplitTests`.
 
@@ -701,6 +707,64 @@ inventory, collateral calls, contractual payments, splits or distributions durin
 study. Exclude intervals with those events. The paper portfolio and its financing and
 bond-settlement services remain responsible for actual paper postings. Neither this
 comparison nor a successful paper fill establishes live execution quality.
+
+### Resting orders and interruptions in Strategy Lab
+
+Open **Strategy → Strategy Lab → Paper execution comparison**. The synthetic examples and
+the SDK replay below never connect to a broker, change a portfolio or create promotion evidence.
+Use **SDK report** to open either a USD `PaperReplayComparison` or an existing
+`ExecutionComparison.Run` result serialized with `JsonSerializerOptions.Web` (5 MB maximum).
+The file stays in the browser. The order-book report displays shortfall (ideal minus simulated)
+against the caller's reference prices. The resting-order report displays the change in profit
+(constrained minus ideal) against the next eligible midpoint.
+
+With zero latency, all displayed shares usable and $0.01 commission per share, the three
+synthetic examples produce these marked profits in USD.
+
+| Scenario | Ideal | Constrained | Explanation |
+| --- | ---: | ---: | --- |
+| Limited depth | 500.00 | 199.40 | Buy 40 at 101 and 20 at 103, expire 40, mark at 105. At 200 ms and 50% size only 10 fill, earning 19.90. |
+| Wide spread | 0.00 | −202.00 | Buy and sell 100 shares across a 99 bid and 101 ask, paying 2.00 commission. |
+| Broker outage | 400.00 | −201.00 | Miss the 101 ask, reject the second order, then buy 100 at 107 and mark at 105. |
+
+```csharp
+using Meridian.Execution.PaperMatching;
+using Meridian.Execution.Sdk;
+using Meridian.Contracts.Domain.Models;
+using System.Text.Json;
+
+var start = DateTimeOffset.UnixEpoch;
+var rules = new PaperReplayRules("XYZ", TimeSpan.FromMilliseconds(20), CommissionPerShare: 0.01m);
+var report = PaperReplayLab.Compare("Small offer", 103m, rules, broker =>
+{
+    broker.Submit(start, new OrderRequest
+    {
+        ClientOrderId = "buy", Symbol = "XYZ", Side = OrderSide.Buy,
+        Quantity = 100, Type = OrderType.Limit, LimitPrice = 101m
+    });
+    broker.Observe(BboQuotePayload.FromUpdate(start.AddMilliseconds(30), "XYZ", 99, 80, 101, 40, 1));
+    broker.SetVenue(start.AddHours(1), PaperVenueState.Closed);
+});
+File.WriteAllText("comparison.json", JsonSerializer.Serialize(report, JsonSerializerOptions.Web));
+```
+
+Run the same chronological, single-equity inputs twice with fresh callback state. Use unique
+client IDs. Cancellation and amendment refuse terminal orders and throw for unknown IDs.
+Amendments reset priority. Set venue states explicitly, including close (day expiry) and
+reopening. The baseline ignores interruptions, latency, size and costs. Both passes honor
+order terms and require a quote strictly after submission. Each newer snapshot refreshes
+both sides. At tied timestamps only an increasing provider sequence on the same stream,
+venue and feed counts. Actual replenishment, deeper liquidity and queue positions remain unknown.
+
+The [offline session](PaperMatching/PaperReplaySession.cs) shares the gateway's matching
+and cost policies. Unlike the gateway's cached quote and FIFO path, replay uses the historical
+engine's market/price/time priority, emits partial IOC fills before cancelling the balance,
+and waits for the first eligible observation. Stops trigger on the quote side. Spread is
+already in the execution price. Marked P&L includes remaining shares. The replay assumes
+sufficient capital and borrow. Use the depth comparison above for cash, settlement and
+inventory constraints on immediate decisions. The historical engine already shares bar
+volume through `ParticipationBudget`. Its accounting and [external engine comparisons](../../docs/integrations/external-engine-interop.md)
+are unchanged.
 
 ### Live feed cache
 

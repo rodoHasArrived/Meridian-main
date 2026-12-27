@@ -114,6 +114,10 @@ public sealed record SecurityPriceGoldenCopyDto(
     Guid? SelectionReceiptId = null,
     SecurityPricingHierarchyDto? HierarchySnapshot = null)
 {
+    /// <summary>Versioned observation-age assessment. Absent on pre-policy receipts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StaleMarkDecision? Freshness { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityPriceQuotationEvidence? Quotation { get; init; }
 

@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-24
+**Reviewed:** 2026-12-25
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
@@ -179,6 +179,7 @@ A brokerage run answers with the sync status even when the provider read fails. 
 - retains the raw snapshot with its scope;
 - rebuilds the projection, and carries the last good state forward if the portfolio or activity read failed;
 - appends activity history and captures accounting position history;
+- records the loan figure of each new account report;
 - records a shared balance only when this attempt supplied cash and equity in one recognized
   currency. Buying power cannot substitute for cash. The source is
   `brokerage-sync:{provider}:{scope}:disjoint-components-v2` with the external account as its
@@ -198,8 +199,10 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
 | `GET` | `/api/portfolio/broker-financing-capacity` | Each linked account's reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained views only. |
 | `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
+| `GET` | `/api/portfolio/margin-loan-history` | The loan each linked account last reported on each recorded day. Missing days stay missing. No rate, average or total. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+| `GET` | `/api/fund-accounts/{accountId}/value-bridge` | What moved the account's value between two recorded balance dates, in one currency. |
 
 ### Read borrowing and margin room across accounts
 
@@ -284,6 +287,48 @@ Read it with these rules:
 The flag marks a row for reading. It blocks nothing and authorizes nothing: order admission and the
 risk rules apply their own checks and do not read this history.
 
+### Read recorded loan balances
+
+Each sync that reads a new account report saves the loan figure in it. **Margin Control Center** shows
+the result as **Recorded loan balances**: the latest loan with its notes and report time, the first
+recorded day, how many days have a report and the longest gap between reports. When some reports had no
+loan figure, it also says how many days had one. When one broker account is linked to two fund accounts,
+each row names its fund account. Choose **Show** to list an account's days.
+
+`GET /api/portfolio/margin-loan-history` (trade-view permission and a company scope) returns the same
+figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 days and the most is 366.
+
+| Shown | Meaning |
+| --- | --- |
+| `0.00` | The broker's figures showed no loan |
+| No loan figure | A report arrived without a usable loan figure |
+| No report | No report was saved that day |
+| Unknown | Part of the record could not be read, so the day cannot be judged |
+
+Read it with these rules:
+
+- **There is no borrowing rate.** The broker's charge does not say which days it covers, and a rate
+  needs a loan balance for each of those days.
+- **A figure is the last report that day, not a closing balance.** Days are UTC dates, so an evening
+  sync can fall on the next date.
+- **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
+- **Short sales can hide a loan.** Alpaca and Interactive Brokers loans come from net cash, and cash
+  from short sales raises it. The account and the day say so when the report had a short market value,
+  or gave none. The Interactive Brokers account summary gives none, even when the sync reads short positions.
+- **Cash in another currency can hide a loan.** Interactive Brokers gives one net cash figure in the base
+  currency, so cash in one currency can hide a debt in another. When net cash is not negative, Meridian
+  shows no loan figure for it.
+- **Accounts are not added together.** One broker account can be linked to two fund accounts.
+- **A failed, repeated, older or future-dated report adds nothing.** Future-dated means more than five
+  minutes ahead of its own sync.
+
+The record is kept in `margin-loan-history/<fund account>/<link>/<yyyy-MM>.jsonl` under the brokerage
+sync folder, one line per report. Lines are never rewritten. A damaged line stays in place, later
+reports are still added, and the page says that part of the record is unknown. Writers take a lock per
+link across all months. A late report for an earlier month cannot backfill the history after a newer
+report has been recorded. Replacing a link starts
+a new record; the old one stays on disk and is not shown.
+
 ### Review the selected account
 
 In **Portfolio → Brokerage sync**, select an account and choose **Review sync and cash flow**.
@@ -310,6 +355,48 @@ access. A refused section stays unavailable without hiding the other authorized 
    An isolated account view cannot establish household uniqueness. Affected currency totals are
    withheld. Cash and equity from paper and live environments also stay out of a combined total.
    Individual account observations remain visible. No ownership or allocation is inferred.
+
+**Investment return** in the same review lists each return method, its basis, its period and why any
+is withheld. Dividends, interest, fees and withheld tax count in these returns. Deposits, withdrawals and
+**cash** transfers do not.
+
+- **A transfer of holdings is not cash.** It would look like a gain or loss. When the broker's activity
+  shows one on or between the balance dates (for Alpaca: `ACATS`, `JNLS` or `FOPT`), every return and the
+  explanation below are withheld. Choose dates that do not include it.
+- **Some brokers do not report such transfers.** A warning then says one cannot be ruled out. The same
+  warning appears for an activity type Meridian does not recognize, and for history kept before this check
+  was added. Sync the account to refresh that history. Compare the period with the broker statement.
+- A deposit, withdrawal or cash transfer dated on the same day as a balance is taken as already in that
+  balance. The return says when it relied on this.
+
+### Explain a change in value
+
+Choose **Explain the change in value** to see the opening value, each recorded cause and the closing
+value. The lines add up to the closing value exactly. Open a line to see its rows.
+
+| Line | What it holds |
+| --- | --- |
+| Deposits less withdrawals | Deposits, withdrawals and cash transfers |
+| Dividends and interest received | Dividends, and interest paid to the account |
+| Fees and interest charged | Fees and margin interest |
+| Capital gain distributions | Shown only when the broker recorded one. Not dividend income |
+| Return of capital | Shown only when the broker recorded one. Not income |
+| Withholding tax | Shown only when the broker recorded some. Tax, not income or a fee |
+| Other or unclassified cash | Cash with a broker type Meridian does not recognize, or whose broker records disagree |
+| Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
+
+- Buying, selling or a merger for cash swaps cash for holdings, so it is not a line. These are listed under the last
+  line for reference, with quantity and price when the broker sent no cash amount. A commission on a
+  trade has no recorded currency, so it stays in the last line and a note says so. Trades not settled on either date also land there.
+- Each balance is treated as end of day in UTC, so cash dated on the opening date is not counted and cash
+  dated on the closing date is. A sync takes its balance when it runs, and some cash carries a date with no
+  time. A note counts the rows on each date, because the balance may not include them.
+- When cash is known to have posted after a balance was taken that day, the answer is withheld. Choose
+  another date.
+- Both dates need one recorded balance that states the holdings value. If a date has none, the answer
+  names the nearest recorded dates that keep the opening date before the closing date.
+- The answer is withheld in the same cases as performance: gaps in the activity read, more than one or
+  an unknown currency, two balances on one day, or a changed link.
 
 ### 5. Verify a historical window
 

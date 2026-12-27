@@ -19,6 +19,14 @@ public sealed partial class PlaidWorkstationService
         CancellationToken ct,
         List<AccountBalanceSnapshotDto>? prepared = null)
     {
+        // The bank states one consent end for the item and repeats it on each balance response. A
+        // response that states none leaves the retained date alone.
+        if (balances.Select(static balance => balance.ItemConsentExpiresAt).FirstOrDefault(static at => at is not null) is { } consentExpiresAt
+            && consentExpiresAt != item.ConsentExpiresAt)
+        {
+            await _repository.UpdateConsentExpiryAsync(item.ItemId, consentExpiresAt, ct).ConfigureAwait(false);
+        }
+
         if (_fundAccountService is null)
         {
             warnings.Add("Fund account service is not registered; Plaid balances were not persisted.");

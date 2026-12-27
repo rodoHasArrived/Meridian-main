@@ -429,10 +429,11 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         public string Root { get; set; } = string.Empty;
         public IServiceProvider Services { get; set; } = null!;
         public BrokerageActivityCoverageDto? Window { get; set; } = new(CashEnd.AddDays(-30), CashEnd);
-        public DateTimeOffset RetrievedAt { get; init; } = CashEnd;
+        public DateTimeOffset RetrievedAt { get; set; } = CashEnd;
         public bool? CashSupported { get; set; } = true;
         public IReadOnlyList<BrokerageCashTransactionDto> Rows { get; set; } = [];
-        public IReadOnlyList<BrokerageActivityEventDto> Events { get; set; } = [];
+        public IReadOnlyList<BrokerageFillSnapshotDto> Fills { get; set; } = [];
+        public IReadOnlyList<BrokerageActivityEventDto>? Events { get; set; } = [];
         public bool Complete { get; set; } = true;
 
         public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
@@ -440,7 +441,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(new BrokerageActivitySnapshotDto(
-                ProviderId, externalAccountId, RetrievedAt, [], [], Rows, Activities: Events,
+                ProviderId, externalAccountId, RetrievedAt, [], Fills, Rows, Activities: Events,
                 Cursor: new BrokerageActivityCursorDto(null, null, 1, Rows.Count, Complete))
             { CashTransactionsSupported = CashSupported, Coverage = Window });
         }

@@ -468,6 +468,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_seconds_since_last_flush", "Seconds since the pipeline last flushed its storage sink",
         new GaugeConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Gauge PipelineOldestInFlightSeconds = Prometheus.Metrics.CreateGauge(
+        "mdc_pipeline_oldest_inflight_seconds", "Age of the oldest active batch or checkpoint in seconds, zero when idle",
+        new GaugeConfiguration { LabelNames = PipelineLabel });
+
     private static readonly Gauge PipelineConsumersActive = Prometheus.Metrics.CreateGauge(
         "mdc_pipeline_consumers_active", "Pipeline consumer tasks currently running",
         new GaugeConfiguration { LabelNames = PipelineLabel });
@@ -770,6 +774,7 @@ public static partial class PrometheusMetrics
             statistics.QueueCapacity > 0 ? statistics.QueueUtilization / 100d : 0d);
         PipelinePeakQueueDepth.WithLabels(pipeline).Set(statistics.PeakQueueSize);
         PipelineSecondsSinceLastFlush.WithLabels(pipeline).Set(Math.Max(0d, statistics.TimeSinceLastFlush.TotalSeconds));
+        PipelineOldestInFlightSeconds.WithLabels(pipeline).Set(statistics.OldestInFlightAge.TotalSeconds);
         PipelineConsumersActive.WithLabels(pipeline).Set(statistics.ActiveConsumers);
         PipelineConsumersFaulted.WithLabels(pipeline).Set(statistics.FaultedConsumers);
 

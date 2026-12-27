@@ -293,39 +293,55 @@ public static class SecurityCurveRules
     public static decimal? ValueAt(SecurityCurveVersionDto version, SecurityCurveKind kind, DateOnly date)
     {
         ArgumentNullException.ThrowIfNull(version);
-        if (version.Points is not { Count: > 0 })
+        if (version.Points is not { Count: > 0 } points)
             return null;
 
-        var ordered = version.Points.OrderBy(static point => point.Date).ToArray();
-        if (kind == SecurityCurveKind.Discount && date < ordered[0].Date)
+        // Find the same neighbours as a stable date sort without copying the curve for every
+        // payment. Raw DTOs can contain duplicate dates: take the last equal-date point on
+        // the left and the first on the right. Read every point before returning a boundary.
+        SecurityCurvePointDto? left = null;
+        SecurityCurvePointDto? right = null;
+        for (var i = 0; i < points.Count; i++)
         {
-            if (date <= version.AsOf)
-                return 1m;
-
-            var lead = ordered[0].Date.DayNumber - version.AsOf.DayNumber;
-            var along = (decimal)(date.DayNumber - version.AsOf.DayNumber) / lead;
-            return 1m + ((ordered[0].Value - 1m) * along);
+            var point = points[i];
+            if (point.Date < date)
+            {
+                if (left is null || point.Date >= left.Date)
+                    left = point;
+            }
+            else if (right is null || point.Date < right.Date)
+            {
+                right = point;
+            }
         }
 
-        if (date <= ordered[0].Date)
-            return ordered[0].Value;
-
-        for (var i = 1; i < ordered.Length; i++)
+        if (left is null)
         {
-            var right = ordered[i];
-            if (date > right.Date)
-                continue;
+            var first = right!;
+            if (kind == SecurityCurveKind.Discount && date < first.Date)
+            {
+                if (date <= version.AsOf)
+                    return 1m;
 
-            var left = ordered[i - 1];
-            var span = right.Date.DayNumber - left.Date.DayNumber;
-            if (span == 0)
-                return right.Value;
+                var lead = first.Date.DayNumber - version.AsOf.DayNumber;
+                var along = (decimal)(date.DayNumber - version.AsOf.DayNumber) / lead;
+                return 1m + ((first.Value - 1m) * along);
+            }
 
-            var weight = (decimal)(date.DayNumber - left.Date.DayNumber) / span;
-            return left.Value + ((right.Value - left.Value) * weight);
+            return first.Value;
         }
 
-        return kind == SecurityCurveKind.Discount ? null : ordered[^1].Value;
+        if (right is null)
+            return kind == SecurityCurveKind.Discount ? null : left.Value;
+
+        var span = right.Date.DayNumber - left.Date.DayNumber;
+        if (span == 0)
+            return right.Value;
+
+        // Preserve the decimal expression even at an exact right-hand pillar: replacing it
+        // with right.Value would change rounding and overflow for extreme raw inputs.
+        var weight = (decimal)(date.DayNumber - left.Date.DayNumber) / span;
+        return left.Value + ((right.Value - left.Value) * weight);
     }
 
     /// <summary>

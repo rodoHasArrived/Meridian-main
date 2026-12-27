@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using Meridian.Contracts.Domain;
 
@@ -14,23 +15,24 @@ namespace Meridian.DataIntegration.Historical;
 internal sealed class TradeMinute(DateTimeOffset start)
 {
     // Almost every minute has one source, so the common case allocates no collection.
-    private string? _firstSource;
-    private List<string>? _otherSources;
+    [JsonInclude] private string? _firstSource;
+    [JsonInclude] private List<string>? _otherSources;
 
-    public DateTimeOffset Start { get; } = start;
-    public int FirstOrdinal { get; private set; } = -1;
-    public int LastOrdinal { get; private set; }
-    public decimal Open { get; private set; }
-    public decimal High { get; private set; }
-    public decimal Low { get; private set; }
-    public decimal Close { get; private set; }
-    public long Volume { get; private set; }
-    public decimal PriceVolume { get; private set; }
-    public int TradeCount { get; private set; }
-    public bool HasUnattributedEvents { get; private set; }
-    public bool? IsAdjusted { get; private set; }
+    [JsonInclude] public DateTimeOffset Start { get; } = start;
+    [JsonInclude] public int FirstOrdinal { get; private set; } = -1;
+    [JsonInclude] public int LastOrdinal { get; private set; }
+    [JsonInclude] public decimal Open { get; private set; }
+    [JsonInclude] public decimal High { get; private set; }
+    [JsonInclude] public decimal Low { get; private set; }
+    [JsonInclude] public decimal Close { get; private set; }
+    [JsonInclude] public long Volume { get; private set; }
+    [JsonInclude] public decimal PriceVolume { get; private set; }
+    [JsonInclude] public int TradeCount { get; private set; }
+    [JsonInclude] public bool HasUnattributedEvents { get; private set; }
+    [JsonInclude] public bool? IsAdjusted { get; private set; }
 
     /// <summary>Distinct provenance labels in the order they were first read.</summary>
+    [JsonIgnore]
     public IEnumerable<string> Sources =>
         _firstSource is null ? [] : _otherSources is null ? [_firstSource] : _otherSources.Prepend(_firstSource);
 

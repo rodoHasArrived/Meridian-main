@@ -64,7 +64,7 @@ internal static class ThreeWayCorporateActionSources
             var lines = entry.Lines.Where(line => string.Equals(
                 line.Account.FinancialAccountId ?? line.Dimensions?.AccountId ?? metadata.FinancialAccountId,
                 financialAccountId, StringComparison.OrdinalIgnoreCase)).ToArray();
-            var cash = lines.Where(line => ThreeWayFillSources.IsCash(line.Account)).Sum(line => line.Debit - line.Credit);
+            var cash = lines.Where(line => LedgerCashAccounts.IsCash(line.Account)).Sum(line => line.Debit - line.Credit);
             var restatesLots = lines.Length > 0
                 && metadata.Tags?.ContainsKey(OpenLotSuccessors.JournalFingerprintTag) == true;
             if (cash == 0m && !restatesLots)

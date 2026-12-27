@@ -235,6 +235,17 @@ public sealed record StatementCanonicalEvidenceArtifact(
     public DateOnly? ReportedEnd { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BankStatementPreviewDto? BankStatement { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutedMappingFingerprint { get; init; }
+}
+
+/// <summary>Strength of the evidence used to select a parser. Only one strongest match is eligible.</summary>
+public enum StatementDocumentMatch
+{
+    None = 0,
+    Fallback = 1,
+    Extension = 2,
+    Structure = 3
 }
 
 /// <summary>
@@ -246,6 +257,13 @@ public interface IStatementConnector
 
     /// <summary>Extension and content sniffing; used for connector auto-detection.</summary>
     bool CanHandle(StatementSourceDocument document);
+
+    /// <summary>
+    /// Inspect a bounded prefix without parsing or committing. Existing connectors are
+    /// treated as extension matches until they declare stronger structural evidence.
+    /// </summary>
+    StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Extension : StatementDocumentMatch.None;
 
     Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default);
 }

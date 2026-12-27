@@ -13,7 +13,10 @@ public sealed partial class SecurityMasterViewModel
         TrustSnapshotErrorText = string.Empty;
         _selectedEconomicDefinition = null;
         _latestHistoryEvent = null;
-        _conflictAssessmentById.Clear();
+        _conflictSection.SetSnapshot(null);
+        SelectedConflictEntry = null;
+        SelectedConflictGroup = null;
+        SelectedConflict = null;
         ProvenanceCandidates.Clear();
         FilteredConflicts.Clear();
         RecommendedActions.Clear();
@@ -48,7 +51,7 @@ public sealed partial class SecurityMasterViewModel
         CorporateActionImpactSummaryText = "Corporate-action impact appears after selection.";
         BulkPreviewSummaryText = "Preview low-risk bulk resolutions to inspect scope.";
         CanApplyRecommendedConflictResolution = false;
-        CanApplyBulkRecommendedResolutions = false;
+        RaisePropertyChanged(nameof(CanApplyBulkRecommendedResolutions));
 
         RaisePropertyChanged(nameof(SelectedTrustPostureText));
         RaisePropertyChanged(nameof(SelectedProvenanceText));

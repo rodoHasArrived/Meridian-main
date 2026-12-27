@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormGrid, FormRow } from "@/components/ui/form";
@@ -97,9 +98,12 @@ export function AccountOversightPanel() {
   const pricesDirty = useCallback((value: boolean) => setDirty(current => current.prices === value ? current : { ...current, prices: value }), []);
   const forecastDirty = useCallback((value: boolean) => setDirty(current => current.forecast === value ? current : { ...current, forecast: value }), []);
 
-  function selectBook(value: string) {
-    if (Object.values(dirty).some(Boolean)
-      && !window.confirm("Discard unsaved account observations and switch books? Retained history will remain available.")) return;
+  async function selectBook(value: string) {
+    if (Object.values(dirty).some(Boolean) && !await requestConfirmation({
+      title: "Switch to another ledger book?",
+      consequence: "Your unsaved account observations will be lost. Retained history stays available.",
+      confirmLabel: "Discard and switch", destructive: true
+    })) return;
     const next = new URLSearchParams(location.search);
     const book = availableBooks.find(row => row.ledgerBookId === value);
     if (book) {

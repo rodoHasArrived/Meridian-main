@@ -179,6 +179,9 @@ public sealed partial class BankingServiceContractTests
         public Task<IReadOnlyList<PendingPaymentDto>> GetAllPendingPaymentsAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<PendingPaymentDto>>(_payments.Values.ToArray());
 
+        public Task<CompanyPendingPayments> GetPendingPaymentsForCompanyAsync(string tenantId, string companyId, CancellationToken ct = default)
+            => Task.FromResult(PaymentCompanyScope.SelectForCompany(_payments.Values, tenantId, companyId));
+
         public Task<PendingPaymentDto?> TryTransitionPendingPaymentAsync(
             Guid id, PaymentApprovalStatus status, string? reviewedBy, string? notes,
             DateTimeOffset reviewedAt, CancellationToken ct = default)

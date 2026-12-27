@@ -18,6 +18,7 @@ import type {
   StrategyBuilderWalkForwardEvidence,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
+import { WindowUseNotice } from "./strategy-builder-window-use";
 import { matchesStudy, SelectionReview, type CandidateEditor } from "./strategy-builder-selection";
 import { DatasetScope } from "@/screens/strategy-builder-source-impact";
 import { SweepHeatmap, WalkForwardBars } from "@/screens/strategy-builder-charts";
@@ -242,6 +243,7 @@ export function SweepResults({ result, stale, onApply }: {
             The best combination is the best on this window only: it was chosen with the benefit of hindsight. Use the walk-forward study to
             see how chosen parameters hold up on data they were not chosen on. Apply writes a row's values into the definition being edited.
           </p>
+          <WindowUseNotice use={result.windowUse} />
           <SelectionEvidence result={result} />
           {grid ? <SweepHeatmap grid={grid} objective={objective} /> : null}
         </>

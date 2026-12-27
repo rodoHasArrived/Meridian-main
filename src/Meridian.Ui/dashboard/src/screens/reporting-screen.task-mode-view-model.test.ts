@@ -8,7 +8,7 @@ describe("buildReportingTaskMode", () => {
     ["/reporting/scheduled", "schedules", "Scheduled Reports"],
     ["/reporting/run-status", "run-status", "Run Status"],
     ["/reporting/report-packs", "report-pack-approval", "Report packs"],
-    ["/reporting/exports", "exports", "Exports"],
+    ["/reporting/exports", "exports", "Report exports"],
     ["/reporting/governance", "governance", "Governance"]
   ] as const)("owns %s with the %s task mode", (pathname, id, label) => {
     expect(buildReportingTaskMode(pathname)).toMatchObject({ id, label, routeLabel: label });

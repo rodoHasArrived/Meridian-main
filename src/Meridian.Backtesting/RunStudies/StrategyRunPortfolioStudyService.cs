@@ -22,8 +22,12 @@ namespace Meridian.Backtesting.RunStudies;
 /// input to promotion or to any risk control. The Strategy Builder combination study re-runs
 /// builder definitions; this reads registered-strategy, paper and live runs as they were retained.
 /// </remarks>
-public sealed class StrategyRunPortfolioStudyService(IStrategyRepository repository, StrategyRunReadService readService)
+public sealed class StrategyRunPortfolioStudyService(StrategyRunReadService readService)
 {
+    /// <summary>Compatibility overload. The scoped reader owns the repository used for authorization.</summary>
+    public StrategyRunPortfolioStudyService(IStrategyRepository repository, StrategyRunReadService readService)
+        : this(readService) => ArgumentNullException.ThrowIfNull(repository);
+
     public const int MinimumRuns = 2;
     public const int MaximumRuns = 8;
 
@@ -88,9 +92,7 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         var runs = new List<StrategyRunEntry>(runIds.Length);
         foreach (var runId in runIds)
         {
-            if (!await readService.IsRunAccessibleAsync(runId, scope, ct).ConfigureAwait(false))
-                return null;
-            var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
+            var run = await readService.GetAuthorizedRunAsync(runId, scope, ct).ConfigureAwait(false);
             if (run is null)
                 return null;
             runs.Add(run);

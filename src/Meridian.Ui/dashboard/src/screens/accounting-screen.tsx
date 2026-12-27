@@ -142,13 +142,18 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const selectedReconciliationDetail = reconciliation.detailView;
   const cashFlow = useAccountingCashFlowViewModel(data?.cashFlow ?? null, pathname, workstream);
   const reporting = useAccountingReportingViewModel(data?.reporting ?? null);
-  const configuration = useAccountingConfigurationViewModel(undefined, sectionVisibility.showConfiguration);
+  const configuration = useAccountingConfigurationViewModel(undefined, sectionVisibility.showConfiguration,
+    JSON.stringify([operatorIdentity, session?.role, session?.environment]));
   // Discards in-flight journal and asset-accounting work when the operator changes; keyed by the
   // signed-in username, not the session's shared desk-label displayName.
   const journalSessionIdentity = session && operatorIdentity ? JSON.stringify([operatorIdentity, session.role, session.environment]) : null;
   const journalEntries = useManualJournalEntryWorkbenchViewModel(workstream === "journal-entries", undefined, search, journalSessionIdentity);
   const capitalAccountWorkbench = useCapitalAccountWorkbenchViewModel(workstream === "capital-accounts", search);
-  const securityMaster = useSecurityMasterViewModel(workstream === "security-master");
+  const securityMaster = useSecurityMasterViewModel(workstream === "security-master", undefined, undefined, undefined, {
+    fundProfileId: new URLSearchParams(search).get("fundProfileId")?.trim() || null,
+    operator: operatorIdentity,
+    sessionKey: JSON.stringify([session?.role, session?.environment, session?.displayName, securityMasterReviewEnabled])
+  });
   const selectSecurityById = securityMaster.selectSecurity;
   const requestedSecurityId = new URLSearchParams(search).get("securityId")?.trim() || null;
   const securityMasterView = resolveSecurityMasterView(search, hash);
@@ -765,7 +770,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
           />
           <IncomeReceiptQueuePanel operatorIdentity={operatorIdentity} />
           <section aria-label="Break aging" className="space-y-2"><h3 className="text-sm font-semibold">Break aging</h3><ReconciliationAgingChart breaks={reconciliation.sourceRows} /></section>
-          <TechnicalDetails label="Account oversight"><AccountOversightPanel /></TechnicalDetails>
+          <TechnicalDetails label="Account oversight" open={new URLSearchParams(search).has("oversight") || undefined}><AccountOversightPanel /></TechnicalDetails>
           <TechnicalDetails id="accounting-history" label="Calibration and history"><CalibrationSummaryPanel view={reconciliation.calibrationView} /></TechnicalDetails>
         </ThreeWayReconciliationWorkbench>
       ) : null}
@@ -1528,7 +1533,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 <SecurityMasterAttentionView
                   reviewEnabled={securityMasterReviewEnabled}
                   conflicts={{ value: securityMaster.pageView.conflictMetric.value, detail: securityMaster.pageView.conflictMetric.detail }}
-                  conflictsPanel={<SecurityMasterConflictsPanel securityMaster={securityMaster} />}
+                  conflictsPanel={<SecurityMasterConflictsPanel key={securityMaster.reviewKey} securityMaster={securityMaster} />}
                   onOpenSecurity={openSecurityRecord}
                 />
               ) : null}

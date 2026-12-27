@@ -2,11 +2,7 @@ import { CloseReturnLink } from "@/components/meridian/close-return-link";
 import { PersonalContext, usePersonalWorkstation } from "@/components/meridian/personal-workstation";
 import { PersonalDrawer } from "@/components/meridian/personal-drawer";
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import {
-  ArrowRight,
-  AlertTriangle,
-  LoaderCircle
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
@@ -32,6 +28,7 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
 import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
@@ -59,6 +56,7 @@ import { SectionDescriptionPreferences } from "@/components/ui/section-descripti
 import { EntityInspectorProvider } from "@/components/meridian/entity-inspector";
 import { MetricPassportSessionProvider } from "@/components/meridian/metric-passport";
 import { AmountPassportProvider } from "@/components/meridian/amount-passport";
+import { WorkspaceReadFailure } from "@/components/meridian/workspace-read-failure";
 import { WorkspaceHeader } from "@/components/meridian/workspace-header";
 import { RecordWorkspaceHandoff } from "@/components/meridian/record-identity-spine";
 import { readRecordWorkspaceContext, withoutRecordWorkspaceContext } from "@/lib/record-workspace-context";
@@ -104,6 +102,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import { markWorkflowPresetUsed, pinWorkflowPreset } from "@/lib/api";
 import { getOperatorScopePreference, saveOperatorScopePreference } from "@/lib/api/operator-workstation.api";
+import { showPreferencesNeedSignIn } from "@/lib/operator-preference-events";
 import { startOperatorPreferenceSync } from "@/lib/operator-preferences-sync";
 import {
   useCommandPaletteActions,
@@ -119,7 +118,7 @@ import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
 import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { useInvestigationsSource } from "@/lib/investigations-source";
+import { useInvestigationFigurePin, useInvestigationsSource } from "@/lib/investigations-source";
 import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
@@ -155,6 +154,7 @@ import {
   type WorkstationRoutePresentation
 } from "@/lib/workstation-route-presentation";
 import type { WorkspaceSummary } from "@/types";
+import { ActivationStatusGate } from "@/features/first-run/activation-status-gate";
 import { FirstRunScreen } from "@/features/first-run/first-run-screen";
 import type { FirstRunStatus } from "@/features/first-run/types";
 import { apiGetJson } from "@/lib/api";
@@ -174,7 +174,7 @@ const ROUTE_FOCUS_WATCHDOG_DELAY_MS = 15_000;
 type FirstRunLoadState =
   | { phase: "loading"; status: null }
   | { phase: "loaded"; status: FirstRunStatus }
-  | { phase: "failed"; status: null };
+  | { phase: "failed"; status: null; error: unknown };
 
 const DataScreen = lazy(() => import("@/screens/data-screen").then((module) => ({ default: memo(module.DataScreen) })));
 const TodayScreen = lazy(() => import("@/screens/today-screen").then((module) => ({ default: memo(module.TodayScreen) })));
@@ -272,9 +272,9 @@ function AppRoot() {
           setFirstRunState({ phase: "loaded", status: value });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
-          setFirstRunState({ phase: "failed", status: null });
+          setFirstRunState({ phase: "failed", status: null, error });
         }
       });
     return () => { active = false; };
@@ -328,6 +328,7 @@ function AppRoot() {
     return (
       <ActivationStatusGate
         phase="failed"
+        error={firstRunState.error}
         onRetry={() => setFirstRunAttempt((attempt) => attempt + 1)}
       />
     );
@@ -354,56 +355,6 @@ function AppRoot() {
       demoModeProbeBusy={demoModeProbing}
       onRetryDemoModeProbe={() => setDemoModeAttempt((attempt) => attempt + 1)}
     />
-  );
-}
-
-function ActivationStatusGate({
-  phase,
-  onRetry
-}: {
-  phase: "loading" | "failed";
-  onRetry?: () => void;
-}) {
-  const loading = phase === "loading";
-  return (
-    <main
-      className="flex min-h-screen items-center justify-center bg-background px-5 py-10 text-foreground"
-      aria-labelledby="activation-status-title"
-    >
-      <PanelSurface className="w-full max-w-xl p-6" elevated>
-        <div
-          className="flex items-start gap-3"
-          role={loading ? "status" : "alert"}
-          aria-label={loading ? "Activation status check" : undefined}
-          aria-live={loading ? "polite" : "assertive"}
-        >
-          {loading
-            ? <LoaderCircle className="mt-0.5 size-5 animate-spin text-primary" aria-hidden="true" />
-            : <AlertTriangle className="mt-0.5 size-5 text-danger" aria-hidden="true" />}
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              Meridian workstation
-            </p>
-            <h1 id="activation-status-title" className="mt-2 text-xl font-semibold">
-              {loading ? "Checking activation status" : "Activation status unavailable"}
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {loading
-                ? "Meridian is confirming whether this workstation is ready or still needs first-run setup."
-                : "Activation state is unknown. Meridian has not opened the workstation or assumed setup is complete."}
-            </p>
-          </div>
-        </div>
-        {!loading ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <Button type="button" onClick={onRetry}>Retry activation check</Button>
-            <span className="text-xs text-muted-foreground">
-              Check that the Meridian host is running, then retry this read-only status request.
-            </span>
-          </div>
-        ) : null}
-      </PanelSurface>
-    </main>
   );
 }
 
@@ -594,6 +545,8 @@ function AppShell({
   } = useWorkstationData({
     activeWorkspace,
     sessionKey: String(operator.generation),
+    operatorIdentity: operator.identity,
+    onOperatorChanged: operator.verify,
     workflowSummaryScope: {
       hasOperatingContext: hasOperatingScopeValues(operatingScopeInput),
       fundAccountId: operatingScopeInput.fundAccountId
@@ -610,10 +563,12 @@ function AppShell({
   const personal = usePersonalWorkstation(preferenceOperatorKey
     ? JSON.stringify([signedInUsername, operator.companyId, session?.role, session?.environment, firstRunStatus?.workspace.id]) : null, operator.generation === 0);
   const compactRail = personal.arrangement.compact;
+  const preferencesNeedSignIn = operator.isLocalOperator || (session !== null && !signedInUsername);
   useEffect(() => {
-    if (!preferenceOperatorKey || usingDevelopmentFixtures) return undefined;
-    return startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey });
-  }, [preferenceOperatorKey, usingDevelopmentFixtures]);
+    if (usingDevelopmentFixtures) return undefined;
+    if (preferencesNeedSignIn) return showPreferencesNeedSignIn();
+    return preferenceOperatorKey ? startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey }) : undefined;
+  }, [preferenceOperatorKey, preferencesNeedSignIn, usingDevelopmentFixtures]);
   const dataProvenance = resolveWorkstationDataProvenance({
     usingDevelopmentFixtures,
     demoMode,
@@ -1004,8 +959,9 @@ function AppShell({
   );
   // Kept per operator and company, like the strategy drafts.
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
-  const investigations = useInvestigationsSource(investigationOwner);
+  const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
   const activeInvestigation = investigations.active;
+  const figurePin = useInvestigationFigurePin(investigations);
   // An investigation page reopens in the scope it was captured with, including none selected, so
   // the scope in use at that later moment cannot fill in what this one left empty.
   const investigationPageRoute = useMemo(
@@ -1181,7 +1137,7 @@ function AppShell({
     <ShellStatusSignalsProvider value={shellStatusSignals}>
     <WorkspaceFigureContextProvider value={workspaceFigureContext}>
     <PageTrustProvider registry={pageTrustRegistry}>
-    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session}>
+    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session} figurePin={figurePin}>
     <KpiProvider models={{ portfolio, trading, overview, strategy, data, accounting, crossScreenCounts }}>
     <div className="workstation-frame">
       <a className="skip-link" href="#workbench-content">Skip to workbench</a>
@@ -1366,9 +1322,11 @@ function AppShell({
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
-                  <Route path="/reporting/*" element={<ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
+                  <Route path="/reporting/*" element={!reporting && (reportingReadStatus === "failed" || reportingReadStatus === "denied")
+                    ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
+                    : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
-                  <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
+                  <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
@@ -1440,6 +1398,7 @@ function AppShell({
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
       />
+      <ConfirmationHost />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
         scopeApplicability={scopeApplicability}

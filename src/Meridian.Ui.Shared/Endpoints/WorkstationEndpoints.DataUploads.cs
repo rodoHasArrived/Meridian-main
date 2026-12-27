@@ -247,7 +247,7 @@ public static partial class WorkstationEndpoints
             {
                 bankCatalog = context.RequestServices.GetService<StatementMappingProfileCatalog>();
                 if (bankCatalog is null)
-                    return StatementConnectorsNotRegistered();
+                    return ReconciliationWorkstationEndpoints.StatementConnectorsNotRegistered();
                 if (account.AccountId != accountId ||
                     !await MayPublishStatementAsync(context, owner, account, bankName).ConfigureAwait(false))
                     return EndpointHelpers.Forbidden();
@@ -837,7 +837,7 @@ public static partial class WorkstationEndpoints
         return values;
     }
 
-    private static bool HasAcceptedDataUploadExtension(string fileName, IReadOnlyList<string> acceptedFileExtensions)
+    internal static bool HasAcceptedDataUploadExtension(string fileName, IReadOnlyList<string> acceptedFileExtensions)
     {
         var extension = Path.GetExtension(fileName);
         return acceptedFileExtensions.Any(candidate =>
@@ -883,12 +883,12 @@ public static partial class WorkstationEndpoints
             "data-uploads");
     }
 
-    private static string FormatBytes(long bytes)
+    internal static string FormatBytes(long bytes)
         => bytes < 1024 * 1024
             ? $"{bytes / 1024} KB"
             : $"{bytes / (1024 * 1024)} MB";
 
-    private static IResult MissingDataUploadPayload(string field, string message)
+    internal static IResult MissingDataUploadPayload(string field, string message)
         => Results.ValidationProblem(new Dictionary<string, string[]>
         {
             [field] = [message]
@@ -906,7 +906,7 @@ public static partial class WorkstationEndpoints
                     .ToArray(),
                 StringComparer.OrdinalIgnoreCase));
 
-    private static bool TryParseDataUploadDate(string value, out DateOnly date)
+    internal static bool TryParseDataUploadDate(string value, out DateOnly date)
         => DateOnly.TryParseExact(
                 value.Trim(),
                 "yyyy-MM-dd",

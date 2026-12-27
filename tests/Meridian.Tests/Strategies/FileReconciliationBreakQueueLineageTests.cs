@@ -140,6 +140,10 @@ public sealed class FileReconciliationBreakQueueLineageTests : IDisposable
         foreach (var invalid in new[] { Run("failed", 2) with { Succeeded = false },
             Run("partial", 2) with { CompletePopulation = false } })
             await Assert.ThrowsAsync<InvalidOperationException>(() => repo.ObserveCompletedRunAsync(invalid));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            repo.ObserveCompletedRunAsync(Run("cancelled", 2), cancelled.Token));
         await repo.ObserveCompletedRunAsync(Run("old", 0));
         await Repository().ObserveCompletedRunAsync(Run("old", 0));
         (await Repository().GetByIdAsync("one"))!.Lineage!.ClearedAt.Should().BeNull();
