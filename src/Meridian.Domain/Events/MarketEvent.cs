@@ -145,15 +145,19 @@ public sealed record MarketEvent(
 
     /// <summary>
     /// Stamps the event with wall-clock and monotonic receive timestamps.
-    /// Call this at the earliest point when the event enters the system.
+    /// Call this at the earliest point when the event enters the system. Inside a
+    /// <see cref="ReceiveTimeScope"/> the time is when the provider's message arrived.
     /// </summary>
     public MarketEvent StampReceiveTime(DateTimeOffset? exchangeTs = null)
-        => this with
+    {
+        var (receivedAt, monotonic) = ReceiveTimeScope.Stamp();
+        return this with
         {
-            ReceivedAtUtc = DateTimeOffset.UtcNow,
-            ReceivedAtMonotonic = Stopwatch.GetTimestamp(),
+            ReceivedAtUtc = receivedAt,
+            ReceivedAtMonotonic = monotonic,
             ExchangeTimestamp = exchangeTs ?? ExchangeTimestamp
         };
+    }
 
     /// <summary>
     /// Returns the effective symbol for downstream consumers: <see cref="CanonicalSymbol"/>

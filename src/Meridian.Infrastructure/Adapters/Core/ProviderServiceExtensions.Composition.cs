@@ -103,6 +103,7 @@ public static partial class ProviderServiceExtensions
 
         AddDeclarativeCorporateActionProviders(services, registrationConfig, log);
         AddDeclarativeReferenceFxSources(services, registrationConfig, log);
+        AddDeclarativeReferenceRateSources(services, registrationConfig, log);
 
         var ownedFamilies = ProviderCapabilityDescriptorCatalog.Descriptors
             .Where(static descriptor => descriptor.FactoryOwner == ProviderCapabilityFactoryOwner.Descriptor)

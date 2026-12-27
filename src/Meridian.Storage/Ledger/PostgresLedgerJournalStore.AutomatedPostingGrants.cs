@@ -71,7 +71,7 @@ public sealed partial class PostgresLedgerJournalStore
                 || policySnapshot.EffectiveFrom > period.StartDate || policySnapshot.EffectiveTo is { } end && end < period.EndDate)
                 throw new LedgerValidationException("The retained policy must cover the grant's exact basis and entire period.");
         }
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         var now = GrantTimestamp();
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -115,7 +115,7 @@ public sealed partial class PostgresLedgerJournalStore
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return current;
         }
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         var now = GrantTimestamp();
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;

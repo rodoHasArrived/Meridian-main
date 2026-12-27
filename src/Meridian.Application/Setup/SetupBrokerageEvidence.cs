@@ -1,3 +1,4 @@
+using Meridian.Core.Config;
 using Meridian.Execution.Sdk;
 
 namespace Meridian.Application.Setup;
@@ -34,7 +35,7 @@ public sealed record SetupBrokerageEvidence(
 {
     public const string GatewayKey = "Execution:Brokerage:Gateway";
     public const string LiveExecutionKey = "Execution:Brokerage:LiveExecutionEnabled";
-    public const string PaperOrdersKey = "Execution:Brokerage:BrokerFlows:paper:PaperOrderFlowEnabled";
+    public const string PaperOrdersKey = NewInstallationDefaults.PaperOrdersKey;
 
     private const string PaperGateway = "paper";
 

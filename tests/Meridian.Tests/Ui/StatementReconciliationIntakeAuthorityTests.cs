@@ -50,6 +50,28 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         "meridian-statement-intake-authority-tests",
         Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CloseHandoff_RequiresTheVerifiedBookMemberAndRetainsWorkflowVersion(bool member)
+    {
+        var entity = Guid.NewGuid();
+        var book = Book(LedgerBookId) with
+        {
+            FundStructureNodeId = member ? entity : Guid.NewGuid(),
+            FundStructureNodeKind = FundStructureNodeKindDto.Entity
+        };
+        var harness = CreateHarness([book], [Period(AccountingPeriodId, LedgerBookId, LedgerPeriodStatusDto.Open)]);
+        harness.Accounts.GetAccountAsync(FundAccountId, Arg.Any<CancellationToken>())
+            .Returns(Account() with { EntityId = entity, EffectiveFrom = DateTimeOffset.UnixEpoch });
+
+        var execution = await harness.Workflow.StartAsync(Command(), CancellationToken.None);
+        execution.Workflow.OperationsWorkflowId.Should().NotBeNull();
+        var workflow = await harness.Operations.GetAsync(execution.Workflow.OperationsWorkflowId!.Value, CancellationToken.None);
+        execution.ImportResult!.CloseHandoff.Should().Be(member
+            ? new StatementCloseHandoffDto(FundAccountId, entity, workflow!.Version) : null);
+    }
+
     [Fact]
     public async Task Scenario_MonthEndStatementIntake_ExactAuthorityPublishesCaseworkAndOperationsEvidenceBeforeReview()
     {
@@ -106,6 +128,7 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
             "new statement intake must advance the existing Operations workflow through retained broker import");
         operations.LedgerBookId.Should().Be(LedgerBookId);
         execution.Workflow.OperationsWorkflowId.Should().Be(operations.WorkflowId);
+        execution.ImportResult!.CloseHandoff.Should().BeNull("legacy accounts without an entity can only open casework");
 
         var timelineEvidence = (await harness.Operations
                 .GetTimelineAsync(operations.WorkflowId, ct))

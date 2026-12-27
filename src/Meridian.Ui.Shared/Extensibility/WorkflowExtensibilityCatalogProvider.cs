@@ -32,37 +32,24 @@ public sealed class WorkflowExtensibilityCatalogProvider : IExtensibilityCatalog
         "Workflow actions must route to governed services and must not become domain write authority."
     ];
 
-    private readonly IReadOnlyList<IWorkflowDefinitionProvider> _workflowProviders;
+    private readonly WorkflowRegistry _registry;
 
-    public WorkflowExtensibilityCatalogProvider(IEnumerable<IWorkflowDefinitionProvider> workflowProviders)
+    public WorkflowExtensibilityCatalogProvider(IEnumerable<IWorkflowDefinitionProvider> workflowProviders, WorkflowRegistry? registry = null)
     {
-        var providers = workflowProviders?.ToArray() ?? [];
-        _workflowProviders = providers.Length == 0 ? [new BuiltInWorkflowDefinitionProvider()] : providers;
+        _registry = registry ?? new WorkflowRegistry(workflowProviders);
     }
 
     public IReadOnlyList<ExtensibilityRegistrationDto> GetRegistrations()
     {
-        var workflows = _workflowProviders
-            .SelectMany(static provider => provider.GetWorkflowDefinitions())
-            .GroupBy(static workflow => workflow.WorkflowId, StringComparer.OrdinalIgnoreCase)
-            .Select(static group => group.Last())
-            .OrderBy(static workflow => workflow.WorkspaceId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(static workflow => workflow.Title, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-        var registrations = new List<ExtensibilityRegistrationDto>(workflows.Length * 4);
-        var seenActionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var workflow in workflows)
+        var registrations = new List<ExtensibilityRegistrationDto>();
+        foreach (var workflow in _registry.GetWorkflowDefinitions())
         {
             registrations.Add(CreateWorkflowRegistration(workflow));
-
             foreach (var action in workflow.Actions)
             {
-                if (seenActionIds.Add(action.ActionId))
-                {
-                    registrations.Add(CreateActionRegistration(workflow, action));
-                }
+                var memberships = _registry.GetMemberships(action);
+                if (ReferenceEquals(workflow, memberships[0]))
+                    registrations.Add(CreateActionRegistration(action, memberships));
             }
         }
 
@@ -84,19 +71,20 @@ public sealed class WorkflowExtensibilityCatalogProvider : IExtensibilityCatalog
             MergeTags(workflow.EvidenceTags, workflow.MarketPatternTags),
             WorkflowGuardrails);
 
-    private static ExtensibilityRegistrationDto CreateActionRegistration(WorkflowDefinitionDto workflow, WorkflowActionDto action)
+    private static ExtensibilityRegistrationDto CreateActionRegistration(WorkflowActionDto action, IReadOnlyList<WorkflowDefinitionDto> memberships)
         => new(
             $"workflow-action:{action.ActionId}",
             ExtensibilityConfigurationAreaDto.Workflow,
             ExtensibilityConfigurationStatusDto.Active,
             action.Label,
             action.Detail,
-            ResolveOwningContext(workflow.WorkspaceId, action.TargetPageTag),
+            ResolveOwningContext(memberships[0].WorkspaceId, action.TargetPageTag),
             GlobalScope,
-            ResolveTargetCoreObjects(workflow.WorkspaceId, action.TargetPageTag, action.RoutePrefixes.Concat(action.RouteContains)),
+            memberships.SelectMany(workflow => ResolveTargetCoreObjects(workflow.WorkspaceId, action.TargetPageTag, action.RoutePrefixes.Concat(action.RouteContains)))
+                .Distinct().Order().ToArray(),
             WorkflowFoundations,
-            [workflow.WorkflowId, action.ActionId],
-            workflow.EvidenceTags,
+            [.. memberships.Select(static workflow => workflow.WorkflowId), action.ActionId],
+            memberships.SelectMany(static workflow => workflow.EvidenceTags).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             ActionGuardrails);
 
     private static string ResolveOwningContext(string workspaceId, string targetPageTag)

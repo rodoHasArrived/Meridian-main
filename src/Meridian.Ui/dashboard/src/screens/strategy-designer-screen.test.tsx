@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@/lib/format";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import {
   getStrategyDesignerTemplates,
   getStrategyRuns,
   listEvidenceVaultDocuments,
+  validateStrategyDesignerDocument,
   runStrategyDesignerBacktest,
   saveStrategyDesignerDraft
 } from "@/lib/api";
@@ -21,6 +23,7 @@ vi.mock("@/lib/api", () => ({
   getStrategyDesignerTemplates: vi.fn(),
   getStrategyRuns: vi.fn(),
   listEvidenceVaultDocuments: vi.fn(),
+  validateStrategyDesignerDocument: vi.fn(),
   runStrategyDesignerBacktest: vi.fn(),
   saveStrategyDesignerDraft: vi.fn()
 }));
@@ -417,4 +420,52 @@ describe("StrategyDesignerScreen", () => {
       .toHaveAttribute("href", "/strategy/promotions?compare=newer-run%2Colder-run");
     expect(runStrategyDesignerBacktest).not.toHaveBeenCalled();
   });
+});
+
+it("checks edited rotation rules before saving and scopes the next-bar proof to the starting cash", async () => {
+  const user = userEvent.setup();
+  const account = "da6b82e6-2dd9-4733-8e77-a079e25be637";
+  const rules = { ...template, version: "rules-v1", name: "Trend rotation", universe: ["AAA", "BBB"] };
+  vi.mocked(getStrategyDesignerTemplates).mockResolvedValue([{
+    templateId: "trend-rotation", name: rules.name, description: rules.description,
+    category: "Equity", sourcePrototype: "Designer", tags: [], document: rules
+  }]);
+  vi.mocked(validateStrategyDesignerDocument).mockResolvedValue(validation);
+  vi.mocked(saveStrategyDesignerDraft).mockImplementation(async ({ document }) => {
+    const saved = { ...document, revision: "rules-revision" };
+    return { document: saved, summary: { ...saved, cellCount: 2, transitionCount: 0, validationSummary: "Valid" }, validation, trace: [] };
+  });
+  const occurredAt = "2024-01-03T14:03:21.456Z";
+  vi.mocked(runStrategyDesignerBacktest).mockImplementation(async ({ document }) => ({
+    ...retainedRun(document, "rules-run"),
+    trace: [
+      { stepId: "a", status: "submitted", label: "Submit AAA", detail: "First", occurredAt },
+      { stepId: "b", status: "submitted", label: "Submit BBB", detail: "Second", occurredAt: null }
+    ]
+  }));
+  render(<MemoryRouter><StrategyDesignerScreen fundAccountId={account} /></MemoryRouter>);
+  await user.click(screen.getByText("Templates and backtest proof"));
+  await user.click(await screen.findByRole("button", { name: "New trend rotation draft" }));
+  fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "PRICE > SMA_5D" } });
+  await user.click(screen.getByRole("button", { name: "Save strategy design draft" }));
+  await screen.findByText("Draft saved.");
+  expect(validateStrategyDesignerDocument).toHaveBeenCalledWith(expect.objectContaining({
+    cells: expect.arrayContaining([expect.objectContaining({ source: "PRICE > SMA_5D", fieldRefs: [] })])
+  }));
+  fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-02" } });
+  fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-01-16" } });
+  fireEvent.change(screen.getByLabelText("Acceptance criterion"), { target: { value: "Verify the breakout." } });
+  fireEvent.change(screen.getByLabelText("Evidence Vault reference"), { target: { value: "evidence://evidence-vault/ev-0123456789abcdef01234567" } });
+  await user.click(screen.getByRole("button", { name: "Run backtest proof" }));
+  await screen.findByText("Retained native replay");
+  expect(runStrategyDesignerBacktest).toHaveBeenLastCalledWith(expect.objectContaining({
+    fundAccountId: account, parameters: { initialCash: "10000" },
+    document: expect.objectContaining({ version: "rules-v1", revision: "rules-revision", universe: ["AAA", "BBB"] })
+  }));
+  await user.click(screen.getByText("Recent order submissions and executable JSON"));
+  const time = screen.getByText(formatTimestamp(occurredAt, { precision: "millisecond" }));
+  expect(time.getAttribute("datetime")).toBe(occurredAt);
+  expect(screen.getByText(/Submission time unavailable · Submit BBB/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Initial cash (USD)"), { target: { value: "20000" } });
+  expect(screen.queryByText("Retained native replay")).toBeNull();
 });

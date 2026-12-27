@@ -2,9 +2,19 @@ using System.Globalization;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.RuleEvaluation;
+using Meridian.Contracts.Workstation;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Live.Designer;
+
+/// <summary>Read-only evidence for one designer replay, bounded independently of the event count.</summary>
+public interface IDesignerReplayStrategy : IBacktestStrategy
+{
+    long CompletedSelections { get; }
+    int UnresolvedOrders { get; }
+    IReadOnlyCollection<StrategyDesignRunTraceEntry> RecentOrders { get; }
+    IReadOnlyList<string> MissingSymbols { get; }
+}
 
 /// <summary>
 /// Executes a compiled <see cref="DesignerStrategyPlan"/> as an ordinary
@@ -30,7 +40,7 @@ namespace Meridian.Strategies.Live.Designer;
 /// </para>
 /// </remarks>
 internal sealed class DesignerDocumentStrategy
-    : IBacktestStrategy, ILiveOrderOutcomeObserver, IStrategyDecisionTraceSource
+    : IDesignerReplayStrategy, ILiveOrderOutcomeObserver, IStrategyDecisionTraceSource
 {
     /// <summary>
     /// How long a submitted order may work before the strategy asks for it to be cancelled. This
@@ -51,8 +61,17 @@ internal sealed class DesignerDocumentStrategy
     private readonly bool _readsSpotFields;
     private readonly DesignerDecisionRecorder _decisions;
 
-    public DesignerDocumentStrategy(DesignerStrategyPlan plan, ILogger? logger = null)
+    private readonly Queue<StrategyDesignRunTraceEntry>? _replayOrders;
+
+    public long CompletedSelections { get; private set; }
+    public int UnresolvedOrders => _pendingOrders.Count;
+    public IReadOnlyCollection<StrategyDesignRunTraceEntry> RecentOrders => _replayOrders?.ToArray() ?? [];
+    public IReadOnlyList<string> MissingSymbols => _plan.Universe
+        .Where(symbol => !_windows.TryGetValue(symbol, out var window) || window.LastPrice <= 0m).ToArray();
+
+    public DesignerDocumentStrategy(DesignerStrategyPlan plan, ILogger? logger = null, bool replay = false)
     {
+        _replayOrders = replay ? new() : null;
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _logger = logger;
         _planUniverse = new HashSet<string>(plan.Universe, StringComparer.OrdinalIgnoreCase);
@@ -62,14 +81,16 @@ internal sealed class DesignerDocumentStrategy
         // window cannot change its answer until the session rolls, so re-running the full
         // cross-section per quote would be pure cost.
         _needsSessionFields = plan.RequiredFields.Any(static field =>
-            field.Equals(DesignerLiveFields.Momentum63D, StringComparison.OrdinalIgnoreCase)
+            field.ToUpperInvariant() is DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D
+                or DesignerLiveFields.Return1D or DesignerLiveFields.Momentum63D
             || field.Equals(DesignerLiveFields.Volatility20D, StringComparison.OrdinalIgnoreCase));
 
         // A plan that also reads a spot field can change its answer between sessions, so coalescing
         // to the session boundary would hold a position open while its PRICE gate is already
         // failing. Only a purely session-window plan can safely wait for the session to roll.
         _readsSpotFields = plan.RequiredFields.Any(static field =>
-            field.Equals(DesignerLiveFields.Price, StringComparison.OrdinalIgnoreCase)
+            field.ToUpperInvariant() is DesignerLiveFields.Price or DesignerLiveFields.PositionOpen
+                or DesignerLiveFields.PositionReturn
             || field.Equals(DesignerLiveFields.PortfolioWeight, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -432,6 +453,12 @@ internal sealed class DesignerDocumentStrategy
                 .Take(_plan.MaximumPositions ?? eligible.Count)
                 .ToArray();
 
+        if (indeterminate.Count == 0 && (_plan.Trade.SizingMethod != DesignerSizingMethod.VolatilityBudget
+            || targets.All(target => target.Fields.ContainsKey(DesignerLiveFields.Volatility20D))))
+        {
+            CompletedSelections++;
+        }
+
         var targetSet = new HashSet<string>(
             targets.Select(static candidate => candidate.Symbol),
             StringComparer.OrdinalIgnoreCase);
@@ -477,7 +504,7 @@ internal sealed class DesignerDocumentStrategy
             long? quantity;
             if (targeted)
             {
-                quantity = price > 0m ? ResolveQuantity(symbol, ctx) : null;
+                quantity = price > 0m ? ResolveQuantity(symbol, fields, ctx) : null;
                 reasons.Add(ExplainSizing(price, quantity, ctx));
             }
             else
@@ -564,6 +591,8 @@ internal sealed class DesignerDocumentStrategy
             DesignerSizingMethod.PercentAum =>
                 $"{(trade.SizingValue * 100m).ToString("0.####", CultureInfo.InvariantCulture)}% of equity "
                 + $"{ctx.PortfolioValue.ToString(CultureInfo.InvariantCulture)} at {priceText}",
+            DesignerSizingMethod.VolatilityBudget =>
+                $"{trade.SizingValue.ToString(CultureInfo.InvariantCulture)} annual volatility budget at {priceText}, capped at equity",
             _ => trade.SizingMethod.ToString()
         };
         var result = quantity is { } shares
@@ -650,7 +679,7 @@ internal sealed class DesignerDocumentStrategy
                 continue;
             }
 
-            var quantity = ResolveQuantity(symbol, ctx);
+            var quantity = ResolveQuantity(symbol, fields, ctx);
             if (quantity == 0L || !RiskGuardsAllowEntry(symbol, quantity, fields, ctx))
             {
                 continue;
@@ -725,6 +754,17 @@ internal sealed class DesignerDocumentStrategy
         }
 
         var orderId = ctx.PlaceMarketOrder(symbol, quantity);
+        if (_replayOrders is not null)
+        {
+            if (_replayOrders.Count == 100)
+            {
+                _replayOrders.Dequeue();
+            }
+
+            _replayOrders.Enqueue(new StrategyDesignRunTraceEntry(
+                $"order-{CompletedSelections}-{symbol}", isEntry ? "Entry" : "Exit", "submitted",
+                $"{symbol} {quantity} shares at market", _plan.Trade.CellId, ctx.CurrentTime));
+        }
         _pendingOrders[symbol] = new PendingOrder(orderId, quantity, ctx.CurrentTime, isEntry, CancelRequested: false);
         _decisions.LinkOrder(symbol, orderId, isEntry);
         _logger?.LogInformation(
@@ -810,6 +850,13 @@ internal sealed class DesignerDocumentStrategy
 
     private void CancelPending(IBacktestContext ctx, string symbol, PendingOrder pending, string reason)
     {
+        // Next-bar market orders have already left the replay context. They are committed
+        // to the next eligible event, not parked at a live gateway awaiting approval.
+        if (_replayOrders is not null)
+        {
+            return;
+        }
+
         _pendingOrders[symbol] = pending with { CancelRequested = true };
         try
         {
@@ -938,7 +985,7 @@ internal sealed class DesignerDocumentStrategy
         return ctx.GetLastPrice(symbol) ?? 0m;
     }
 
-    private long ResolveQuantity(string symbol, IBacktestContext ctx)
+    private long ResolveQuantity(string symbol, IReadOnlyDictionary<string, decimal> fields, IBacktestContext ctx)
     {
         var price = ResolvePrice(symbol, ctx);
         if (price <= 0m)
@@ -947,13 +994,23 @@ internal sealed class DesignerDocumentStrategy
         }
 
         var trade = _plan.Trade;
-        var magnitude = trade.SizingMethod switch
+        decimal magnitude;
+        try
         {
-            DesignerSizingMethod.FixedShares => trade.SizingValue,
-            DesignerSizingMethod.FixedNotional => decimal.Floor(trade.SizingValue / price),
-            DesignerSizingMethod.PercentAum => decimal.Floor(ctx.PortfolioValue * trade.SizingValue / price),
-            _ => 0m
-        };
+            magnitude = trade.SizingMethod switch
+            {
+                DesignerSizingMethod.FixedShares => trade.SizingValue,
+                DesignerSizingMethod.FixedNotional => decimal.Floor(trade.SizingValue / price),
+                DesignerSizingMethod.PercentAum => decimal.Floor(ctx.PortfolioValue * trade.SizingValue / price),
+                DesignerSizingMethod.VolatilityBudget when fields.TryGetValue(DesignerLiveFields.Volatility20D, out var vol)
+                    && vol > 0m => decimal.Floor(ctx.PortfolioValue * Math.Min(1m, trade.SizingValue / vol) / price),
+                _ => 0m
+            };
+        }
+        catch (OverflowException)
+        {
+            return 0L;
+        }
 
         // Portfolio-derived sizing is unbounded input at runtime, so the conversion is guarded
         // rather than allowed to throw OverflowException inside a market-event callback.

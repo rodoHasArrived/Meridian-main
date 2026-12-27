@@ -291,7 +291,7 @@ public static class HistoricalBarIncrementalImport
         var policy = CreatePolicy(dataRoot);
         var probe = MarketEvent.HistoricalBar(incoming[0].ToTimestampUtc(), incoming[0].Symbol, incoming[0], source, 0);
         var barDirectory = Path.GetDirectoryName(policy.GetPath(probe))!;
-        var (stored, excluded) = await ReadStoredAsync(barDirectory, ct).ConfigureAwait(false);
+        var (stored, excluded) = await ReadStoredAsync(dataRoot, barDirectory, ct).ConfigureAwait(false);
         var storedHash = HashStored(stored);
 
         var storedByDate = stored
@@ -399,18 +399,23 @@ public static class HistoricalBarIncrementalImport
         return (plan, newBars, barDirectory);
     }
 
-    private static async Task<(IReadOnlyList<HistoricalBar> Bars, long NonDailyExcluded)> ReadStoredAsync(string barDirectory, CancellationToken ct)
+    private static async Task<(IReadOnlyList<HistoricalBar> Bars, long NonDailyExcluded)> ReadStoredAsync(
+        string dataRoot, string barDirectory, CancellationToken ct)
     {
         if (!Directory.Exists(barDirectory))
             return ([], 0);
 
         var bars = new List<HistoricalBar>();
         var replayer = new JsonlReplayer(barDirectory);
+        var downloads = new SeriesDownloads(dataRoot, DateTimeOffset.UtcNow);
+        var stored = new List<MarketEvent>();
         await foreach (var evt in replayer.ReadEventsAsync(ct).ConfigureAwait(false))
         {
-            if (evt.Payload is HistoricalBar bar)
-                bars.Add(bar);
+            if (evt.Payload is HistoricalBar)
+                stored.Add(evt);
         }
+        bars.AddRange((await HistoricalBarVersions.SelectAsync(stored, downloads, ct).ConfigureAwait(false))
+            .Select(static evt => (HistoricalBar)evt.Payload));
 
         return (bars, replayer.NonDailyBarsExcluded.Sum(row => row.Bars));
     }

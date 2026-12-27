@@ -15,7 +15,7 @@ using Xunit;
 namespace Meridian.Tests.Storage.Reporting;
 
 [Trait("Category", "Integration")]
-public sealed class ReportingGovernanceRepositoryTests :
+public sealed partial class ReportingGovernanceRepositoryTests :
     IClassFixture<ReportingGovernanceDatabaseFixture>,
     IAsyncLifetime
 {

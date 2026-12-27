@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/DirectLending/Migrations/016_loan_event_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares only BEFORE TRUNCATE triggers that reject truncation of append-only history; the migration truncates nothing and removes no table, column or row. PostgreSQL regression coverage (LoanEventGuardMigrationTests) attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-06-25",
+      "rule_id": "migration-truncate"
+    }
+  ],
+  "version": 1
+}

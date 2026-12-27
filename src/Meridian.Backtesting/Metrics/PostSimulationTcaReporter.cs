@@ -22,7 +22,8 @@ internal static class PostSimulationTcaReporter
     /// and the list of <paramref name="fills"/> produced during the run.
     /// Returns a zero-valued report when <paramref name="fills"/> is empty.
     /// </summary>
-    public static TcaReport Generate(BacktestRequest request, IReadOnlyList<FillEvent> fills)
+    public static TcaReport Generate(BacktestRequest request, IReadOnlyList<FillEvent> fills,
+        TcaEffectiveSlippage? effectiveSlippage = null)
     {
         if (fills.Count == 0)
         {
@@ -31,7 +32,8 @@ internal static class PostSimulationTcaReporter
                 request.StrategyAssemblyPath,
                 new TcaCostSummary(0m, 0m, 0m, 0m, 0.0, 0, 0, 0),
                 Array.Empty<SymbolTcaSummary>(),
-                Array.Empty<TcaFillOutlier>());
+                Array.Empty<TcaFillOutlier>())
+            { EffectiveSlippage = effectiveSlippage };
         }
 
         // ── Aggregate run-level cost summary ───────────────────────────────
@@ -187,7 +189,8 @@ internal static class PostSimulationTcaReporter
             symbolSummaries.AsReadOnly(),
             outliers.AsReadOnly())
         {
-            DecisionShortfall = TcaDecisionShortfall.Measure(fills)
+            DecisionShortfall = TcaDecisionShortfall.Measure(fills),
+            EffectiveSlippage = effectiveSlippage
         };
     }
 }

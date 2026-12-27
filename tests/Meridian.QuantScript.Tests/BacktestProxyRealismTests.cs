@@ -1,4 +1,5 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies;
 using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Tests;
@@ -129,6 +130,7 @@ public sealed class BacktestProxyRealismTests
             .WithDelistingPolicy(DelistingPolicy.Hold)
             .WithCommission(BacktestCommissionKind.Percentage, rate: 12m, minimum: 2m, maximum: 50m)
             .WithSlippageBasisPoints(17m)
+            .WithSlippageVolatilityMultiplier(0m)
             .WithParticipationCap(0.25m)
             .WithMarketImpactCoefficient(0.4m)
             .WithOrderBookQueueAheadFraction(0.6m)
@@ -144,6 +146,7 @@ public sealed class BacktestProxyRealismTests
         request.CommissionMinimum.Should().Be(2m);
         request.CommissionMaximum.Should().Be(50m);
         request.SlippageBasisPoints.Should().Be(17m);
+        request.SlippageVolatilityMultiplier.Should().Be(0m);
         request.MaxParticipationRate.Should().Be(0.25m);
         request.MarketImpactCoefficient.Should().Be(0.4m);
         request.OrderBookQueueAheadFraction.Should().Be(0.6m);
@@ -168,6 +171,7 @@ public sealed class BacktestProxyRealismTests
         request.CommissionMinimum.Should().Be(reference.CommissionMinimum);
         request.CommissionMaximum.Should().Be(reference.CommissionMaximum);
         request.SlippageBasisPoints.Should().Be(reference.SlippageBasisPoints);
+        request.SlippageVolatilityMultiplier.Should().Be(reference.SlippageVolatilityMultiplier);
         request.MaxParticipationRate.Should().Be(reference.MaxParticipationRate);
         request.MarketImpactCoefficient.Should().Be(reference.MarketImpactCoefficient);
         request.OrderBookQueueAheadFraction.Should().Be(reference.OrderBookQueueAheadFraction);
@@ -269,8 +273,22 @@ public sealed class BacktestProxyRealismTests
         strategy.Calls.Should().Equal("Initialize", "OnBar:XYZ", "OnOrderFill:5", $"OnDayEnd:{date:yyyy-MM-dd}", "OnFinished");
     }
 
-    private sealed class RecordingStrategy : BacktestStrategyBase
+    [Fact]
+    public void UseStrategy_TellsAStrategyThatTracksOrdersWhenOneHasEnded()
     {
+        var strategy = new RecordingStrategy();
+        var orderId = Guid.NewGuid();
+
+        // The engine asks the strategy it was given whether it wants to know.
+        var observer = CreateProxy().UseStrategy(strategy).EngineStrategy.Should().BeAssignableTo<IBacktestOrderTerminationObserver>().Subject;
+        observer.OnOrderTerminated(orderId);
+
+        strategy.Calls.Should().Equal($"OnOrderTerminated:{orderId}");
+    }
+
+    private sealed class RecordingStrategy : BacktestStrategyBase, IBacktestOrderTerminationObserver
+    {
+        public void OnOrderTerminated(Guid orderId) => Calls.Add($"OnOrderTerminated:{orderId}");
         public List<string> Calls { get; } = [];
         public override string Name => "Recording";
         public override void Initialize(IBacktestContext ctx) => Calls.Add("Initialize");

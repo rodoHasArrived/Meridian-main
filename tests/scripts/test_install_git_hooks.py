@@ -234,6 +234,9 @@ class GitHookInstallerTests(unittest.TestCase):
     def test_make_setup_checks_before_writes_and_preserves_local_settings_on_repeat(self) -> None:
         shutil.copy2(REPO_ROOT / "Makefile", self.repo / "Makefile")
         shutil.copytree(REPO_ROOT / "make", self.repo / "make")
+        create_config = Path("build/scripts/install/create-config.sh")
+        (self.repo / create_config).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / create_config, self.repo / create_config)
         config_dir = self.repo / "config"
         config_dir.mkdir()
         (config_dir / "appsettings.sample.json").write_text('{"fixture":true}', encoding="utf-8")

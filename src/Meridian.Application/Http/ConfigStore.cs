@@ -317,7 +317,9 @@ public sealed class ConfigStore
 
     private async Task WriteAndApplyAsync(AppConfig current, AppConfig next, CancellationToken ct)
     {
-        var validated = ProviderConfigurationCredentialGuard.Prepare(next, _ownershipPolicy);
+        // A whole-document save, such as the setup wizard's, can create or replace the file without loading it.
+        var document = NewInstallationDefaults.ForWrite(next, ConfigPath);
+        var validated = ProviderConfigurationCredentialGuard.Prepare(document, _ownershipPolicy);
         var json = JsonSerializer.Serialize(validated, AppConfigJsonOptions.Write);
         // Apply the same bytes used for the revision hash, including for in-process callers
         // whose configuration model contains mutable arrays or extension dictionaries.
@@ -430,6 +432,8 @@ public sealed class ConfigStore
             else
             {
                 root = new JsonObject();
+                if (NewInstallationDefaults.IsNewInstallation(ConfigPath))
+                    NewInstallationDefaults.AddTo(root);
             }
 
             var section = root["FeatureCapabilities"] as JsonObject ?? new JsonObject();

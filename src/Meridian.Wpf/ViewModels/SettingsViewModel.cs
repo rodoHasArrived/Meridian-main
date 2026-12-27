@@ -651,6 +651,24 @@ public sealed partial class SettingsViewModel : BindableBase
         await LoadConfigAsync(true);
     }
 
+    /// <summary>
+    /// Defaults that keep symbols, credentials and the host's own sections, such as order routing.
+    /// Desktop settings cannot change those sections, so a reset that dropped them would be refused.
+    /// </summary>
+    internal static AppConfigDto CreateResetConfiguration(AppConfigDto existing) => new()
+    {
+        Symbols = existing.Symbols,
+        Alpaca = existing.Alpaca,
+        Polygon = existing.Polygon,
+        IB = existing.IB,
+        IBClientPortal = existing.IBClientPortal,
+        Backfill = existing.Backfill,
+        DataSources = existing.DataSources,
+        SymbolGroups = existing.SymbolGroups,
+        Derivatives = existing.Derivatives,
+        AdditionalSections = existing.AdditionalSections
+    };
+
     private async Task ResetToDefaultsAsync()
     {
         var result = MessageBox.Show(
@@ -665,18 +683,7 @@ public sealed partial class SettingsViewModel : BindableBase
         try
         {
             var existingConfig = await _configService.LoadConfigFromDiskAsync();
-            var defaultConfig = new AppConfigDto();
-            defaultConfig.Symbols = existingConfig.Symbols;
-            defaultConfig.Alpaca = existingConfig.Alpaca;
-            defaultConfig.Polygon = existingConfig.Polygon;
-            defaultConfig.IB = existingConfig.IB;
-            defaultConfig.IBClientPortal = existingConfig.IBClientPortal;
-            defaultConfig.Backfill = existingConfig.Backfill;
-            defaultConfig.DataSources = existingConfig.DataSources;
-            defaultConfig.SymbolGroups = existingConfig.SymbolGroups;
-            defaultConfig.Derivatives = existingConfig.Derivatives;
-
-            await _configService.WriteConfigAsync(defaultConfig);
+            await _configService.WriteConfigAsync(CreateResetConfiguration(existingConfig));
             await LoadConfigAsync(false);
             _notificationService.ShowNotification("Reset Complete", "Settings have been reset to defaults.", NotificationType.Success);
         }

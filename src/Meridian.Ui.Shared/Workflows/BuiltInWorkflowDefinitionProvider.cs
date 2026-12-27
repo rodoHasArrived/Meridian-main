@@ -142,27 +142,7 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                         "Open the Trading workspace with the strategy handoff in view.",
                         "TradingShell",
                         "Primary"),
-                    Action(
-                        WorkflowActionIds.EvidenceOpenPacket,
-                        "Open Evidence Packet",
-                        "Open the reusable evidence packet for the selected workflow subject.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectPacket]),
-                    Action(
-                        WorkflowActionIds.EvidenceValidate,
-                        "Validate Evidence",
-                        "Validate evidence completeness without mutating source workflows.",
-                        "EvidenceWorkbench",
-                        "Warning",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectValidate]),
-                    Action(
-                        WorkflowActionIds.EvidenceExportManifest,
-                        "Export Evidence Manifest",
-                        "Write a manifest-only evidence export for audit review.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectExportManifest])
+                    .. EvidenceActions()
                 ],
                 EvidenceTags: ["run history", "promotion state", "portfolio coverage", "ledger coverage"],
                 MarketPatternTags: ["research to backtest", "backtest to paper handoff", "review queue"]),
@@ -205,27 +185,7 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                         "Warning",
                         workItemKind: OperatorWorkItemKindDto.ExecutionControl,
                         routePrefixes: [UiApiRoutes.ExecutionControls]),
-                    Action(
-                        WorkflowActionIds.EvidenceOpenPacket,
-                        "Open Evidence Packet",
-                        "Open the reusable evidence packet for the selected workflow subject.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectPacket]),
-                    Action(
-                        WorkflowActionIds.EvidenceValidate,
-                        "Validate Evidence",
-                        "Validate evidence completeness without mutating source workflows.",
-                        "EvidenceWorkbench",
-                        "Warning",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectValidate]),
-                    Action(
-                        WorkflowActionIds.EvidenceExportManifest,
-                        "Export Evidence Manifest",
-                        "Write a manifest-only evidence export for audit review.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectExportManifest])
+                    .. EvidenceActions()
                 ],
                 EvidenceTags: ["readiness gates", "replay verification", "control evidence", "operator work items"],
                 MarketPatternTags: ["paper trading", "live readiness gate", "execution controls"]),
@@ -360,27 +320,7 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                         "Continue ledger, reconciliation, cash, banking, and audit review.",
                         "AccountingShell",
                         "Primary"),
-                    Action(
-                        WorkflowActionIds.EvidenceOpenPacket,
-                        "Open Evidence Packet",
-                        "Open the reusable evidence packet for the selected workflow subject.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectPacket]),
-                    Action(
-                        WorkflowActionIds.EvidenceValidate,
-                        "Validate Evidence",
-                        "Validate evidence completeness without mutating source workflows.",
-                        "EvidenceWorkbench",
-                        "Warning",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectValidate]),
-                    Action(
-                        WorkflowActionIds.EvidenceExportManifest,
-                        "Export Evidence Manifest",
-                        "Write a manifest-only evidence export for audit review.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectExportManifest])
+                    .. EvidenceActions()
                 ],
                 EvidenceTags: ["break queue", "trial balance", "ledger continuity", "audit references"],
                 MarketPatternTags: ["exception queue", "audit trail", "approval handoff"]),
@@ -448,27 +388,7 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                         "FundReportPack",
                         "Primary",
                         workItemKind: OperatorWorkItemKindDto.ReportPackApproval),
-                    Action(
-                        WorkflowActionIds.EvidenceOpenPacket,
-                        "Open Evidence Packet",
-                        "Open the reusable evidence packet for the selected workflow subject.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectPacket]),
-                    Action(
-                        WorkflowActionIds.EvidenceValidate,
-                        "Validate Evidence",
-                        "Validate evidence completeness without mutating source workflows.",
-                        "EvidenceWorkbench",
-                        "Warning",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectValidate]),
-                    Action(
-                        WorkflowActionIds.EvidenceExportManifest,
-                        "Export Evidence Manifest",
-                        "Write a manifest-only evidence export for audit review.",
-                        "EvidenceWorkbench",
-                        "Primary",
-                        routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectExportManifest])
+                    .. EvidenceActions()
                 ],
                 EvidenceTags: ["report pack", "export presets", "retained evidence", "approval queue"],
                 MarketPatternTags: ["governed output", "saved output preset", "approval queue"]),
@@ -493,6 +413,31 @@ public sealed class BuiltInWorkflowDefinitionProvider : IWorkflowDefinitionProvi
                 EvidenceTags: ["preferences", "credentials", "diagnostics", "notifications"],
                 MarketPatternTags: ["support workspace", "configuration surface", "health dashboard"])
         ];
+
+    private static WorkflowActionDto[] EvidenceActions() =>
+    [
+        Action(
+            WorkflowActionIds.EvidenceOpenPacket,
+            "Open Evidence Packet",
+            "Open the reusable evidence packet for the selected workflow subject.",
+            "EvidenceWorkbench",
+            "Primary",
+            routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectPacket]),
+        Action(
+            WorkflowActionIds.EvidenceValidate,
+            "Validate Evidence",
+            "Validate evidence completeness without mutating source workflows.",
+            "EvidenceWorkbench",
+            "Warning",
+            routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectValidate]),
+        Action(
+            WorkflowActionIds.EvidenceExportManifest,
+            "Export Evidence Manifest",
+            "Write a manifest-only evidence export for audit review.",
+            "EvidenceWorkbench",
+            "Primary",
+            routePrefixes: [UiApiRoutes.WorkstationEvidenceSubjectExportManifest])
+    ];
 
     private static WorkflowActionDto Action(
         string actionId,

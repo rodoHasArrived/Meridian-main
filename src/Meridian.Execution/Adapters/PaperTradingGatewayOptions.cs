@@ -10,6 +10,18 @@ public sealed class PaperTradingGatewayOptions
     public const string SectionKey = "PaperTrading:Gateway";
 
     /// <summary>
+    /// Share each displayed BBO across native orders, allowing partial executions.
+    /// Feed sizes must be in order units. Mutually exclusive with RequireDisplayedMarketSize.
+    /// </summary>
+    public bool ShareDisplayedLiquidity { get; set; }
+
+    /// <summary>
+    /// For feeds reporting size in order units, require a two-sided, uncrossed quote
+    /// covering each native market ticket. This per-ticket check does not reserve depth.
+    /// </summary>
+    public bool RequireDisplayedMarketSize { get; set; }
+
+    /// <summary>
     /// Whether market-style orders may fill at <see cref="ScaffoldMarketFillPrice"/> when no
     /// live feed price is available. Off by default: a fabricated fill price produces
     /// plausible-looking but meaningless paper P&amp;L, so the gateways fail closed and reject

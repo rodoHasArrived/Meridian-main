@@ -1,4 +1,4 @@
-import { apiGetJson, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api";
+import { apiGetJson, apiPostJson, apiPutJson, deleteJson, type ApiRequestOptions } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type { ProviderRoutingConnection } from "@/types";
 import type {
@@ -80,6 +80,18 @@ export function finalizeProviderCredentialMigration(connectionId: string, reques
 /** Per-capability configuration for every connection the authenticated tenant owns. Read-only. */
 export function getProviderConnectionCapabilities(options: ApiRequestOptions = {}) {
   return apiGetJson<ProviderConnectionCapabilityReport[]>(UI_API_ROUTES.ProviderRoutingConnectionCapabilities, strict(options));
+}
+
+/** Adds a routing binding for each named capability of one owned connection, and returns its updated report. */
+export function bindProviderConnectionCapabilities(connectionId: string, capabilities: string[], options: ApiRequestOptions = {}) {
+  return apiPostJson<ProviderConnectionCapabilityReport>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionBindings, connectionId), { capabilities }, strict(options));
+}
+
+/** Removes one retained routing binding of one owned connection, and returns its updated report. */
+export function unbindProviderConnectionCapability(connectionId: string, bindingId: string, options: ApiRequestOptions = {}) {
+  return deleteJson<ProviderConnectionCapabilityReport>(
+    connectionRoute(UI_API_ROUTES.ProviderRoutingConnectionBinding, connectionId).replace("{bindingId}", encodeURIComponent(bindingId)), strict(options));
 }
 
 /**

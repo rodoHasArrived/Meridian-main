@@ -3,7 +3,7 @@ using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>Ready-made definitions that show what the model can express.</summary>
-public static class StrategyDefinitionExamples
+public static partial class StrategyDefinitionExamples
 {
     /// <summary>
     /// The preferred-share yield-spread rotation, expressed as a definition. It follows the same

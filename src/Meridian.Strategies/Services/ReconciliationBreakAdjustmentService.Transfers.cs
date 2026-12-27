@@ -55,7 +55,7 @@ public sealed partial class ReconciliationBreakAdjustmentService
             throw new ReconciliationBreakAdjustmentConflictException(
                 $"Break '{item.BreakId}' changed (version {item.Version}, expected {request.ExpectedVersion}); review it again before preparing an adjustment.");
         var currency = request.Currency.Trim().ToUpperInvariant();
-        var (own, amount, counterpart) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
+        var (own, amount, counterpart, _) = await ConfirmBankProposalAsync(item, request, currency, ct).ConfigureAwait(false);
 
         // Read the other case through its own review. It must reach the same terms from its own side.
         const string changed = "The other side of this transfer changed after the proposal was shown. Reload the case and review the current proposal.";

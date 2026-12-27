@@ -953,19 +953,24 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
         return CustodianHoldingSnapshotSelector.Select(accountId, asOf, knownAt, batches, lines);
     }
 
-    public async Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesAsync(
         Guid accountId, DateOnly? fromDate, DateOnly? toDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate, toDate, statementDate: null, ct);
+
+    public Task<IReadOnlyList<BankStatementLineDto>> GetBankStatementLinesForStatementDateAsync(
+        Guid accountId, DateOnly statementDate, CancellationToken ct = default)
+        => ReadBankStatementLinesAsync(accountId, fromDate: null, toDate: null, statementDate, ct);
+
+    private async Task<IReadOnlyList<BankStatementLineDto>> ReadBankStatementLinesAsync(
+        Guid accountId, DateOnly? fromDate, DateOnly? toDate, DateOnly? statementDate, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await RequireAccountOwnerAsync(connection, transaction: null, accountId, ct).ConfigureAwait(false);
         await using var cmd = connection.CreateCommand();
         var sb = new StringBuilder();
         sb.AppendLine($"""
-            SELECT l.statement_line_id, l.batch_id, l.account_id, l.statement_date, l.value_date,
-                   l.amount, l.currency, l.transaction_type, l.description, l.external_reference, l.running_balance,
-                   l.line_sequence, b.statement_revision, b.statement_date AS statement_as_of_date, b.transaction_feed
-            FROM {Qualified("bank_statement_line")} l
-            JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
+            SELECT {BankStatementLineColumns}
+            {BankStatementLineSource}
             WHERE l.account_id = @account_id
             """);
         cmd.Parameters.AddWithValue("account_id", accountId);
@@ -979,31 +984,15 @@ public sealed partial class PostgresFundAccountStore : IFundAccountStore, IFinan
             sb.AppendLine("  AND l.statement_date <= @to_date");
             cmd.Parameters.AddWithValue("to_date", toDate.Value);
         }
+        if (statementDate.HasValue)
+        {
+            sb.AppendLine("  AND b.statement_date = @header_date");
+            cmd.Parameters.AddWithValue("header_date", statementDate.Value);
+        }
         sb.AppendLine("  ORDER BY l.statement_date DESC, b.statement_date DESC, b.statement_revision DESC, l.line_sequence");
         cmd.CommandText = sb.ToString();
 
-        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        var results = new List<BankStatementLineDto>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new BankStatementLineDto(
-                LineId: reader.GetGuid(reader.GetOrdinal("statement_line_id")),
-                BatchId: reader.GetGuid(reader.GetOrdinal("batch_id")),
-                AccountId: reader.GetGuid(reader.GetOrdinal("account_id")),
-                TransactionDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("statement_date")),
-                ValueDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("value_date")),
-                Amount: reader.GetDecimal(reader.GetOrdinal("amount")),
-                Currency: reader.GetString(reader.GetOrdinal("currency")),
-                TransactionType: reader.GetString(reader.GetOrdinal("transaction_type")),
-                Description: reader.GetString(reader.GetOrdinal("description")),
-                Reference: reader.IsDBNull(reader.GetOrdinal("external_reference")) ? null : reader.GetString(reader.GetOrdinal("external_reference")),
-                ClosingBalance: reader.IsDBNull(reader.GetOrdinal("running_balance")) ? null : reader.GetDecimal(reader.GetOrdinal("running_balance")),
-                LineSequence: reader.IsDBNull(reader.GetOrdinal("line_sequence")) ? null : reader.GetInt32(reader.GetOrdinal("line_sequence")),
-                StatementRevision: reader.GetInt32(reader.GetOrdinal("statement_revision")),
-                StatementAsOfDate: reader.GetFieldValue<DateOnly>(reader.GetOrdinal("statement_as_of_date")),
-                IsTransactionFeed: reader.GetBoolean(reader.GetOrdinal("transaction_feed")) ? true : null));
-        }
-        return results;
+        return await ReadBankStatementRowsAsync(cmd, ct).ConfigureAwait(false);
     }
 
     // ── Reconciliation ─────────────────────────────────────────────────────────

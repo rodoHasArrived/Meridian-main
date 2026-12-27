@@ -20,6 +20,8 @@ public sealed class HistoricalDataQueryService
     private readonly string _dataRoot;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly Func<string, Stream> _openRead;
+    private readonly TimeProvider _timeProvider;
+    private readonly TradeMinuteCache _minuteCache = new();
 
     public HistoricalDataQueryService(
         string dataRoot,
@@ -30,8 +32,10 @@ public sealed class HistoricalDataQueryService
     {
     }
 
-    internal HistoricalDataQueryService(string dataRoot, ILogger<HistoricalDataQueryService>? log, Func<string, Stream> openRead)
+    internal HistoricalDataQueryService(
+        string dataRoot, ILogger<HistoricalDataQueryService>? log, Func<string, Stream> openRead, TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _dataRoot = dataRoot;
         _openRead = openRead;
         _log = log ?? NullLogger<HistoricalDataQueryService>.Instance;
@@ -132,7 +136,7 @@ public sealed class HistoricalDataQueryService
         {
             var dirName = Path.GetFileName(dir);
             if (IsLikelySymbolName(dirName) &&
-                Directory.GetFiles(dir, "*.jsonl*", SearchOption.AllDirectories).Length > 0)
+                Directory.EnumerateFiles(dir, "*.jsonl*", SearchOption.AllDirectories).Any())
             {
                 symbols.Add(dirName.ToUpperInvariant());
             }
@@ -223,7 +227,10 @@ public sealed class HistoricalDataQueryService
             To: query.To,
             DataType: query.DataType);
 
-        var files = FindDataFiles(fileQuery);
+        // Only trades make bars. Files the layout names as another event type are not opened.
+        var files = FindDataFiles(fileQuery)
+            .Where(file => !HoldsOtherEventType(Path.GetRelativePath(_dataRoot, file), query.Symbol))
+            .ToList();
         var bars = new SortedDictionary<DateTimeOffset, BarAccumulator>();
         var filesProcessed = 0;
         var failures = new List<HistoricalFileFailure>();
@@ -255,13 +262,9 @@ public sealed class HistoricalDataQueryService
 
             try
             {
-                await AggregateTradesFromFileAsync(
-                    file,
-                    bars,
-                    bucketTicks,
-                    fromBoundary,
-                    toBoundary,
-                    query.Symbol,
+                await ReadTradeMinutesAsync(
+                    file, date, query.Symbol,
+                    minutes => AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary),
                     ct).ConfigureAwait(false);
                 filesProcessed++;
             }
@@ -324,232 +327,77 @@ public sealed class HistoricalDataQueryService
         };
     }
 
-    private async Task AggregateTradesFromFileAsync(
-        string filePath,
-        SortedDictionary<DateTimeOffset, BarAccumulator> bars,
-        long bucketTicks,
-        DateTimeOffset? fromBoundary,
-        DateTimeOffset? toBoundary,
-        string symbol,
-        CancellationToken ct)
+    /// <summary>
+    /// Whether the <c>{symbol}/{type}/...</c> layout names an event type other than trades. Any other
+    /// layout, or a folder that is not an event type, is read to find out.
+    /// </summary>
+    private static bool HoldsOtherEventType(string relativePath, string symbol)
     {
-        Stream? stream = null;
+        var parts = relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return parts.Length >= 3
+            && string.Equals(parts[0], symbol, StringComparison.OrdinalIgnoreCase)
+            && parts[1].Length > 0 && char.IsAsciiLetter(parts[1][0])
+            && Enum.TryParse<MarketEventType>(parts[1], ignoreCase: true, out var type)
+            && type is not (MarketEventType.Trade or MarketEventType.Unknown);
+    }
+
+    // What could be read before a damaged file failed still reaches the caller, before the exception does.
+    private async Task ReadTradeMinutesAsync(
+        string filePath, DateOnly? date, string symbol, Action<IReadOnlyList<TradeMinute>> onRead, CancellationToken ct)
+    {
+        // The exchange's day can end up to a day after its date in UTC, and compression replaces the file
+        // once the day is over. Until then its content changes too often to be worth keeping.
+        var isClosed = date is { } day && day.AddDays(1) < DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+        var version = isClosed ? StoredFileVersion.TryRead(filePath) : null;
+        if (version is { } known && _minuteCache.Find(filePath, symbol, known) is { } cached)
+        {
+            onRead(cached);
+            return;
+        }
+
+        await using var file = _openRead(filePath);
+        await using var gzip = filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+            ? new GZipStream(file, CompressionMode.Decompress)
+            : null;
+        var scanner = new TradeMinuteScanner(symbol);
         try
         {
-            stream = _openRead(filePath);
-            if (filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
-            {
-                stream = new GZipStream(stream, CompressionMode.Decompress);
-            }
-
-            using var reader = new StreamReader(stream);
-            string? line;
-            while ((line = await reader.ReadLineAsync(ct).ConfigureAwait(false)) != null)
-            {
-                if (string.IsNullOrWhiteSpace(line))
-                {
-                    continue;
-                }
-
-                if (!TryExtractTrade(line, symbol, out var ts, out var price, out var size, out var source, out var isAdjusted))
-                {
-                    continue;
-                }
-
-                if (fromBoundary is { } fromTs && ts < fromTs)
-                    continue;
-                if (toBoundary is { } toTs && ts >= toTs)
-                    continue;
-
-                var bucketStartTicks = ts.UtcTicks - (ts.UtcTicks % bucketTicks);
-                var bucketStart = new DateTimeOffset(bucketStartTicks, TimeSpan.Zero);
-
-                if (!bars.TryGetValue(bucketStart, out var accumulator))
-                {
-                    accumulator = new BarAccumulator(bucketStart);
-                    bars[bucketStart] = accumulator;
-                }
-
-                accumulator.Add(price, size, source, isAdjusted);
-            }
+            await scanner.ScanAsync(gzip ?? file, ct).ConfigureAwait(false);
         }
         finally
         {
-            stream?.Dispose();
+            onRead(scanner.Minutes);
         }
+
+        // Keep the result only if the file did not change while it was read.
+        if (version is { } before && StoredFileVersion.TryRead(filePath) == before)
+            _minuteCache.Add(filePath, symbol, before, scanner.Minutes);
     }
 
-    private static bool TryExtractTrade(
-        string line,
-        string symbol,
-        out DateTimeOffset timestamp,
-        out decimal price,
-        out long size,
-        out string? source,
-        out bool? isAdjusted)
+    private static void AddMinutes(
+        IReadOnlyList<TradeMinute> minutes,
+        SortedDictionary<DateTimeOffset, BarAccumulator> bars,
+        long bucketTicks,
+        DateTimeOffset? fromBoundary,
+        DateTimeOffset? toBoundary)
     {
-        timestamp = default;
-        price = 0m;
-        size = 0L;
-        source = null;
-        isAdjusted = null;
-
-        try
+        // Both boundaries are midnight and a bucket is a whole number of minutes, so a minute is never split.
+        var startedBars = new HashSet<DateTimeOffset>();
+        foreach (var minute in minutes)
         {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
+            if (minute.Start < fromBoundary || minute.Start >= toBoundary)
+                continue;
 
-            if (!IsTradeEvent(root))
+            var bucketStart = new DateTimeOffset(minute.Start.UtcTicks - (minute.Start.UtcTicks % bucketTicks), TimeSpan.Zero);
+            if (!bars.TryGetValue(bucketStart, out var accumulator))
             {
-                return false;
+                accumulator = new BarAccumulator(bucketStart);
+                bars[bucketStart] = accumulator;
             }
 
-            if (!root.TryGetProperty("symbol", out var symbolEl) || symbolEl.ValueKind != JsonValueKind.String)
-            {
-                return false;
-            }
-
-            var lineSymbol = symbolEl.GetString();
-            if (lineSymbol is null || !string.Equals(lineSymbol, symbol, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
-            {
-                return false;
-            }
-
-            if (!payload.TryGetProperty("price", out var priceEl) || !TryReadDecimal(priceEl, out price) || price <= 0m)
-            {
-                return false;
-            }
-
-            if (!payload.TryGetProperty("size", out var sizeEl) || !TryReadInt64(sizeEl, out size) || size < 0)
-            {
-                return false;
-            }
-
-            source = ReadEventSource(root);
-            isAdjusted = ReadAdjustmentRegime(payload);
-
-            // Prefer payload timestamp (event time) if present; fall back to top-level timestamp.
-            if (payload.TryGetProperty("timestamp", out var payloadTs) && TryReadTimestamp(payloadTs, out timestamp))
-            {
-                return true;
-            }
-
-            if (root.TryGetProperty("timestamp", out var topTs) && TryReadTimestamp(topTs, out timestamp))
-            {
-                return true;
-            }
-
-            return false;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsTradeEvent(JsonElement root)
-    {
-        if (root.TryGetProperty("type", out var typeEl))
-        {
-            switch (typeEl.ValueKind)
-            {
-                case JsonValueKind.Number:
-                    if (typeEl.TryGetInt32(out var typeNum) && typeNum == 3)
-                        return true;
-                    break;
-                case JsonValueKind.String:
-                    if (string.Equals(typeEl.GetString(), "Trade", StringComparison.OrdinalIgnoreCase))
-                        return true;
-                    break;
-            }
-        }
-
-        if (root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object)
-        {
-            if (payload.TryGetProperty("kind", out var kindEl) && kindEl.ValueKind == JsonValueKind.String)
-            {
-                return string.Equals(kindEl.GetString(), "trade", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Reads the stored provenance label from the event envelope's top-level <c>source</c>
-    /// property. Missing, blank, and the at-rest <see cref="MarketDataSources.Unknown"/>
-    /// sentinel all collapse to <see langword="null"/>: the read model has exactly one
-    /// representation of "provenance unknown".
-    /// </summary>
-    private static string? ReadEventSource(JsonElement root)
-    {
-        if (!root.TryGetProperty("source", out var sourceEl) || sourceEl.ValueKind != JsonValueKind.String)
-        {
-            return null;
-        }
-
-        var source = sourceEl.GetString();
-        if (string.IsNullOrWhiteSpace(source) ||
-            string.Equals(source, MarketDataSources.Unknown, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        return source;
-    }
-
-    /// <summary>
-    /// Reads the price-adjustment regime declared by the stored payload's <c>isAdjusted</c>
-    /// property when one is present (<see cref="HistoricalBar.IsAdjusted"/> semantics: true =
-    /// split/dividend adjusted, false = raw exchange prices). Payloads that do not declare a
-    /// regime — including every plain trade print today — propagate the honest
-    /// <see langword="null"/> (unknown).
-    /// </summary>
-    private static bool? ReadAdjustmentRegime(JsonElement payload)
-    {
-        if (!payload.TryGetProperty("isAdjusted", out var adjustedEl))
-        {
-            return null;
-        }
-
-        return adjustedEl.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => null
-        };
-    }
-
-    private static bool TryReadDecimal(JsonElement element, out decimal value)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Number:
-                return element.TryGetDecimal(out value);
-            case JsonValueKind.String:
-                return decimal.TryParse(element.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out value);
-            default:
-                value = 0m;
-                return false;
-        }
-    }
-
-    private static bool TryReadInt64(JsonElement element, out long value)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Number:
-                return element.TryGetInt64(out value);
-            case JsonValueKind.String:
-                return long.TryParse(element.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-            default:
-                value = 0L;
-                return false;
+            if (startedBars.Add(bucketStart))
+                accumulator.StartFile();
+            accumulator.Add(minute);
         }
     }
 
@@ -585,7 +433,7 @@ public sealed class HistoricalDataQueryService
         private int _tradeCount;
         private bool _initialized;
         private bool _hasUnattributedEvents;
-        private bool _adjustmentInitialized;
+        private int _closeOrdinal = -1;
         private bool? _isAdjusted;
 
         public BarAccumulator(DateTimeOffset start)
@@ -598,51 +446,41 @@ public sealed class HistoricalDataQueryService
         /// <summary>Distinct non-null provenance labels of the events folded into this bucket.</summary>
         public IReadOnlyCollection<string> Sources => _sources;
 
-        public void Add(decimal price, long size, string? source, bool? isAdjusted)
+        /// <summary>Trades of the next file follow every trade already folded in.</summary>
+        public void StartFile() => _closeOrdinal = -1;
+
+        /// <summary>Folds in the next minute of the current file, in the order of their first trades.</summary>
+        public void Add(TradeMinute minute)
         {
             if (!_initialized)
             {
-                _open = price;
-                _high = price;
-                _low = price;
+                _open = minute.Open;
+                _high = minute.High;
+                _low = minute.Low;
+                _isAdjusted = minute.IsAdjusted;
                 _initialized = true;
             }
             else
             {
-                if (price > _high)
-                    _high = price;
-                if (price < _low)
-                    _low = price;
+                _high = Math.Max(_high, minute.High);
+                _low = Math.Min(_low, minute.Low);
+                // Regime folding: the bucket keeps a regime only while every contributing event
+                // agrees on one; any disagreement or undeclared regime collapses to null (unknown).
+                if (_isAdjusted != minute.IsAdjusted)
+                    _isAdjusted = null;
             }
 
-            _close = price;
-            if (size > 0)
+            if (minute.LastOrdinal > _closeOrdinal)
             {
-                _volume += size;
-                _pxVolume += price * size;
-            }
-            _tradeCount++;
-
-            if (source is null)
-            {
-                _hasUnattributedEvents = true;
-            }
-            else
-            {
-                _sources.Add(source);
+                _close = minute.Close;
+                _closeOrdinal = minute.LastOrdinal;
             }
 
-            // Regime folding: the bucket keeps a regime only while every contributing event
-            // agrees on one; any disagreement or undeclared regime collapses to null (unknown).
-            if (!_adjustmentInitialized)
-            {
-                _isAdjusted = isAdjusted;
-                _adjustmentInitialized = true;
-            }
-            else if (_isAdjusted != isAdjusted)
-            {
-                _isAdjusted = null;
-            }
+            _volume += minute.Volume;
+            _pxVolume += minute.PriceVolume;
+            _tradeCount += minute.TradeCount;
+            _hasUnattributedEvents |= minute.HasUnattributedEvents;
+            _sources.UnionWith(minute.Sources);
         }
 
         public HistoricalBarPoint ToPoint()
