@@ -460,6 +460,7 @@ public static partial class ExecutionEndpoints
 
         MapExecutionAuditEndpoints(group, jsonOptions);
         MapExecutionCancelIncidentEndpoints(group, jsonOptions);
+        MapExecutionOperatorNoteEndpoints(app, jsonOptions);
 
         group.MapGet("/controls", async (HttpContext context) =>
         {

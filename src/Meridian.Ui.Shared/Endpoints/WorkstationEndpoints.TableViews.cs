@@ -198,7 +198,7 @@ public static partial class WorkstationEndpoints
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
-            "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
+            "execution-journal", "trading-refused-orders", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
             "broker-financing-currency-totals", "broker-financing-accounts",
             // Mirrors /api/portfolio/broker-account-changes.
