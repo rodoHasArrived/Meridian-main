@@ -80,6 +80,7 @@ export * from "./types/margin-stress";
 export * from "./types/treasury-cash";
 export * from "./types/workstation-5";
 export * from "./types/workstation-6";
+export * from "./types/run-portfolio-drill-in";
 export * from "./types/security-master-schedule";
 export type * from "./types/security-master-trust";
 export * from "./types/private-capital-performance";

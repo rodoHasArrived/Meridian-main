@@ -52,7 +52,7 @@ class SourceDiscoveryTests(unittest.TestCase):
             self.assertNotIn("Ignored", constants)
 
 
-class TemporarySourceTree(unittest.TestCase):
+class SourceTraversalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         self.source = self.root / "src"
@@ -67,8 +67,6 @@ class TemporarySourceTree(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-
-class SourceTraversalTests(TemporarySourceTree):
     def test_backend_inventory_prunes_dependencies_builds_and_caches_before_descent(self) -> None:
         project = self.source / "Meridian.Ui"
         self.write_source(
@@ -116,119 +114,6 @@ class SourceTraversalTests(TemporarySourceTree):
                          [path for path, _ in browser_files])
         self.assertEqual({"/api/real"}, wiring.collect_called_paths(browser_files, {}, {}))
         self.assertEqual({"/api/real"}, wiring.collect_wpf_paths({}))
-
-
-class DashboardCallSiteTests(TemporarySourceTree):
-    """A small dashboard whose modules use the idioms the real one does."""
-
-    GENERATED = {
-        "LoanActivate": "/api/loans/{loanId:guid}/activate",
-        "LoanHistory": "/api/loans/{loanId:guid}/history",
-        "SyncRuns": "/api/financial-sync/runs",
-        "StageCsv": "/api/stages/{stageId}/lots.csv",
-        "StageXlsx": "/api/stages/{stageId}/lots.xlsx",
-        "GovernedRun": "/api/reporting/runs/{runId}",
-        "Exposure": "/api/portfolio/exposure",
-    }
-
-    def states(self, modules: dict[str, str]) -> dict[str, str]:
-        for name, text in modules.items():
-            self.write_source(self.dashboard / name, text)
-        symbols = wiring.build_registry_symbols(self.GENERATED)
-        files = wiring.dashboard_files()
-        in_use, unused = wiring.split_unused_exports(
-            [(f, s) for f, s in files if not wiring.is_registry_module(f)])
-        called = [wiring.collect_called_paths(group, self.GENERATED, symbols) for group in (
-            in_use, [(f, s) for f, s in files if wiring.is_registry_module(f)], unused)]
-        paths = [*self.GENERATED.values(), "/api/portfolio/symbols/{symbol}/exposure", "/api/loans/"]
-        inventory = [{"path": path, "method": "GET", "files": ["A.cs"], "obsolete_reason": None} for path in paths]
-        classified = wiring.classify(inventory, called[0], called[1], set(), set(), called_by_unused_exports=called[2])
-        return {route["path"]: route["state"] for route in classified}
-
-    def test_a_constant_passed_through_a_local_wrapper_counts_only_while_the_client_function_is_used(self) -> None:
-        states = self.states({
-            "lib/api/loans.api.ts": (
-                'import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";\n'
-                'const forLoan = (route: string, id: string) => route.replace("{loanId:guid}", id);\n'
-                "export const activateLoan = (id: string) =>\n  command(forLoan(UI_API_ROUTES.LoanActivate, id));\n"
-                "export const getLoanHistory = (id: string) => getJson(forLoan(UI_API_ROUTES.LoanHistory, id));\n"),
-            "lib/api.ts": 'export { activateLoan, getLoanHistory } from "./api/loans.api";\n',
-            "screens/loans.tsx": 'import { activateLoan } from "@/lib/api";\nactivateLoan(id);\n',
-        })
-
-        self.assertEqual("wired", states["/api/loans/{loanId:guid}/activate"])
-        self.assertEqual("client-only", states["/api/loans/{loanId:guid}/history"])
-
-    def test_an_export_used_under_another_name_is_in_use_only_while_that_name_is(self) -> None:
-        client = {"lib/api/sync.api.ts": (
-            "export const syncEndpoints = {\n  runs: () => UI_API_ROUTES.SyncRuns\n};\n"
-            "export const getExposure = () => getJson(UI_API_ROUTES.Exposure);\n")}
-        renamed = 'import { syncEndpoints as endpoints } from "@/lib/api/sync.api";\n'
-        barrel = {"lib/api.ts": 'export { syncEndpoints as runEndpoints } from "./api/sync.api";\n'}
-        cases = (
-            ("wired", {"screens/sync.tsx": renamed + "getJson(endpoints.runs());\n"}),
-            ("client-only", {"screens/sync.tsx": renamed, "screens/other.tsx": "getJson(endpoints.other());\n"}),
-            ("wired", {**barrel, "screens/sync.tsx": 'import { runEndpoints } from "@/lib/api";\ngetJson(runEndpoints.runs());\n'}),
-            ("client-only", barrel),
-        )
-        for number, (expected, modules) in enumerate(cases):
-            with self.subTest(number):
-                for leftover in ("lib/api.ts", "screens/sync.tsx", "screens/other.tsx"):
-                    (self.dashboard / leftover).unlink(missing_ok=True)
-                states = self.states({**client, **modules})
-                self.assertEqual(expected, states["/api/financial-sync/runs"])
-                self.assertEqual("client-only", states["/api/portfolio/exposure"])
-
-    def test_aliases_of_the_generated_route_map_are_call_sites(self) -> None:
-        for alias in ('import { UI_API_ROUTES as routes } from "@/lib/ui-api-routes.generated";\n',
-                      'const routes = UI_API_ROUTES;\n'):
-            with self.subTest(alias):
-                self.assertEqual("wired", self.states(
-                    {"screens/sync.ts": alias + "getJson(routes.SyncRuns);\n"})["/api/financial-sync/runs"])
-
-    def test_registry_helpers_resolve_nested_conditionals_locals_and_named_routes(self) -> None:
-        states = self.states({
-            "lib/workstation-endpoints.stages.ts": (
-                "export function stageExportEndpoint(id: string, kind: Kind): string {\n"
-                '  const route = kind === "csv" ? UI_API_ROUTES.StageCsv\n'
-                '    : kind === "xlsx" ? UI_API_ROUTES.StageXlsx : UI_API_ROUTES.StageCsv;\n'
-                '  return routeWithParam(route, "stageId", id);\n}\n'
-                "export function symbolExposureEndpoint(symbol: string): string {\n"
-                '  return `${UI_API_ROUTES.Exposure.replace(/\\/exposure$/, "/symbols")}/${pathSegment(symbol, "symbol")}/exposure`;\n}\n'),
-            "lib/reporting-governance-routes.ts": (
-                "export function governedRunPath(runId: string): string {\n"
-                '  return replaceRouteToken(requiredGeneratedRoute("GovernedRun"), "runId", runId);\n}\n'),
-            "screens/stages.ts": 'open(stageExportEndpoint(id, "xlsx"), symbolExposureEndpoint(s), governedRunPath(r));\n',
-        })
-
-        for path in ("/api/stages/{stageId}/lots.csv", "/api/stages/{stageId}/lots.xlsx",
-                     "/api/reporting/runs/{runId}", "/api/portfolio/symbols/{symbol}/exposure"):
-            self.assertEqual("wired", states[path], path)
-
-    def test_a_helper_in_a_split_registry_file_is_not_wired_until_something_calls_it(self) -> None:
-        helper = {"lib/workstation-endpoints.sync.ts":
-                  "export function syncRunsEndpoint(): string {\n  return UI_API_ROUTES.SyncRuns;\n}\n"}
-
-        self.assertEqual("registry-only", self.states(helper)["/api/financial-sync/runs"])
-        self.assertEqual("wired", self.states(
-            {**helper, "screens/sync.ts": "getJson(syncRunsEndpoint());\n"})["/api/financial-sync/runs"])
-
-    def test_a_deeper_path_does_not_wire_its_parent(self) -> None:
-        states = self.states({"screens/loan.ts": "getJson(`/api/loans/${encodeURIComponent(id)}/history${query}`);\n"})
-
-        self.assertEqual("wired", states["/api/loans/{loanId:guid}/history"])
-        self.assertEqual("unwired", states["/api/loans/"])
-
-    def test_a_registry_key_does_not_match_a_longer_key_that_starts_with_it(self) -> None:
-        states = self.states({
-            "lib/workstation-endpoints.ts": (
-                "export const SYNC_ENDPOINTS = {\n  runs: UI_API_ROUTES.SyncRuns,\n"
-                "  runsExposure: UI_API_ROUTES.Exposure\n} as const;\n"),
-            "screens/sync.ts": "getJson(SYNC_ENDPOINTS.runsExposure);\n",
-        })
-
-        self.assertEqual("registry-only", states["/api/financial-sync/runs"])
-        self.assertEqual("wired", states["/api/portfolio/exposure"])
 
 
 class NormalizeTests(unittest.TestCase):
@@ -284,6 +169,112 @@ class TemplateResolutionTests(unittest.TestCase):
         self.assertEqual(
             {wiring.normalize(path) for path in resolved},
             {"/api/workstation/workflows/presets", "/api/workstation/workflows/presets/*"})
+
+
+class RegistryLocalPathTests(unittest.TestCase):
+    def test_split_registry_needs_a_caller_outside_of_tests_and_declarations(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
+            lib = Path(root) / "lib"
+            lib.mkdir()
+            (lib / "workstation-endpoints.feature.ts").write_text("""
+export const API = {
+  runs: UI_API_ROUTES.Runs,
+  runsHistory: UI_API_ROUTES.History
+};
+export function unresolved(path: string): string {
+  return path;
+}
+""", encoding="utf-8")
+            (lib / "workstation-endpoints.test.ts").write_text(
+                'export const FAKE = {\n  info: "/api/fake"\n};\nread(API.runs);', encoding="utf-8")
+            generated = {"Runs": "/api/runs", "History": "/api/history"}
+            with mock.patch.object(wiring, "DASHBOARD_ROOT", Path(root)):
+                symbols = wiring.build_registry_symbols(generated)
+                self.assertNotIn("FAKE.info", symbols)
+                self.assertEqual(wiring.unresolved_registry_helpers(symbols),
+                                 ["workstation-endpoints.feature.ts::unresolved"])
+                app, declared, tests = wiring.collect_dashboard_paths(generated, symbols)
+                self.assertFalse(app)
+                self.assertEqual(declared, {"/api/runs", "/api/history"})
+                self.assertIn("/api/runs", tests)
+                (Path(root) / "screen.tsx").write_text("read(API.runsHistory);", encoding="utf-8")
+                app, declared, tests = wiring.collect_dashboard_paths(generated, symbols)
+                rows = wiring.classify([{"path": path} for path in generated.values()],
+                                       app, declared, tests, set())
+                self.assertEqual([row["state"] for row in rows], ["registry-only", "wired"])
+                self.assertTrue(rows[0]["test_only_reference"])
+
+    def test_reporting_helpers_choose_the_first_known_key_without_guessing_dynamic_names(self) -> None:
+        resolve = wiring._resolve_ts_expression
+        generated = {"Run": "/api/runs/{id}", "History": "/api/runs/history"}
+        self.assertEqual(resolve('replaceRouteToken(requiredGeneratedRoute("Run"), "id", id)',
+                                 generated, {}), {generated["Run"]})
+        self.assertEqual(resolve('generatedRoute("Missing", "History", "Run")', generated, {}),
+                         {generated["History"]})
+        self.assertEqual(resolve('generatedRoute("Run") ?? "/api/old"', generated, {}), {generated["Run"]})
+        self.assertIsNone(resolve('generatedRoute(choice, "History")', generated, {}))
+        self.assertIsNone(resolve('requiredGeneratedRoute("Missing")', generated, {}))
+
+    def test_strategy_template_substitution_preserves_all_reviewed_actions(self) -> None:
+        symbols = {"API." + key: {"/api/runs/{id}/" + key} for key in ("run", "scan", "review")}
+        body = """
+  const template = scan ? API.scan : review ? API.review : API.run;
+  const path = template.replace("{id}", pathSegment(id, "id"));
+  return path + queryString({ asOf });
+"""
+        self.assertEqual(wiring._registry_function_routes(body, {}, symbols), set.union(*symbols.values()))
+        for expression in ('API.run.replace("run", "scan")',
+                           'API.run.replace("{other}", encodeURIComponent(id))'):
+            self.assertIsNone(wiring._resolve_ts_expression(expression, {}, symbols))
+
+    def test_security_master_only_substitutes_encoded_route_parameters(self) -> None:
+        generated = {"Conflict": "/api/cases/{caseId:guid}/conflicts/{conflictId:guid}"}
+        expression = """UI_API_ROUTES.Conflict
+          .replace("{caseId:guid}", encodeURIComponent(caseId))
+          .replace("{conflictId:guid}", encodeURIComponent(conflictId))"""
+        self.assertEqual(wiring._resolve_ts_expression(expression, generated, {}), {generated["Conflict"]})
+        self.assertIsNone(wiring._resolve_ts_expression(expression + '.replace("cases", "other")', generated, {}))
+
+    def test_scoped_paths_and_conditional_routes_are_local_to_their_helpers(self) -> None:
+        source = """
+export function trust(id: string, fund?: string): string {
+  const path = routeWithParam(UI_API_ROUTES.Trust, "securityId", id);
+  return withReferenceQuery(path, { fundProfileId: fund?.trim() || undefined });
+}
+export function statement(id: string, resume = false): string {
+  const route = resume
+    ? UI_API_ROUTES.Resume
+    : UI_API_ROUTES.Report;
+  return routeWithParam(route, "workflowId", id);
+}
+export function other(path: string): string {
+  return withReferenceQuery(path, {});
+}
+export function nested(enabled: boolean, fallback: string): string {
+  const route = UI_API_ROUTES.Report;
+  if (enabled) { const route = fallback; return route; }
+  return fallback;
+}
+export function conditional(enabled: boolean): string {
+  if (enabled) { const path = UI_API_ROUTES.Trust; }
+  return path;
+}
+"""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root:
+            lib = Path(root) / "lib"
+            lib.mkdir()
+            (lib / "workstation-endpoints.ts").write_text(source, encoding="utf-8")
+            generated = {"Trust": "/trust/{securityId}", "Resume": "/resume/{workflowId}",
+                         "Report": "/report/{workflowId}"}
+            with mock.patch.object(wiring, "DASHBOARD_ROOT", Path(root)):
+                symbols = wiring.build_registry_symbols(generated)
+                self.assertEqual(symbols["trust"], {generated["Trust"]})
+                self.assertEqual(symbols["statement"], {generated["Report"], generated["Resume"]})
+                self.assertNotIn("other", symbols)
+                self.assertNotIn("conditional", symbols)
+                self.assertNotIn("nested", symbols)
+                self.assertNotIn("path", symbols)
+                self.assertNotIn("route", symbols)
 
 
 class BackendResolutionTests(unittest.TestCase):

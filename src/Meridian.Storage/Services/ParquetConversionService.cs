@@ -64,7 +64,7 @@ public sealed class ParquetConversionService
 
         // One archive can be on disk in two forms: compression publishes x.jsonl.gz and then deletes
         // x.jsonl, and a crash keeps both. They share one Parquet copy, so they are one conversion.
-        var archives = Directory.EnumerateFiles(_options.RootPath, "*.jsonl*", SearchOption.AllDirectories)
+        var archives = Directory.EnumerateFiles(_options.RootPath, "*", SearchOption.AllDirectories)
             .Where(file => JsonlArchiveFiles.IsCanonicalArchivePath(file) && !IsExcluded(file))
             .GroupBy(GetParquetOutputPath, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
             .OrderBy(static group => group.Key, StringComparer.Ordinal)
@@ -76,7 +76,7 @@ public sealed class ParquetConversionService
             ct.ThrowIfCancellationRequested();
 
             // Ordinal order puts x.jsonl before x.jsonl.gz.
-            var jsonlPath = files[0];
+            var jsonlPath = files[^1];
             try
             {
                 var fileDate = ExtractDateFromPath(jsonlPath);
@@ -209,11 +209,13 @@ public sealed class ParquetConversionService
     {
         if (files.Length > 2 ||
             !files[0].EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
-            !files[1].EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
+            !files[1].EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(files[0], JsonlArchiveFiles.LogicalPath(files[1]),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new IOException($"More than one file claims the same Parquet copy: {string.Join(", ", files)}");
 
-        // Opening either form compares the two and refuses when they differ.
-        await using var proven = await JsonlArchiveFiles.OpenReadAsync(files[0], ct).ConfigureAwait(false);
+        // Use the actual gzip suffix casing when opening the pair on case-sensitive filesystems.
+        await using var proven = await JsonlArchiveFiles.OpenReadAsync(files[1], ct).ConfigureAwait(false);
     }
 
     private static async Task<bool> IsCurrentVersionAsync(string parquetPath, CancellationToken ct)
