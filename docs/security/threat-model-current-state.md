@@ -59,7 +59,7 @@ The primary network surface remains the local API host (`src/Meridian/UiServer.c
 ### Rate limiting and request abuse
 - `UiServer` calls `UseRateLimiter()` after the session, API-key, CSRF, and authorization guards, so the shared policies registered by `UiEndpoints.AddMutationRateLimiter` are enforced in the host.
 - Mutation routes commonly attach `RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)` (10 requests per minute per client address, small burst queue). Sign-in uses the separate `login` policy, and direct-lending mutations use a per-actor policy (20 per minute). Rejections return `429` with `Retry-After`.
-- All `/api/*` requests also pass a per-caller budget. A validated login session gets 600 reads and, separately, 120 writes per minute for each user. API keys and callers without a valid session get 120 requests per minute per key or client address. A forged or expired session cookie does not earn the session budget.
+- All `/api/*` requests also pass a per-caller budget. A validated login session gets 600 reads and, separately, 120 writes per minute for each user. API keys and callers without a valid session get 120 requests per minute per key or client address. A forged or expired session cookie does not earn the session budget. The one exception is reads by the seeded demo's local operator from a loopback address, which get the 600-read budget; its writes do not.
 - `MDC_DISABLE_RATE_LIMIT=true` bypasses these limiters only in an explicit Development/Test host outside production, packaged, and customer postures.
 - Residual concern: not every mutating route attaches a rate-limit policy, and limits are per process rather than shared across cooperating instances.
 

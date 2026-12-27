@@ -36,10 +36,10 @@ const active = () => getActiveInvestigation(getInvestigations(OWNER));
 const currentPage = { route: "/accounting/reconciliation?reconciliationBreak=brk-1", label: "Reconciliation" };
 const unsupported = new ApiError({ path: "/api/workstation/operator/investigations", status: 501 });
 
-function Harness({ page = currentPage, owner = OWNER, controlled = false }: {
-  page?: typeof currentPage | null; owner?: string | null; controlled?: boolean;
+function Harness({ page = currentPage, owner = OWNER, controlled = false, localOperator = false }: {
+  page?: typeof currentPage | null; owner?: string | null; controlled?: boolean; localOperator?: boolean;
 }) {
-  const source = useInvestigationsSource(owner);
+  const source = useInvestigationsSource(owner, { localOperator });
   const [open, setOpen] = useState(true);
   return <InvestigationsDialog open={controlled ? open : true} onOpenChange={controlled ? setOpen : vi.fn()} currentPage={page} source={source} />;
 }
@@ -172,6 +172,28 @@ describe("InvestigationsDialog", () => {
       renderDialog(currentPage, null);
       expect(await screen.findByText(/You are not signed in, so these are not saved/)).toBeTruthy();
       expect(screen.queryByText(/Saved in this browser for you only/)).toBeNull();
+    });
+  });
+
+  describe("for a local operator who is not signed in", () => {
+    it("keeps investigations in this browser even when the host's list can be read but not changed", async () => {
+      const refused = new ApiError({ path: "/api/workstation/operator/investigations", status: 401 });
+      api.listInvestigations.mockResolvedValue([]);
+      api.createInvestigation.mockRejectedValue(refused);
+      startInvestigation(OWNER, "Kept earlier");
+      render(<MemoryRouter><Harness localOperator /></MemoryRouter>);
+
+      expect(await screen.findByText(/Saved in this browser for you only, because no one is signed in/)).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Why is break brk-1 open?" } });
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+      expect((await screen.findByRole("status")).textContent).toContain("Started");
+      expect(getInvestigations(OWNER).investigations.map((item) => item.question).sort()).toEqual(["Kept earlier", "Why is break brk-1 open?"]);
+      expect(screen.getByText("Kept earlier")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Move to host" })).toBeNull();
+      expect(screen.queryByText(/could not be read/)).toBeNull();
+      expect(api.listInvestigations).not.toHaveBeenCalled();
+      expect(api.createInvestigation).not.toHaveBeenCalled();
     });
   });
 

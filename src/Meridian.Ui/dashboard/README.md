@@ -2280,6 +2280,8 @@ Focused proof: `operations-continuity-screen.view-model.test.ts` and `operations
 
 ## Task-centered workbenches
 
+See [run investigation](../../../docs/product/run-investigation.md) for retained history, scoped evidence, comparison return links and service-backed browser validation.
+
 The browser workspaces retain the seven root destinations and existing route ownership. Strategy
 now leads with retained runs; Data leads with loaded historical repair jobs; Settings leads with a
 searchable task directory. Authoring, intake, connections, exports, and analytics tools remain in
@@ -4755,6 +4757,16 @@ Run `npm run verify:investigations -- /tmp/investigations` against the dashboard
 server using the same Chromium and port settings as `verify:shell`. The synthetic check
 covers Today, Close, reconciliation, keyboard inspection, responsive queue navigation
 and scoped accessibility scans. It performs no financial commands.
+
+Run `npm run verify:demo-session -- --host <path to Meridian.dll>` to check the first session on a
+real host. It seeds a temporary demo with no credentials and no network access, finishes setup,
+opens all seven workspaces inside a minute, starts an investigation and reloads. It fails on a blank workspace, an empty
+Portfolio, a refused (401) read or any 429 answer.
+
+Opening a workspace reads that workspace and the shared shell data when they are older than 30
+seconds; other workspaces refresh when they are opened. When one read answers 401, the shell asks
+for the session again. It clears every figure when the session is refused or gives no answer within
+five seconds. When the session still stands, only the refused read is withdrawn.
 
 `/today` and the compatible `/` home render the same ranked queue. Source filtering and the
 Queue/Operational readiness view are URL state, preserving the operating scope and anchor.

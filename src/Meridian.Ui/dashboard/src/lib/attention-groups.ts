@@ -32,13 +32,13 @@ const KIND_GROUP: Record<OperatorWorkItemKind, AttentionGroup> = {
   LedgerPeriodClose: "approval",
   RiskEscalationApproval: "approval",
   PaymentApproval: "approval",
+  BackupRecovery: "notWorking",
   PaperReplay: "notWorking",
   BrokerageSync: "notWorking",
   ProviderTrustGate: "notWorking",
   ExecutionControl: "notWorking",
   BrokerExecutionReconciliation: "notWorking",
-  RunEvidenceGap: "notWorking",
-  BackupRecovery: "notWorking"
+  RunEvidenceGap: "notWorking"
 };
 
 /** Items of a decision kind that report a failed read or check, so there is nothing to decide yet. */
