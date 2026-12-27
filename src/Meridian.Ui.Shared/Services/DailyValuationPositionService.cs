@@ -243,7 +243,7 @@ public sealed class DailyValuationPositionService
         {
             // A sold security may since have been retired. That must not stop held positions from
             // being valued, so it is reported instead of blocking the run.
-            var resolved = await ResolveSecurityMasterAsync([position], workItem.Currency, valuationAsOfUtc, [], ct, retainedHolding: true)
+            var resolved = await ResolveSecurityMasterAsync([position], workItem.Currency, valuationAsOfUtc, [], ct)
                 .ConfigureAwait(false);
             if (resolved.IsReady)
                 positions.AddRange(resolved.Positions);
