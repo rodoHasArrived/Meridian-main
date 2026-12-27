@@ -1,0 +1,106 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_CorporateActionIdempotencyConflictException["CorporateActionIdempotencyConflictException"] {
+        +string IdempotencyKey
+        +Guid ResourceId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactIssueCodes["CorporateActionImpactIssueCodes"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactIssueDto["CorporateActionImpactIssueDto"] {
+        +string Code
+        +Guid? LedgerBookId
+        +string Message
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactJournalDto["CorporateActionImpactJournalDto"] {
+        +DateOnly AccountingDate
+        +string BookName
+        +string Currency
+        +string Description
+        +Guid JournalEntryId
+        +Guid LedgerBookId
+        +string Link
+        +string LinkReason
+        +Guid PeriodId
+        +string? PeriodLabel
+        +string? PeriodStatus
+        +decimal TotalDebits
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactLinkReasons["CorporateActionImpactLinkReasons"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactLinks["CorporateActionImpactLinks"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactLotDto["CorporateActionImpactLotDto"] {
+        +string BookName
+        +decimal? CostBasis
+        +string Currency
+        +DateOnly HoldingDate
+        +Guid LedgerBookId
+        +string LotId
+        +decimal OpenQuantity
+        +string? QuantityBasis
+        +string Side
+        +Guid TaxLotRecordId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionImpactPreviewDto["CorporateActionImpactPreviewDto"] {
+        +DateTimeOffset GeneratedAtUtc
+        +IReadOnlyList~DateOnly~ HoldingDates
+        +bool IsCorrection
+        +bool IsReadComplete
+        +IReadOnlyList~CorporateActionImpactIssueDto~ Issues
+        +int JournalCount
+        +IReadOnlyList~CorporateActionImpactJournalDto~ Journals
+        +DateOnly? JournalsFrom
+        +int LotCount
+        +int LotRowCount
+        +IReadOnlyList~CorporateActionImpactLotDto~ Lots
+        +Guid ProposalId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLedgerPostingKind["CorporateActionLedgerPostingKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLifecycleStates["CorporateActionLifecycleStates"] {
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto["CorporateActionLotPlanLineDto"] {
+        +Guid BookPositionId
+        +string FunctionalCurrency
+        +IReadOnlyList~string~ Issues
+        +decimal OpenFunctionalCostBasis
+        +decimal OpenQuantity
+        +string PredecessorLotId
+        +Guid PredecessorTaxLotRecordId
+        +long PredecessorVersion
+        +IReadOnlyList~CorporateActionLotPlanSuccessorDto~ Successors
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto["CorporateActionLotPlanProposalDto"] {
+        +string ActionType
+        +Guid CaseId
+        +Guid CorporateActionId
+        +DateOnly ExDate
+        +DateOnly HoldingsAsOf
+        +Guid LedgerBookId
+        +IReadOnlyList~CorporateActionLotPlanLineDto~ Lines
+        +decimal? Ratio
+        +IReadOnlyList~string~ ReviewNotes
+        +int SchemaVersion
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto["CorporateActionLotPlanProposalResultDto"] {
+        +Guid CaseId
+        +string Outcome
+        +CorporateActionLotPlanProposalDto? Plan
+        +string? PlanHashSha256
+        +string? Reason
+    }
+    class Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto["CorporateActionLotPlanSuccessorDto"] {
+        +decimal? BasisAllocationPercent
+        +decimal? FunctionalCostBasis
+        +string ProposedLotId
+        +decimal? Quantity
+        +string Role
+        +Guid SecurityId
+    }
+    Meridian_Contracts_SecurityMaster_CorporateActionImpactPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionImpactIssueDto
+    Meridian_Contracts_SecurityMaster_CorporateActionImpactPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionImpactJournalDto
+    Meridian_Contracts_SecurityMaster_CorporateActionImpactPreviewDto --> Meridian_Contracts_SecurityMaster_CorporateActionImpactLotDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanSuccessorDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanLineDto
+    Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalResultDto --> Meridian_Contracts_SecurityMaster_CorporateActionLotPlanProposalDto
