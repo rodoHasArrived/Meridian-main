@@ -160,6 +160,10 @@ public static partial class PlaidEndpoints
                 var item = await links.ApproveReviewedMappingAsync(itemId, version[0], context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(PublicItem(item), jsonOptions);
             }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or InvalidDataException or
                 JsonException or TimeoutException or OperationCanceledException)
             {

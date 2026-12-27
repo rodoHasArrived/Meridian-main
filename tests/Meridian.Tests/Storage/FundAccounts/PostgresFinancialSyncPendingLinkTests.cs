@@ -43,7 +43,9 @@ public sealed partial class PostgresFinancialSyncStoreTests
                 "sandbox", "operator"), new("tenant", "connection", "institution", "sandbox"));
             var provider = Substitute.For<IPlaidClient, IPlaidBankAccountVerifier>();
             ((IPlaidBankAccountVerifier)provider).VerifyDepositsAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access",
-                Arg.Any<string>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(new PlaidDepositVerification(true, null));
+                Arg.Any<string>(), Arg.Any<IReadOnlySet<string>>(), Arg.Any<CancellationToken>()).Returns(
+                    Task.FromCanceled<PlaidDepositVerification>(new CancellationToken(canceled: true)),
+                    Task.FromResult(new PlaidDepositVerification(true, null)));
             provider.ExchangePublicTokenAsync(Arg.Any<PlaidClientCredentials>(), "public", Arg.Any<CancellationToken>())
                 .Returns(_ => (Guid.NewGuid().ToString("N"), "synthetic-access", (string?)"request"));
             var store = Store();
@@ -119,6 +121,11 @@ public sealed partial class PostgresFinancialSyncStoreTests
             var version = review!.Items.Single().MappingVersion;
             version.Should().NotBeNullOrWhiteSpace();
             (await manager.PostAsync(path + "?mappingVersion=stale", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            // The provider timed out while the browser was still connected. Keep the mapping pending.
+            using var timeout = await manager.PostAsync(path + "?mappingVersion=" + version, null);
+            timeout.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var current = await manager.GetFromJsonAsync<PlaidPendingLinks>(UiApiRoutes.PlaidPendingLinks);
+            current!.Items.Single().MappingVersion.Should().Be(version);
             (await manager.PostAsync(path + "?mappingVersion=" + version, null)).StatusCode.Should().Be(HttpStatusCode.OK);
             provider.GetBalancesForItemAsync(Arg.Any<PlaidClientCredentials>(), "synthetic-access", itemId, Arg.Any<CancellationToken>())
                 .Returns(new PlaidBalanceDto[] { new("deposit", 20, 20, "USD", DateTimeOffset.UtcNow, true) { AccountType = "depository" } });
