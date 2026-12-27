@@ -85,6 +85,7 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
                         actor: trippedBy,
                         message: sweep.Describe(),
                         reason: reason,
+                        requiresOperatorAction: sweep.RequiresOperatorAction,
                         ct: CancellationToken.None)
                     .ConfigureAwait(false);
             }
@@ -102,6 +103,7 @@ public sealed class KillSwitchSweepTripHandler : ICircuitBreakerTripHandler
                         actor: trippedBy,
                         message: $"Kill-switch cancel-all failed with {openCount} open order(s); manual cancellation is required.",
                         reason: exception.Message,
+                        requiresOperatorAction: true,
                         ct: CancellationToken.None)
                     .ConfigureAwait(false);
             }

@@ -108,6 +108,17 @@ public sealed record ExecutionControlDecision(
 }
 
 /// <summary>
+/// The outcome of an operator kill-switch open. The breaker is open in memory in every case;
+/// <paramref name="Persisted"/> says whether the open state is durably committed and
+/// <paramref name="MarkerWritten"/> whether a pending-trip marker will reopen it after a restart.
+/// </summary>
+public sealed record CircuitBreakerOpenResult(
+    ExecutionControlSnapshot Snapshot,
+    bool Persisted,
+    bool MarkerWritten,
+    string? Error);
+
+/// <summary>
 /// Result of evaluating a Paper -&gt; Live promotion request against the current controls.
 /// </summary>
 public sealed record LivePromotionControlDecision(bool IsAllowed, string? RejectReason = null)
@@ -219,23 +230,7 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                 return true;
             },
             shouldPersist: null,
-            ct).ConfigureAwait(false);
-
-        // Immediately after the snapshot commit and before the audit write: an audit
-        // failure or a cancelled request must not leave a superseded marker on disk, or
-        // the next restart would reopen the breaker an operator just durably closed.
-        //
-        // Marker removal is part of the close decision, not bookkeeping after it. A marker
-        // that survives will reopen the breaker on the next restart, so reporting a
-        // successful close while it is still there would promise a state the next start
-        // silently revokes.
-        if (!ClearPendingTripMarker())
-        {
-            throw new InvalidOperationException(
-                $"The circuit breaker decision was persisted, but the pending-trip marker at "
-                + $"'{_options.PendingTripPath}' could not be removed; a restart would reopen the breaker. "
-                + "Remove the marker before relying on this state.");
-        }
+            ct, clearTripMarker: true).ConfigureAwait(false);
 
         await RecordAuditAsync(
             isOpen ? "CircuitBreakerOpened" : "CircuitBreakerClosed",
@@ -249,6 +244,187 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
             null,
             null,
             ct).ConfigureAwait(false);
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Opens the breaker for an operator kill switch and never leaves it closed. The halt is owed
+    /// to the desk, not to the request that asked for it, so no cancellation is honoured. If the
+    /// snapshot cannot be written, the breaker stays open in memory and a pending-trip marker is
+    /// written so a restart still comes up halted, the same fail-closed posture the risk engine
+    /// takes for an automated trip.
+    /// <para>
+    /// The open, the failed-write fallback and the in-memory latch all happen under the mutation
+    /// gate, so a control change queued behind this one can never roll the breaker back to closed
+    /// when its own save fails: it captures the latched open state as the state to restore.
+    /// "Persisted" is the outcome of this call's own snapshot write, never inferred from the
+    /// breaker being open, so a second pull over a store that still cannot be written reports
+    /// the halt as unsaved and retries the marker again.
+    /// </para>
+    /// </summary>
+    public async Task<CircuitBreakerOpenResult> OpenCircuitBreakerFailClosedAsync(
+        string? reason,
+        string? changedBy,
+        string? correlationId = null)
+    {
+        var actor = NormalizeActor(changedBy);
+        var normalizedReason = string.IsNullOrWhiteSpace(reason) ? null : reason;
+        bool persisted;
+        bool markerWritten;
+        string? error = null;
+        ExecutionControlSnapshot snapshot;
+
+        await _mutationGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            ExecutionControlSnapshot previous;
+            ExecutionControlSnapshot next;
+            lock (_lock)
+            {
+                PurgeExpiredOverridesLocked(DateTimeOffset.UtcNow);
+                previous = BuildSnapshotLocked();
+                _circuitBreaker = new ExecutionCircuitBreakerState(
+                    IsOpen: true,
+                    Reason: normalizedReason,
+                    ChangedBy: actor,
+                    ChangedAt: DateTimeOffset.UtcNow);
+                _version = checked(_version + 1);
+                next = BuildSnapshotLocked();
+            }
+
+            try
+            {
+                await PersistSnapshotAsync(next, CancellationToken.None).ConfigureAwait(false);
+                persisted = true;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // Keep the breaker open. Only the version goes back: nothing new reached disk.
+                persisted = false;
+                error = exception.Message;
+                lock (_lock)
+                {
+                    _version = previous.Version;
+                }
+
+                _logger.LogCritical(
+                    exception,
+                    "Operator circuit-breaker open by {Actor} could not be saved; the breaker is held open in memory",
+                    actor);
+            }
+
+            if (persisted)
+            {
+                // The snapshot is authoritative again; a stale marker would only reopen it, which is
+                // harmless, but keep the store as tidy as an ordinary open leaves it.
+                ClearPendingTripMarker();
+                markerWritten = false;
+            }
+            else
+            {
+                markerWritten = await TryRecordPendingCircuitBreakerTripAsync(
+                        normalizedReason ?? "Execution circuit breaker opened by an operator.",
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
+            snapshot = GetSnapshot();
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
+
+        try
+        {
+            await RecordAuditAsync(
+                "CircuitBreakerOpened",
+                actor,
+                normalizedReason ?? "Execution circuit breaker opened.",
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["isOpen"] = bool.TrueString,
+                    ["persisted"] = persisted ? "true" : "false"
+                },
+                NormalizeOptional(correlationId),
+                null,
+                null,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _logger.LogError(exception, "The circuit-breaker open by {Actor} could not be audited", actor);
+        }
+
+        return new CircuitBreakerOpenResult(snapshot, persisted, markerWritten, error);
+    }
+
+    /// <summary>
+    /// Whether a pending-trip marker is on disk: a halt was demanded but its snapshot write never
+    /// landed. While it is there, a restart comes up halted even if the breaker reads closed now.
+    /// </summary>
+    public bool HasPendingTripMarker
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(_options.PendingTripPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Closes the breaker only if the halt the caller examined is still the current one: open, and
+    /// changed at <paramref name="expectedChangedAt"/>. A reset decided against one halt must not
+    /// close a newer one that opened in between. Returns null when the halt changed; nothing is
+    /// written then.
+    /// </summary>
+    public async Task<ExecutionControlSnapshot?> CloseCircuitBreakerIfCurrentAsync(
+        bool expectedOpen,
+        DateTimeOffset? expectedChangedAt,
+        string reason,
+        string? changedBy,
+        string? correlationId = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        var (closed, snapshot, _) = await MutateAndPersistAsync(
+            () =>
+            {
+                if (_circuitBreaker.IsOpen != expectedOpen || _circuitBreaker.ChangedAt != expectedChangedAt)
+                    return false;
+
+                _circuitBreaker = new ExecutionCircuitBreakerState(
+                    IsOpen: false,
+                    Reason: reason,
+                    ChangedBy: NormalizeActor(changedBy),
+                    ChangedAt: DateTimeOffset.UtcNow);
+                return true;
+            },
+            shouldPersist: static closed => closed,
+            ct, clearTripMarker: true).ConfigureAwait(false);
+
+        if (!closed)
+            return null;
+
+        await RecordAuditAsync(
+            "CircuitBreakerClosed",
+            NormalizeActor(changedBy),
+            reason,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["isOpen"] = bool.FalseString
+            },
+            NormalizeOptional(correlationId),
+            null,
+            null,
+            CancellationToken.None).ConfigureAwait(false);
 
         return snapshot;
     }
@@ -862,7 +1038,8 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
     private async Task<(T Result, ExecutionControlSnapshot Snapshot, bool Persisted)> MutateAndPersistAsync<T>(
         Func<T> mutation,
         Func<T, bool>? shouldPersist,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool clearTripMarker = false)
     {
         await _mutationGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -897,6 +1074,16 @@ public sealed class ExecutionOperatorControlService : IRiskCircuitBreakerControl
                 }
 
                 throw;
+            }
+
+            // The snapshot is committed. Remove its superseded marker before a newer halt
+            // can acquire the gate and write a marker of its own. Never roll back a saved decision.
+            if (clearTripMarker && !ClearPendingTripMarker())
+            {
+                throw new InvalidOperationException(
+                    $"The circuit breaker decision was persisted, but the pending-trip marker at "
+                    + $"'{_options.PendingTripPath}' could not be removed; a restart would reopen the breaker. "
+                    + "Remove the marker before relying on this state.");
             }
 
             return (result, next, true);
