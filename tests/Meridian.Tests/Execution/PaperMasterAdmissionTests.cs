@@ -277,6 +277,43 @@ public sealed class PaperMasterAdmissionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PaperOptionLookupLeavesTheSharedBrokerGateUnchanged(bool observeOnly)
+    {
+        const string symbol = "XYZ291221C00100000";
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(
+            call => call.Arg<ResolveSecurityRequest>().IdentifierKind == SecurityIdentifierKind.OccOptionSymbol
+                ? SecurityCanonicalResolution.Resolve(_id) : SecurityCanonicalResolution.NotFound);
+        _master.GetByIdentifierAsync(SecurityIdentifierKind.OccOptionSymbol, symbol, null,
+            Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(
+                new SecurityDetailDto(_id, "Option", SecurityStatusDto.Active, "Adjusted call", "USD",
+                    JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { multiplier = 10m }),
+                    [], [], 1, DateTimeOffset.UtcNow, null));
+        var shared = new SecurityMasterGate(resolver, NullLogger<SecurityMasterGate>.Instance);
+        ISecurityMasterGate gate = observeOnly
+            ? new ObserveOnlySecurityMasterGate(shared, NullLogger<ObserveOnlySecurityMasterGate>.Instance) : shared;
+        await using var paper = Gateway();
+        var policy = new OrderAdmissionPolicy(paper, NullLogger.Instance, securityMasterGate: gate);
+        var request = Buy(2, 5) with { Symbol = symbol };
+        var decision = await policy.EvaluatePreflightAsync(policy.Prepare(request, "paper-order"), default);
+        Assert.Null(decision.Refusal);
+        Assert.Equal(_id, decision.AccountingSecurityId);
+        await resolver.Received(1).ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.OccOptionSymbol), Arg.Any<CancellationToken>());
+        await resolver.DidNotReceive().ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.Ticker), Arg.Any<CancellationToken>());
+
+        // The same singleton can be used by a broker whose order contract is still ticker-only.
+        var brokerDecision = await shared.CheckAsync(symbol);
+        Assert.False(brokerDecision.IsApproved);
+        Assert.Null(brokerDecision.SecurityId);
+        await resolver.Received(1).ResolveCanonicalAsync(
+            Arg.Is<ResolveSecurityRequest>(r => r.IdentifierKind == SecurityIdentifierKind.Ticker), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
     [InlineData(SecurityResolutionStatus.Inactive)]
     [InlineData(SecurityResolutionStatus.Ambiguous)]
     [InlineData(SecurityResolutionStatus.NotFound)]
@@ -287,7 +324,7 @@ public sealed class PaperMasterAdmissionTests
         resolver.ResolveCanonicalAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>()).Returns(
             call => call.Arg<ResolveSecurityRequest>().IdentifierKind == SecurityIdentifierKind.OccOptionSymbol
                 ? new SecurityCanonicalResolution(status, null, []) : SecurityCanonicalResolution.Resolve(_id));
-        var gate = new SecurityMasterGate(resolver, NullLogger<SecurityMasterGate>.Instance);
+        var gate = new SecurityMasterGate(resolver, NullLogger<SecurityMasterGate>.Instance).ForPaperOrders();
         var decision = await gate.CheckAsync(symbol);
         var fallback = status == SecurityResolutionStatus.NotFound;
         Assert.Equal(fallback, decision.IsApproved);

@@ -89,7 +89,7 @@ internal sealed class PaperTradingGatewayTradingParameters
         if (_resolver is null)
             return await FindBySymbolAsync(symbol, ct).ConfigureAwait(false);
 
-        var result = await SecurityMasterGate.ResolveActiveSymbolAsync(_resolver, symbol, ct).ConfigureAwait(false);
+        var result = await SecurityMasterGate.ResolveActiveSymbolAsync(_resolver, symbol, checkOccFirst: true, ct).ConfigureAwait(false);
         if (result.Status == SecurityResolutionStatus.NotFound)
             return null;
         if (result.Status != SecurityResolutionStatus.Resolved || result.SecurityId is not { } id || id == Guid.Empty)

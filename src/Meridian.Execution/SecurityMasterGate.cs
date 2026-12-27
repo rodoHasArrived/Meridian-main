@@ -19,16 +19,22 @@ public sealed class SecurityMasterGate : ISecurityMasterGate
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    // A host may share the original gate between a broker and a native paper session.
+    // Bind the paper identifier convention without changing the broker's ticker contract.
+    private bool CheckOccFirst { get; init; }
+
+    internal SecurityMasterGate ForPaperOrders() => new(_resolver, _logger) { CheckOccFirst = true };
+
     internal static bool IsOccSymbol(string symbol) =>
         SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _);
 
     // One effective instant for both kinds. An inactive or disputed contract must never be
     // replaced by a matching ticker, even if the ticker itself has just one active owner.
     internal static async Task<SecurityCanonicalResolution> ResolveActiveSymbolAsync(
-        ISecurityResolver resolver, string symbol, CancellationToken ct)
+        ISecurityResolver resolver, string symbol, bool checkOccFirst, CancellationToken ct)
     {
         var at = DateTimeOffset.UtcNow;
-        if (IsOccSymbol(symbol))
+        if (checkOccFirst && IsOccSymbol(symbol))
         {
             var contract = await ResolveAsync(SecurityIdentifierKind.OccOptionSymbol).ConfigureAwait(false);
             if (contract.Status != SecurityResolutionStatus.NotFound)
@@ -49,7 +55,7 @@ public sealed class SecurityMasterGate : ISecurityMasterGate
             return new SecurityMasterGateResult(false, "Symbol must not be empty.");
         }
 
-        var resolution = await ResolveActiveSymbolAsync(_resolver, symbol, ct).ConfigureAwait(false);
+        var resolution = await ResolveActiveSymbolAsync(_resolver, symbol, CheckOccFirst, ct).ConfigureAwait(false);
 
         switch (resolution.Status)
         {

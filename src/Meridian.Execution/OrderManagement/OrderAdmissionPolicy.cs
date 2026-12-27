@@ -58,7 +58,9 @@ internal sealed partial class OrderAdmissionPolicy
         _executionMode = gateway is IExecutionGatewayModeProvider modeProvider
             ? modeProvider.ExecutionMode
             : BrokerageOrderPlacementGate.ResolveExecutionMode(configuration, gateway.GatewayId);
-        _securityMasterGate = securityMasterGate;
+        _securityMasterGate = gateway is PaperTradingGateway && securityMasterGate is not null
+            ? SecurityMasterGateFactory.ForPaperOrders(securityMasterGate)
+            : securityMasterGate;
         _operatorControls = operatorControls;
         _portfolioState = portfolioState;
         _sessionPolicy = sessionPolicy;
@@ -68,7 +70,7 @@ internal sealed partial class OrderAdmissionPolicy
         _liveStrategyAuthorization = liveStrategyAuthorization;
         _requireLiveStrategyAuthorization = requireLiveStrategyAuthorization;
         _authority = new OrderAuthorityResolver(
-            _executionMode, liveReadinessGate, runAuthority, authorityOptions, _clock, securityMasterGate);
+            _executionMode, liveReadinessGate, runAuthority, authorityOptions, _clock, _securityMasterGate);
     }
 
     /// <summary>
