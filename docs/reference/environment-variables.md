@@ -362,6 +362,7 @@ must be at least 1.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE` | Loads the security projection cache at startup. | `true` |
+| `MERIDIAN_SECURITY_MASTER_CORPORATE_ACTION_REFRESH` | Queues best-effort corporate-action refreshes after creation or ticker changes. Disabling this leaves scheduled backfill unchanged. | `true` |
 | `MERIDIAN_SECURITY_MASTER_PROJECTION_NOTIFICATIONS` | Refreshes this node's cache when another node commits a change. Turn it off only on a single node. | `true` |
 | `MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL` | Versions between snapshots of one security. | `50` |
 | `MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE` | Events read per batch when projections are rebuilt. | `500` |

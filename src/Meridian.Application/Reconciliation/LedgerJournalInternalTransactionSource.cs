@@ -397,18 +397,12 @@ public sealed class LedgerJournalInternalTransactionSource(
                 && aliases.Contains(explicitLineAccounts[0]));
 
         return entry.Lines
-            .Where(IsCashLine)
+            .Where(static line => LedgerCashAccounts.IsPostingChartCash(line.Account))
             .Where(line => line.Account.FinancialAccountId is { } lineAccount
                 ? aliases.Contains(lineAccount.Trim())
                 : unscopedCashBelongsToAccount)
             .ToArray();
     }
-
-    private static bool IsCashLine(LedgerEntry line) =>
-        line.Account.AccountType == LedgerAccountType.Asset
-        && (string.Equals(line.Account.Name, "Cash", StringComparison.Ordinal)
-            || (line.Account.Name.StartsWith("Cash (", StringComparison.Ordinal)
-                && line.Account.Name.EndsWith(")", StringComparison.Ordinal)));
 
     private static string ResolveCashCurrency(LedgerEntry line, string baseCurrency)
     {

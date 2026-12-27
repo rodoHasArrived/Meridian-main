@@ -35,7 +35,7 @@ public sealed partial class BookReceiptEvidenceSource
             }
             var currency = linked[0].Currency;
             var cash = records.Where(r => Tag(r.Entry.Metadata, LedgerJournalReversal.ReversalOfTag) is null)
-                .Select(r => (Record: r, Amount: r.Entry.Lines.Where(IsCashLine)
+                .Select(r => (Record: r, Amount: r.Entry.Lines.Where(static line => LedgerCashAccounts.IsPostingChartCash(line.Account))
                     .Where(l => Equal(l.Account.FinancialAccountId ?? r.Entry.Metadata.FinancialAccountId, externalAccount)
                         || Equal(l.Account.FinancialAccountId ?? r.Entry.Metadata.FinancialAccountId, fundAccount.ToString("D")))
                     .Where(l => Equal(Currency(l, baseCurrency), currency)).Sum(CashAmount)))
@@ -240,9 +240,6 @@ public sealed partial class BookReceiptEvidenceSource
         return matches.Length == 1 ? matches[0].ObligationKey : BookReceiptProjectionIdentity.For(projection);
     }
 
-    private static bool IsCashLine(LedgerEntry line) => line.Account.AccountType == LedgerAccountType.Asset
-        && (line.Account.Name == "Cash" || (line.Account.Name.StartsWith("Cash (", StringComparison.Ordinal)
-            && line.Account.Name.EndsWith(")", StringComparison.Ordinal)));
     private static string Currency(LedgerEntry line, string baseCurrency)
         => line.Currency?.TransactionCurrency ?? line.Account.Symbol ?? baseCurrency;
     private static decimal CashAmount(LedgerEntry line)

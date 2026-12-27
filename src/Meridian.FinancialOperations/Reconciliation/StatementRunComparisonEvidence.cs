@@ -111,6 +111,12 @@ internal static class StatementRunComparisonEvidence
     internal static StatementRunMatchArtifact WithoutSkippedValueNotes(StatementRunMatchArtifact artifact)
         => ProjectEvidence(artifact, StatementMatchEvidenceBuilder.WithoutSkippedValueNote);
 
+    /// <summary>Compare with the fields present on an earlier retained policy. Never update the retained result.</summary>
+    internal static StatementRunMatchArtifact ForDecisionReplay(StatementRunMatchArtifact current, StatementRunMatchArtifact retained)
+        => retained.ExecutedTolerancePolicy is { Aggregate: null } && current.ExecutedTolerancePolicy is { } policy
+            ? current with { ExecutedTolerancePolicy = policy with { Aggregate = null } }
+            : current;
+
     /// <summary>
     /// Drops the rate table's content revision for comparison only. Any edit to the table changes it,
     /// including quotes this run never used; the rate, its date and its method still have to agree.
@@ -178,7 +184,7 @@ internal static class StatementRunComparisonEvidence
     public static StatementRunMatchArtifact Retain(StatementRunMatchArtifact artifact,
         IReadOnlyList<CanonicalStatementRow> rows, InternalReconciliationPopulations populations,
         StatementToleranceProfile tolerance, string? executedMappingFingerprint = null, DateOnly? effectiveDate = null,
-        StatementMatcherRevision matcher = StatementMatcherRevision.Current)
+        StatementMatcherRevision matcher = StatementMatcherRevision.Current, StatementVarianceDecision? aggregate = null)
     {
         var kinds = rows.Select(row => row.ActivityType.Trim().ToLowerInvariant() switch
         {
@@ -211,6 +217,7 @@ internal static class StatementRunComparisonEvidence
             SourceComparisonPolicyFingerprint = policyFingerprint,
             ExecutedTolerancePolicy = effectiveDate is { } date
                 ? new ExecutedStatementTolerancePolicy(tolerance.ProfileId, tolerance.Version, date, policyFingerprint)
+                { Aggregate = aggregate }
                 : null
         };
     }

@@ -27,7 +27,7 @@ public sealed partial class AccountingPostingCandidateService
             return entry;
 
         var basis = disposal.DisposalSelections.Sum(selection => selection.ExpectedCostBasis);
-        var cash = entry.Lines.Where(line => IsCash(line.Account)).ToArray();
+        var cash = entry.Lines.Where(line => LedgerCashAccounts.IsCash(line.Account)).ToArray();
         var carryingIndexes = generated.Select((line, index) => (line, index))
             .Where(item => string.Equals(item.line.AccountPath, disposal.AssetAccountId, StringComparison.Ordinal))
             .Select(item => item.index).ToArray();
@@ -35,7 +35,7 @@ public sealed partial class AccountingPostingCandidateService
             || carryingIndexes.Length != 1)
             return entry;
         var carrying = entry.Lines[carryingIndexes[0]];
-        if (IsCash(carrying.Account) || carrying.Account.AccountType != LedgerAccountType.Asset
+        if (LedgerCashAccounts.IsCash(carrying.Account) || carrying.Account.AccountType != LedgerAccountType.Asset
             || carrying.Credit != basis || carrying.Debit != 0m
             || entry.Lines.Any(line => !string.Equals(line.Account.FinancialAccountId,
                 carrying.Account.FinancialAccountId, StringComparison.OrdinalIgnoreCase)))
@@ -54,7 +54,4 @@ public sealed partial class AccountingPostingCandidateService
             ? LedgerCashFlowAttribution.WithClassifiedActivity(entry, LedgerCashFlowCategory.Investing, "Security disposal")
             : entry;
     }
-
-    private static bool IsCash(LedgerAccount account) => account.AccountType == LedgerAccountType.Asset
-        && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
 }
