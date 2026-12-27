@@ -2065,3 +2065,7 @@ export function portfolioImportRunEndpoint(runId: string): string {
 export function securityLifecycleEndpoint(securityId: string): string {
   return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchLifecycle, "securityId", securityId);
 }
+
+export function securityIdentifierChangeEndpoint(securityId: string): string {
+  return routeWithParam(UI_API_ROUTES.SecurityMasterWorkbenchIdentifierChange, "securityId", securityId);
+}

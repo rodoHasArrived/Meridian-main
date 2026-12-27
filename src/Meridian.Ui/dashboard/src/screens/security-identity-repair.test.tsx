@@ -2,14 +2,21 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SecurityIdentityRepair, SecurityStatusProposal } from "./security-identity-repair";
 import { buildSecurityConflictRows } from "./accounting-screen.security-master";
-import { proposeSecurityLifecycle } from "@/lib/api/security-master.api";
+import { proposeSecurityIdentifierChange, proposeSecurityLifecycle } from "@/lib/api/security-master.api";
 import type { SecurityMasterConflict } from "@/types";
 
 vi.mock("@/lib/api/security-master.api", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/security-master.api")>(),
   getSecurityIdentity: async (securityId: string) => ({
     securityId, version: securityId === "one" ? 3 : 7, status: "Active", assetClass: "Equity",
-    displayName: securityId, identifiers: [{
+    displayName: securityId,
+    aliases: securityId === "alias-holder" ? [
+      { aliasId: "active-alias", securityId, aliasKind: "ticker", aliasValue: "test", provider: "Tape",
+        validFrom: "2020-01-01", validTo: null, isEnabled: true },
+      { aliasId: "disabled-alias", securityId, aliasKind: "Ticker", aliasValue: "TEST",
+        validFrom: "2020-01-01", validTo: null, isEnabled: false }
+    ] : [],
+    identifiers: securityId === "alias-holder" ? [] : [{
       kind: "Ticker", value: "TEST", provider: "NYSE", isPrimary: securityId === "two",
       validFrom: "2020-01-01", validTo: null
     }, {
@@ -20,6 +27,7 @@ vi.mock("@/lib/api/security-master.api", async importOriginal => ({
       validFrom: "2021-01-01", validTo: null
     }]
   }),
+  proposeSecurityIdentifierChange: vi.fn().mockResolvedValue({ securityId: "two", revisionId: "rotation", state: "Draft" }),
   proposeSecurityLifecycle: vi.fn().mockResolvedValue({ securityId: "one", revisionId: "rev-1", state: "Draft" })
 }));
 
@@ -53,12 +61,40 @@ describe("duplicate security review", () => {
     expect(screen.queryByLabelText(/End Ticker SECOND/)).toBeNull();
   });
 
+  it("shows the enabled alias and offers only repairs that match the two claims", async () => {
+    render(<SecurityIdentityRepair conflict={{ ...conflict, valueB: "alias-holder" }} />);
+    fireEvent.click(screen.getByText("Review duplicate"));
+    expect(await screen.findByText(/Alias active-alias/)).toBeInTheDocument();
+    expect(screen.queryByText(/disabled-alias/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Merge one into alias-holder/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/End Ticker TEST on one/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/End Ticker TEST on alias-holder/)).not.toBeInTheDocument();
+  });
+
+  it("requires a replacement and evidence for a primary claim, retaining the old provider and UTC boundary", async () => {
+    render(<SecurityIdentityRepair conflict={conflict} fundProfileId="fund-1" />);
+    fireEvent.click(screen.getByText("Review duplicate"));
+    fireEvent.click(await screen.findByLabelText(/Replace Ticker TEST on two/));
+    expect(screen.getByText("Stage identifier change")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Replacement identifier"), { target: { value: "OTHER" } });
+    fireEvent.change(screen.getByLabelText(/Effective time in UTC/), { target: { value: "2025-01-03T06:00" } });
+    fireEvent.change(screen.getByLabelText("Reason for identifier change"), { target: { value: "Exchange notice" } });
+    expect(screen.getByText("Stage identifier change")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Evidence Vault reference"), { target: { value: "vault-1" } });
+    fireEvent.click(screen.getByText("Stage identifier change"));
+    expect(await screen.findByText(/rotation needs independent review/)).toBeInTheDocument();
+    expect(proposeSecurityIdentifierChange).toHaveBeenCalledWith({
+      securityId: "two", expectedVersion: 7, kind: "Ticker", oldValue: "TEST", newValue: "OTHER", provider: "NYSE",
+      effectiveAt: "2025-01-03T06:00:00.000Z", evidenceReference: "vault-1", justification: "Exchange notice", fundProfileId: "fund-1"
+    });
+  });
+
   it("replaces provider decisions with versioned drafts, and never expires a primary identifier", async () => {
     expect(buildSecurityConflictRows([conflict], null)[0]?.actions).toEqual([]);
     render(<SecurityIdentityRepair conflict={conflict} fundProfileId="fund-1" />);
     fireEvent.click(screen.getByText("Review duplicate"));
     fireEvent.click(await screen.findByLabelText(/Merge one into two/));
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
     expect(screen.queryByLabelText(/End Ticker TEST on two/)).toBeNull();
     expect(screen.getByText("Stage draft")).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Reason for repair"), { target: { value: "Matching listing" } });

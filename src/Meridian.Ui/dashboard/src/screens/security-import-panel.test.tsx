@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SecurityImportPanel } from "./security-import-panel";
@@ -117,8 +118,11 @@ describe("Import batch review", () => {
         .mockResolvedValueOnce(json(review("Submitted"))).mockResolvedValueOnce(json(review("Approved")))
         .mockResolvedValueOnce(json(review("Published")));
       vi.stubGlobal("fetch", fetch);
-      render(<SecurityImportPanel />);
+      const panel = render(<StrictMode><SecurityImportPanel /></StrictMode>);
       expect(await screen.findByText(/1 submitted · 0 approved/)).toBeVisible();
+      panel.rerender(<StrictMode><SecurityImportPanel /></StrictMode>);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0][0]).toBe(batchEndpoint + "/" + batchId);
       expect(fetch.mock.calls[0][1].cache).toBe("no-store");
       fireEvent.click(screen.getByText("POOL-2 · Listing"));
       expect(screen.getByText(/"exchange": "NYSE"/)).toBeVisible();

@@ -53,6 +53,22 @@ describe("SecurityMasterReviewInboxPanel", () => {
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
   });
 
+  it("withdraws a blocked approved identifier change only with an explicit reason", async () => {
+    const row = { ...submitted, state: "Approved" as const, fieldPath: "identifiers.change", proposedSummary: "ABC to XYZ" };
+    const load = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+    const discard = vi.fn().mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<SecurityMasterReviewInboxPanel load={load} discard={discard} />);
+    await user.click(await screen.findByRole("button", { name: "Withdraw blocked change" }));
+    const confirm = screen.getByRole("button", { name: "Confirm withdrawal" });
+    expect(confirm).toBeDisabled();
+    expect(discard).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Reason for withdrawal"), "  XYZ has another owner  ");
+    await user.click(confirm);
+    await waitFor(() => expect(discard).toHaveBeenCalledWith(row, "XYZ has another owner"));
+    await waitFor(() => expect(screen.queryByText("Confirm withdrawal")).not.toBeInTheDocument());
+  });
+
   it("formats waiting time compactly", () => {
     expect(formatRevisionAge(0.4)).toBe("under 1h");
     expect(formatRevisionAge(5)).toBe("5h");

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Inbox } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,6 +49,8 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
   const [reloadCount, setReloadCount] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<SecurityMasterPendingRevision | null>(null);
+  const [withdrawing, setWithdrawing] = useState<SecurityMasterPendingRevision | null>(null);
+  const [withdrawalReason, setWithdrawalReason] = useState("");
   const [busyRevisionId, setBusyRevisionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,11 +81,13 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
   }, [load, onOutstandingChange, reloadCount]);
 
   const onDiscard = useCallback(
-    async (row: SecurityMasterPendingRevision) => {
+    async (row: SecurityMasterPendingRevision, reason = "Discarded from the review inbox.") => {
       setBusyRevisionId(row.revisionId);
       setNotice(null);
       try {
-        await (discard ?? defaultDiscard)(row, "Discarded from the review inbox.");
+        await (discard ?? defaultDiscard)(row, reason);
+        setWithdrawing(null);
+        setWithdrawalReason("");
         setNotice(`Discarded revision on ${row.fieldPath ?? "the security"}.`);
         setOpened((current) => (current?.revisionId === row.revisionId ? null : current));
         setReloadCount((count) => count + 1);
@@ -151,6 +156,12 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
                         Open security
                       </Button>
                     )}
+                    {row.state === "Approved" && row.fieldPath === "identifiers.change" && (
+                      <Button size="sm" variant="ghost" disabled={busyRevisionId !== null}
+                        onClick={() => { setWithdrawing(row); setWithdrawalReason(""); setNotice(null); }}>
+                        Withdraw blocked change
+                      </Button>
+                    )}
                     {(row.state === "Draft" || row.state === "Submitted") && (
                       <Button
                         size="sm"
@@ -166,6 +177,22 @@ export function SecurityMasterReviewInboxPanel({ load, discard, reviewService, o
               }
             ]}
           />
+        )}
+        {withdrawing && (
+          <fieldset disabled={busyRevisionId !== null} className="grid gap-2 rounded-md border border-border p-3 text-sm">
+            <legend>Withdraw an approved identifier change</legend>
+            <p className="break-words">{withdrawing.proposedSummary ?? withdrawing.fieldPath} · {withdrawing.securityId}</p>
+            <p>Only the approving reviewer can withdraw this change, if the security was retired or another security has claimed the replacement.
+              If the change already took effect, retry publication.</p>
+            <label>Reason for withdrawal
+              <Input value={withdrawalReason} onChange={event => setWithdrawalReason(event.target.value)} />
+            </label>
+            <div className="flex gap-2">
+              <Button size="sm" variant="destructive" disabled={!withdrawalReason.trim()}
+                onClick={() => void onDiscard(withdrawing, withdrawalReason.trim())}>Confirm withdrawal</Button>
+              <Button size="sm" variant="outline" onClick={() => setWithdrawing(null)}>Cancel</Button>
+            </div>
+          </fieldset>
         )}
         {opened && (
           <SecurityRevisionReview

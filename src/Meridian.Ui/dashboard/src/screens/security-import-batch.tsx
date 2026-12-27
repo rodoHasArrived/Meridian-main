@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -82,8 +82,10 @@ export function SecurityImportBatch({ file, eligibleRows, initialId, disabled, s
     });
   }
 
+  // Only a new link triggers a read. Reviewer input and action state must survive re-renders.
+  const openLinkedBatch = useEffectEvent(load);
   useEffect(() => {
-    if (initialId && isBatchId(initialId)) load(initialId);
+    if (initialId && isBatchId(initialId)) openLinkedBatch(initialId);
   }, [initialId]);
 
   function chooseSource() {
