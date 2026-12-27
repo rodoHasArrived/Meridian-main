@@ -593,6 +593,9 @@ public static partial class WorkstationServiceCollectionExtensions
         services.AddHostedService<FinancialSyncRecoveryWorker>();
         services.AddHostedService<FinancialActivityDispatcher>();
         services.TryAddSingleton<IPlaidTransferService>(sp => sp.GetRequiredService<PlaidWorkstationService>());
+        services.TryAddSingleton(sp => new StatementInbox(ResolveWorkstationDataDirectory(sp),
+            sp.GetService<Meridian.Contracts.Integrations.IProviderIntegrationManifestStore>()));
+        services.TryAddSingleton(sp => StatementPickup.Read(hostConfiguration ?? sp.GetService<IConfiguration>()));
         services.TryAddSingleton(sp => new BankFeedTransportService(
             sp.GetRequiredService<IFundAccountService>(),
             sp.GetServices<IEtlSourceReader>(),

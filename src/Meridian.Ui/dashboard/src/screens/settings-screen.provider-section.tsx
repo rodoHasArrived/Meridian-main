@@ -343,10 +343,10 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       }));
     }
   };
-  const createProviderRuntimeHandoff = async (row: SettingsProviderConnectionRow) => {
+  const createProviderRuntimeHandoff = async (row: SettingsProviderConnectionRow, syncRunId: string) => {
     const stateKey = providerRuntimeStateKey(row);
     const currentState = providerRuntimeState[stateKey];
-    const readyRows = currentState?.promotion?.rows.filter((promotionRow) => promotionRow.status === "ReadyForReconciliation") ?? [];
+    const readyRows = currentState?.promotion?.rows.filter((promotionRow) => promotionRow.syncRunId === syncRunId && promotionRow.status === "ReadyForReconciliation") ?? [];
     const alreadyHandedOff = new Set((currentState?.handoff?.records ?? []).map((record) => record.stagingRecordId));
     const stagingRecordIds = readyRows
       .map((promotionRow) => promotionRow.stagingRecordId)
@@ -380,6 +380,9 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       const result = await createProviderIntegrationReconciliationHandoff({
         connectionId: row.integrationConnectionId,
         stagingRecordIds,
+        reviewed: Object.fromEntries(readyRows.filter(r => r.destination && !alreadyHandedOff.has(r.stagingRecordId)).map(r => [
+          r.stagingRecordId, { sourceDigest: r.destination!.sourceDigest, accountId: r.internalAccountId, securityId: r.internalSecurityId }
+        ])),
         requestedAt: requestedAt.toISOString(),
         approvalEvidenceId: providerRuntimeHandoffEvidenceId(row.integrationConnectionId, requestedAt),
         note: "Approved from the Settings Provider Connection Center promotion readiness panel.",
@@ -391,11 +394,11 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
         [stateKey]: {
           ...(current[stateKey] ?? emptyProviderRuntimeEvidenceState),
           phase: "loaded",
-          message: `Reconciliation delivery ${result.accepted ? "created" : "reviewed"}: ${result.acceptedRecordCount} accepted / ${result.duplicateRecordCount} duplicate.`,
+          message: result.message ?? (result.accepted ? "Ready for review." : "No delivery created."),
           details: result.issues.map((issue) => issue.message)
         }
       }));
-      await loadProviderRuntimeEvidence(row);
+      if (result.accepted) await loadProviderRuntimeEvidence(row);
     } catch (error) {
       const display = describeApiError(error, "Provider integration reconciliation delivery failed.");
       setProviderRuntimeState((current) => ({
@@ -779,13 +782,13 @@ export function SettingsProviderSection({ requestedConnectionId, vm, showProvide
                         confirmAriaLabel: `Confirm due provider integration sync for ${row.displayName}`,
                         run: () => runProviderRuntimeDueSync(row)
                       })}
-                      onCreateHandoff={() => setMutationConfirmation({
+                      onCreateHandoff={(syncRunId) => setMutationConfirmation({
                         id: `provider-handoff-${row.providerId}`,
                         title: `Create reconciliation delivery for ${row.displayName}?`,
-                        description: "Create retained delivery evidence only for staging rows the shared promotion-readiness service marked ready.",
+                        description: "Send ready rows from " + syncRunId + " to the indicated reviews. No journal will be posted.",
                         confirmLabel: "Confirm delivery",
                         confirmAriaLabel: `Confirm reconciliation delivery for ${row.displayName}`,
-                        run: () => createProviderRuntimeHandoff(row)
+                        run: () => createProviderRuntimeHandoff(row, syncRunId)
                       })}
                       onReplayQuarantine={() => setMutationConfirmation({
                         id: `provider-replay-${row.providerId}`,

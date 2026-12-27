@@ -368,7 +368,15 @@ public sealed class ProviderIntegrationRestDryRunService
             MappedRecordPreviews = mappedRecordPreviews
         };
         await scopedStore.SaveSyncRunAsync(
-            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result), ct).ConfigureAwait(false);
+            CreateSyncRun(request, manifest, manifestReference, connection, endpoint.EndpointKey, firstPayloadId, result) with
+            {
+                AuthenticatedStatementSource = request.Capability == ProviderCapabilityKindDto.Transactions &&
+                    !string.IsNullOrWhiteSpace(tenantId) && credential is { } scoped &&
+                    !endpoint.Headers.Keys.Contains(scoped.Key, StringComparer.OrdinalIgnoreCase) &&
+                    manifest.State == ProviderIntegrationActivationStateDto.Active &&
+                    connection.State == ProviderIntegrationActivationStateDto.Active &&
+                    !string.IsNullOrWhiteSpace(connection.ApprovalEvidenceId)
+            }, ct).ConfigureAwait(false);
         return result;
     }
 

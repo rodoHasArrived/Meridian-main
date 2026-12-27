@@ -101,6 +101,8 @@ public sealed class BondHoldingImportService(IProviderIntegrationManifestStore m
                 || string.IsNullOrWhiteSpace(decision.ApprovalEvidenceId)
                 || !Guid.TryParse(decision.InternalAccountId, out var decidedAccount) || decidedAccount != request.AccountId
                 || decision.PromotionTarget != "reconciliation-staging"
+                || decision.Destination is { } destination && (destination.Name != ProviderStatementDelivery.BondReview ||
+                    ProviderStatementDelivery.Describe(row) != destination)
                 || decision.Issues.Any(i => i.Severity == ProviderIntegrationIssueSeverityDto.Critical)
                 || row.ValidationWarnings.Any(i => i.Severity == ProviderIntegrationIssueSeverityDto.Critical)
                 || row.Status is not (ProviderIntegrationProcessingStatusDto.Validated

@@ -1,3 +1,4 @@
+import { listStatementInbox } from "@/lib/api/statement-inbox.api";
 import { useLocation } from "react-router-dom";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,6 +19,7 @@ import type {
   StatementMappingProfile
 } from "@/types";
 
+vi.mock("@/lib/api/statement-inbox.api", () => ({ listStatementInbox: vi.fn() }));
 vi.mock("@/lib/api/statement-run-detail.api", () => ({ reconcileStatementRun: vi.fn() }));
 
 const connectors: StatementConnectorDescriptor[] = [
@@ -201,6 +203,66 @@ function makeFetchServices(): StatementFetchPanelServices {
 }
 
 describe("StatementImportPanel", () => {
+  it("restores a prior submission without an automatic retry or editable decisions", async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    const decision = { rowId: "row-1", disposition: "AcceptAsBreak" as const, reason: "Check reference" };
+    vi.mocked(services.getAccounts).mockResolvedValue([
+      { accountId: "FUND-A", accountCode: "A-100", institution: "Sample Bank", supportsInbox: true },
+      { accountId: "FUND-B", accountCode: "B-100", institution: "Broker" }
+    ]);
+    vi.mocked(listStatementInbox).mockResolvedValue({
+      items: [{ id: "delivery-7", sourceId: "feed", profileId: "bank-csv-v1", owner: "Pat", channel: "Local",
+        name: "June cash", receivedAt: "2026-07-01T00:00:00Z", recovery: { periodStart: "2026-06-01",
+          periodEnd: "2026-06-30", reviewId: preview.reviewId!, rowDispositions: [decision] } }], schedules: []
+    });
+    renderWithRouter(<StatementImportPanel services={services} />, {
+      initialEntries: ["/accounting/statement-import?inboxAccount=FUND-A"]
+    });
+    await user.click(await screen.findByRole("button", { name: "Recover June cash" }, { timeout: 10000 }));
+    expect(screen.getByLabelText("Period start")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Period end")).toHaveValue("2026-06-30");
+    const commit = screen.getByRole("button", { name: "Commit statement import" });
+    await waitFor(() => expect(commit).toBeEnabled(), { timeout: 10000 });
+    expect(services.commitImport).not.toHaveBeenCalled();
+    await user.click(commit);
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({ rowDispositions: [decision] }));
+  });
+
+  it("binds an approved inbox delivery to the account and still requires preview and explicit commit", async () => {
+    const user = userEvent.setup();
+    const services = makeServices();
+    vi.mocked(services.getAccounts).mockResolvedValue([{ accountId: "FUND-A", accountCode: "A-100", institution: "Interactive Brokers", supportsInbox: true }]);
+    vi.mocked(listStatementInbox).mockResolvedValue({
+      items: [{ id: "delivery-7", sourceId: "feed", profileId: "bank-csv-v1", owner: "Pat", channel: "REST",
+        name: "June cash", receivedAt: "2026-07-01T00:00:00Z" }],
+      schedules: [{ schedule: "Daily pickup", owner: "Sam", checkedAt: "2026-07-01T12:30:00Z", outcome: "Expected file missing." }]
+    });
+    renderWithRouter(<StatementImportPanel services={services} />, {
+      initialEntries: ["/accounting/statement-import?inboxAccount=FUND-A&delivery=delivery-7"]
+    });
+    await user.click(await screen.findByRole("button", { name: "Review June cash" }, { timeout: 10000 }));
+    expect(screen.getByText(/Expected file missing/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Fund account")).toBeDisabled();
+    expect(screen.getByLabelText("External account")).toHaveValue("A-100");
+    expect(screen.getByLabelText("Source institution")).toHaveAttribute("readonly");
+    expect(services.previewImport).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Period start"), "2026-06-01");
+    await user.type(screen.getByLabelText("Period end"), "2026-06-30");
+    const commit = screen.getByRole("button", { name: "Commit statement import" });
+    await waitFor(() => expect(commit).toBeEnabled());
+    expect(screen.getByText("-1872.5 USD")).toBeInTheDocument();
+    const scope = { sourceKind: "custodian", externalAccountId: "A-100", fundAccountId: "FUND-A",
+      file: expect.objectContaining({ deliveryId: "delivery-7" }) };
+    expect(services.previewImport).toHaveBeenCalledWith(expect.objectContaining(scope));
+    expect(services.commitImport).not.toHaveBeenCalled();
+    await user.click(commit);
+    expect(services.commitImport).toHaveBeenCalledWith(expect.objectContaining({ ...scope, reviewId: preview.reviewId }));
+    await user.click(screen.getByRole("button", { name: "Clear delivery" }));
+    expect(screen.getByLabelText("Connector")).toBeEnabled();
+    expect(screen.getByLabelText("Fund account")).toBeEnabled();
+  });
+
   it("does not dispatch an unscoped preview and retries after the account scope is complete", async () => {
     const user = userEvent.setup();
     const services = makeServices();

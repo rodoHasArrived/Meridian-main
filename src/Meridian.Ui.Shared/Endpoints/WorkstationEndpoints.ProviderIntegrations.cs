@@ -1033,7 +1033,8 @@ public static partial class WorkstationEndpoints
                 }
 
                 var result = await service
-                    .HandoffAsync(tenantId, request with { RequestedBy = actor }, context.RequestAborted)
+                    .HandoffAsync(tenantId, request with { RequestedBy = actor, RequestedAt = DateTimeOffset.UtcNow }, context.RequestAborted,
+                        (id, _) => ReconciliationWorkstationEndpoints.AuthorizeCashDeliveryAsync(context, id))
                     .ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }

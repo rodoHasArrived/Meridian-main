@@ -38,6 +38,8 @@ public sealed class EtlStagingStore : IEtlStagingStore
             int read;
             while ((read = await sourceStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
             {
+                if (file.ByteLimit is { } limit && read > limit - totalBytes)
+                    throw new InvalidDataException("The file exceeded the scheduled transfer size.");
                 await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 sha.TransformBlock(buffer, 0, read, null, 0);
                 totalBytes += read;

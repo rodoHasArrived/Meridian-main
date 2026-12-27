@@ -12706,6 +12706,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.IIntegrationReviewStore"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.IProviderIntegrationActorFlagStore"
     },
     {
@@ -12725,6 +12731,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Integrations.IProviderIntegrationTenantManifestStoreFactory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewDestinationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewSelectionDto"
     },
     {
       "kind": "contract-set-member",
@@ -59512,6 +59530,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationPromotionReadinessRowDto",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewDestinationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationPromotionReadinessRowDto",
       "target": "contract:Meridian.Contracts.Integrations.ProviderCapabilityKindDto"
     },
     {
@@ -59614,6 +59638,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffRecordDto",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewDestinationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffRecordDto",
       "target": "contract:Meridian.Contracts.Integrations.ProviderCapabilityKindDto"
     },
     {
@@ -59621,6 +59651,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffRecordDto",
       "target": "contract:Meridian.Contracts.Integrations.ValidationIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffRequestDto",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewSelectionDto"
     },
     {
       "kind": "contract-reference",
@@ -59741,6 +59777,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationStagingIdentityResolutionPreviewDto",
       "target": "contract:Meridian.Contracts.Integrations.ProviderIntegrationStagingIdentityResolutionRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Integrations.ProviderIntegrationStagingIdentityResolutionRowDto",
+      "target": "contract:Meridian.Contracts.Integrations.IntegrationReviewDestinationDto"
     },
     {
       "kind": "contract-reference",
@@ -107423,6 +107465,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.Integrations.IIntegrationReviewStore",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.IIntegrationReviewStore"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Integrations.IProviderIntegrationActorFlagStore",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.IProviderIntegrationActorFlagStore"
@@ -107444,6 +107492,18 @@
       "id": "contract:Meridian.Contracts.Integrations.IProviderIntegrationTenantManifestStoreFactory",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Integrations.IProviderIntegrationTenantManifestStoreFactory"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Integrations.IntegrationReviewDestinationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.IntegrationReviewDestinationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Integrations.IntegrationReviewSelectionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Integrations.IntegrationReviewSelectionDto"
     },
     {
       "classification": "dto",

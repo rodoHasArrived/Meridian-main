@@ -66,7 +66,8 @@ export function getStatementImportAccounts(options: ApiRequestOptions = {}) {
 
 export function previewStatementImport(request: StatementImportPreviewRequest, options: ApiRequestOptions = {}) {
   const formData = new FormData();
-  formData.append("file", request.file);
+  if ("deliveryId" in request.file) formData.append("deliveryId", request.file.deliveryId);
+  else formData.append("file", request.file);
   appendOptionalStatementFormField(formData, "retryReviewId", request.retryReviewId);
   appendOptionalStatementFormField(formData, "connectorId", request.connectorId);
   appendOptionalStatementFormField(formData, "mappingProfileId", request.mappingProfileId);
@@ -82,7 +83,7 @@ export function previewStatementImport(request: StatementImportPreviewRequest, o
 
 export function commitStatementImport(
   request: {
-    file: File;
+    file: StatementImportPreviewRequest["file"];
     connectorId?: string | null;
     mappingProfileId?: string | null;
     externalAccountId: string;
@@ -100,7 +101,8 @@ export function commitStatementImport(
   options: ApiRequestOptions = {}
 ) {
   const formData = new FormData();
-  formData.append("file", request.file);
+  if ("deliveryId" in request.file) formData.append("deliveryId", request.file.deliveryId);
+  else formData.append("file", request.file);
   appendOptionalStatementFormField(formData, "connectorId", request.connectorId);
   appendOptionalStatementFormField(formData, "mappingProfileId", request.mappingProfileId);
   formData.append("externalAccountId", request.externalAccountId);

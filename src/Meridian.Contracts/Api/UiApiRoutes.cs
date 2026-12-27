@@ -1231,6 +1231,7 @@ public static class UiApiRoutes
     public const string ReconciliationStatementMappingProfiles = "/api/workstation/reconciliation/statement-mapping-profiles";
     public const string ReconciliationStatementMappingProfileById = "/api/workstation/reconciliation/statement-mapping-profiles/{profileId}";
     public const string ReconciliationStatementImportAccounts = "/api/workstation/reconciliation/statement-imports/accounts";
+    public const string ReconciliationStatementInbox = "/api/workstation/reconciliation/statement-imports/inbox/{accountId:guid}";
     public const string ReconciliationStatementImportPreview = "/api/workstation/reconciliation/statement-imports/preview";
     public const string ReconciliationStatementImportCommit = "/api/workstation/reconciliation/statement-imports/commit";
     public const string ReconciliationStatementImportLineage = "/api/workstation/reconciliation/statement-imports/lineage";

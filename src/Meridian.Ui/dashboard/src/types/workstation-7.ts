@@ -489,6 +489,7 @@ export type ProviderIntegrationIdentityResolutionStatus =
   | "MissingIdentifier"
   | "NotFound"
   | "Conflict"
+  | "NotApplicable"
   | "NotConfigured";
 
 export type ProviderIntegrationPromotionReadinessStatus =
@@ -786,6 +787,7 @@ export interface ProviderIntegrationIdentityCandidate {
 }
 
 export interface ProviderIntegrationStagingIdentityResolutionRow {
+  destination?: IntegrationReviewDestination | null;
   stagingRecordId: string;
   syncRunId: string;
   capability: ProviderIntegrationCapabilityKind;
@@ -816,7 +818,16 @@ export interface ProviderIntegrationStagingIdentityResolutionPreview {
   missingSecurityIdentifierCount: number;
 }
 
+interface IntegrationReviewDestination {
+  name: string;
+  sourceDigest: string;
+  asOfDate?: string | null;
+  quantity?: string | null;
+  transactionKey?: string | null;
+}
+
 export interface ProviderIntegrationPromotionReadinessRow {
+  destination?: IntegrationReviewDestination | null;
   stagingRecordId: string;
   syncRunId: string;
   capability: ProviderIntegrationCapabilityKind;
@@ -841,6 +852,8 @@ export interface ProviderIntegrationPromotionReadinessPreview {
 }
 
 export interface ProviderIntegrationReconciliationHandoffRecord {
+  statementAccountKey?: string | null;
+  destination?: IntegrationReviewDestination | null;
   handoffId: string;
   connectionId: string;
   syncRunId: string;
@@ -859,6 +872,7 @@ export interface ProviderIntegrationReconciliationHandoffRecord {
 }
 
 export interface ProviderIntegrationReconciliationHandoffRequest {
+  reviewed?: Record<string, { sourceDigest: string; accountId?: string | null; securityId?: string | null }>;
   connectionId: string;
   stagingRecordIds: string[];
   requestedAt: string;

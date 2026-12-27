@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { reconcileStatementRun } from "@/lib/api/statement-run-detail.api";
 import { StatementImportRows, StatementImportOutcomes } from "./statement-import-rows";
+import { StatementInbox } from "./statement-inbox";
 import { StatementPublicationHistory } from "./statement-publication-history";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 
@@ -75,7 +76,13 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
           {viewModel.commitBusy ? <p role="status">Committing the reviewed import. Source, scope, mapping, and row decisions are locked until the result is known.</p> : null}
           <fieldset disabled={viewModel.commitBusy} className="min-w-0"><legend className="sr-only">Reviewed statement import</legend>
           <div className="flex flex-col gap-4">
-            <SourceSection viewModel={viewModel} />
+            <StatementInbox viewModel={viewModel} />
+            {viewModel.selectedFile && "deliveryId" in viewModel.selectedFile ? (
+              <StatusBanner tone="info" title={viewModel.selectedFile.name}
+                detail={viewModel.previewBusy ? "Checking retained rows…" : viewModel.selectedFile.recovery
+                  ? "The account, period and review decisions are fixed for this retry."
+                  : "The source account and mapping are fixed. Enter the reporting period to review the rows."} />
+            ) : <SourceSection viewModel={viewModel} />}
             {viewModel.previewError ? (
               <ErrorBanner title="Statement preview failed" error={viewModel.previewError} />
             ) : null}
@@ -86,7 +93,7 @@ export function StatementImportPanel(options: StatementImportPanelProps = {}) {
                 onSelectKind={viewModel.selectKind}
               />
             ) : null}
-            {viewModel.preview ? <StatementImportRows key={viewModel.preview.reviewId ?? "legacy"} preview={viewModel.preview} decisions={viewModel.rowDispositions} onChange={viewModel.setRowDisposition} disabled={viewModel.commitBusy || viewModel.previewBusy} /> : null}
+            {viewModel.preview ? <StatementImportRows completeDelivery={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)} key={viewModel.preview.reviewId ?? "legacy"} preview={viewModel.preview} decisions={viewModel.rowDispositions} onChange={viewModel.setRowDisposition} disabled={viewModel.commitBusy || viewModel.previewBusy || Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile && viewModel.selectedFile.recovery)} /> : null}
             <ProfileEditorSection viewModel={viewModel} />
             <CommitSection viewModel={viewModel} />
             {viewModel.accounts.some(account => account.accountId === viewModel.commitForm.fundAccountId && account.supportsBankPublication) &&
@@ -480,6 +487,7 @@ function ProfileEditorSection({ viewModel }: { viewModel: StatementImportPanelVi
 
 function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel }) {
   const errors = viewModel.commitFormErrors;
+  const delivery = viewModel.selectedFile && "deliveryId" in viewModel.selectedFile ? viewModel.selectedFile : null;
 
   return (
     <Card>
@@ -516,6 +524,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             <Label htmlFor="statement-commit-source-kind">Source kind</Label>
             <Select
               id="statement-commit-source-kind"
+              disabled={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
               value={viewModel.commitForm.sourceKind}
               onChange={(event) => viewModel.updateCommitForm("sourceKind", event.target.value)}
             >
@@ -525,6 +534,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
           </div>
           <CommitField
             id="statement-commit-source-institution"
+            readOnly={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
             label="Source institution"
             value={viewModel.commitForm.sourceInstitution}
             error={errors.sourceInstitution}
@@ -535,7 +545,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             <Select
               id="statement-commit-fund-account"
               value={viewModel.commitForm.fundAccountId}
-              disabled={viewModel.accounts.length === 0}
+              disabled={viewModel.accounts.length === 0 || Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
               aria-invalid={Boolean(errors.fundAccountId)}
               onChange={(event) => viewModel.updateCommitForm("fundAccountId", event.target.value)}
             >
@@ -549,6 +559,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
           </div>
           <CommitField
             id="statement-commit-external-account"
+            readOnly={Boolean(viewModel.selectedFile && "deliveryId" in viewModel.selectedFile)}
             label="External account"
             value={viewModel.commitForm.externalAccountId}
             error={errors.externalAccountId}
@@ -558,6 +569,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             id="statement-commit-period-start"
             label="Period start"
             type="date"
+            readOnly={Boolean(delivery?.recovery)}
             value={viewModel.commitForm.periodStart}
             error={errors.periodStart}
             onChange={(value) => viewModel.updateCommitForm("periodStart", value)}
@@ -566,13 +578,14 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
             id="statement-commit-period-end"
             label="Period end"
             type="date"
+            readOnly={Boolean(delivery?.recovery)}
             value={viewModel.commitForm.periodEnd}
             error={errors.periodEnd}
             onChange={(value) => viewModel.updateCommitForm("periodEnd", value)}
           />
         </div>
 
-        {viewModel.commitResult?.status !== "Quarantined" ? (
+        {!delivery && viewModel.commitResult?.status !== "Quarantined" ? (
           <details>
             <summary className="cursor-pointer text-sm">Resume a saved quarantine</summary>
             <p className="my-2 text-xs text-muted-foreground">
@@ -607,6 +620,7 @@ function CommitSection({ viewModel }: { viewModel: StatementImportPanelViewModel
 }
 
 function CommitField({
+  readOnly,
   id,
   label,
   value,
@@ -619,6 +633,7 @@ function CommitField({
   value: string;
   error?: string;
   type?: string;
+  readOnly?: boolean;
   onChange: (value: string) => void;
 }) {
   const errorId = `${id}-error`;
@@ -628,6 +643,7 @@ function CommitField({
       <Input
         id={id}
         type={type}
+        readOnly={readOnly}
         value={value}
         error={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
@@ -674,7 +690,7 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
         <StatementImportOutcomes key={result.reviewId ?? result.runId} result={result} />
         <TrustedCloseHandoff result={result} />
         <CommitResultActions result={result} />
-        <MatchingPreview key={result.runId} runId={result.runId} />
+        <MatchingPreview key={"match-" + result.runId} runId={result.runId} />
       </PanelSurface>
     );
   }
@@ -713,7 +729,7 @@ function CommitResultPanel({ viewModel }: { viewModel: StatementImportPanelViewM
       <CommitCaseLinks result={result} />
       <TrustedCloseHandoff result={result} />
       <CommitResultActions result={result} />
-      <MatchingPreview key={result.runId} runId={result.runId} />
+      <MatchingPreview key={"match-" + result.runId} runId={result.runId} />
     </PanelSurface>
   );
 }

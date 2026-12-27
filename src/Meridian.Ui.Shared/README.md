@@ -77,6 +77,12 @@ quantity, cost and contract multiplier. The host withholds comparable monetary t
 when contribution details, multipliers or a single recognized cost currency are missing.
 The existing trade-read permission and account filtering apply before calculation.
 
+The [statement inbox](../../docs/operators/reconciliation-operations.md#review-a-scheduled-file-or-a-rest-delivery)
+uses the existing statement scheduler for optional host-configured bank and custody pickup.
+The same authenticated preview and commit routes accept a retained delivery ID from pickup
+or an approved REST statement. Account ownership, source identity and the reviewed scope
+are rechecked before intake.
+
 The [statement accounting workflow](../../docs/operators/statement-accounting.md) uses
 `LedgerEndpoints.StatementAccounting` and `Services/StatementAccounting` for scoped activity,
 simulation, reviewed journal preparation, workbench revalidation and close evidence.
