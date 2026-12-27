@@ -3776,7 +3776,7 @@ describe("execution circuit breaker control", () => {
         path: "/api/execution/controls/circuit-breaker",
         status: 409,
         detail: "The kill-switch sweep ended Partial without establishing an empty broker book. Verify the broker book, then reset again acknowledging the unresolved sweep.",
-        responseBody: JSON.stringify({ type: "urn:meridian:execution:unresolved-kill-switch-sweep", status: 409 })
+        responseBody: JSON.stringify({ type: "urn:meridian:execution:unresolved-kill-switch-sweep", status: 409, reviewedHalt: "2/123" })
       }))
       .mockResolvedValueOnce({
         ...executionControlsSnapshot,
@@ -3794,7 +3794,7 @@ describe("execution circuit breaker control", () => {
     });
 
     expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
-    expect(result.current.state.action).toEqual({ kind: "close-circuit-breaker", acknowledgeUnresolvedSweep: true });
+    expect(result.current.state.action).toEqual({ kind: "close-circuit-breaker", acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" });
     expect(result.current.state.acknowledged).toBe(false);
     expect(result.current.state.error).toContain("without establishing an empty broker book");
     expect(result.current.state.result).toBeNull();
@@ -3806,7 +3806,7 @@ describe("execution circuit breaker control", () => {
       await result.current.executeConfirm();
     });
 
-    expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({ isOpen: false, acknowledgeUnresolvedSweep: true }));
+    expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({ isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" }));
     expect(result.current.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
   });
 
@@ -3857,6 +3857,31 @@ describe("execution circuit breaker control", () => {
 
     expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Partial" }));
     expect(vm.resultPanel?.message).toContain("a restart would resume order submission");
+  });
+
+  it.each([
+    { outcome: "Completed", marker: true, status: "Partial", explanation: "recovery marker" },
+    { outcome: "Failed", marker: false, status: "Failed", explanation: "a restart would resume order submission" }
+  ])("warns about an unsaved halt without hiding a $outcome sweep", async ({ outcome, marker, status, explanation }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: false,
+      haltPendingTripMarkerWritten: marker,
+      sweep: {
+        outcome,
+        requested: 1,
+        cancelled: outcome === "Completed" ? 1 : 0,
+        stillWorking: outcome === "Completed" ? [] : [{ orderId: "order-1", reason: "Cancellation refused" }],
+        brokerVerified: outcome === "Completed"
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status, tone: "warning" }));
+    expect(vm.resultPanel?.message).toContain(explanation);
+    if (outcome === "Failed") expect(vm.resultPanel?.message).toContain("order-1");
   });
 
   it("publishes the breaker action, label, and aria label for both breaker states", () => {

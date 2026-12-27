@@ -92,6 +92,20 @@ public sealed class OperatorKillSwitchFailClosedTests : IDisposable
     }
 
     [Fact]
+    public async Task AutomatedTrip_OnlyADurableBreakerDecisionSupersedesThePendingMarker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        (await controls.TryRecordPendingCircuitBreakerTripAsync("risk halt")).Should().BeTrue();
+        var pending = controls.PendingTripRevision;
+        await controls.SetDefaultPositionLimitAsync(500m, "ops", "limit");
+        controls.PendingTripRevision.Should().Be(pending);
+        await controls.SetCircuitBreakerAsync(true, "risk halt", "risk-engine");
+        controls.PendingTripRevision.Should().BeNull();
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task OpenTwice_OverAStoreThatStillCannotBeWritten_ReportsBothUnsavedAndRewritesTheMarker()
     {
         var root = Path.Combine(_root, "controls");
@@ -123,6 +137,39 @@ public sealed class OperatorKillSwitchFailClosedTests : IDisposable
 
         controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue(
             "a failed save restores the state it captured, and the latched open state is what it captured");
+    }
+
+    [Fact]
+    public async Task CloseIfCurrent_FailedSaveKeepsTheHaltAndItsRestartMarker()
+    {
+        var root = Path.Combine(_root, "controls");
+        var controls = Create(root);
+        Directory.CreateDirectory(Path.Combine(root, "controls.json"));
+        var halt = await controls.OpenCircuitBreakerFailClosedAsync("halt", "ops");
+        var current = halt.Snapshot.CircuitBreaker;
+        var reset = () => controls.CloseCircuitBreakerIfCurrentAsync(true, current.ChangedAt, "verified", "ops",
+            expectedPendingTrip: controls.PendingTripRevision);
+
+        await reset.Should().ThrowAsync<Exception>();
+        controls.GetSnapshot().CircuitBreaker.Should().Be(current);
+        controls.HasPendingTripMarker.Should().BeTrue();
+        controls.EvaluateOrder(BuyOrder(), portfolioState: null).RejectCode.Should().Be("CIRCUIT_BREAKER_OPEN");
+        Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CloseIfCurrent_RefusesNewAndReplacedPendingTrips()
+    {
+        var controls = Create(Path.Combine(_root, "controls"));
+        var current = controls.GetSnapshot().CircuitBreaker;
+        (await controls.TryRecordPendingCircuitBreakerTripAsync("first")).Should().BeTrue();
+        (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "reset", "ops"))
+            .Should().BeNull();
+        var reviewed = controls.PendingTripRevision;
+        (await controls.TryRecordPendingCircuitBreakerTripAsync("second")).Should().BeTrue();
+        (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "reset", "ops",
+            expectedPendingTrip: reviewed)).Should().BeNull();
+        controls.HasPendingTripMarker.Should().BeTrue();
     }
 
     [Fact]
@@ -166,6 +213,10 @@ public sealed class OperatorKillSwitchFailClosedTests : IDisposable
         Directory.Delete(Path.Combine(root, "controls.json"));
         var current = halt.Snapshot.CircuitBreaker;
         (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "resume", "ops"))
+            .Should().BeNull("the caller must also review the failed halt's pending marker");
+        controls.HasPendingTripMarker.Should().BeTrue();
+        (await controls.CloseCircuitBreakerIfCurrentAsync(current.IsOpen, current.ChangedAt, "resume", "ops",
+            expectedPendingTrip: controls.PendingTripRevision))
             .Should().NotBeNull();
         controls.HasPendingTripMarker.Should().BeFalse();
         Create(root).GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();

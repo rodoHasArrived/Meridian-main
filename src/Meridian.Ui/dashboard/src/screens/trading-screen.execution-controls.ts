@@ -105,12 +105,18 @@ export function buildCircuitBreakerActionResult(
     };
   }
 
+  const persistenceWarning = response.haltPersisted === false
+    ? response.haltPendingTripMarkerWritten
+      ? "The halt could not be saved. A restart will reopen the breaker from its recovery marker. Check the execution controls store."
+      : "The halt is held in memory only. Repair the execution controls store before restarting because a restart would resume order submission."
+    : null;
   const sweep = response.sweep ?? null;
   if (!sweep) {
     return {
       actionId,
-      status: "Completed",
-      message: "Circuit breaker opened. Order submission is halted; no cancel-all sweep was reported.",
+      status: persistenceWarning ? "Partial" : "Completed",
+      message: ["Circuit breaker opened. Order submission is halted and no cancel-all sweep was reported.", persistenceWarning]
+        .filter(Boolean).join(" "),
       occurredAt
     };
   }
@@ -138,15 +144,11 @@ export function buildCircuitBreakerActionResult(
     );
   }
 
-  if (response.haltPersisted === false) {
-    sentences.push(response.haltPendingTripMarkerWritten
-      ? "The halt could not be saved; it is in force now and a restart will reopen the breaker from its recovery marker."
-      : "The halt could not be saved and is held in memory only: a restart would resume order submission. Re-check execution controls.");
-  }
+  if (persistenceWarning) sentences.push(persistenceWarning);
 
   return {
     actionId,
-    status: response.haltPersisted === false && response.haltPendingTripMarkerWritten !== true ? "Partial" : sweep.outcome,
+    status: persistenceWarning && sweep.outcome === "Completed" ? "Partial" : sweep.outcome,
     message: sentences.join(" "),
     occurredAt,
     stillWorking: stillWorking.length > 0 ? stillWorking : null,

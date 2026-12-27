@@ -39,6 +39,7 @@ public sealed class BrokerOverfillTests
         await gateway.PublishAsync(Fill(placed.OrderId, cumulative: 150m, price: 10m));
         var overfills = await WaitForOverfillAuditAsync(audit, expected: 1);
 
+        await WaitUntilAsync(() => !publisher.AcceptedEvents.IsEmpty);
         var state = oms.GetOrder(placed.OrderId)!;
         state.Status.Should().Be(OrderStatus.Filled);
         state.FilledQuantity.Should().Be(100m, "nothing authorised the 50 executed beyond the order");
@@ -78,6 +79,55 @@ public sealed class BrokerOverfillTests
 
         overfills.Select(entry => entry.Metadata!["reportedFilledQuantity"]).Should().BeEquivalentTo(["150", "160"]);
         oms.GetOrder(placed.OrderId)!.FilledQuantity.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task OverfillAfterAnAuditFailure_RetriesTheAlertWithoutRebookingTheFill()
+    {
+        using var root = new TempRoot();
+        var gateway = new StreamingGateway();
+        var publisher = new RecordingTradeEventPublisher();
+        await using var audit = new ExecutionAuditTrailService(root.Path, NullLogger<ExecutionAuditTrailService>.Instance);
+        await using var oms = new OrderManagementSystem(
+            gateway, NullLogger<OrderManagementSystem>.Instance, auditTrail: audit, tradeEventPublisher: publisher);
+        await oms.StartAsync();
+        var placed = await oms.PlaceOrderAsync(Order(100m));
+
+        // The audit writer asks for the gateway identity when building the evidence.
+        gateway.FailNextIdentityRead();
+        await gateway.PublishAsync(Fill(placed.OrderId, 150m, 10m, "initial"));
+        await WaitUntilAsync(() => !publisher.AcceptedEvents.IsEmpty);
+        (await audit.GetAllAsync()).Should().NotContain(e => e.Action == OrderManagementSystem.BrokerOverfillAuditAction);
+        await gateway.PublishAsync(Fill(placed.OrderId, 150m, 10m, "repeated"));
+        var alerts = await WaitForOverfillAuditAsync(audit, expected: 1);
+
+        alerts.Should().ContainSingle().Which.Metadata!["excessQuantity"].Should().Be("50");
+        publisher.AcceptedEvents.Sum(trade => trade.FilledQuantity).Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task ReusedTerminalOrderId_StartsANewOverfillHistory()
+    {
+        using var root = new TempRoot();
+        var gateway = new StreamingGateway();
+        await using var audit = new ExecutionAuditTrailService(root.Path, NullLogger<ExecutionAuditTrailService>.Instance);
+        await using var oms = new OrderManagementSystem(
+            gateway,
+            NullLogger<OrderManagementSystem>.Instance,
+            auditTrail: audit,
+            tradeEventPublisher: new RecordingTradeEventPublisher());
+        await oms.StartAsync();
+
+        var order = Order(100m) with { ClientOrderId = "reused" };
+        var first = await oms.PlaceOrderAsync(order);
+        await gateway.PublishAsync(Fill(first.OrderId, 150m, 10m, "first"));
+        await WaitForOverfillAuditAsync(audit, expected: 1);
+        await WaitUntilAsync(() => oms.GetOrder(first.OrderId)!.Status == OrderStatus.Filled);
+        var second = await oms.PlaceOrderAsync(order);
+        second.OrderId.Should().Be(first.OrderId);
+        await gateway.PublishAsync(Fill(second.OrderId, 120m, 11m, "second"));
+        var alerts = await WaitForOverfillAuditAsync(audit, expected: 2);
+        alerts.Select(entry => entry.Metadata!["reportedFilledQuantity"]).Should().BeEquivalentTo(["150", "120"]);
     }
 
     [Fact]
@@ -179,7 +229,12 @@ public sealed class BrokerOverfillTests
     {
         private readonly Channel<ExecutionReport> _reports = Channel.CreateUnbounded<ExecutionReport>();
 
-        public string GatewayId => "overfill-test";
+        private int _failIdentityRead;
+        public void FailNextIdentityRead() => Interlocked.Exchange(ref _failIdentityRead, 1);
+
+        public string GatewayId => Interlocked.Exchange(ref _failIdentityRead, 0) == 0
+            ? "overfill-test"
+            : throw new InvalidOperationException("Audit identity unavailable");
 
         public bool IsConnected => true;
 

@@ -1187,6 +1187,7 @@ export interface UpdateExecutionCircuitBreakerRequest {
   correlationId?: string | null;
   /** Reset only: the operator verified the broker book after an unresolved kill-switch sweep. */
   acknowledgeUnresolvedSweep?: boolean | null;
+  reviewedHalt?: string | null;
 }
 
 export type KillSwitchSweepOutcome = "Completed" | "Partial" | "Failed";
