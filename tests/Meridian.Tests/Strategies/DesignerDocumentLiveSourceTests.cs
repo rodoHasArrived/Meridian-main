@@ -1682,6 +1682,22 @@ public sealed class DesignerDocumentLiveSourceTests
         ["sizingValue"] = "10"
     };
 
+    [Fact]
+    public void MixedObservationRulesAreRefusedBeforeAnyLiveEntryCanPartiallyFill()
+    {
+        var document = TradableDocument();
+        var mixed = document with
+        {
+            Cells = [.. document.Cells,
+                new("enter", "Enter", "entry-rule", "filter", "PRICE > 100", []),
+                new("hold", "Hold", "hold-rule", "filter", "PRICE > 80", [])]
+        };
+        var service = new StrategyDesignService();
+        service.Validate(mixed).IsValid.Should().BeFalse();
+        service.TryCreateStrategy(mixed, out var strategy, out _).Should().BeFalse();
+        strategy.Should().BeNull();
+    }
+
     private static StrategyDesignDocument TradableDocument() => DocumentWithGate("PRICE > 20");
 
     private static StrategyDesignDocument DocumentWithGate(string gateSource) => new(

@@ -178,7 +178,7 @@ internal abstract class DesignerExpression
 
         private protected override StrategyUnit? Dimension => fieldId.ToUpperInvariant() switch
         {
-            DesignerLiveFields.Price or DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D => StrategyUnit.Price,
+            DesignerLiveFields.Price or DesignerLiveFields.PreviousClose or DesignerLiveFields.Sma5D or "HIGH_5D" => StrategyUnit.Price,
             _ => StrategyUnit.Ratio
         };
 
