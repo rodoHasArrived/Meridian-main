@@ -1,6 +1,8 @@
 using Meridian.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace Meridian.Application.Composition;
 
@@ -38,6 +40,28 @@ public sealed class CompositionConfiguration(IConfiguration? configuration = nul
             && !string.IsNullOrWhiteSpace(unified)
                 ? MeridianDatabaseEnvironment.NormalizeToConnectionString(unified.Trim())
                 : value;
+    }
+
+    /// <summary>Bind an optional store without echoing driver diagnostics or credentials on failure.</summary>
+    internal string BindPostgresConnection<TOptions>(string name)
+    {
+        try
+        {
+            var connection = GetConnectionString(name);
+            if (string.IsNullOrWhiteSpace(connection))
+                return string.Empty;
+
+            var parsed = new NpgsqlConnectionStringBuilder(connection);
+            if (!string.IsNullOrWhiteSpace(parsed.Host))
+                return connection;
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException or OverflowException or InvalidOperationException)
+        {
+            // Driver exceptions can include parts of the submitted connection string.
+        }
+
+        throw new OptionsValidationException(typeof(TOptions).Name, typeof(TOptions),
+            [$"Set {name} or {MeridianDatabaseEnvironment.UnifiedVariable} to a valid PostgreSQL connection with a Host."]);
     }
 
     public bool IsConfigured(string name) => !string.IsNullOrWhiteSpace(GetConnectionString(name));

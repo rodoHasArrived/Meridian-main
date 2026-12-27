@@ -149,7 +149,7 @@ public static partial class FinancialCorrectionSimulator
         Add("Balance Sheet", "Assets", before.TotalAssets, after.TotalAssets);
         Add("Balance Sheet", "Liabilities", before.TotalLiabilities, after.TotalLiabilities);
         Add("Balance Sheet", "Equity", before.EndingEquity, after.EndingEquity);
-        Add("NAV", "Book net assets", before.TotalAssets - before.TotalLiabilities, after.TotalAssets - after.TotalLiabilities);
+        Add("NAV", "Book net assets", before.NetAssets, after.NetAssets);
         Add("Cash Bridge", "Operating", before.CashFlow!.OperatingCashFlow, after.CashFlow!.OperatingCashFlow);
         Add("Cash Bridge", "Investing", before.CashFlow.InvestingCashFlow, after.CashFlow.InvestingCashFlow);
         Add("Cash Bridge", "Financing", before.CashFlow.FinancingCashFlow, after.CashFlow.FinancingCashFlow);

@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@/lib/format";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -404,7 +405,14 @@ it("checks edited rotation rules before saving and scopes the next-bar proof to 
     const saved = { ...document, revision: "rules-revision" };
     return { document: saved, summary: { ...saved, cellCount: 2, transitionCount: 0, validationSummary: "Valid" }, validation, trace: [] };
   });
-  vi.mocked(runStrategyDesignerBacktest).mockImplementation(async ({ document }) => retainedRun(document, "rules-run"));
+  const occurredAt = "2024-01-03T14:03:21.456Z";
+  vi.mocked(runStrategyDesignerBacktest).mockImplementation(async ({ document }) => ({
+    ...retainedRun(document, "rules-run"),
+    trace: [
+      { stepId: "a", status: "submitted", label: "Submit AAA", detail: "First", occurredAt },
+      { stepId: "b", status: "submitted", label: "Submit BBB", detail: "Second", occurredAt: null }
+    ]
+  }));
   render(<MemoryRouter><StrategyDesignerScreen fundAccountId={account} /></MemoryRouter>);
   await user.click(screen.getByText("Templates and backtest proof"));
   await user.click(await screen.findByRole("button", { name: "New trend rotation draft" }));
@@ -424,6 +432,10 @@ it("checks edited rotation rules before saving and scopes the next-bar proof to 
     fundAccountId: account, parameters: { initialCash: "10000" },
     document: expect.objectContaining({ version: "rules-v1", revision: "rules-revision", universe: ["AAA", "BBB"] })
   }));
+  await user.click(screen.getByText("Recent order submissions and executable JSON"));
+  const time = screen.getByText(formatTimestamp(occurredAt, { precision: "millisecond" }));
+  expect(time.getAttribute("datetime")).toBe(occurredAt);
+  expect(screen.getByText(/Submission time unavailable · Submit BBB/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Initial cash (USD)"), { target: { value: "20000" } });
   expect(screen.queryByText("Retained native replay")).toBeNull();
 });

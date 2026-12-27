@@ -77,7 +77,7 @@ schedule already running or an execution lease being held — uses
 
 Migration is deliberate and incremental — issue #2694 stays open until these converge:
 
-- **Security Master workbench** (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) returns
+- **Security Master workbench** (`SecurityMasterWorkstationEndpoints.Commands.cs`) returns
   `{ "error": "version-conflict", "currentVersion": 7 }` with a numeric version. Both the browser
   workstation (`security-master-workbench.api.ts`) and the WPF workstation
   (`SecurityPassportEditorViewModel`) parse that exact shape, so this family migrates only as a

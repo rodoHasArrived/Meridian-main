@@ -1,4 +1,5 @@
 using Meridian.Contracts.CashFlows;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster.CashFlow;
@@ -30,7 +31,11 @@ public sealed record CashFlowShadowComparison(
     int ContractualPaymentDates,
     IReadOnlyList<CashFlowShadowDifference> Differences,
     string? LegacyBlocker,
-    IReadOnlyList<string> ContractualBlockers);
+    IReadOnlyList<string> ContractualBlockers)
+{
+    /// <summary>Opening face for the calculated bond leg. Difference tests still use the original cash rows.</summary>
+    public BondOpeningPrincipal? OpeningPrincipal { get; init; }
+}
 
 /// <summary>A diff report across securities.</summary>
 public sealed record CashFlowShadowReport(
@@ -56,42 +61,110 @@ public sealed class CashFlowEngineShadowComparer
     private readonly ISecurityMasterCashFlowService _legacy;
     private readonly IContractualCashFlowPreviewService _contractual;
 
-    public CashFlowEngineShadowComparer(ISecurityMasterCashFlowService legacy, IContractualCashFlowPreviewService contractual)
+    private readonly TimeProvider _clock;
+    private readonly ISecurityTermsValidTimeReader? _validTime;
+
+    public CashFlowEngineShadowComparer(ISecurityMasterCashFlowService legacy, IContractualCashFlowPreviewService contractual,
+        TimeProvider? clock = null, ISecurityTermsValidTimeReader? validTime = null)
     {
+        _clock = clock ?? TimeProvider.System;
+        _validTime = validTime;
         _legacy = legacy ?? throw new ArgumentNullException(nameof(legacy));
         _contractual = contractual ?? throw new ArgumentNullException(nameof(contractual));
     }
 
     public async Task<CashFlowShadowReport> CompareAsync(IReadOnlyList<Guid> securityIds, DateOnly valuationDate, CancellationToken ct = default)
     {
+        var cutoff = _clock.GetUtcNow();
         var rows = new List<CashFlowShadowComparison>(securityIds.Count);
         foreach (var securityId in securityIds.Distinct())
         {
             ct.ThrowIfCancellationRequested();
-            rows.Add(await CompareAsync(securityId, valuationDate, ct).ConfigureAwait(false));
+            rows.Add(await CompareAsync(securityId, valuationDate, cutoff, ct).ConfigureAwait(false));
         }
 
-        return new CashFlowShadowReport(valuationDate, DateTimeOffset.UtcNow, rows);
+        return new CashFlowShadowReport(valuationDate, cutoff, rows);
     }
 
-    public async Task<CashFlowShadowComparison> CompareAsync(Guid securityId, DateOnly valuationDate, CancellationToken ct = default)
-    {
-        var legacy = await _legacy.GetProjectionAsync(securityId, StructuredCashFlowScenario.Base, ct).ConfigureAwait(false);
-        var contractual = await _contractual.PreviewSecurityAsync(
-            securityId, new ContractualCashFlowRequest(valuationDate, DateTimeOffset.UtcNow), ct).ConfigureAwait(false);
-        if (legacy is null && contractual is null)
-            return new(securityId, CashFlowShadowOutcome.NotFound, 0, 0, [], null, []);
+    public Task<CashFlowShadowComparison> CompareAsync(Guid securityId, DateOnly valuationDate, CancellationToken ct = default)
+        => CompareAsync(securityId, valuationDate, _clock.GetUtcNow(), ct);
 
-        var legacyBlocker = legacy is null ? "No legacy projection."
-            : legacy.Blocker?.Reason ?? legacy.BlockedReason;
-        var legacyBlocked = legacy is null || legacyBlocker is not null;
+    private async Task<CashFlowShadowComparison> CompareAsync(Guid securityId, DateOnly valuationDate,
+        DateTimeOffset cutoff, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var opening = new DateTimeOffset(valuationDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        CashFlowShadowComparison Unavailable(string reason) =>
+            new(securityId, CashFlowShadowOutcome.BothBlocked, 0, 0, [], reason, [reason]);
+        if (_validTime is null)
+            return Unavailable("A valid-time reader is required for a historical comparison.");
+
+        var periods = await _validTime.GetTimelineAsync(securityId, cutoff, ct).ConfigureAwait(false);
+        var period = SecurityMasterValidTimeQuery.GoverningPeriod(periods, securityId, opening, cutoff);
+        var source = await _legacy.GetCashFlowSourceAsync(securityId, ct).ConfigureAwait(false);
+        if (period is null)
+            return periods.Count == 0 && source is null
+                ? new(securityId, CashFlowShadowOutcome.NotFound, 0, 0, [], null, [])
+                : Unavailable("No retained terms govern the valuation date at this knowledge cutoff.");
+        if (source is null || source.SecurityId != securityId || source.LastUpdatedUtc > cutoff)
+            return Unavailable("No eligible source assignment at this knowledge cutoff.");
+        var security = SecurityMasterValidTimeQuery.ToDetail(period.Definition);
+        SecurityCashFlowCalculationReceipt calculation;
+        try
+        {
+            calculation = await _legacy.EvaluateProjectionAsync(security, source, StructuredCashFlowScenario.Base,
+                new BondCalculationContext(opening, KnownAt: cutoff, SecurityVersion: period.StreamVersion), ct).ConfigureAwait(false);
+        }
+        catch (NotSupportedException)
+        {
+            return Unavailable("A read-only historical calculation is unavailable.");
+        }
+
+        var legacy = calculation.Projection;
+        BondOpeningPrincipal? principal = null;
+        var legacyBlocker = legacy.Blocker?.Reason ?? legacy.BlockedReason;
+        if (legacyBlocker is null)
+        {
+            if (calculation.Security.SecurityId != securityId || calculation.Security.Version != period.StreamVersion
+                || calculation.Source.SecurityId != securityId || calculation.Scenario != StructuredCashFlowScenario.Base
+                || calculation.Context.KnownAt != cutoff || calculation.Context.AsOf != opening
+                || calculation.Projection.SecurityId != securityId || calculation.Projection.AsOf != opening)
+                legacyBlocker = "The calculated projection does not match the requested security and valuation date.";
+            else if (string.Equals(calculation.Security.AssetClass, SecurityAssetClassNames.Bond, StringComparison.OrdinalIgnoreCase)
+                && calculation.Projection is { TermsUsed: { HasLegs: false } terms, StripKind: null })
+            {
+                legacyBlocker = BondPrincipalEvidence.MissingInput(calculation.Security, terms, valuationDate);
+                if (legacyBlocker is null)
+                {
+                    var openingFace = BondPrincipalEvidence.Describe(calculation.Security, terms, valuationDate, calculation.FactorObservations);
+                    // Declared schedules retain the earlier model's schedule-first precedence.
+                    // Never advertise a tie when that walk used a different opening balance.
+                    if (legacy.ScheduleEvidence is not null
+                        && SecurityPrincipalBalance.OpeningOutstanding(calculation.Security, terms, valuationDate) != openingFace.ScheduleOpening)
+                        legacyBlocker = "The declared schedule and effective dated principal disagree at the opening.";
+                    else
+                        principal = openingFace;
+                }
+            }
+        }
+
+        // Opening principal belongs to one governing period. Forecasts crossing amendments
+        // require a period-aware schedule on both sides, as with historical DCF.
+        if (periods.Count > 1)
+            return Unavailable(legacyBlocker ?? "The retained timeline spans multiple terms periods. A single revision cannot prove the forecast.")
+                with
+            { OpeningPrincipal = principal };
+
+        var contractual = await _contractual.PreviewSecurityAsync(
+            securityId, new ContractualCashFlowRequest(valuationDate, cutoff), ct).ConfigureAwait(false);
+        var legacyBlocked = legacyBlocker is not null;
         var contractualBlockers = contractual is null
             ? ["No contractual preview."]
             : contractual.Blockers.Select(static blocker => $"{blocker.Code}: {blocker.Message}").ToArray();
         var contractualBlocked = contractualBlockers.Length > 0;
 
         var legacyByDate = legacyBlocked ? new Dictionary<DateOnly, (decimal Interest, decimal Principal)>()
-            : legacy!.Schedule
+            : legacy.Schedule
                 .Where(entry => DateOnly.FromDateTime(entry.PeriodDate.UtcDateTime) >= valuationDate)
                 .GroupBy(static entry => DateOnly.FromDateTime(entry.PeriodDate.UtcDateTime))
                 .ToDictionary(static group => group.Key, static group => (
@@ -129,7 +202,8 @@ public sealed class CashFlowEngineShadowComparer
         }
 
         return new(securityId, outcome, legacyByDate.Count, contractualByDate.Count, differences,
-            legacyBlocked ? legacyBlocker : null, contractualBlockers);
+            legacyBlocked ? legacyBlocker : null, contractualBlockers)
+        { OpeningPrincipal = principal };
     }
 
     private static decimal Signed(ContractualCashFlowEvent @event, decimal amount)

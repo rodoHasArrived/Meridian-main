@@ -256,8 +256,7 @@ public static class AccountingPostingCommandValidator
             || correction.LaterPeriodPostingDate <= DateOnly.FromDateTime(correction.FeePostedAtUtc.UtcDateTime))
             throw new LedgerValidationException("Reconciliation fee correction must retain its approved economic identity and source scope.");
         var accountId = correction.FinancialAccountId.ToString("D");
-        var cash = write.Entry.Lines.Where(line => line.Account.AccountType == LedgerAccountType.Asset
-            && line.Account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var cash = write.Entry.Lines.Where(line => LedgerCashAccounts.IsCash(line.Account)).ToArray();
         var expense = write.Entry.Lines.Where(line => line.Account.AccountType == LedgerAccountType.Expense).ToArray();
         if (write.Entry.Lines.Count != 2 || cash.Length != 1 || expense.Length != 1
             || cash[0].Credit != correction.Amount || expense[0].Debit != correction.Amount
@@ -369,9 +368,8 @@ public static class AccountingPostingCommandValidator
         if (command.SourceEventType is "execution.trade-commission" or "execution.trade-fee")
         {
             var expense = write.Entry.Lines.Where(line => line.Account.AccountType == LedgerAccountType.Expense && line.Debit > 0m).ToArray();
-            var cash = write.Entry.Lines.Where(line => line.Account.AccountType == LedgerAccountType.Asset
-                && line.Account.Symbol is null && line.Account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase)
-                && line.Credit > 0m).ToArray();
+            var cash = write.Entry.Lines.Where(line => LedgerCashAccounts.IsCash(line.Account)
+                && line.Account.Symbol is null && line.Credit > 0m).ToArray();
             if (write.Entry.Lines.Count != 2 || expense.Length != 1 || cash.Length != 1 || expense[0].Debit != cash[0].Credit)
                 throw new LedgerValidationException("Automatic fees must expense one exact amount against account cash.");
         }

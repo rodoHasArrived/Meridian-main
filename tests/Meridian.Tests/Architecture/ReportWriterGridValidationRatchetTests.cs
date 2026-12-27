@@ -7,20 +7,21 @@ namespace Meridian.Tests.Architecture;
 /// Ratchet against a new copy of the report-writer grid checks in the shared UI layer. The
 /// fallback checks were written five times in <c>Meridian.Ui.Shared</c> and had drifted on the
 /// column-dictionary rule before they were consolidated into
-/// <c>Meridian.Ui.Shared.Services.ReportWriterGridValidation</c> (see
+/// <c>Meridian.Reporting.ReadModels.ReportWriterGridValidation</c> (see
 /// <c>docs/engineering/dead-code-inventory.md</c>, 2026-12-21 pass). This is a tripwire on the
 /// check id, not a proof that no other spelling exists.
 /// </summary>
 [Trait("Category", "Architecture")]
 public sealed class ReportWriterGridValidationRatchetTests
 {
-    private const string SharedOwner = "src/Meridian.Ui.Shared/Services/ReportWriterGridValidation.cs";
+    private const string SharedOwner = "src/Meridian.Reporting.ReadModels/ReportWriterGridValidation.cs";
 
     [Fact]
-    public void OnlyTheSharedOwner_BuildsTheColumnDictionaryCheck_InTheSharedUiLayer()
+    public void OnlyTheSharedOwner_BuildsTheColumnDictionaryCheck_InReportingAndUi()
     {
         var root = FindRepositoryRoot();
-        var sites = RepositoryFileWalker.EnumerateFiles(Path.Combine(root, "src", "Meridian.Ui.Shared"), "*.cs")
+        var sites = new[] { "Meridian.Ui.Shared", "Meridian.Reporting.ReadModels" }
+            .SelectMany(project => RepositoryFileWalker.EnumerateFiles(Path.Combine(root, "src", project), "*.cs"))
             .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
             .Where(relative => !relative.Contains("/bin/", StringComparison.Ordinal)
                 && !relative.Contains("/obj/", StringComparison.Ordinal))

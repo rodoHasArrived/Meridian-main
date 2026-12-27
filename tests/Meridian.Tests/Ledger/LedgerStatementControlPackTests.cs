@@ -49,6 +49,24 @@ public sealed class LedgerStatementControlPackTests
             .Select(row => Guid.Parse(row.Split(',')[2])).Should().Equal(expected);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public void ABlankAccountScope_CoversEveryAccount_InTheControlsAndTheStatements(string? financialAccountId)
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        ledger.PostLines(Start.AddDays(1), "Account profit",
+            [(LedgerAccounts.CashAccount("account-1"), 25m, 0m), (LedgerAccounts.RealizedGain, 0m, 25m)]);
+
+        var report = LedgerReportPackBuilder.Build(ledger, Request() with { StatementControl = Definition() },
+            financialAccountId: financialAccountId);
+
+        report.Statements.NetAssets.Should().Be(25m);
+        report.StatementControl!.Rows.Single(row => row.Statement == "Cash Bridge" && row.RowKey == "ending-cash" && row.Measure == "Total")
+            .Amount.Should().Be(25m);
+        report.StatementControl.LineMappings.Should().HaveCount(2);
+    }
+
     [Fact]
     public void BuildsTiedPeriodControlsFromAllJournalLinesIncludingClosingAndExchangeEffects()
     {

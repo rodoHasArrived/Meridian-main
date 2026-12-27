@@ -166,7 +166,10 @@ public sealed class SetupPageReadinessTests
         registration.Should().Contain("TryAddSingleton<IDirectLendingService, InMemoryDirectLendingService>");
         registration.Should().Contain("TryAddSingleton<InMemoryBankingService>");
         registration.Should().Contain("TryAddSingleton<InMemoryMoneyMarketFundService>");
-        registration.Should().Contain("TryAddSingleton<InMemoryAssetOperationsProjectionStore>");
+        registration.Should().Contain("InstrumentServiceRegistration.AddAssetOperations");
+        File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "Meridian.Application",
+            "Composition", "Features", "InstrumentServiceRegistration.cs"))
+            .Should().Contain("TryAddSingleton<InMemoryAssetOperationsProjectionStore>");
     }
 
     [Fact]

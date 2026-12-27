@@ -1,17 +1,10 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
-using Meridian.Application.Composition;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
-using Meridian.Core.Scheduling;
-using Meridian.Identity.Auth;
 using Meridian.Reporting;
-using Meridian.Storage.Archival;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Meridian.Reporting.ReadModels;
 using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
@@ -21,11 +14,10 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed partial class ReportingScheduleService
 {
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    private readonly ReportingSchedulePreparation _preparation;
     private readonly IReportingOrchestrationService _orchestrationService;
     private readonly GovernedReportingTemplateCatalog? _governedTemplateCatalog;
-    private readonly ReportWriterDatasetSourceService? _datasetSourceService;
-    private readonly ReportingRunReadinessService? _readinessService;
-    private readonly ReportingRunCertificationService? _certificationService;
     private readonly IReportingGovernanceEndpointCoordinator? _governanceCoordinator;
     private readonly IReportingRecipientDestinationResolver _destinationResolver;
     private readonly Meridian.Reporting.IReportingScheduleStore? _store;
@@ -76,9 +68,8 @@ public sealed partial class ReportingScheduleService
         // the canonical post-release secure queue. It must never be invoked inline from generation.
         _ = deliveryService;
         _governedTemplateCatalog = governedTemplateCatalog;
-        _datasetSourceService = datasetSourceService;
-        _readinessService = readinessService;
-        _certificationService = certificationService;
+        _preparation = new ReportingSchedulePreparation(_orchestrationService, governedTemplateCatalog,
+            datasetSourceService, readinessService, certificationService);
         _governanceCoordinator = governanceCoordinator;
         _destinationResolver = destinationResolver ?? new RejectingReportingRecipientDestinationResolver();
         _deploymentReadinessService = deploymentReadinessService;
@@ -201,7 +192,7 @@ public sealed partial class ReportingScheduleService
 
         lock (_gate)
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = Clock.GetUtcNow();
             var scheduleId = request.ScheduleId.Trim();
             var identity = BuildLookupIdentity(scheduleId, accessContext);
             var existing = _schedules.GetValueOrDefault(identity);
@@ -216,13 +207,13 @@ public sealed partial class ReportingScheduleService
                 : request.DatasetRows;
             var datasetSourceId = request.DatasetSourceId is null
                 ? existing?.DatasetSourceId
-                : NormalizeDatasetSourceId(request.DatasetSourceId);
+                : NormalizeOptional(request.DatasetSourceId);
             var brandingThemeOverride = request.BrandingThemeOverride ?? existing?.BrandingThemeOverride;
             var brandingThemeId = request.BrandingThemeOverride is not null
-                ? NormalizeDatasetSourceId(request.BrandingThemeOverride.ThemeId)
+                ? NormalizeOptional(request.BrandingThemeOverride.ThemeId)
                 : request.BrandingThemeId is null
                     ? existing?.BrandingThemeId
-                    : NormalizeDatasetSourceId(request.BrandingThemeId);
+                    : NormalizeOptional(request.BrandingThemeId);
             var templateSnapshot = ResolveScheduleTemplateSnapshot(
                 request.TemplateId,
                 request.Template ?? existing?.Template,
@@ -279,7 +270,7 @@ public sealed partial class ReportingScheduleService
                 existing?.CreatedAtUtc ?? now,
                 existing is null
                     ? now
-                    : NextRevisionTimestamp(existing.UpdatedAtUtc, now),
+                    : ReportingScheduleEvaluation.NextRevisionTimestamp(existing.UpdatedAtUtc, now),
                 existing?.LastRunAtUtc,
                 existing?.LastRunId,
                 existing?.RunCount ?? 0,
@@ -420,7 +411,7 @@ public sealed partial class ReportingScheduleService
             var updated = current with
             {
                 State = state,
-                UpdatedAtUtc = NextRevisionTimestamp(current.UpdatedAtUtc, DateTimeOffset.UtcNow)
+                UpdatedAtUtc = ReportingScheduleEvaluation.NextRevisionTimestamp(current.UpdatedAtUtc, Clock.GetUtcNow())
             };
             _schedules[identity] = updated;
             try
@@ -469,7 +460,7 @@ public sealed partial class ReportingScheduleService
         EnsureScheduleAccess(schedule, accessContext);
         EnsureScheduleInScope(schedule, accessContext);
         var identity = ReportingScheduleIdentity.From(schedule);
-        var lease = TryAcquireExecutionLease(identity, schedule, DateTimeOffset.UtcNow);
+        var lease = TryAcquireExecutionLease(identity, schedule, Clock.GetUtcNow());
         if (lease is null)
         {
             throw new ReportingScheduleExecutionLeaseException(
@@ -548,13 +539,9 @@ public sealed partial class ReportingScheduleService
         KeyValuePair<ReportingScheduleIdentity, ReportingScheduleRecordDto>[] dueSchedules;
         lock (_gate)
         {
-            dueSchedules = _schedules
-                .Where(static pair => pair.Value.State == ReportingScheduleStateDto.Active)
-                .Where(pair => processAllTenants || IsScheduleInScope(pair.Value, accessContext))
-                .Where(pair => pair.Value.DueAtUtc <= nowUtc)
-                .OrderBy(static pair => pair.Value.DueAtUtc)
-                .ThenBy(static pair => pair.Value.ScheduleId, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            var visible = processAllTenants ? _schedules.AsEnumerable()
+                : _schedules.Where(pair => IsScheduleInScope(pair.Value, accessContext));
+            dueSchedules = ReportingScheduleEvaluation.Due(visible, nowUtc);
         }
 
         var results = new List<ReportingScheduleRunResultDto>(dueSchedules.Length);
@@ -633,7 +620,7 @@ public sealed partial class ReportingScheduleService
 
             var updated = current with
             {
-                UpdatedAtUtc = NextRevisionTimestamp(current.UpdatedAtUtc, evaluatedAtUtc),
+                UpdatedAtUtc = ReportingScheduleEvaluation.NextRevisionTimestamp(current.UpdatedAtUtc, evaluatedAtUtc),
                 LastReadiness = exception is ReportingRunReadinessBlockedException blocked
                     ? blocked.Readiness
                     : current.LastReadiness
@@ -796,7 +783,7 @@ public sealed partial class ReportingScheduleService
         }
 
         var enqueuedUtc = enqueuedAtUtc.ToUniversalTime();
-        var updatedAtUtc = NextRevisionTimestamp(schedule.UpdatedAtUtc, enqueuedUtc);
+        var updatedAtUtc = ReportingScheduleEvaluation.NextRevisionTimestamp(schedule.UpdatedAtUtc, enqueuedUtc);
         var completed = current with
         {
             State = ReportingScheduledReleaseHandoffStateDto.Enqueued,
@@ -860,91 +847,12 @@ public sealed partial class ReportingScheduleService
             schedule.RunParameters is null ? null : schedule.RunParameters with { AsOfDate = schedule.NextAsOfDate },
             schedule.NextAsOfDate,
             ct).ConfigureAwait(false);
-        var runRequest = new ReportingRunRequestDto(
-            schedule.TemplateId,
-            schedule.NextAsOfDate,
-            schedule.MaxRetries,
-            schedule.ScheduleId,
-            actor,
-            schedule.DatasetRows,
-            schedule.DatasetSourceId,
-            RetryReason: isDueRun
-                ? $"scheduled due run for {schedule.CronExpression}"
-                : $"manual schedule run requested by {triggerActor}",
-            AllowRestatement: false,
-            Template: schedule.Template,
-            Parameters: scheduledParameters);
-        var readiness = _readinessService is null
-            ? throw new InvalidOperationException("Server reporting readiness is unavailable; scheduled execution is blocked.")
-            : await _readinessService.AssessAsync(runRequest, effectiveAccessContext, ct).ConfigureAwait(false);
-        var accessPolicy = schedule.AccessPolicySnapshot;
-        CertifiedReportingRunContext? certified = null;
-        if (effectiveAccessContext.RequireBoundScope)
-        {
-            var template = (_governedTemplateCatalog
-                            ?? throw new InvalidOperationException("The governed reporting template catalog is unavailable."))
-                .Get(readiness.ResolvedTemplate, effectiveAccessContext);
-            template = template with { AccessPolicy = schedule.AccessPolicySnapshot };
-            certified = await (_certificationService
-                               ?? throw new InvalidOperationException("Reporting snapshot certification is unavailable; scheduled execution is blocked."))
-                .CertifyAsync(template, readiness, effectiveAccessContext, ct)
-                .ConfigureAwait(false);
-        }
+        var reason = isDueRun
+            ? $"scheduled due run for {schedule.CronExpression}"
+            : $"manual schedule run requested by {triggerActor}";
+        var (manifest, certified, effectiveReadiness) = await _preparation.PrepareAsync(
+            schedule, scheduledParameters, effectiveAccessContext, actor, reason, Clock.GetUtcNow(), ct).ConfigureAwait(false);
 
-        var effectiveReadiness = certified?.Readiness ?? readiness;
-        var isFinal = effectiveReadiness.ResolvedParameters.Finality == ReportingFinalityDto.Final;
-        if (!effectiveReadiness.CanGenerateDraft || isFinal && !effectiveReadiness.CanGenerateFinal)
-        {
-            throw new ReportingRunReadinessBlockedException(effectiveReadiness);
-        }
-
-        var (datasetRows, datasetWarning) = certified is null
-            ? ResolveDatasetRows(schedule, effectiveAccessContext)
-            : (certified.DatasetRows, null);
-        var datasetSourceEvidence = certified is null
-            ? ResolveDatasetSourceEvidence(schedule, effectiveAccessContext)
-            : new DatasetSourceEvidence(
-                certified.AuthoritativeSource.SourceId,
-                certified.AuthoritativeSource.SourceKind);
-        var contract = new ReportingJobContract(
-            effectiveAccessContext.RequireBoundScope
-                ? $"{effectiveAccessContext.TenantId}-{effectiveAccessContext.CompanyId}-{schedule.ScheduleId}"
-                : schedule.ScheduleId,
-            schedule.TemplateId,
-            schedule.NextAsOfDate,
-            ReportingRunTrigger.Scheduled,
-            schedule.MaxRetries,
-            actor,
-            DateTimeOffset.UtcNow,
-            schedule.CronExpression,
-            schedule.ScheduleId,
-            datasetRows,
-            datasetSourceEvidence.SourceId,
-            datasetSourceEvidence.Label,
-            BrandingThemeId: ResolveBrandingThemeId(schedule),
-            BrandingTheme: schedule.BrandingThemeOverride,
-            AccessPolicy: accessPolicy,
-            RetryReason: isDueRun
-                ? $"scheduled due run for {schedule.CronExpression}"
-                : $"manual schedule run requested by {triggerActor}",
-            ResolvedTemplate: effectiveReadiness.ResolvedTemplate,
-            ResolvedParameters: effectiveReadiness.ResolvedParameters,
-            Readiness: effectiveReadiness,
-            OperationalScope: certified?.OperationalScope,
-            ImmutableAccessScope: certified?.AccessScope,
-            CertifiedSnapshot: certified?.Snapshot,
-            AuthoritativeSource: certified?.AuthoritativeSource)
-        {
-            DatasetWarning = datasetWarning
-        };
-        var manifest = certified is null
-            ? await _orchestrationService.ExecuteAsync(contract, ct).ConfigureAwait(false)
-            : ResolveReusableScheduledManifest(contract, certified)
-              ?? await _orchestrationService.ExecuteAsync(contract, ct).ConfigureAwait(false);
-        if (manifest is { Status: ReportingRunStatus.Failed, FailureCode: ReportWriterMetricValidationException.FailureCode })
-        {
-            throw new ReportWriterMetricValidationException(manifest.FailureReason ?? "A metric source field is absent from the dataset.");
-        }
         if (certified is not null)
         {
             var governanceCaller = BuildScheduledGovernanceCaller(
@@ -982,10 +890,11 @@ public sealed partial class ReportingScheduleService
             manifest.OperationalScope is { } scope
                 ? _orchestrationService.GetAudit(scope.TenantId, manifest.RunId)
                 : _orchestrationService.GetAudit(manifest.RunId));
-        var handoffs = BuildReleaseDeliveryHandoffs(schedule, manifest);
+        var completedUtc = Clock.GetUtcNow();
+        var handoffs = BuildReleaseDeliveryHandoffs(schedule, manifest, completedUtc);
         var (nextParameters, periodClose) = await ResolvePeriodCloseAdvanceAsync(
             schedule, effectiveReadiness.ResolvedParameters, ct).ConfigureAwait(false);
-        var advanced = AdvanceSchedule(schedule, manifest, nextParameters, periodClose) with
+        var advanced = ReportingScheduleEvaluation.Advance(schedule, manifest, nextParameters, periodClose, completedUtc) with
         {
             LastReadiness = effectiveReadiness,
             ReleaseDeliveryHandoffs = handoffs
@@ -1029,56 +938,9 @@ public sealed partial class ReportingScheduleService
         return new ReportingScheduleRunResultDto(advanced, run, [], warnings);
     }
 
-    private ReportingOutputManifest? ResolveReusableScheduledManifest(
-        ReportingJobContract contract,
-        CertifiedReportingRunContext certified)
-    {
-        var runSeriesId = $"{contract.JobId}-{contract.AsOfDate:yyyyMMdd}";
-        ReportingOutputManifest? reusable = null;
-        const int maximumProbeCount = 10_000;
-        for (var ordinal = 1; ordinal <= maximumProbeCount; ordinal++)
-        {
-            var runId = ordinal == 1 ? runSeriesId : $"{runSeriesId}-v{ordinal}";
-            var existing = _orchestrationService.GetManifest(certified.OperationalScope.TenantId, runId);
-            if (existing is null)
-            {
-                return reusable;
-            }
-
-            if (IsReusableScheduledManifest(existing, contract, certified))
-            {
-                reusable = existing;
-            }
-        }
-
-        throw new InvalidDataException(
-            $"Scheduled reporting series '{runSeriesId}' exceeds the safe restart-idempotency probe limit.");
-    }
-
-    private static bool IsReusableScheduledManifest(
-        ReportingOutputManifest existing,
-        ReportingJobContract contract,
-        CertifiedReportingRunContext certified) =>
-        (existing.Status == ReportingRunStatus.Draft
-            || existing is { Status: ReportingRunStatus.Failed, FailureCode: ReportWriterMetricValidationException.FailureCode }
-                && existing.ResolvedTemplate == contract.ResolvedTemplate)
-            && existing.Trigger == ReportingRunTrigger.Scheduled
-            && string.Equals(existing.ScheduleId, contract.ScheduleId, StringComparison.Ordinal)
-            && existing.OperationalScope is not null
-            && existing.ImmutableAccessScope is not null
-            && existing.CertifiedSnapshot is not null
-            && existing.AuthoritativeSource is not null
-            && string.Equals(existing.OperationalScope.TenantId, certified.OperationalScope.TenantId, StringComparison.Ordinal)
-            && string.Equals(existing.OperationalScope.CompanyId, certified.OperationalScope.CompanyId, StringComparison.Ordinal)
-            && string.Equals(existing.ImmutableAccessScope.PolicyHash, certified.AccessScope.PolicyHash, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(existing.CertifiedSnapshot.SnapshotId, certified.Snapshot.SnapshotId, StringComparison.Ordinal)
-            && string.Equals(existing.CertifiedSnapshot.SnapshotHash, certified.Snapshot.SnapshotHash, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(existing.AuthoritativeSource.CheckpointId, certified.AuthoritativeSource.CheckpointId, StringComparison.Ordinal)
-            && string.Equals(existing.AuthoritativeSource.CheckpointHash, certified.AuthoritativeSource.CheckpointHash, StringComparison.OrdinalIgnoreCase);
-
     internal static IReadOnlyList<ReportingScheduledReleaseHandoffDto> BuildReleaseDeliveryHandoffs(
         ReportingScheduleRecordDto schedule,
-        ReportingOutputManifest manifest)
+        ReportingOutputManifest manifest, DateTimeOffset? createdAt = null)
     {
         var targets = schedule.DeliveryTargets ?? [];
         var existingForRun = (schedule.ReleaseDeliveryHandoffs ?? [])
@@ -1108,7 +970,7 @@ public sealed partial class ReportingScheduleService
                 "Scheduled delivery handoff requires a certified run bound to the schedule tenant and company.");
         }
 
-        var createdAtUtc = DateTimeOffset.UtcNow;
+        var createdAtUtc = createdAt ?? TimeProvider.System.GetUtcNow();
         foreach (var target in targets)
         {
             var artifactSelection = ResolveScheduledArtifactSelection(target, manifest);
@@ -1184,27 +1046,6 @@ public sealed partial class ReportingScheduleService
             .ToArray();
     }
 
-    private (IReadOnlyList<IReadOnlyDictionary<string, string>>? Rows, string? Warning) ResolveDatasetRows(
-        ReportingScheduleRecordDto schedule,
-        ReportAccessQueryContext? accessContext)
-    {
-        if (schedule.DatasetRows is { Count: > 0 })
-        {
-            return (schedule.DatasetRows, null);
-        }
-
-        var template = _governedTemplateCatalog?.Get(schedule.TemplateId, accessContext);
-        if (_datasetSourceService is null || template?.ReportWriterGrids is not { Count: > 0 })
-        {
-            return (schedule.DatasetRows, null);
-        }
-
-        var dataset = _datasetSourceService.ResolveDataset(
-            schedule.DatasetSourceId,
-            accessContext);
-        return (dataset.Rows.Count == 0 ? schedule.DatasetRows : dataset.Rows, dataset.LimitWarning);
-    }
-
     private WorkstationReportingRunPayload ProjectRun(
         ReportingOutputManifest manifest,
         IReadOnlyList<ReportingRunAuditEntry> auditTrail) =>
@@ -1267,36 +1108,6 @@ public sealed partial class ReportingScheduleService
 
     private static int CountRemovedLines(ReportingOutputManifest manifest) =>
         manifest.ReportWriterGridDiffs.IsDefaultOrEmpty ? 0 : manifest.ReportWriterGridDiffs.Sum(static diff => diff.RemovedRowCount);
-
-    private DatasetSourceEvidence ResolveDatasetSourceEvidence(
-        ReportingScheduleRecordDto schedule,
-        ReportAccessQueryContext? accessContext)
-    {
-        var template = _governedTemplateCatalog?.Get(schedule.TemplateId, accessContext);
-        if (template?.ReportWriterGrids is not { Count: > 0 })
-        {
-            return new DatasetSourceEvidence(null, null);
-        }
-
-        if (schedule.DatasetRows is { Count: > 0 })
-        {
-            return new DatasetSourceEvidence("custom-schedule-dataset", "Custom schedule dataset");
-        }
-
-        if (_datasetSourceService is null)
-        {
-            return new DatasetSourceEvidence(null, null);
-        }
-
-        var sourceId = string.IsNullOrWhiteSpace(schedule.DatasetSourceId)
-            ? "retained-reporting-rows"
-            : schedule.DatasetSourceId.Trim();
-        return new DatasetSourceEvidence(
-            sourceId,
-            ReportWriterDatasetSourceService.GetKnownDatasetSourceLabel(sourceId) ?? sourceId);
-    }
-
-    private sealed record DatasetSourceEvidence(string? SourceId, string? Label);
 
     private IEnumerable<WorkstationGeneratedReportWriterGridPayload> BuildGeneratedReportWriterGrids(
         ReportingOutputManifest manifest)
@@ -1396,15 +1207,6 @@ public sealed partial class ReportingScheduleService
             return ReportingTemplateFamily.CertifiedDataset.ToString();
         return ReportingTemplateFamily.CustomReport.ToString();
     }
-
-    private static string? NormalizeDatasetSourceId(string? sourceId)
-    {
-        var normalized = sourceId?.Trim();
-        return string.IsNullOrWhiteSpace(normalized) ? null : normalized;
-    }
-
-    private static string? ResolveBrandingThemeId(ReportingScheduleRecordDto schedule) =>
-        NormalizeDatasetSourceId(schedule.BrandingThemeOverride?.ThemeId) ?? NormalizeDatasetSourceId(schedule.BrandingThemeId);
 
     private VersionedReportTemplateIdDto? ResolveScheduleTemplateSnapshot(
         string templateId,
@@ -2024,38 +1826,6 @@ public sealed partial class ReportingScheduleService
     }
 
     private static string? EmptyToNull(string value) => value.Length == 0 ? null : value;
-
-    private static DateTimeOffset NextRevisionTimestamp(
-        DateTimeOffset retainedRevision,
-        DateTimeOffset candidateRevision)
-    {
-        var retainedUtc = retainedRevision.ToUniversalTime();
-        var candidateUtc = candidateRevision.ToUniversalTime();
-        if (candidateUtc > retainedUtc)
-        {
-            if (candidateUtc == DateTimeOffset.MaxValue)
-            {
-                throw new InvalidDataException(
-                    "The reporting schedule revision timestamp cannot advance to DateTimeOffset.MaxValue.");
-            }
-
-            return candidateUtc;
-        }
-        if (retainedUtc == DateTimeOffset.MaxValue)
-        {
-            throw new InvalidDataException(
-                "The reporting schedule revision timestamp cannot advance beyond DateTimeOffset.MaxValue.");
-        }
-
-        var nextRevision = retainedUtc.AddTicks(1);
-        if (nextRevision == DateTimeOffset.MaxValue)
-        {
-            throw new InvalidDataException(
-                "The reporting schedule revision timestamp cannot advance to DateTimeOffset.MaxValue.");
-        }
-
-        return nextRevision;
-    }
 
     internal static bool HasValidAccessPolicySnapshot(ReportingScheduleRecordDto schedule)
     {

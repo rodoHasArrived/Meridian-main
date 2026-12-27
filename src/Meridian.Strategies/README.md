@@ -11,6 +11,14 @@ last_reviewed: 2026-12-24
 
 # src/Meridian.Strategies
 
+Use `IReconciliationCheckContributor` for a normalized check. The [domain guide](../../docs/architecture/modularity-domain.md) lists the required checks and retained identity rules.
+
+Register a singleton `IStrategyEngineDefinitionProvider` for a new Strategy Engine
+description. Supply a stable ID, opaque version and owner. The registry rejects conflicting
+revisions and captures supported modes and validation inputs. `Browse` follows display
+order. A retained run always uses `GetExact`. See the
+[registration guide](../../docs/architecture/modularity-registration.md).
+
 Designer rules use the composed SDK's price and ratio units. The same closed plan
 evaluates session and position fields in visual and formula cells. SDK replay commits
 orders to subsequent observations. The paper rehearsal keeps its single-equity,

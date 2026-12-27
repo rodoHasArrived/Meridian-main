@@ -92,8 +92,10 @@ writes and grants no posting, approval, publication, or close authority.
 
 - The installed launcher accepts only `start` and `open`. Maintenance commands go directly
   to `Meridian.LifecycleSupervisor.exe`; keep process ownership and readiness checks in the supervisor.
-- Domain, core, storage, providers, execution, strategy, and backtesting projects
-  must not depend on UI projects.
+- Only `Meridian`, `Meridian.Ui.Services`, `Meridian.Ui.Shared` and `Meridian.Wpf` may
+  depend on UI projects or hosts. Check each configuration for cycles. The
+  [modularity baseline](modularity-baseline.md) maps the five pilot workflows and
+  documents the boundary tests and remaining vendor imports.
 - `Meridian.Contracts`, `ProviderSdk`, `Domain`, `Core`, `Storage`, `Infrastructure`, `Ledger`,
   `Execution.Sdk` and the F# libraries must not reach `Meridian.Contracts.Workflows`, so a workflow
   contract can change without recompiling them.

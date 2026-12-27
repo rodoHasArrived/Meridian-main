@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
@@ -54,8 +53,7 @@ public sealed partial class FinancialImportBatchTests
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = _subject.TenantId;
             await next();
         });
-        typeof(WorkstationEndpoints).GetMethod("MapFinancialImportBatchEndpoints", BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, [app.MapGroup("/api/workstation")]);
+        ReconciliationWorkstationEndpoints.MapFinancialImportBatchEndpoints(app.MapGroup("/api/workstation"));
         await app.StartAsync();
         return app;
     }

@@ -204,8 +204,8 @@ public sealed class LedgerCapitalAccountReconciliationResolver
 
         var ledger = Hydrate(records);
         var openingCutoffUtc = periodStartUtc.AddTicks(-1);
-        var beginningNav = CalculateNav(ledger, openingCutoffUtc, dimensions);
-        var endingNavBeforeFees = CalculateNav(ledger, currentCutoffUtc, dimensions);
+        var beginningNav = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, openingCutoffUtc, dimensions);
+        var endingNavBeforeFees = LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, currentCutoffUtc, dimensions);
         var capitalOpening = CalculateCapitalAccountBalance(
             ledger,
             openingCutoffUtc,
@@ -228,7 +228,7 @@ public sealed class LedgerCapitalAccountReconciliationResolver
         }
 
         var priorPeriodEndNavs = priorPeriods
-            .Select(period => CalculateNav(ledger, EndOfDayUtc(period.EndDate), dimensions))
+            .Select(period => LedgerFinancialStatementBuilder.NetAssetsAsOf(ledger, EndOfDayUtc(period.EndDate), dimensions))
             .ToArray();
         var highWaterMark = priorPeriodEndNavs.Length == 0
             ? beginningNav
@@ -528,18 +528,6 @@ public sealed class LedgerCapitalAccountReconciliationResolver
         }
 
         return ledger;
-    }
-
-    private static decimal CalculateNav(
-        IReadOnlyLedger ledger,
-        DateTimeOffset asOfUtc,
-        LedgerLineDimensionSet dimensions)
-    {
-        var statements = LedgerFinancialStatementBuilder.BuildAsOf(
-            ledger,
-            asOfUtc,
-            lineDimensions: dimensions);
-        return statements.TotalAssets - statements.TotalLiabilities;
     }
 
     private static decimal CalculateCapitalAccountBalance(
