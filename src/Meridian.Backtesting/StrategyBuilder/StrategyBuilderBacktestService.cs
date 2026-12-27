@@ -103,7 +103,7 @@ public sealed class StrategyBuilderBacktestService(
         // Identity is resolved as of the end of the window, which is how the engine resolves it.
         var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
         (reference, var cashEventRows, var storedDividendSymbols) = await WithRecordedDividendsAsync(
-            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, request.UseStoredDividends, ct).ConfigureAwait(false);
+            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, request.UseStoredDividends, ct, request.BenchmarkSymbol).ConfigureAwait(false);
         var validation = StrategyBuilderValidation.Of(request.Definition, reference);
         if (!validation.IsRunnable)
             return new StrategyBuilderBacktestResponse(validation, Error: "The definition has errors and cannot be run.");
@@ -145,6 +145,17 @@ public sealed class StrategyBuilderBacktestService(
                 Description: "Strategy builder cash event"))
             .ToArray();
 
+        // Outside dividends belong only to benchmark valuation. Never schedule them on
+        // the strategy's books or deliver them to its callbacks and rules-off baseline.
+        AssetEvent[]? benchmarkOnly = null;
+        if (request.CorporateActions == StrategyBuilderCorporateActionSource.CashEventsOnly
+            && NormalizeBenchmark(request.BenchmarkSymbol) is { } benchmark
+            && !strategy.Symbols.Contains(benchmark, StringComparer.OrdinalIgnoreCase))
+        {
+            benchmarkOnly = cashEvents.Where(e => e.Symbol == benchmark).ToArray();
+            cashEvents = cashEvents.Where(e => e.Symbol != benchmark).ToArray();
+        }
+
         var engineRequest = EngineRequest(
             request,
             strategy.Symbols,
@@ -161,7 +172,7 @@ public sealed class StrategyBuilderBacktestService(
         BacktestResult result;
         try
         {
-            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, ct).ConfigureAwait(false);
+            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, progress: null, studyInputs, benchmarkOnly, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -234,7 +245,7 @@ public sealed class StrategyBuilderBacktestService(
         });
 
         if (storedDividendSymbols.Count > 0)
-            warnings.Add($"Dividends for {string.Join(", ", storedDividendSymbols)} came from the imported dividend history: they were credited as cash and feed the dividend fields.");
+            warnings.Add($"Dividends for {string.Join(", ", storedDividendSymbols)} came from the imported dividend history. Dividends for an outside benchmark affect only its return.");
 
         var summary = Summarise(result, strategy.Journal.Count);
         var dataQuality = strategy.DataQuality;
@@ -261,7 +272,10 @@ public sealed class StrategyBuilderBacktestService(
             try
             {
                 var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data, economicDatasets: economicDatasets);
-                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
+                // The baseline answers what the rules added; measuring it against the benchmark too
+                // would read the benchmark's bars a second time for a figure nothing reports.
+                var baselineRequest = engineRequest with { BenchmarkSymbol = null };
+                var baseline = await engineFactory(baselineRequest).RunAsync(baselineRequest, baselineStrategy, progress: null, studyInputs, ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(request.WorkingSetId)
                     && (string.IsNullOrWhiteSpace(result.ResearchWorkingSet?.DatasetIdentity)
                         || result.ResearchWorkingSet.DatasetIdentity != baseline.ResearchWorkingSet?.DatasetIdentity))
@@ -312,7 +326,8 @@ public sealed class StrategyBuilderBacktestService(
             RepeatedSessions = repeated.Length > 0,
             SecurityTermInputs = EvaluatedTerms(reference.Instruments, strategy),
             DataReceivedThroughUtc = result.EngineMetadata?.InputCoverage?.DataReceivedThroughUtc,
-            BiasWarnings = BiasWarnings(result.BiasDisclosure)
+            BiasWarnings = BiasWarnings(result.BiasDisclosure),
+            Benchmark = result.Metrics.BenchmarkRelative
         };
     }
 
@@ -350,6 +365,7 @@ public sealed class StrategyBuilderBacktestService(
             BarSources = request.BarSources,
             ResearchWorkingSetId = string.IsNullOrWhiteSpace(request.WorkingSetId) ? null : request.WorkingSetId.Trim(),
             WarmupFrom = request.WarmupFrom,
+            BenchmarkSymbol = NormalizeBenchmark(request.BenchmarkSymbol),
             DataReceivedThroughUtc = request.DataReceivedThroughUtc
         };
 
@@ -480,7 +496,7 @@ public sealed class StrategyBuilderBacktestService(
 
         var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
         var (_, events, stored) = await WithRecordedDividendsAsync(
-            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, useStored: true, ct).ConfigureAwait(false);
+            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, useStored: true, ct, request.BenchmarkSymbol).ConfigureAwait(false);
         return stored.Count == 0
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
@@ -609,7 +625,8 @@ public sealed class StrategyBuilderBacktestService(
             IReadOnlyList<StrategyBuilderCashEvent> requestEvents,
             StrategyBuilderCorporateActionSource source,
             bool useStored,
-            CancellationToken ct)
+            CancellationToken ct,
+            string? benchmarkSymbol = null)
     {
         var events = requestEvents.Where(cashEvent => cashEvent is not null && !string.IsNullOrWhiteSpace(cashEvent.Symbol)).ToList();
         if (source == StrategyBuilderCorporateActionSource.AdjustedPrices)
@@ -619,6 +636,16 @@ public sealed class StrategyBuilderBacktestService(
             .GroupBy(cashEvent => StrategyBuilderDividendStore.Normalise(cashEvent.Symbol), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
         var stored = new List<string>();
+        if (source == StrategyBuilderCorporateActionSource.CashEventsOnly && useStored && dividends is not null
+            && NormalizeBenchmark(benchmarkSymbol) is { } outside && StrategyBuilderDividendStore.IsValidSymbol(outside)
+            && !bySymbol.ContainsKey(outside)
+            && !definition.Instruments.Any(i => string.Equals(i.Symbol?.Trim(), outside, StringComparison.OrdinalIgnoreCase))
+            && await dividends.GetAsync(outside, ct).ConfigureAwait(false) is { Dividends.Count: > 0 } outsideHistory)
+        {
+            events.AddRange(outsideHistory.Dividends.Select(row => new StrategyBuilderCashEvent(outside, row.ExDate, row.AmountPerShare)));
+            stored.Add(outside);
+        }
+
         var byAlias = new Dictionary<string, StrategyInstrumentReference>(StringComparer.OrdinalIgnoreCase);
         var changed = false;
         foreach (var instrument in definition.Instruments)
@@ -740,6 +767,29 @@ public sealed class StrategyBuilderBacktestService(
         return datasets;
     }
 
+    /// <summary>The benchmark symbol as the engine keys it; null when the request names none.</summary>
+    internal static string? NormalizeBenchmark(string? symbol) =>
+        string.IsNullOrWhiteSpace(symbol) ? null : StrategyBuilderDividendStore.Normalise(symbol);
+
+    /// <summary>Why <paramref name="symbol"/> cannot be a benchmark; null when it can, or names none.</summary>
+    internal static string? BenchmarkError(string? symbol) =>
+        NormalizeBenchmark(symbol) is { } benchmark && !StrategyBuilderDividendStore.IsValidSymbol(benchmark)
+            ? "The benchmark must be a symbol of at most 32 letters, digits, '.' or '-', starting with a letter."
+            : null;
+
+    /// <summary>
+    /// The backtest a study runs in place of <paramref name="request"/>. No study reports a
+    /// benchmark, so a named one is removed and none of the study's runs reads its bars. A malformed
+    /// one is refused first, with the message a single run gives, so every route that takes a
+    /// backtest request checks the field alike. Error is null when the request may run.
+    /// </summary>
+    internal static (StrategyBuilderBacktestRequest? Request, string? Error) ForStudy(StrategyBuilderBacktestRequest? request)
+    {
+        if (request?.BenchmarkSymbol is not { } symbol)
+            return (request, null);
+        return BenchmarkError(symbol) is { } error ? (request, error) : (request with { BenchmarkSymbol = null }, null);
+    }
+
     private static string? RequestError(StrategyBuilderBacktestRequest request)
     {
         if (request.To < request.From)
@@ -762,6 +812,8 @@ public sealed class StrategyBuilderBacktestService(
             return "Unknown corporate action source.";
         if (BarSourceError(request.BarSources) is { } sourceError)
             return sourceError;
+        if (BenchmarkError(request.BenchmarkSymbol) is { } benchmarkError)
+            return benchmarkError;
         if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
             && !StrategyDefinitionValidator.ExpandedSeries(request.Definition!).Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
         {

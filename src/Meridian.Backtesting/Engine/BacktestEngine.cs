@@ -75,11 +75,20 @@ public sealed partial class BacktestEngine(
         RunAsync(request, strategy, progress, studyInputs: null, ct);
 
     /// <summary>Runs one backtest of a study, reading its stored bars through <paramref name="studyInputs"/> when given.</summary>
+    internal Task<BacktestResult> RunAsync(
+        BacktestRequest request,
+        IBacktestStrategy strategy,
+        IProgress<BacktestProgressEvent>? progress,
+        StudyReplayInputs? studyInputs,
+        CancellationToken ct) =>
+        RunAsync(request, strategy, progress, studyInputs, null, ct);
+
     internal async Task<BacktestResult> RunAsync(
         BacktestRequest request,
         IBacktestStrategy strategy,
         IProgress<BacktestProgressEvent>? progress,
         StudyReplayInputs? studyInputs,
+        IReadOnlyList<AssetEvent>? benchmarkOnly,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -548,7 +557,8 @@ public sealed partial class BacktestEngine(
         // 6. Compute metrics
         stageTimer.Transition(BacktestStage.ComputingMetrics);
         var metrics = BacktestMetricsEngine.Compute(allSnapshots, allCashFlows, allFills, request);
-        var benchmarkBasis = new BenchmarkActionBasis(rawCanonical, portfolioActionAccounting, resolvedAssetEvents,
+        var benchmarkBasis = new BenchmarkActionBasis(rawCanonical, portfolioActionAccounting || benchmarkOnly is { Count: > 0 },
+            benchmarkOnly ?? resolvedAssetEvents,
             canonicalActions, universe, storedActionSource, canonicalQueries);
         if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };

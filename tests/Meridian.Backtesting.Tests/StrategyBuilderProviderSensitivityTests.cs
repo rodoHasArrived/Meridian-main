@@ -169,6 +169,77 @@ public sealed class StrategyBuilderProviderSensitivityTests : IDisposable
     }
 
     [Fact]
+    public async Task Study_CarriesEachSourcesEquityCurveAndTheClosesBehindEachDivergence()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", LosingDip(dipFor: "ALPHA"));
+        await StoreAsync(mixed, "DIP", "BETA", LosingDip(dipFor: "ALPHA"));
+
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        foreach (var run in response.Runs!)
+        {
+            run.Equity.Should().NotBeNull();
+            run.Equity!.Count.Should().Be(run.EquityDays).And.BeLessThanOrEqualTo(StrategyBuilderResearchService.MaxProviderEquityPoints);
+            run.Equity.Select(point => point.Date).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+            run.Equity[^1].Equity.Should().Be(run.Summary!.FinalEquity, "the last point is the run's closing value");
+        }
+
+        var differences = response.Comparisons!.Single().EntryDifferences;
+        var alphaOnly = differences.Single(difference => difference.TakenBy == "ALPHA");
+        // Session 10: ALPHA closed at 94 and BETA at 96, 2 / 95 = 210.53 bp, above the 10 bp tolerance.
+        alphaOnly.Closes.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderProviderDayClose("X", "DIP", 94m, 96m, 210.53m, Disputed: true));
+        differences.Single(difference => difference.TakenBy == "BETA").Closes!.Single()
+            .Should().Be(new StrategyBuilderProviderDayClose("X", "DIP", 96m, 94m, 210.53m, Disputed: true));
+    }
+
+    [Fact]
+    public async Task Study_WhenOneSourceHasNoBarOnADivergenceDay_RetainsTheOneCloseThereIs()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", Agreed());
+        await StoreAsync(mixed, "DIP", "BETA", Agreed(), from: 15);
+
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        var difference = response.Comparisons!.Single().EntryDifferences.Single();
+        difference.Closes.Should().ContainSingle().Which.Should().Be(
+            new StrategyBuilderProviderDayClose("X", "DIP", 94m, null, null, Disputed: false),
+            "BETA holds no bar before session 15, so there is no difference to measure and nothing is disputed");
+    }
+
+    [Fact]
+    public void SampleEvenly_KeepsShortSeriesWholeAndSpreadsLongOnesKeepingBothEnds()
+    {
+        var points = Enumerable.Range(0, 10).ToArray();
+
+        StrategyBuilderResearchService.SampleEvenly(points, 10).Should().BeSameAs(points);
+        StrategyBuilderResearchService.SampleEvenly(points, 4).Should().Equal(0, 3, 6, 9);
+        StrategyBuilderResearchService.SampleEvenly(points, 2).Should().Equal(0, 9);
+        var act = () => StrategyBuilderResearchService.SampleEvenly(points, 1);
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public async Task Study_ResponseJson_OmitsNoOverlayFieldsAndReadsBackWithoutThem()
+    {
+        var mixed = Root("mixed");
+        await StoreAsync(mixed, "DIP", "ALPHA", LosingDip(dipFor: "ALPHA"));
+        await StoreAsync(mixed, "DIP", "BETA", LosingDip(dipFor: "ALPHA"));
+        var response = await Research(mixed).ProviderSensitivityAsync(new(Request(BuyTheDip("DIP"))));
+
+        var json = JsonSerializer.Serialize(response, StrategyBuilderJsonContext.Default.StrategyBuilderProviderSensitivityResponse);
+        json.Should().Contain("\"equity\":[").And.Contain("\"equityDays\":").And.Contain("\"closes\":[");
+
+        // A response written before the overlay existed has neither field and still reads.
+        var legacy = new StrategyBuilderProviderRun("ALPHA", StrategyBuilderProviderRunStatus.Ran, [], []);
+        var legacyJson = JsonSerializer.Serialize(legacy, StrategyBuilderJsonContext.Default.StrategyBuilderProviderRun);
+        legacyJson.Should().NotContain("equity");
+        JsonSerializer.Deserialize(legacyJson, StrategyBuilderJsonContext.Default.StrategyBuilderProviderRun)!.Equity.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Study_ForwardsAWarningOnlyOneSourcesRunRaised()
     {
         // BETA's own store holds session 5 twice at different prices, so only its run replays a
