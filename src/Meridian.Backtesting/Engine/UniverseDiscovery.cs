@@ -51,14 +51,9 @@ internal static class UniverseDiscovery
         // Try catalog first
         try
         {
-            var catalog = catalogService.GetCatalog();
-            if (catalog?.Symbols is { Count: > 0 } symbolDict)
-            {
-                // Catalog keys ARE the symbol names
-                var symbols = symbolDict.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (symbols.Count > 0)
-                    return symbols;
-            }
+            var symbols = catalogService.GetCatalogSymbols();
+            if (symbols.Count > 0)
+                return symbols;
         }
         catch
         {

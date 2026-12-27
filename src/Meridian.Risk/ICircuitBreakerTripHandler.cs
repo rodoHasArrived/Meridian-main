@@ -27,4 +27,7 @@ public interface ICircuitBreakerTripHandler
     /// the sweep is owed to the desk, not to the order submission that exposed the breach.
     /// </param>
     Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, CancellationToken ct);
+
+    Task OnCircuitBreakerTrippedAsync(string reason, string trippedBy, DateTimeOffset? openedAt, CancellationToken ct) =>
+        OnCircuitBreakerTrippedAsync(reason, trippedBy, ct);
 }

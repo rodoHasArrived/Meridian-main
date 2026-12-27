@@ -176,6 +176,7 @@ public sealed class PrometheusExporterTests
                      "mdc_pipeline_queue_depth", "mdc_pipeline_queue_capacity",
                      "mdc_pipeline_queue_utilization_ratio", "mdc_pipeline_peak_queue_depth",
                      "mdc_pipeline_seconds_since_last_flush", "mdc_pipeline_consumers_active",
+                     "mdc_pipeline_oldest_inflight_seconds",
                      "mdc_pipeline_consumers_faulted", "mdc_pipeline_consumer_failures_total"
                  })
         {
@@ -193,7 +194,10 @@ public sealed class PrometheusExporterTests
             PublishedCount: 1_000, DroppedCount: 0, ConsumedCount: 925, CurrentQueueSize: 75,
             PeakQueueSize: 95, QueueCapacity: 100, QueueUtilization: 75, AverageProcessingTimeUs: 1,
             TimeSinceLastFlush: TimeSpan.FromSeconds(42), Timestamp: DateTimeOffset.UtcNow,
-            ConsumerCount: 2, ActiveConsumers: 1, FaultedConsumers: 1, ConsumerIterationFailures: 3);
+            ConsumerCount: 2, ActiveConsumers: 1, FaultedConsumers: 1, ConsumerIterationFailures: 3)
+        {
+            OldestInFlightAge = TimeSpan.FromSeconds(360)
+        };
 
         Meridian.Application.Monitoring.PrometheusMetrics.UpdatePipelineMetrics(statistics, pipeline);
         var series = await ReadSeriesAsync(pipeline);
@@ -204,6 +208,7 @@ public sealed class PrometheusExporterTests
             because: "the percentage from PipelineStatistics is exported as a 0-1 ratio");
         series["mdc_pipeline_peak_queue_depth"].Should().Be(95);
         series["mdc_pipeline_seconds_since_last_flush"].Should().Be(42);
+        series["mdc_pipeline_oldest_inflight_seconds"].Should().Be(360);
         series["mdc_pipeline_consumers_active"].Should().Be(1);
         series["mdc_pipeline_consumers_faulted"].Should().Be(1);
         series["mdc_pipeline_consumer_failures_total"].Should().Be(3);
