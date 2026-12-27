@@ -44,7 +44,11 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
 sees the bars as the study first read them, and the next study reads the files again. Folders that
 also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
-and never keep it longer. Each run on a sealed working set still verifies the stored files itself.
+and never keep it longer. The built-in preflight retains the last archive coverage index within that
+study for the same absolute root, dates, normalized symbol sequence and parsing culture. Coverage
+warnings reflect that snapshot until a new study or incompatible request. Security Master and
+instrument validation still run each time. Order-book runs rescan live Level 2 coverage. Sealed runs
+bypass this index and still verify the stored files themselves.
 
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
@@ -623,8 +627,9 @@ says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
-running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
-trade.
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
+trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
+run that promotion refuses.
 - `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
   with its data-root resolver.
 - `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved

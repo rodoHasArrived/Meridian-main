@@ -55,6 +55,8 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
     public async Task<PlaidLinkTokenResponse> CreateLinkTokenAsync(PlaidLinkTokenRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.UpdateItemId is { } updateItemId)
+            return await CreateRenewalLinkTokenAsync(updateItemId, request, ct).ConfigureAwait(false);
         var (credentials, pending, _) = await ResolveLinkAsync(request.ConnectionId, request.MeridianAccountId, institutionSearch: false, ct).ConfigureAwait(false);
         var products = request.Products is { Count: > 0 }
             ? request.Products
@@ -301,6 +303,19 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
         if (_scopes?.Governed == true)
             return await SyncGovernedAsync(request, false, null, ct).ConfigureAwait(false);
         await using var lease = await _repository.AcquireItemSyncLeaseAsync(request.ItemId, ct).ConfigureAwait(false);
+        try
+        {
+            return await SyncLinkedItemAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (PlaidProviderException ex) when (ex.ItemAccessLost)
+        {
+            await RecordAccessLostAsync(request.ItemId, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task<PlaidSyncResult> SyncLinkedItemAsync(PlaidSyncRequest request, CancellationToken ct)
+    {
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
                    ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
         if (!string.Equals(item.ItemId, request.ItemId, StringComparison.Ordinal))
@@ -399,7 +414,7 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
                 var queued = await _syncStore.EnqueueVerifiedWebhookAsync(binding.Scope, webhook.EventId, ct).ConfigureAwait(false);
                 return webhook with { Duplicate = !queued };
             }
-            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange.
+            // Only loss of access can change a guarded item here. Reconnecting requires a trusted exchange or a renewal Plaid confirms.
             if (webhook.WebhookType != "ITEM" || webhook.WebhookCode is not ("PENDING_EXPIRATION" or "USER_PERMISSION_REVOKED"
                 or "USER_ACCOUNT_REVOKED" or "ERROR" or "PENDING_DISCONNECT"))
             {
@@ -410,11 +425,9 @@ public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IP
             var item = await _repository.GetItemAsync(webhook.ItemId, ct).ConfigureAwait(false);
             if (item?.PendingExternalAccountId is null)
                 _ = _scopes.RequireBinding(webhook.ItemId);
-            if (item is null || item.Status is not (PlaidItemStatusDto.Linked or PlaidItemStatusDto.PendingMapping))
+            if (item is null || !FilePlaidConnectionRepository.IsNewAccessLoss(item, webhook))
                 return webhook with { Duplicate = true };
-            var status = webhook.WebhookCode.Contains("REVOKED", StringComparison.Ordinal)
-                ? PlaidItemStatusDto.Revoked : PlaidItemStatusDto.RequiresUpdate;
-            await _repository.UpdateItemStatusAsync(item.ItemId, status, webhook.WebhookType, webhook.WebhookCode, null, ct)
+            await _repository.UpdateItemStatusAsync(item.ItemId, FilePlaidConnectionRepository.LossStatus(webhook.WebhookCode), webhook.WebhookType, webhook.WebhookCode, null, ct)
                 .ConfigureAwait(false);
             return webhook;
         }

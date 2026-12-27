@@ -74,6 +74,23 @@ public sealed class KillSwitchSweepTripHandlerTests
     }
 
     [Fact]
+    public async Task OnCircuitBreakerTripped_BrokenLocalListingCannotSuppressCancellationOrReportAnEmptyBook()
+    {
+        var orderManager = new StubOrderManager { ListingFails = true, SweepResult = null! };
+        await using var auditTrail = CreateAuditTrail();
+        var handler = new KillSwitchSweepTripHandler(
+            () => orderManager, NullLogger<KillSwitchSweepTripHandler>.Instance, auditTrail);
+
+        await handler.OnCircuitBreakerTrippedAsync("halt", "risk-engine", CancellationToken.None);
+
+        orderManager.CancelAllCalls.Should().Be(1);
+        var entry = (await auditTrail.GetRecentAsync(10)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be("Failed");
+        entry.Metadata![ExecutionAuditTrailService.RequiresOperatorActionKey].Should().Be("true");
+        entry.Message.Should().NotContain("0 of 0");
+    }
+
+    [Fact]
     public async Task OnCircuitBreakerTripped_WhenSweepThrows_DoesNotThrowAndAuditsFailure()
     {
         var orderManager = new StubOrderManager
@@ -133,7 +150,10 @@ public sealed class KillSwitchSweepTripHandlerTests
         public Task<OrderResult> ModifyOrderAsync(string orderId, OrderModification modification, CancellationToken ct = default) =>
             Task.FromResult(new OrderResult { Success = true, OrderId = orderId });
 
-        public IReadOnlyList<OrderState> GetOpenOrders() => [];
+        public bool ListingFails { get; init; }
+
+        public IReadOnlyList<OrderState> GetOpenOrders() =>
+            ListingFails ? throw new InvalidOperationException("Local order listing failed") : [];
 
         public OrderState? GetOrder(string orderId) => null;
 

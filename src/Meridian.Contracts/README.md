@@ -11,6 +11,10 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`RequiresProductionCapabilityAttribute` lets a service require a stronger contract
+in production. The [run history contract](../../docs/architecture/modularity-persistence.md)
+also describes when to retain `SourceFirstObservedAt` on a reconciliation break.
+
 [Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
 are documented with their replay and compatibility rules.
 
@@ -808,7 +812,9 @@ return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `Revie
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
 `BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
 require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
-carries signed components and decimal-string amounts by currency. Read the nullable legacy
+carries signed components and decimal-string amounts by currency. `BrokerageValueBridgeDto` explains
+the change between two recorded balances; its opening value plus its lines equals its closing value,
+and no amount is given when an input is missing. Read the nullable legacy
 totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
 equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
 for link, discovery and activity coverage semantics.

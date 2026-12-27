@@ -66,16 +66,7 @@ public static partial class WorkstationEndpoints
         .Produces<WorkstationStrategyPayload>(200)
         .Produces(503);
 
-        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategy), async (HttpContext context) =>
-        {
-            var payload = await BuildStrategyPayloadAsync(context).ConfigureAwait(false);
-            return payload is null
-                ? StrategyReadServiceUnavailable()
-                : Results.Ok(payload);
-        })
-        .WithName("GetWorkstationStrategy").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
-        .Produces<WorkstationStrategyPayload>(200)
-        .Produces(503);
+        MapStrategyWorkspaceEndpoints(group);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationResearchBriefing), async (HttpContext context) =>
         {
@@ -706,6 +697,29 @@ public static partial class WorkstationEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope()
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsPortfolioDrillIn), async (string runId, HttpContext context) =>
+        {
+            var readService = context.RequestServices.GetService<StrategyRunReadService>();
+            if (readService is null)
+            {
+                return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var drillIn = await readService.GetPortfolioDrillInAsync(
+                    runId,
+                    ResolveStrategyRunReadScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return drillIn is null
+                ? Results.NotFound()
+                : Results.Json(drillIn, jsonOptions);
+        })
+        .WithName("GetRunPortfolioDrillIn").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<RunPortfolioDrillInSummary>(200)
+        .Produces(404)
+        .Produces(501)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsEquityCurve), async (string runId, HttpContext context) =>

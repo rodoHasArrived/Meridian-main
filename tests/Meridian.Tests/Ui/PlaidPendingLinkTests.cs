@@ -221,6 +221,8 @@ public sealed class PlaidPendingLinkTests : IDisposable
         var service = Open([binding], []);
         _client.ClearReceivedCalls();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ExchangePublicTokenAsync(_request));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateLinkTokenAsync(new(UpdateItemId: itemId)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RestoreItemAccessAsync(itemId));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SyncItemAsync(new(itemId)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SyncGovernedAsync(new(itemId), true, null, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>

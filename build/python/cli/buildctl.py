@@ -2179,6 +2179,7 @@ def build_parser() -> argparse.ArgumentParser:
     from validation_metrics import add_parser as add_validation_metrics_parser
     from dev_db import add_parser as add_dev_db_parser
     from fixture_index import add_parser as add_fixtures_parser
+    from strategy_scaffold import add_parser as add_scaffold_parser
     from push_readiness import add_parser as add_push_readiness_parser
     from landing import add_parser as add_landing_parser
     from pr_overlap import add_parser as add_pr_overlap_parser
@@ -2197,6 +2198,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_validation_metrics_parser(sub)
     add_dev_db_parser(sub)
     add_fixtures_parser(sub)
+    add_scaffold_parser(sub)
     add_gated_tests_parser(sub)
     add_worktrees_parser(sub)
     add_clean_parser(sub)
@@ -2240,6 +2242,9 @@ _COMMANDS = {
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    if args.command == "scaffold-strategy":
+        from strategy_scaffold import cmd_scaffold
+        return cmd_scaffold(args, REPO_ROOT)
     if args.command == "environment":
         from dev_environment import cmd_environment
         return cmd_environment(args, REPO_ROOT)

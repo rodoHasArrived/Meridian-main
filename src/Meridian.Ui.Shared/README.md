@@ -11,6 +11,8 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui.Shared
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains how the catalog reports workstation prerequisites. The endpoint still checks permissions on every action.
+
 The [reporting guide](../../docs/architecture/modularity-reporting.md) follows a scheduled run through preparation, approval, release checks, leased delivery attempts and retained receipts. It also documents how to reopen older report packs.
 
 Security Master and fund casework capture the caller, selection and time once. The close command center still owns the close decision. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
@@ -123,6 +125,17 @@ See [the methodology](../../docs/domain/financial-arrangement-builder.md#account
 The strategy run diff compares retained position quantities, average cost bases and the
 realized and unrealized components of P&L. Ambiguous matches carry the original observations
 and a reason. The comparison uses the run-read scope for both inputs.
+
+The diff also compares what the two backtests were run on: date window, instruments, starting capital and
+dataset identity (`StrategyRunDataBasis`). A known difference is listed in `basisIssues` and gives
+`compatibilityLevel` `DifferentBasis`, and so does a known difference in currency, provider mix, security
+inputs, or cost and fill assumptions, which `assumptionChanges` and the warnings name. A value either run
+did not record is `NotEstablished`, never `Compatible`; most runs read unsealed data, so their dataset is not established. A sealed working set and
+the bars a Strategy Designer backtest captured are identified in different ways, so a pair of those is
+also not established.
+
+`GET /api/workstation/strategy` lists only the most recent runs. `GET /api/workstation/strategy/runs/{runId}`
+returns any other retained run in the caller's scope as the same card, so a link to an older run still opens.
 
 Plaid balance synchronization admits the linked population before recording snapshots: every linked
 account must have exactly one current balance, a retained account/entity match, and matching currency.

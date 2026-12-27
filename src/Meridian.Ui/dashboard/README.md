@@ -1105,7 +1105,9 @@ sleeve targets, holdings, prices, working orders and settled cash to
 `POST /api/fund-structure/sleeves/rebalance/preview` and shows the host's netted proposal, what
 settled cash covers and the findings to read first. The browser parses text and does no sizing.
 Empty cash is sent as unknown, never zero. Loading from the execution account copies outright
-equity rows and reported cash only, and says what it left out. The panel has no submit action;
+equity rows and says what it left out. Settled cash comes only from the broker's own settled figure for
+that account and currency; otherwise the field stays empty with a reason. An account with no positions
+cannot be matched to a report. The report date stays beside the figure, with a warning when the server calls it stale. The panel has no submit action;
 editing any input clears a prepared plan.
 
 Every registered figure also has a fixed population and comparison basis (`KPI_DEFINITIONS`),
@@ -1189,6 +1191,11 @@ Workflow features (UX Phase E):
   `components/meridian/variance-columns.tsx` adds Prior, Variance and Variance % with materiality
   flags; `components/meridian/period-comparison-panel.tsx` renders any `PeriodComparisonDto`
   (NAV at `/portfolio/nav`, run attribution, cash ladder) from `lib/api/period-comparison.api.ts`.
+- `/portfolio/nav` explains the change (`nav-comparison-screen.movement.tsx`) when the fund has exactly
+  one legal-entity ledger book. With none or several it says so and links to the unit register.
+- Portfolio → Brokerage sync reviews returns by method (`portfolio-screen.return-figures.tsx`) and what
+  moved an account's value (`portfolio-screen.value-bridge.tsx`). The server does the arithmetic.
+- `cash-forecast-guide.tsx` says which question each of the four cash forecasts answers and links them.
 - At `/portfolio/nav` the ledger comparison precedes observed account snapshots and history.
   Choose a prior date or use **Compare from** in ledger history to select an available earlier
   observation. The request uses the last tick of the UTC date. Both windows, the source note,
@@ -2214,9 +2221,23 @@ After setup the masthead `Getting started n/m` chip opens the activation checkli
 every outcome the host tracks and routes to the surface that completes the next one. Completion is
 reported by the surface that did the work -- statement import commit, reconciliation break
 resolution, report run, and analysis export each call `recordActivationOutcome` in
-`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. Once every
+`src/lib/first-run/activation.ts` -- so the count never advances on a page visit alone. The first
+sync is the exception: the host records it from a sync it retained, and refuses a browser that
+reports it. A Plaid sandbox bank does not count. A checklist finished before that step existed stays finished, and a sample workspace
+does not show it. Once every
 outcome is complete the chip leaves the masthead (it stays while its checklist sheet is open); the
 host keeps the completion record, and the sample-workspace badge and desktop launch remain.
+
+`/settings/providers` opens with **Your connections** (`src/screens/settings-your-connections.tsx`):
+one row for each broker, bank, market data source, accounting system and scheduled statement fetch
+someone set up. It joins existing reads, and its one action renews a bank's access. Reading data and permission to trade are
+separate columns, a source that did not load is named, and access that ends within 14 days or has
+ended shows on the row. "Synced" means data arrived, not that it was reconciled. A bank row says so
+when its latest sync has not finished or its last good sync is more than seven days old. A statement
+schedule that is waiting for a ledger period, or has an earlier period to review, is not shown as
+failed. Bank access is renewed on the linked bank (`src/screens/bank-access-renewal.tsx`), here and in
+Bank activity sync, so its accounts stay with it. **+ Connect** links
+to the existing setup for each kind; `/data/providers?setup=bank` opens the bank form.
 
 Strategy Lab displays analytical results only for the matching study with retained evidence.
 When observations are missing, both PlotTool tabs explain the limitation and preserve access to run
@@ -2251,6 +2272,8 @@ Operations Continuity submits checklist controls from the shared workflow's expl
 Focused proof: `operations-continuity-screen.view-model.test.ts` and `operations-continuity-screen.test.tsx`.
 
 ## Task-centered workbenches
+
+See [run investigation](../../../docs/product/run-investigation.md) for retained history, scoped evidence, comparison return links and service-backed browser validation.
 
 The browser workspaces retain the seven root destinations and existing route ownership. Strategy
 now leads with retained runs; Data leads with loaded historical repair jobs; Settings leads with a
@@ -4706,6 +4729,16 @@ Run `npm run verify:investigations -- /tmp/investigations` against the dashboard
 server using the same Chromium and port settings as `verify:shell`. The synthetic check
 covers Today, Close, reconciliation, keyboard inspection, responsive queue navigation
 and scoped accessibility scans. It performs no financial commands.
+
+Run `npm run verify:demo-session -- --host <path to Meridian.dll>` to check the first session on a
+real host. It seeds a temporary demo with no credentials and no network access, finishes setup,
+opens all seven workspaces inside a minute, starts an investigation and reloads. It fails on a blank workspace, an empty
+Portfolio, a refused (401) read or any 429 answer.
+
+Opening a workspace reads that workspace and the shared shell data when they are older than 30
+seconds; other workspaces refresh when they are opened. When one read answers 401, the shell asks
+for the session again. It clears every figure when the session is refused or gives no answer within
+five seconds. When the session still stands, only the refused read is withdrawn.
 
 `/today` and the compatible `/` home render the same ranked queue. Source filtering and the
 Queue/Operational readiness view are URL state, preserving the operating scope and anchor.

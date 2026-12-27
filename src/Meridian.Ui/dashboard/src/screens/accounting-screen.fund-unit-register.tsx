@@ -133,7 +133,7 @@ function Register({ bookId, classId }: { bookId: string; classId: string }) {
         </>}
         <LedgerTieOut view={view} />
         <StrikeLedgerCheck view={view} />
-        <TechnicalDetails label="Explain why net assets moved"><NavBridge view={view} /></TechnicalDetails>
+        <TechnicalDetails label="Explain why net assets moved" open><NavBridge view={view} /></TechnicalDetails>
         <TechnicalDetails label="Plan cash for what this book owes"><RegisterLiquidity bookId={bookId} currency={view.scope.currency} /></TechnicalDetails>
       </>}
       <Statements view={view} />

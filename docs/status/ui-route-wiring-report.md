@@ -29,22 +29,20 @@ remaining routes are counted as actionable gaps.
 
 | Metric | Count |
 | --- | ---: |
-| Mapped backend routes (path + verb) | 1858 |
-| Wired — called by a dashboard module | 949 |
-| Registry-only — declared in the endpoint registry, no caller | 102 |
-| Unwired — no dashboard reference at all | 807 |
-| Served by another client only (WPF, desktop services or MCP) | 197 |
-| Actionable (unwired or registry-only, no other client, not excluded by design) | 667 |
+| Mapped backend routes (path + verb) | 2079 |
+| Wired — called by a dashboard module | 1168 |
+| Registry-only — declared in the endpoint registry, no caller | 90 |
+| Unwired — no dashboard reference at all | 821 |
+| Served by another client only (WPF, desktop services or MCP) | 180 |
+| Actionable (unwired or registry-only, no other client, not excluded by design) | 686 |
 | Excluded by design (probes, webhooks, tombstones, desktop-only) | 45 |
 
 ## Actionable routes
 
-### `src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs` (59)
+### `src/Meridian.Ui.Shared/Endpoints/DirectLendingEndpoints.cs` (34)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/journals/{journalEntryId:guid}/post` | unwired | — |
-| POST | `/api/loans/` | unwired | — |
 | POST | `/api/loans/servicer-statements/import` | unwired | — |
 | DELETE | `/api/loans/servicer-statements/loan-numbers` | unwired | — |
 | GET | `/api/loans/servicer-statements/loan-numbers` | unwired | — |
@@ -56,26 +54,13 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/loans/servicer-statements/{batchId:guid}/apply` | unwired | — |
 | GET | `/api/loans/servicer-statements/{batchId:guid}/rows` | unwired | — |
 | POST | `/api/loans/servicer-statements/{batchId:guid}/rows/{rowId}/apply-outcome` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/activate` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/amortization/discount-premium` | unwired | — |
-| GET | `/api/loans/{loanId:guid}/collateral` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/collateral` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/collateral/remove` | unwired | — |
-| PUT | `/api/loans/{loanId:guid}/collateral/value` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/drawdowns` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/fee-balances` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/fees` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/history` | unwired | — |
-| GET | `/api/loans/{loanId:guid}/journals` | unwired | — |
-| GET | `/api/loans/{loanId:guid}/payment-allocations` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/payments` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/payments/principal` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/pik` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/pik/capitalizations` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/prepayment-penalties` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/prepayment-penalty` | unwired | — |
-| GET | `/api/loans/{loanId:guid}/projections` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/projections` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/projections/contract` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/projections/drawdown-lots` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/projections/revisions` | unwired | — |
@@ -84,26 +69,16 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/loans/{loanId:guid}/rate-resets` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/rate-resets/scheduled` | unwired | — |
 | POST | `/api/loans/{loanId:guid}/rebuild-state` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/reconcile` | unwired | — |
-| GET | `/api/loans/{loanId:guid}/reconciliation-runs` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/restructures` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/schedules/servicing` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/status-transitions` | unwired | — |
 | PUT | `/api/loans/{loanId:guid}/terms` | unwired | — |
 | GET | `/api/loans/{loanId:guid}/terms-versions` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/unapplied-cash/apply` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/unapplied-cash/refund` | unwired | — |
-| POST | `/api/loans/{loanId:guid}/writeoffs` | unwired | — |
 | GET | `/api/projections/{projectionRunId:guid}/flows` | unwired | — |
-| GET | `/api/reconciliation/exceptions` | unwired | — |
-| POST | `/api/reconciliation/exceptions/{exceptionId:guid}/resolve` | unwired | — |
-| GET | `/api/reconciliation/{runId:guid}/results` | unwired | — |
 | POST | `/api/servicer-reports` | unwired | — |
 | GET | `/api/servicer-reports/{batchId:guid}` | unwired | — |
 | GET | `/api/servicer-reports/{batchId:guid}/position-lines` | unwired | — |
 | GET | `/api/servicer-reports/{batchId:guid}/transaction-lines` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs` (26)
+### `src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.cs` (24)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
@@ -116,12 +91,10 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/fund-accounts/{accountId:guid}/bank-statement-lines` | unwired | — |
 | POST | `/api/fund-accounts/{accountId:guid}/bank-statements` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/brokerage-sync/activity` | unwired | — |
-| POST | `/api/fund-accounts/{accountId:guid}/brokerage-sync/link` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/brokerage-sync/link/history` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/brokerage-sync/positions` | unwired | — |
 | POST | `/api/fund-accounts/{accountId:guid}/brokerage-sync/reconcile-ledger` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/brokerage-sync/reconciliation/latest` | unwired | — |
-| POST | `/api/fund-accounts/{accountId:guid}/brokerage-sync/run` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/cash-flow` | unwired | — |
 | PATCH | `/api/fund-accounts/{accountId:guid}/custodian-details` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/custodian-positions` | unwired | — |
@@ -134,7 +107,7 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/fund-accounts/{accountId:guid}/sync-history` | unwired | — |
 | GET | `/api/funds/{fundId:guid}/accounts` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs` (25)
+### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs` (24)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
@@ -155,7 +128,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/fund-structure/links/{ownershipLinkId:guid}/replace` | unwired | — |
 | POST | `/api/fund-structure/organizations` | unwired | — |
 | GET | `/api/fund-structure/reporting/runs/{runId}/audit` | registry-only | dashboard tests only |
-| GET | `/api/fund-structure/reporting/runs/{runId}/report-writer-grids/{gridId}` | registry-only | dashboard tests only |
 | POST | `/api/fund-structure/reporting/schedules/run-due` | unwired | dashboard tests only |
 | GET | `/api/fund-structure/reporting/starter-kits` | registry-only | — |
 | POST | `/api/fund-structure/reporting/templates/{templateName}/versions/{version:int}/approve` | unwired | — |
@@ -163,36 +135,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/fund-structure/reporting/templates/{templateName}/versions/{version:int}/submit` | unwired | — |
 | POST | `/api/fund-structure/sleeves` | unwired | — |
 | POST | `/api/fund-structure/vehicles` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs` (25)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/security-master/asset-classes` | unwired | — |
-| GET | `/api/security-master/asset-profiles/promotion-candidates` | unwired | — |
-| GET | `/api/security-master/coverage/draft/{symbol}` | registry-only | — |
-| POST | `/api/security-master/deactivate` | unwired | — |
-| METHODS | `/api/security-master/equities/{securityId:guid}/preferred-terms` | unwired | — |
-| GET | `/api/security-master/exceptions/aging` | unwired | — |
-| POST | `/api/security-master/import` | unwired | — |
-| POST | `/api/security-master/import/plan` | unwired | — |
-| POST | `/api/security-master/profile-promotion/{profileId}/report` | unwired | — |
-| POST | `/api/security-master/quality-report/run` | unwired | — |
-| POST | `/api/security-master/resolve` | unwired | — |
-| POST | `/api/security-master/search` | unwired | dashboard tests only |
-| GET | `/api/security-master/{securityId:guid}/convertible-equity-terms` | unwired | — |
-| PATCH | `/api/security-master/{securityId:guid}/convertible-equity-terms` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/factor-history` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/field-provenance` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/history` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/income-cash-flows` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/preferred-equity-terms` | unwired | — |
-| PATCH | `/api/security-master/{securityId:guid}/preferred-equity-terms` | unwired | — |
-| PUT | `/api/security-master/{securityId:guid}/terms/{blockKey}` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/underlyings` | unwired | — |
-| POST | `/api/security-master/{securityId:guid}/underlyings` | unwired | — |
-| DELETE | `/api/security-master/{securityId:guid}/underlyings/{linkId:guid}` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/validation` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/DataQualityEndpoints.cs` (23)
 
@@ -222,16 +164,68 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/sla/status/{symbol}` | unwired | — |
 | GET | `/api/sla/violations` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs` (17)
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs` (23)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/security-master/asset-classes` | unwired | — |
+| GET | `/api/security-master/asset-profiles/promotion-candidates` | unwired | — |
+| POST | `/api/security-master/deactivate` | unwired | — |
+| METHODS | `/api/security-master/equities/{securityId:guid}/preferred-terms` | unwired | — |
+| GET | `/api/security-master/exceptions/aging` | unwired | — |
+| POST | `/api/security-master/import` | unwired | — |
+| POST | `/api/security-master/import/plan` | unwired | — |
+| POST | `/api/security-master/profile-promotion/{profileId}/report` | unwired | — |
+| POST | `/api/security-master/resolve` | unwired | — |
+| POST | `/api/security-master/resolve/recorded` | unwired | — |
+| POST | `/api/security-master/search` | unwired | dashboard tests only |
+| GET | `/api/security-master/{securityId:guid}/convertible-equity-terms` | unwired | — |
+| PATCH | `/api/security-master/{securityId:guid}/convertible-equity-terms` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/factor-history` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/history` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/income-cash-flows` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/preferred-equity-terms` | unwired | — |
+| PATCH | `/api/security-master/{securityId:guid}/preferred-equity-terms` | unwired | — |
+| PUT | `/api/security-master/{securityId:guid}/terms/{blockKey}` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/underlyings` | unwired | — |
+| POST | `/api/security-master/{securityId:guid}/underlyings` | unwired | — |
+| DELETE | `/api/security-master/{securityId:guid}/underlyings/{linkId:guid}` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/validation` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.FundUnitRegister.cs` (19)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/ledger/private-capital/shadow-nav` | unwired | — |
+| GET | `/api/ledger/private-capital/unit-register-ledger-check` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-register-liquidity` | unwired | — |
+| GET | `/api/ledger/private-capital/unit-registers` | unwired | dashboard tests only |
+| POST | `/api/ledger/private-capital/unit-registers` | unwired | dashboard tests only |
+| GET | `/api/ledger/private-capital/unit-registers/{shareClassId}` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/decision` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/journal-drafts` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/activities/{activityId}/withdrawal` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/dealings` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/dealings/preview` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/distributions` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/distributions/preview` | unwired | — |
+| GET | `/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-tie-out` | unwired | — |
+| GET | `/api/ledger/private-capital/unit-registers/{shareClassId}/ledger-valuation` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/payment-drafts` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/statements` | unwired | — |
+| POST | `/api/ledger/private-capital/unit-registers/{shareClassId}/statements/preview` | unwired | — |
+| GET | `/api/ledger/private-capital/unit-registers/{shareClassId}/statements/{statementId}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs` (16)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/accounting-approval` | unwired | — |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/accounting-posting` | unwired | — |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/accounting-projection` | unwired | — |
-| GET | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts` | registry-only | — |
-| POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts` | registry-only | — |
-| GET | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts/{conflictId:guid}` | registry-only | — |
+| GET | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts` | registry-only | dashboard tests only |
+| POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts` | registry-only | dashboard tests only |
+| GET | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts/{conflictId:guid}` | registry-only | dashboard tests only |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/conflicts/{conflictId:guid}/resolution` | unwired | — |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/evidence` | unwired | — |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/options` | unwired | — |
@@ -241,7 +235,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/security-master/corporate-actions/source-proposals` | unwired | — |
 | POST | `/api/security-master/corporate-actions/source-proposals` | unwired | — |
 | GET | `/api/security-master/corporate-actions/source-proposals/{proposalId:guid}` | unwired | — |
-| POST | `/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/accept` | registry-only | — |
 | POST | `/api/security-master/corporate-actions/source-proposals/{proposalId:guid}/reject` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.BondWorkflows.cs` (15)
@@ -264,6 +257,25 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-risk/{runId}` | unwired | — |
 | POST | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/bond-workflows/{securityId:guid}` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/DiagnosticsEndpoints.cs` (14)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/diagnostics/config` | unwired | — |
+| GET | `/api/diagnostics/coordination` | registry-only | — |
+| POST | `/api/diagnostics/dry-run` | unwired | — |
+| GET | `/api/diagnostics/error-codes` | registry-only | — |
+| GET | `/api/diagnostics/metrics` | registry-only | — |
+| GET | `/api/diagnostics/providers` | unwired | — |
+| POST | `/api/diagnostics/providers/{providerName}/test` | unwired | — |
+| POST | `/api/diagnostics/selftest` | registry-only | — |
+| GET | `/api/diagnostics/show-config` | registry-only | — |
+| GET | `/api/diagnostics/storage` | registry-only | — |
+| POST | `/api/diagnostics/test-connectivity` | registry-only | — |
+| POST | `/api/diagnostics/validate` | registry-only | — |
+| POST | `/api/diagnostics/validate-config` | registry-only | — |
+| POST | `/api/diagnostics/validate-credentials` | registry-only | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/EnvironmentDesignerEndpoints.cs` (14)
 
 | Method | Route | State | Notes |
@@ -283,6 +295,24 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/environment-designer/versions/{versionId:guid}` | unwired | — |
 | POST | `/api/environment-designer/versions/{versionId:guid}/rollback` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.Review.cs` (13)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/accounting-system/review` | unwired | — |
+| GET | `/api/accounting-system/review/download` | unwired | — |
+| POST | `/api/accounting-system/review/imports` | unwired | — |
+| POST | `/api/accounting-system/review/policies/certify` | unwired | — |
+| POST | `/api/accounting-system/review/policies/draft` | unwired | — |
+| GET | `/api/accounting-system/review/revision` | unwired | — |
+| GET | `/api/accounting-system/review/run` | unwired | — |
+| POST | `/api/accounting-system/review/runs` | unwired | — |
+| POST | `/api/accounting-system/review/runs/resume` | unwired | — |
+| POST | `/api/accounting-system/review/transfers/approve` | unwired | — |
+| POST | `/api/accounting-system/review/transfers/prepare` | unwired | — |
+| POST | `/api/accounting-system/review/transfers/verify` | unwired | — |
+| GET | `/api/accounting-system/review/verifications` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.JournalAutomation.cs` (13)
 
 | Method | Route | State | Notes |
@@ -301,7 +331,7 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/ledger/journal-automation/short-carry-intake` | unwired | — |
 | POST | `/api/ledger/journal-automation/valuation-mark-corrections` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs` (12)
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs` (13)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
@@ -311,28 +341,13 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/security-master/otc/contracts/{contractId:guid}` | unwired | — |
 | GET | `/api/security-master/otc/contracts/{contractId:guid}/lifecycle` | unwired | — |
 | POST | `/api/security-master/otc/contracts/{contractId:guid}/lifecycle` | unwired | — |
+| GET | `/api/security-master/otc/counterparty-concentration` | unwired | — |
 | GET | `/api/security-master/otc/master-agreements` | unwired | — |
 | POST | `/api/security-master/otc/master-agreements` | unwired | — |
 | GET | `/api/security-master/otc/master-agreements/{agreementId:guid}` | unwired | — |
 | POST | `/api/security-master/otc/netting-sets` | unwired | — |
 | GET | `/api/security-master/otc/netting-sets/{nettingSetId:guid}` | unwired | — |
 | GET | `/api/security-master/{securityId:guid}/contracts` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/AccountActivityExchangeEndpoints.cs` (11)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/portfolio/activity-exchange/profiles/{profileId}` | unwired | — |
-| PUT | `/api/portfolio/activity-exchange/profiles/{profileId}` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/registers/activity.csv` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/registers/activity.xlsx` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/roll-forwards` | unwired | — |
-| POST | `/api/portfolio/activity-exchange/stages` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/stages/{stageId}` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/stages/{stageId}/activity.csv` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/stages/{stageId}/activity.xlsx` | unwired | — |
-| GET | `/api/portfolio/activity-exchange/stages/{stageId}/rejections.csv` | unwired | — |
-| POST | `/api/portfolio/activity-exchange/stages/{stageId}/retain` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/MessagingEndpoints.cs` (11)
 
@@ -495,6 +510,30 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/config/symbols` | unwired | — |
 | DELETE | `/api/config/symbols/{symbol}` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs` (7)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/fund-structure/entities/{entityId:guid}/entity-master-link` | unwired | — |
+| POST | `/api/fund-structure/entities/{entityId:guid}/entity-master-link` | unwired | — |
+| POST | `/api/fund-structure/entities/{entityId:guid}/entity-master-link/merger-proposals` | unwired | — |
+| GET | `/api/fund-structure/entity-master-divergence` | unwired | — |
+| GET | `/api/fund-structure/entity-master-link-proposals` | unwired | — |
+| POST | `/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/confirm` | unwired | — |
+| POST | `/api/fund-structure/entity-master-link-proposals/{proposalId:guid}/reject` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs` (7)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/plaid/accounts` | unwired | — |
+| GET | `/api/plaid/items` | unwired | — |
+| POST | `/api/plaid/transfers/sandbox` | unwired | — |
+| GET | `/api/plaid/transfers/{pendingPaymentId:guid}` | unwired | — |
+| POST | `/api/plaid/transfers/{pendingPaymentId:guid}/resolution` | unwired | — |
+| POST | `/api/plaid/transfers/{pendingPaymentId:guid}/status` | unwired | — |
+| POST | `/api/plaid/webhook` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs` (6)
 
 | Method | Route | State | Notes |
@@ -516,6 +555,17 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/fund-structure/intercompany-agreements/{id:guid}/proposals` | unwired | — |
 | PUT | `/api/fund-structure/intercompany-agreements/{id:guid}/proposals/{proposalId:guid}` | unwired | — |
 | GET | `/api/fund-structure/intercompany-agreements/{id:guid}/versions/{version:int}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/IntercompanySettlementEndpoints.cs` (6)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/ledger/intercompany/settlements/netting-permissions` | unwired | — |
+| POST | `/api/ledger/intercompany/settlements/netting-permissions` | unwired | — |
+| POST | `/api/ledger/intercompany/settlements/netting-permissions/{permissionId:guid}/actions` | unwired | — |
+| POST | `/api/ledger/intercompany/settlements/netting-runs` | unwired | — |
+| POST | `/api/ledger/intercompany/settlements/netting-runs/preview` | unwired | — |
+| GET | `/api/ledger/intercompany/settlements/netting-runs/{runId:guid}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.OpenLotBackfill.cs` (6)
 
@@ -539,17 +589,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/oms/ingest` | unwired | — |
 | GET | `/api/oms/messages` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs` (6)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/security-master/{securityId:guid}/cashflow-projections` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/cashflow-source` | unwired | — |
-| PUT | `/api/security-master/{securityId:guid}/cashflow-source` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/exercise-notices` | unwired | — |
-| POST | `/api/security-master/{securityId:guid}/exercise-notices` | unwired | — |
-| POST | `/api/security-master/{securityId:guid}/exercise-notices/{noticeId:guid}/decision` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.cs` (6)
 
 | Method | Route | State | Notes |
@@ -571,15 +610,15 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/credentials/{provider}` | unwired | — |
 | POST | `/api/credentials/{provider}/test` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs` (5)
+### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialMovements.cs` (5)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/fund-structure/reporting/runs/restatement-requests/{requestId}` | unwired | — |
-| GET | `/api/fund-structure/reporting/runs/{runId}/artifacts` | unwired | — |
-| GET | `/api/fund-structure/reporting/runs/{runId}/artifacts/{artifactId}` | unwired | — |
-| GET | `/api/fund-structure/reporting/runs/{runId}/review` | unwired | — |
-| GET | `/api/fund-structure/reporting/runs/{runId}/review/{reviewId}` | unwired | — |
+| GET | `/api/fund-structure/reporting/movements/candidates` | unwired | — |
+| GET | `/api/fund-structure/reporting/movements/journal-candidates` | unwired | — |
+| GET | `/api/fund-structure/reporting/movements/measures` | unwired | — |
+| GET | `/api/fund-structure/reporting/movements/{comparisonId}` | unwired | — |
+| GET | `/api/fund-structure/reporting/movements/{comparisonId}/contributions/{contributionId}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/IngestionJobEndpoints.cs` (5)
 
@@ -610,26 +649,6 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/ledger/accounting-configuration/posting-rules/candidates/asset-accounting` | unwired | — |
 | POST | `/api/ledger/accounting-configuration/posting-rules/candidates/post` | unwired | — |
 | POST | `/api/ledger/accounting-configuration/posting-rules/projection-sets` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.RecurringJournals.cs` (5)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/ledger/fixed-assets` | unwired | — |
-| POST | `/api/ledger/fixed-assets` | unwired | — |
-| POST | `/api/ledger/journal-automation/recurring/initialize` | unwired | — |
-| POST | `/api/ledger/journal-automation/recurring/restore-definitions` | unwired | — |
-| POST | `/api/ledger/journal-automation/recurring/schedules` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/PlaidEndpoints.cs` (5)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/plaid/accounts` | unwired | — |
-| GET | `/api/plaid/items` | unwired | — |
-| POST | `/api/plaid/items/{itemId}/sync` | unwired | — |
-| POST | `/api/plaid/transfers/sandbox` | unwired | — |
-| POST | `/api/plaid/webhook` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/SecureReportingDistributionEndpoints.cs` (5)
 
@@ -670,15 +689,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/events/stream` | unwired | — |
 | GET | `/api/providers/latency` | registry-only | — |
 | GET | `/health/detailed` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/AccountingSystemEndpoints.TrialBalanceFiles.cs` (4)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/accounting-system/trial-balance-files/accept` | unwired | — |
-| POST | `/api/accounting-system/trial-balance-files/export` | unwired | — |
-| POST | `/api/accounting-system/trial-balance-files/preview` | unwired | — |
-| GET | `/api/accounting-system/trial-balance-files/receipts` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/BackfillValidationEndpoints.cs` (4)
 
@@ -734,6 +744,24 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/ledger/fund-capital/dealing/preview` | unwired | — |
 | POST | `/api/ledger/fund-capital/investor-statement/restatement/preview` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpact.cs` (4)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/fund-structure/reporting/impact/dependencies` | unwired | — |
+| POST | `/api/fund-structure/reporting/impact/dependencies/rebuild` | unwired | — |
+| POST | `/api/fund-structure/reporting/impact/simulations` | unwired | — |
+| GET | `/api/fund-structure/reporting/impact/simulations/{simulationId}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs` (4)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/fund-structure/reporting/runs/restatement-requests/{requestId}` | unwired | — |
+| GET | `/api/fund-structure/reporting/runs/{runId}/artifacts` | unwired | — |
+| GET | `/api/fund-structure/reporting/runs/{runId}/artifacts/{artifactId}` | unwired | — |
+| POST | `/api/fund-structure/reporting/runs/{runId}/verify-package` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/FutureReferenceEndpoints.cs` (4)
 
 | Method | Route | State | Notes |
@@ -742,15 +770,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/reference-data/futures/expiry-ladder` | registry-only | — |
 | GET | `/api/reference-data/futures/front-month` | registry-only | — |
 | GET | `/api/reference-data/futures/{securityId:guid}` | registry-only | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs` (4)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/portfolio/holdings-migrations/runs/{runId:guid}/holdings.csv` | registry-only | dashboard tests only |
-| GET | `/api/portfolio/holdings-migrations/runs/{runId:guid}/holdings.xlsx` | registry-only | — |
-| GET | `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv` | registry-only | — |
-| GET | `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.xlsx` | registry-only | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs` (4)
 
@@ -788,6 +807,15 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/reference-data/options/expiry-ladder` | registry-only | — |
 | GET | `/api/reference-data/options/series/{optionChainId}` | registry-only | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.SourceCoverage.cs` (4)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/workstation/reconciliation/source-coverage` | unwired | — |
+| POST | `/api/workstation/reconciliation/source-coverage/accept` | unwired | — |
+| POST | `/api/workstation/reconciliation/source-coverage/backfill` | unwired | — |
+| POST | `/api/workstation/reconciliation/source-coverage/expectations` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.PricingEntitlements.cs` (4)
 
 | Method | Route | State | Notes |
@@ -797,28 +825,20 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/security-master/data-entitlements/expiring` | unwired | — |
 | DELETE | `/api/security-master/data-entitlements/{entitlementId:guid}` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementReconciliationReport.cs` (4)
+### `src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs` (4)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/workstation/reconciliation/statement-reconciliation-report` | unwired | — |
-| GET | `/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}` | unwired | — |
-| GET | `/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/artifacts/{artifactId}` | unwired | — |
-| POST | `/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/resume` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/backfill/receipts/{receiptId:guid}` | unwired | — |
-| GET | `/api/backfill/receipts/{receiptId:guid}/clone` | registry-only | — |
-| POST | `/api/backfill/receipts/{receiptId:guid}/clone` | registry-only | — |
+| GET | `/api/storage/capacity-forecast` | unwired | — |
+| POST | `/api/storage/convert-parquet` | unwired | — |
+| GET | `/api/storage/profiles` | unwired | — |
+| GET | `/api/storage/search/files` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/BackfillScheduleEndpoints.cs` (3)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/backfill/executions/{executionId}/receipts/{revisionId}` | registry-only | — |
+| POST | `/api/backfill/gap-fill` | unwired | — |
 | GET | `/api/backfill/resolve/{symbol}` | unwired | — |
 | PUT | `/api/backfill/schedules/{id}/preferred-providers` | unwired | — |
 
@@ -862,6 +882,14 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/reference-data/equities/by-issuer` | registry-only | — |
 | GET | `/api/reference-data/equities/{securityId:guid}` | registry-only | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.ExternalLiabilities.cs` (3)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/fund-accounts/external-liabilities` | unwired | dashboard tests only |
+| POST | `/api/fund-accounts/external-liabilities` | unwired | dashboard tests only |
+| GET | `/api/fund-accounts/external-liabilities/totals` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/FundAccountEndpoints.ThreeWayReconciliation.cs` (3)
 
 | Method | Route | State | Notes |
@@ -869,6 +897,14 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/fund-accounts/{accountId:guid}/brokerage-sync/reconcile-three-way` | unwired | — |
 | POST | `/api/fund-accounts/{accountId:guid}/brokerage-sync/three-way-reconciliation/adjustments/prepare` | unwired | — |
 | GET | `/api/fund-accounts/{accountId:guid}/brokerage-sync/three-way-reconciliation/latest` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.FinancialImpactRegister.cs` (3)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/fund-structure/reporting/impact/register` | unwired | — |
+| POST | `/api/fund-structure/reporting/impact/register/decisions` | unwired | — |
+| GET | `/api/fund-structure/reporting/impact/register/{runId}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs` (3)
 
@@ -886,14 +922,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/reference-data/fxspot/pairs/{pairCode}` | registry-only | — |
 | GET | `/api/reference-data/fxspot/{securityId:guid}` | registry-only | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/historical` | registry-only | dashboard tests only |
-| GET | `/api/historical/symbols` | unwired | — |
-| GET | `/api/historical/{symbol}/daterange` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/IBEndpoints.cs` (3)
 
 | Method | Route | State | Notes |
@@ -901,14 +929,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/providers/ib/error-codes` | unwired | — |
 | GET | `/api/providers/ib/limits` | unwired | — |
 | GET | `/api/providers/ib/status` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfigurationRevisions.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/ledger/accounting-configuration/impact` | unwired | — |
-| GET | `/api/ledger/accounting-configuration/revisions` | unwired | — |
-| GET | `/api/ledger/accounting-configuration/revisions/{configurationVersion}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiability.cs` (3)
 
@@ -966,14 +986,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/security-master/money-market-funds/comparison` | unwired | — |
 | GET | `/api/security-master/money-market-funds/scenarios` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/ResilienceEndpoints.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/admin/retention/compliance-report` | unwired | — |
-| POST | `/api/backfill/cost-estimate` | unwired | — |
-| GET | `/api/resilience/circuit-breakers` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashDividendAttestation.cs` (3)
 
 | Method | Route | State | Notes |
@@ -982,13 +994,21 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/cash-dividend-attestation/declaration` | unwired | — |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/cash-dividend-attestation/post` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs` (3)
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs` (3)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/storage/capacity-forecast` | unwired | — |
-| POST | `/api/storage/convert-parquet` | unwired | — |
-| GET | `/api/storage/profiles` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/cashflow-projections` | unwired | — |
+| GET | `/api/security-master/{securityId:guid}/cashflow-source` | unwired | — |
+| PUT | `/api/security-master/{securityId:guid}/cashflow-source` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.RateRepairs.cs` (3)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/security-master/rate-repairs/candidates` | unwired | dashboard tests only |
+| GET | `/api/security-master/rate-repairs/{batchId:guid}` | unwired | dashboard tests only |
+| POST | `/api/security-master/rate-repairs/{{batchId:guid}}/{command.ToLowerInvariant()}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/SwapReferenceEndpoints.cs` (3)
 
@@ -1022,14 +1042,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/workstation/family-office/entities` | unwired | — |
 | GET | `/api/workstation/family-office/ownership-graph` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs` (3)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/security-master/rate-repairs/candidates` | unwired | dashboard tests only |
-| GET | `/api/security-master/rate-repairs/{batchId:guid}` | unwired | dashboard tests only |
-| POST | `/api/security-master/rate-repairs/{{batchId:guid}}/{command.ToLowerInvariant()}` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.Budgets.cs` (2)
 
 | Method | Route | State | Notes |
@@ -1058,6 +1070,13 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/export/research-package` | unwired | — |
 | GET | `/api/export/usage-rights` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/historical/symbols` | unwired | — |
+| GET | `/api/historical/{symbol}/daterange` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/InitialAccountBootstrapEndpoints.cs` (2)
 
 | Method | Route | State | Notes |
@@ -1078,6 +1097,13 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | POST | `/api/ledger/intercompany/accrual-schedules/{confirmationId:guid}/actions` | unwired | — |
 | POST | `/api/ledger/intercompany/accrual-schedules/{confirmationId:guid}/adjustment-drafts` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiabilityImport.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-profile-import` | unwired | — |
+| GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability/{runId}/financing-check` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AutomatedPostingGrants.cs` (2)
 
@@ -1107,6 +1133,13 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/ledger/books/{ledgerBookId:guid}/event-recognition` | unwired | — |
 | POST | `/api/ledger/books/{ledgerBookId:guid}/event-recognition` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.RecurringJournals.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/ledger/journal-automation/recurring/restore-definitions` | unwired | — |
+| POST | `/api/ledger/journal-automation/recurring/schedules` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/OptionChainEndpoints.cs` (2)
 
 | Method | Route | State | Notes |
@@ -1128,12 +1161,40 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/providers/{provider}/test-connection` | unwired | — |
 | POST | `/api/providers/{provider}/validate-credentials` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/ProviderExtendedEndpoints.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/providers/dashboard` | registry-only | — |
+| GET | `/api/providers/failover-thresholds` | registry-only | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/ProviderValidationEndpoints.cs` (2)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/providers/{providerName}/validation-profile` | unwired | — |
 | PUT | `/api/providers/{providerName}/validation-profile` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementLineage.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/workstation/reconciliation/statement-imports/lineage` | unwired | — |
+| GET | `/api/workstation/reconciliation/statement-imports/transaction-history` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/ReconciliationWorkstationEndpoints.StatementReconciliationReport.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/workstation/reconciliation/statement-reconciliation-report` | unwired | — |
+| GET | `/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/artifacts/{artifactId}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/ResilienceEndpoints.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/admin/retention/compliance-report` | unwired | — |
+| POST | `/api/backfill/cost-estimate` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Curves.cs` (2)
 
@@ -1149,13 +1210,6 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/security-master/exchange/package` | unwired | — |
 | POST | `/api/security-master/exchange/reconcile` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs` (2)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/security-master/{securityId:guid}/merge` | unwired | — |
-| GET | `/api/security-master/{securityId:guid}/terms-as-of` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Reclassification.cs` (2)
 
 | Method | Route | State | Notes |
@@ -1163,19 +1217,19 @@ remaining routes are counted as actionable gaps.
 | POST | `/api/security-master/classification-drift/report` | unwired | — |
 | POST | `/api/security-master/structured-credit-reclassification/report` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/StorageLifecycleEndpoints.cs` (2)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/storage/lifecycle/archive-retrievals` | unwired | — |
+| GET | `/api/storage/lifecycle/orphan-preview` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/SymbolMappingEndpoints.Rollout.cs` (2)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/symbols/mappings/rollout` | unwired | — |
 | PUT | `/api/symbols/mappings/rollout/{provider}` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BrokerStatementCash.cs` (2)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/workstation/api/backfill/providers/budgets` | unwired | — |
-| POST | `/api/workstation/api/backfill/providers/budgets` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Collateral.cs` (2)
 
@@ -1191,26 +1245,12 @@ remaining routes are counted as actionable gaps.
 | GET | `/api/workstation/runs/{runId}/ledger/symbols/{symbol}` | unwired | — |
 | GET | `/api/workstation/runs/{runId}/ledger/trial-balance/as-of` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs` (2)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/workstation/reconciliation/margin-control/stress-runs/{runId}` | registry-only | — |
-| POST | `/api/workstation/reconciliation/margin-control/stress-runs/{runId}/verify` | registry-only | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs` (2)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | POST | `/api/workstation/operator/triage/bulk` | unwired | — |
 | POST | `/api/workstation/operator/triage/{workItemId}/actions` | unwired | — |
-
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.StatementLineage.cs` (2)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/workstation/reconciliation/statement-imports/lineage` | unwired | — |
-| GET | `/api/workstation/reconciliation/statement-imports/transaction-history` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Strategy.cs` (2)
 
@@ -1232,11 +1272,17 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | POST | `/api/accounting-system/migration-runs` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/BondAnalyticsEndpoints.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/AnalyticsEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/reference-data/bonds/{securityId:guid}/exercise-notices` | unwired | — |
+| GET | `/api/analytics/compare` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/BackfillEndpoints.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/backfill/receipts/{receiptId:guid}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/CalendarEndpoints.cs` (1)
 
@@ -1250,17 +1296,17 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | GET | `/api/backfill/checkpoints/{jobId}` | registry-only | dashboard tests only |
 
-### `src/Meridian.Ui.Shared/Endpoints/DiagnosticsEndpoints.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/CostAndFillPresetEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/diagnostics/coordination` | registry-only | — |
+| GET | `/api/strategies/broker-fee-schedules` | registry-only | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.CancelIncidents.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.ReconciliationReports.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/execution/cancel-incidents/{incidentId}` | unwired | — |
+| GET | `/api/execution/accounts/{accountId}/reconciliation-reports` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Sessions.cs` (1)
 
@@ -1279,6 +1325,12 @@ remaining routes are counted as actionable gaps.
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | POST | `/api/financial-arrangements/amendments/preview` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/FinancialSyncEndpoints.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/financial-sync/runs/{runId:guid}/exceptions` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs` (1)
 
@@ -1310,11 +1362,23 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | GET | `/api/ledger/intercompany/balance-schedule` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingConfigurationRevisions.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/ledger/accounting-configuration/revisions/{configurationVersion}` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AccountingPolicyResolution.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/ledger/accounting-policies` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.AssetLiabilityAlternatives.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/asset-liability-alternatives/{runId}` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.ClosePreparation.cs` (1)
 
@@ -1352,23 +1416,17 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | POST | `/api/portfolio/import-runs` | unwired | dashboard tests only |
 
-### `src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs` (1)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/promotion/runs/{runId}/walk-forward-evidence` | unwired | — |
-
 ### `src/Meridian.Ui.Shared/Endpoints/ProviderDataProjectionEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/providers/data-projection` | registry-only | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/ProviderExtendedEndpoints.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/providers/dashboard` | registry-only | — |
+| GET | `/api/quant/indicators` | unwired | — |
 
 ### `src/Meridian.Ui.Shared/Endpoints/ReferenceRateEndpoints.cs` (1)
 
@@ -1382,23 +1440,47 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | POST | `/api/security-master/corporate-actions/cases/{caseId:guid}/lot-plan-proposal` | unwired | — |
 
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/security-master/{securityId:guid}/merge` | unwired | — |
+
 ### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.RegistryProjections.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/security-master/projections/{assetClass}/{securityId:guid}` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/StorageLifecycleEndpoints.cs` (1)
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Commands.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/storage/lifecycle/archive-retrievals` | unwired | — |
+| POST | `/api/security-master/{securityId:guid}/workbench/identifier-change` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.Impact.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/security-master/impact-previews/{receiptId}/research-lineage` | unwired | dashboard tests only |
+
+### `src/Meridian.Ui.Shared/Endpoints/SecurityMasterWorkstationEndpoints.PublishedImpacts.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/security-master/{securityId:guid}/published-impacts` | unwired | dashboard tests only |
 
 ### `src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/quality/drops/{symbol}` | unwired | — |
+
+### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DataOperationsAssurance.cs` (1)
+
+| Method | Route | State | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/workstation/data/ingestion-operations/{jobId}` | registry-only | dashboard tests only |
 
 ### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.DataUploads.cs` (1)
 
@@ -1412,29 +1494,11 @@ remaining routes are counted as actionable gaps.
 | --- | --- | --- | --- |
 | GET | `/api/workstation/ib/results` | unwired | — |
 
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PublishedSecurityImpacts.cs` (1)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/security-master/{securityId:guid}/published-impacts` | unwired | dashboard tests only |
-
 ### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ReportingAuthority.cs` (1)
 
 | Method | Route | State | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/workstation/reporting/structured-exports/{exportId}` | registry-only | dashboard tests only |
-
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs` (1)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| GET | `/api/security-master/impact-previews/{receiptId}/research-lineage` | unwired | dashboard tests only |
-
-### `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs` (1)
-
-| Method | Route | State | Notes |
-| --- | --- | --- | --- |
-| POST | `/api/security-master/{securityId:guid}/workbench/identifier-change` | unwired | — |
 
 ## Served by another client only
 
@@ -1454,7 +1518,6 @@ Not called by the browser workstation, but reachable through another supported c
 | POST | `/api/alignment/create` | unwired | desktop services |
 | POST | `/api/alignment/preview` | unwired | desktop services |
 | GET | `/api/analytics/anomalies` | unwired | desktop services |
-| GET | `/api/analytics/compare` | unwired | desktop services |
 | GET | `/api/analytics/completeness` | unwired | desktop services |
 | GET | `/api/analytics/gaps` | unwired | desktop services |
 | POST | `/api/analytics/gaps/repair` | unwired | desktop services |
@@ -1465,7 +1528,6 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/analytics/throughput` | unwired | desktop services |
 | POST | `/api/auth/login` | unwired | WPF, desktop services, MCP |
 | POST | `/api/auth/logout` | unwired | desktop services |
-| POST | `/api/backfill/gap-fill` | unwired | desktop services |
 | GET | `/api/backfill/health` | unwired | desktop services |
 | GET | `/api/backfill/presets` | unwired | desktop services |
 | GET | `/api/backfill/schedules/templates` | unwired | desktop services |
@@ -1486,46 +1548,27 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/data/bbo/{symbol}` | unwired | desktop services |
 | GET | `/api/data/health` | unwired | desktop services |
 | GET | `/api/data/orderflow/{symbol}` | unwired | desktop services |
-| GET | `/api/diagnostics/config` | unwired | desktop services |
-| POST | `/api/diagnostics/dry-run` | unwired | desktop services |
-| GET | `/api/diagnostics/error-codes` | registry-only | desktop services |
-| GET | `/api/diagnostics/metrics` | registry-only | desktop services |
-| GET | `/api/diagnostics/providers` | unwired | desktop services |
-| POST | `/api/diagnostics/providers/{providerName}/test` | unwired | desktop services |
-| POST | `/api/diagnostics/selftest` | registry-only | desktop services |
-| GET | `/api/diagnostics/show-config` | registry-only | desktop services |
-| GET | `/api/diagnostics/storage` | registry-only | desktop services |
-| POST | `/api/diagnostics/test-connectivity` | registry-only | desktop services |
-| POST | `/api/diagnostics/validate` | registry-only | desktop services |
-| POST | `/api/diagnostics/validate-config` | registry-only | desktop services |
-| POST | `/api/diagnostics/validate-credentials` | registry-only | desktop services |
 | GET | `/api/errors` | unwired | desktop services |
 | GET | `/api/execution/accounts/{accountId}` | unwired | WPF |
-| GET | `/api/execution/audit/search` | unwired | MCP |
 | POST | `/api/export/integrity` | unwired | desktop services |
 | POST | `/api/export/orderflow` | unwired | desktop services |
 | POST | `/api/export/quality-report` | unwired | desktop services |
 | POST | `/api/export/strategy-package` | unwired | desktop services |
-| GET | `/api/fund-accounts/brokerage-sync/accounts` | unwired | WPF |
+| GET | `/api/financial-sync/connections` | unwired | WPF |
+| POST | `/api/financial-sync/exceptions/{exceptionId:guid}/resolve` | unwired | WPF |
+| GET | `/api/financial-sync/runs` | unwired | WPF |
+| GET | `/api/financial-sync/runs/{runId:guid}` | unwired | WPF |
+| POST | `/api/financial-sync/runs/{runId:guid}/retry` | unwired | WPF |
+| POST | `/api/financial-sync/runs/{runId:guid}/revalidate` | unwired | WPF |
 | GET | `/api/fund-accounts/{accountId:guid}/close-readiness` | unwired | MCP |
 | POST | `/api/fund-structure/entities/{entityId:guid}/lifecycle/review-preview` | unwired | desktop services |
 | POST | `/api/fund-structure/entities/{entityId:guid}/lifecycle/revisions` | unwired | desktop services |
-| POST | `/api/fund-structure/reporting/distribution/access-grants` | unwired | WPF |
-| POST | `/api/fund-structure/reporting/distribution/access-grants/{grantId}/revoke` | unwired | WPF |
-| POST | `/api/fund-structure/reporting/distribution/deliveries` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/distribution/packages/{runId}/access-grants` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/distribution/packages/{runId}/deliveries` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/distribution/transports` | unwired | WPF |
-| POST | `/api/fund-structure/reporting/runs/restatement-requests/{requestId}/approve` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/runs/{runId}` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/runs/{runId}/amounts` | unwired | WPF |
 | POST | `/api/fund-structure/reporting/runs/{runId}/approve` | unwired | WPF |
 | POST | `/api/fund-structure/reporting/runs/{runId}/govern` | unwired | WPF |
 | POST | `/api/fund-structure/reporting/runs/{runId}/release` | unwired | WPF |
-| GET | `/api/fund-structure/reporting/runs/{runId}/restatement-requests` | unwired | WPF |
-| POST | `/api/fund-structure/reporting/runs/{runId}/restatement-requests` | unwired | WPF |
 | POST | `/api/fund-structure/reporting/runs/{runId}/submit` | unwired | WPF |
 | POST | `/api/fund-structure/reporting/runs/{runId}/validate` | unwired | WPF |
+| GET | `/api/historical` | registry-only | desktop services |
 | GET | `/api/indices/{indexName}/constituents` | unwired | desktop services |
 | GET | `/api/lean/algorithms` | unwired | desktop services |
 | GET | `/api/lean/auto-export` | unwired | desktop services |
@@ -1550,20 +1593,15 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/ledger/intercompany/legacy-attributions/candidates` | unwired | desktop services |
 | POST | `/api/ledger/periods/{periodId:guid}/close` | unwired | MCP |
 | GET | `/api/ledger/periods/{periodId:guid}/close-snapshot` | unwired | MCP |
-| GET | `/api/ledger/periods/{periodId:guid}/journal-entries` | registry-only | WPF, MCP |
 | GET | `/api/ledger/periods/{periodId:guid}/trial-balance-report` | unwired | MCP |
 | GET | `/api/loans/index-fixings` | unwired | WPF |
 | POST | `/api/loans/index-fixings` | unwired | WPF |
 | GET | `/api/loans/operations` | unwired | WPF |
 | POST | `/api/loans/rebuild-all` | unwired | WPF |
 | GET | `/api/loans/rebuild-checkpoints` | unwired | WPF |
-| GET | `/api/loans/{loanId:guid}` | unwired | WPF |
-| POST | `/api/loans/{loanId:guid}/accruals/daily` | unwired | WPF |
-| GET | `/api/loans/{loanId:guid}/cash-transactions` | unwired | WPF |
-| GET | `/api/loans/{loanId:guid}/obligations` | registry-only | WPF |
 | GET | `/api/loans/{loanId:guid}/projections/accruals` | unwired | WPF |
-| GET | `/api/loans/{loanId:guid}/servicing-state` | unwired | WPF |
 | DELETE | `/api/maintenance/schedules/{id}/delete` | registry-only | desktop services |
+| POST | `/api/plaid/items/{itemId}/sync` | unwired | WPF |
 | GET | `/api/portfolio/symbols/{symbol}/exposure` | unwired | MCP |
 | GET | `/api/provider-routing/templates` | unwired | desktop services |
 | POST | `/api/provider-routing/templates` | unwired | desktop services |
@@ -1574,9 +1612,14 @@ Not called by the browser workstation, but reachable through another supported c
 | POST | `/api/provider-routing/templates/setups/{setupId}` | unwired | desktop services |
 | POST | `/api/provider-routing/templates/setups/{setupId}/test` | unwired | desktop services |
 | GET | `/api/providers/failover` | registry-only | desktop services |
-| GET | `/api/providers/failover-thresholds` | registry-only | desktop services |
 | POST | `/api/providers/failover/trigger` | unwired | desktop services |
 | POST | `/api/providers/switch` | registry-only | desktop services |
+| POST | `/api/reference-data/bonds/opportunities/screen` | unwired | WPF |
+| GET | `/api/reference-data/bonds/opportunities/studies/{studyId:guid}` | unwired | WPF |
+| GET | `/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor` | unwired | WPF |
+| POST | `/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor` | unwired | WPF |
+| POST | `/api/reference-data/bonds/opportunities/studies/{studyId:guid}/monitor/review` | unwired | WPF |
+| POST | `/api/reference-data/bonds/opportunities/studies/{studyId:guid}/recheck` | unwired | WPF |
 | GET | `/api/replay/preview` | unwired | desktop services |
 | GET | `/api/replay/stats` | unwired | desktop services |
 | POST | `/api/sampling/create` | unwired | desktop services |
@@ -1595,6 +1638,8 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/storage/health` | unwired | desktop services |
 | GET | `/api/storage/health/check` | unwired | WPF |
 | GET | `/api/storage/health/orphans` | unwired | WPF |
+| POST | `/api/storage/lifecycle/scope/execute` | unwired | desktop services |
+| POST | `/api/storage/lifecycle/scope/preview` | unwired | desktop services |
 | POST | `/api/storage/maintenance/defrag` | unwired | desktop services |
 | GET | `/api/storage/quality/alerts` | unwired | desktop services |
 | POST | `/api/storage/quality/alerts/{alertId}/acknowledge` | unwired | desktop services |
@@ -1605,7 +1650,6 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/storage/quality/summary` | unwired | desktop services |
 | GET | `/api/storage/quality/symbol/{symbol}` | unwired | desktop services |
 | GET | `/api/storage/quality/trends` | unwired | desktop services |
-| GET | `/api/storage/search/files` | unwired | WPF |
 | GET | `/api/storage/stats` | unwired | desktop services |
 | GET | `/api/storage/symbol/{symbol}/files` | unwired | WPF |
 | GET | `/api/storage/symbol/{symbol}/info` | unwired | desktop services |
@@ -1614,6 +1658,7 @@ Not called by the browser workstation, but reachable through another supported c
 | POST | `/api/storage/tiers/migrate` | unwired | desktop services |
 | GET | `/api/storage/tiers/plan` | unwired | desktop services |
 | GET | `/api/storage/tiers/statistics` | unwired | desktop services |
+| GET | `/api/strategies/status` | registry-only | desktop services |
 | GET | `/api/subscriptions/active` | unwired | desktop services |
 | POST | `/api/subscriptions/subscribe` | unwired | desktop services |
 | POST | `/api/subscriptions/unsubscribe/{symbol}` | unwired | desktop services |
@@ -1625,13 +1670,14 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/symbols/{symbol}/depth` | unwired | desktop services |
 | GET | `/api/symbols/{symbol}/status` | unwired | desktop services |
 | GET | `/api/symbols/{symbol}/trades` | unwired | desktop services |
+| GET | `/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications` | unwired | WPF |
+| POST | `/api/workstation/data/uploads/bank-statements/{accountId:guid}/publications/{runId:guid}/retry` | unwired | WPF |
 | POST | `/api/workstation/evidence/attestations/declaration` | unwired | WPF |
 | GET | `/api/workstation/evidence/attestations/drafts/{securityId:guid}/{runId:guid}` | unwired | WPF |
 | POST | `/api/workstation/evidence/attestations/receipts` | unwired | WPF |
 | GET | `/api/workstation/evidence/attestations/receipts/{receiptId:guid}/export` | unwired | WPF |
 | POST | `/api/workstation/evidence/attestations/revocations` | unwired | WPF |
 | GET | `/api/workstation/evidence/attestations/subjects` | unwired | WPF |
-| GET | `/api/workstation/financial-record-explorers/{explorerId}` | registry-only | WPF |
 | GET | `/api/workstation/reconciliation/statement-breaks` | unwired | WPF |
 | GET | `/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/outcomes` | unwired | WPF |
 | GET | `/api/workstation/reconciliation/statement-imports/reviews/{reviewId}/rows` | unwired | WPF |
@@ -1639,6 +1685,7 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/workstation/runs/{runId}/ledger/entries` | unwired | MCP |
 | GET | `/api/workstation/runs/{runId}/ledger/integrity` | unwired | MCP |
 | GET | `/api/workstation/runs/{runId}/ledger/running-balance` | unwired | MCP |
+| GET | `/api/workstation/strategy/backtest-support` | unwired | MCP |
 
 ## Excluded by design
 
@@ -1673,7 +1720,6 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/health` | Probe alias consumed by infrastructure, not the workstation. |
 | GET | `/api/health/detailed` | Probe alias consumed by infrastructure, not the workstation. |
 | GET | `/api/health/diagnostics/bundle` | Probe alias consumed by infrastructure, not the workstation. |
-| GET | `/api/health/events` | Probe alias consumed by infrastructure, not the workstation. |
 | GET | `/api/health/metrics` | Probe alias consumed by infrastructure, not the workstation. |
 | GET | `/api/health/providers` | Probe alias consumed by infrastructure, not the workstation. |
 | GET | `/api/health/providers/{provider}/diagnostics` | Probe alias consumed by infrastructure, not the workstation. |
@@ -1683,6 +1729,7 @@ Not called by the browser workstation, but reachable through another supported c
 | GET | `/api/v1/risk/escalations` | Versioned alias of an /api route the workstation already calls. |
 | POST | `/api/v1/risk/escalations/{escalationId}/approve` | Versioned alias of an /api route the workstation already calls. |
 | POST | `/api/v1/risk/escalations/{escalationId}/deny` | Versioned alias of an /api route the workstation already calls. |
+| GET | `/api/v1/risk/headroom` | Versioned alias of an /api route the workstation already calls. |
 | GET | `/api/v1/risk/rules` | Versioned alias of an /api route the workstation already calls. |
 | GET | `/api/v1/risk/rules/{ruleName}/config` | Versioned alias of an /api route the workstation already calls. |
 | PUT | `/api/v1/risk/rules/{ruleName}/config` | Versioned alias of an /api route the workstation already calls. |
@@ -1695,42 +1742,12 @@ Not called by the browser workstation, but reachable through another supported c
 Helpers whose return value could not be folded to a path. Routes they build
 may be listed as actionable even though a screen calls them.
 
-- `reporting-governance-routes.ts::governedReportingRestatementApprovalPath`
-- `reporting-governance-routes.ts::governedReportingRestatementRequestPath`
-- `reporting-governance-routes.ts::governedReportingRunAmountsPath`
-- `reporting-governance-routes.ts::governedReportingRunPath`
 - `reporting-governance-routes.ts::governedReportingTransitionPath`
-- `reporting-governance-routes.ts::secureReportingAccessGrantHistoryPath`
-- `reporting-governance-routes.ts::secureReportingAccessGrantIssuePath`
-- `reporting-governance-routes.ts::secureReportingAccessGrantRevokePath`
 - `reporting-governance-routes.ts::secureReportingArtifactDownloadPath`
-- `reporting-governance-routes.ts::secureReportingDeliveryHistoryPath`
-- `reporting-governance-routes.ts::secureReportingDeliveryPath`
-- `reporting-governance-routes.ts::secureReportingDeliveryQueuePath`
-- `reporting-governance-routes.ts::secureReportingTransportCapabilitiesPath`
-- `workstation-endpoints.ts::backfillCloneEndpoint`
-- `workstation-endpoints.ts::backfillExecutionReceiptEndpoint`
-- `workstation-endpoints.ts::directLendingObligationsEndpoint`
-- `workstation-endpoints.ts::executionAuditEndpoint`
-- `workstation-endpoints.ts::executionAuditSearchEndpoint`
-- `workstation-endpoints.ts::executionCancelIncidentEndpoint`
-- `workstation-endpoints.ts::executionCancelIncidentsEndpoint`
-- `workstation-endpoints.ts::executionPositionCloseEndpoint`
-- `workstation-endpoints.ts::holdingsMigrationRunHoldingsExportEndpoint`
-- `workstation-endpoints.ts::holdingsMigrationStageHoldingsExportEndpoint`
-- `workstation-endpoints.ts::ledgerPeriodJournalEntriesEndpoint`
-- `workstation-endpoints.ts::marginStressRunEndpoint`
-- `workstation-endpoints.ts::marginStressRunVerifyEndpoint`
 - `workstation-endpoints.ts::portfolioSymbolExposureEndpoint`
-- `workstation-endpoints.ts::reportingRunReportWriterGridEndpoint`
 - `workstation-endpoints.ts::reportingTemplateApproveEndpoint`
 - `workstation-endpoints.ts::reportingTemplateRejectEndpoint`
 - `workstation-endpoints.ts::reportingTemplateSubmitEndpoint`
-- `workstation-endpoints.ts::securityMasterCorporateActionCaseConflictEndpoint`
-- `workstation-endpoints.ts::securityMasterCorporateActionCaseConflictsEndpoint`
-- `workstation-endpoints.ts::securityMasterCorporateActionSourceProposalAcceptEndpoint`
-- `workstation-endpoints.ts::securityMasterCoverageDraftEndpoint`
-- `workstation-endpoints.ts::workstationFinancialRecordExplorerEndpoint`
 
 ## Unresolved route expressions
 
@@ -1742,4 +1759,3 @@ Map calls whose route argument the analyzer could not fold to a literal.
 | `src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs` | GET | `path + "/{runId:guid}"` |
 | `src/Meridian.Ui.Shared/Endpoints/ContractualCashFlowRunEndpoints.cs` | GET | `path + "/{runId:guid}/compare/{otherRunId:guid}"` |
 | `src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs` | POST | `"/{id:guid}/proposals/{proposalId:guid}/" + transition` |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs` | POST | `WorkstationSubroute(UiApiRoutes.ReconciliationBreakQueue) + "/bulk"` |

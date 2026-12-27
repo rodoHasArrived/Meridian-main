@@ -27,6 +27,7 @@ public class BacktestStudyBenchmarks
     private static readonly StrategyBuilderParameterRange[] Ranges =
         [new("entry_z", [1, 1.5, 2, 2.5]), new("max_hold_days", [5, 10, 20])];
 
+    internal bool HostedPreflight { get; init; }
     private string _root = null!;
     private StrategyBuilderBacktestService _backtests = null!;
     private StrategyBuilderResearchService _research = null!;
@@ -60,7 +61,8 @@ public class BacktestStudyBenchmarks
         }
 
         _backtests = new StrategyBuilderBacktestService(
-            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions { RootPath = _root })),
+            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_root, new StorageOptions { RootPath = _root }),
+                backtestPreflightService: HostedPreflight ? new Meridian.Backtesting.BacktestPreflightService() : null),
             _root);
         _research = new StrategyBuilderResearchService(_backtests);
         _request = new StrategyBuilderBacktestRequest(StrategyDefinitionExamples.MeanReversionDip(), From, To,

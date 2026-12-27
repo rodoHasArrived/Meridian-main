@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import { compareSetupChecks, EvidenceLabel, GoalReview } from "./setup-review";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
 import type { ApplySetupDataRootRequestDto, SetupAssistantPlanDto, SetupCapabilityDto, SetupDataRootApplyResultDto, SetupDataRootPreviewDto, SetupGeneratedPricesDto, SetupGeneratedPricesResultDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
@@ -41,8 +41,8 @@ export interface SetupAssistantApi {
 
 export const defaultSetupAssistantApi: SetupAssistantApi = {
   load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, requireCompleteResponse: true }),
-  update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request),
-  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE),
+  update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request, { requireCompleteResponse: true }),
+  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE, undefined, { requireCompleteResponse: true }),
   assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { requireCompleteResponse: true }),
   previewDataRoot: (proposedDataRoot) => apiPostJson<SetupDataRootPreviewDto>(SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, { proposedDataRoot }),
   applyDataRoot: (request) => apiPutJson<SetupDataRootApplyResultDto>(SETUP_ASSISTANT_DATA_ROOT_ROUTE, request),
@@ -66,10 +66,12 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
   const [refreshingStorage, setRefreshingStorage] = useState(false);
   const [showGeneratedPrices, setShowGeneratedPrices] = useState(false);
   const requestId = useRef(0);
-  const profileSelectId = useId();
+  const [planRevision, setPlanRevision] = useState(0);
+  const [changes, setChanges] = useState<string[] | null>(null);
 
   useEffect(() => {
     requestId.current++;
+    setChanges(null);
     setBusy(false);
     const controller = new AbortController();
     setPlan(null);
@@ -83,12 +85,15 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
     return () => controller.abort();
   }, [api, attempt]);
 
-  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false) => {
+  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false, previous?: SetupAssistantPlanDto) => {
     const id = ++requestId.current;
     setBusy(true);
+    setChanges(null);
     try {
       const next = await action();
       if (id !== requestId.current) return;
+      if (previous) setChanges(compareSetupChecks(previous, next));
+      setPlanRevision(value => value + 1);
       setPlan(next);
       setError(null);
     } catch (reason: unknown) {
@@ -118,14 +123,12 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
     );
   }
 
-  const selectedProfile = plan.profiles.find((profile) => profile.id === vm.selectedProfileId);
-
   return (
     <section aria-label="Setup Assistant" className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Setup Assistant</h2>
         <Link className="ml-auto text-sm underline underline-offset-4" to="/setup">Review workspace setup</Link>
-        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck, true)}>
+        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck, true, plan)}>
           Recheck readiness
         </Button>
       </div>
@@ -133,21 +136,13 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
       <p className="text-sm text-foreground" aria-live="polite">{vm.summary}</p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-start">
-        <label htmlFor={profileSelectId} className="text-sm font-medium">What do you want to do with Meridian?</label>
-        <div className="space-y-1">
-          <Select
-            id={profileSelectId}
-            value={vm.selectedProfileId}
-            disabled={busy}
-            onChange={(event) => { if (event.target.value) void run(() => api.update(selectProfileRequest(event.target.value))); }}
-          >
-            <option value="">Choose a goal…</option>
-            {plan.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-          </Select>
-          {selectedProfile ? <p className="text-xs text-muted-foreground">{selectedProfile.description}</p> : null}
+      {changes && (
+        <div role="status" className="space-y-1 border-l-2 border-border pl-3 text-sm">
+          <p className="font-medium">{changes.length ? "Status changes since the previous check" : "No status changes for the selected capabilities or their prerequisites."}</p>
+          {changes.length > 0 && <ul>{changes.map((change, index) => <li key={index}>{change}</li>)}</ul>}
         </div>
-      </div>
+      )}
+      <GoalReview key={planRevision} plan={plan} busy={busy} onApply={id => void run(() => api.update(selectProfileRequest(id)))} />
 
       {vm.activeSteps.length > 0 ? (
         <div className="space-y-2">
@@ -176,6 +171,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
                 <div className="space-y-1 text-sm text-muted-foreground">
                   <p>{capability.outcome}</p>
                   <p>{capability.statusDetail}</p>
+                  <CapabilityPrerequisites capability={capability} prerequisites={plan.prerequisites} />
                   {capability.hasRegressed && capability.lastVerifiedAtUtc
                     ? <p className="text-foreground">Was verified ready on {new Date(capability.lastVerifiedAtUtc).toLocaleString()}; it is no longer ready.</p>
                     : null}
@@ -316,6 +312,7 @@ function CapabilityPrerequisites({ capability, prerequisites }: {
   capability: SetupCapabilityDto;
   prerequisites: SetupPrerequisiteDto[];
 }) {
+  if (!capability.requiredPrerequisiteIds.length && !capability.optionalPrerequisiteIds.length) return null;
   return (
     <details className="w-full text-sm">
       <summary className="cursor-pointer">Inspect prerequisites for {capability.label}</summary>
@@ -328,9 +325,8 @@ function CapabilityPrerequisites({ capability, prerequisites }: {
             {ids.map(id => {
               const item = prerequisites.find(candidate => candidate.id === id);
               if (!item) return <li key={id}>{id} — evidence unavailable</li>;
-              const status = presentPrerequisiteStatus(item.status);
               return <li key={id}>
-                <span>{item.label}</span> <StatusBadge status={status.severity} label={status.label} />
+                <EvidenceLabel item={item} />
                 <p>{item.detail}</p>
                 {item.remediation && <p>{item.remediation.summary}</p>}
                 {item.remediation?.route && item.remediation.actionLabel &&
