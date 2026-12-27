@@ -1675,7 +1675,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Workflows.cs](../..
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata |
 | --- | --- | --- | --- | --- |
-| `/api/execution/orders/preview` | POST | `async (JsonElement ticket, HttpContext context) => …` | `Results.BadRequest`; `Results.StatusCode`; `Results.Json` | — |
+| `/api/execution/orders/preview` | POST | `async (JsonElement ticket, HttpContext context) => …` | `Results.StatusCode`; `Results.Json` | — |
 | `/api/execution/strategy-parity` | GET | `async (Guid accountId, string runId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — |
 | `/api/execution/journal/orders` | GET | `async (Guid accountId, string? symbol, string? strategy, string? tag, DateTimeOffset? from, DateTimeOffset? to, string? status, int? take, HttpContext context) => …` | `Results.Json` | — |
 | `/api/execution/journal/orders/{orderId}` | GET | `async (string orderId, Guid accountId, string? attemptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | — |
