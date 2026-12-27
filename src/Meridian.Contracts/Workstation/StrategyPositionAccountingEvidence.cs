@@ -9,4 +9,11 @@ public sealed record StrategyPositionAccountingEvidence(
     /// <summary>Retained paper acquisition/relief run attribution; missing is never inferred from a ticker.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? StrategyRunId { get; init; }
+
+    /// <summary>UTC dates and signed changes in face held. Null on earlier snapshots with no date evidence.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StrategyFaceChange>? FaceChanges { get; init; }
 }
+
+/// <summary>Positive adds to the holding and negative reduces it, in native face units.</summary>
+public sealed record StrategyFaceChange(DateOnly EffectiveDate, decimal FaceChange);

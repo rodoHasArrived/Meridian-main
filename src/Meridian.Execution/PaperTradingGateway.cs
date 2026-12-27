@@ -149,7 +149,8 @@ public sealed partial class PaperTradingGateway :
         Interfaces.ILiveFeedAdapter? liveFeed = null,
         PaperTradingCostOptions? costOptions = null,
         ISecurityIdentityQueryService? securityIdentity = null,
-        Meridian.Contracts.FixedIncome.IBondAnalyticsService? bondAnalytics = null)
+        Meridian.Contracts.FixedIncome.IBondAnalyticsService? bondAnalytics = null,
+        ISecurityResolver? securityResolver = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _bondAnalytics = bondAnalytics;
@@ -158,7 +159,7 @@ public sealed partial class PaperTradingGateway :
             _logger,
             securityMaster,
             LogLevel.Warning,
-            securityIdentity);
+            securityIdentity, securityResolver);
         _scaffoldMarketFillPrice = Adapters.PaperTradingGatewayScaffoldPricing.ResolveScaffoldMarketFillPrice(options);
         _allowScaffoldMarketFills = Adapters.PaperTradingGatewayScaffoldPricing.ResolveAllowScaffoldMarketFills(options);
         _requireDisplayedMarketSize = options?.RequireDisplayedMarketSize == true;
@@ -217,8 +218,20 @@ public sealed partial class PaperTradingGateway :
         observation.IsStale ? _freshness.BuildStaleObservationRejectReason(request.Symbol) :
         observation.DisplayedSizeRejection(request);
 
+    internal decimal? GetAdmissionPrice(OrderRequest request)
+    {
+        if (_canonicalSyntheticPricing)
+            return request.LimitPrice;
+        var observation = _freshness.Capture(_liveFeed, request.Symbol);
+        return observation.ResolveAggressiveReferencePrice(request.Side);
+    }
+
+    internal const string PackageRefusal = "The paper gateway cannot match or book individual legs of a package order.";
+
     private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
     {
+        if (request.Legs is { Count: > 0 })
+            return PackageRefusal;
         if (!PriceSelection.ValidSide(request.Side))
             return "Paper orders require a buy or sell side.";
         if (request.Quantity <= 0m)
@@ -253,6 +266,9 @@ public sealed partial class PaperTradingGateway :
     public bool UsesFaceValuePercentageOfPar(OrderRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (request.PaperConvention is { } convention)
+            return convention.UnitKind == SecurityLotUnitKind.FaceValue;
 
         if (request.Metadata is null)
         {
@@ -367,7 +383,8 @@ public sealed partial class PaperTradingGateway :
         // are keyed solely by id, so a duplicate id would collide in the tracking map and
         // become impossible to cancel/modify independently — reject it instead of
         // accepting an order the gateway cannot manage.
-        var resting = new RestingPaperOrder(request with { ClientOrderId = orderId }, gatewayOrderId);
+        request = request with { ClientOrderId = orderId };
+        var resting = new RestingPaperOrder(request, gatewayOrderId);
         if (!_restingOrders.TryAdd(orderId, resting))
         {
             return BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Rejected,
@@ -386,14 +403,10 @@ public sealed partial class PaperTradingGateway :
         // the resting stream or the cancel result); report the order as accepted only.
         if (initialMatch.Outcome is PaperMatchOutcome.Filled)
         {
-            if (!TryCompleteResting(orderId, out _))
-            {
-                return BuildAcceptedReport(request, orderId, gatewayOrderId);
-            }
-
-            return await BuildFillReportAsync(
-                request, orderId, gatewayOrderId, initialMatch.FillPrice!.Value, initialObservation, ct)
+            var report = await BuildFillReportAsync(
+                request, orderId, gatewayOrderId, initialMatch.FillPrice!.Value, initialObservation, CancellationToken.None)
                 .ConfigureAwait(false);
+            return TryCompleteResting(orderId, out _, request) ? report : BuildAcceptedReport(request, orderId, gatewayOrderId);
         }
 
         if (request.TimeInForce is TimeInForce.ImmediateOrCancel or TimeInForce.FillOrKill)
@@ -602,16 +615,12 @@ public sealed partial class PaperTradingGateway :
 
             if (match.Outcome is PaperMatchOutcome.Filled)
             {
-                if (!TryCompleteResting(orderId, out _))
-                {
-                    continue;
-                }
-
                 var report = await BuildFillReportAsync(
                     request, orderId, resting.GatewayOrderId, match.FillPrice!.Value, observation,
                     CancellationToken.None).ConfigureAwait(false);
 
-                await EmitRestingReportAsync(report, orderId).ConfigureAwait(false);
+                if (TryCompleteResting(orderId, out _, request))
+                    await EmitRestingReportAsync(report, orderId).ConfigureAwait(false);
             }
             else if (match.StopTriggered)
             {
@@ -652,7 +661,7 @@ public sealed partial class PaperTradingGateway :
     /// Atomically claims a resting order for terminal completion (fill or cancel), so a
     /// concurrent evaluation and cancel cannot both emit a terminal report.
     /// </summary>
-    private bool TryCompleteResting(string orderId, out RestingPaperOrder? order)
+    private bool TryCompleteResting(string orderId, out RestingPaperOrder? order, OrderRequest? expected = null)
     {
         if (!_restingOrders.TryGetValue(orderId, out var resting))
         {
@@ -662,7 +671,7 @@ public sealed partial class PaperTradingGateway :
 
         lock (resting.SyncRoot)
         {
-            if (resting.Completed)
+            if (resting.Completed || (expected is not null && !ReferenceEquals(expected, resting.Request)))
             {
                 order = null;
                 return false;
@@ -674,6 +683,47 @@ public sealed partial class PaperTradingGateway :
         _restingOrders.TryRemove(orderId, out _);
         order = resting;
         return true;
+    }
+
+    internal async Task<((string AssetClass, SecurityLotUnitKind UnitKind, decimal Multiplier, Guid SecurityId)? Convention,
+        string? Refusal)> ResolvePaperLotAsync(OrderRequest request, CancellationToken ct)
+    {
+        if (request.Legs is { Count: > 0 })
+            return (null, PackageRefusal);
+        try
+        {
+            var lot = await _tradingParameters.ResolveLotConventionAsync(request.Symbol, ct).ConfigureAwait(false);
+            if (lot is { } known && (known.SecurityId == Guid.Empty ||
+                (request.SecurityId is { } requested && requested != known.SecurityId)))
+                return (null, "Order identity differs from the Security Master ticker. Review the security before resubmitting.");
+            if (lot is { } instrument && request.OptionContract is not null
+                && (!SecurityAssetClassCatalog.TryGet(instrument.AssetClass, out var descriptor) || !descriptor.UsesOccOptionSymbols))
+                return (null, "The option contract resolves to a different asset class. Submit the listed contract symbol.");
+            if (request.PaperLookupCompleted && request.PaperConvention != lot)
+                return (null, "Security Master lot convention changed after admission. Review and resubmit the order.");
+            return (lot, null);
+        }
+        catch (Adapters.PaperLotRefusalException ex)
+        {
+            return (null, ex.Message);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Could not establish paper lot convention for {Symbol}", LogSanitizer.Sanitize(request.Symbol));
+            return (null, "Security Master lookup failed or required lot terms are missing. Verify contract size and multiplier.");
+        }
+    }
+
+    private static bool ExceedsPaperCeiling(decimal limit, decimal prior, decimal size, decimal price, decimal multiplier)
+    {
+        try
+        {
+            return prior * multiplier + size * (price * multiplier) > limit;
+        }
+        catch (OverflowException)
+        {
+            return true;
+        }
     }
 
     private async Task<ExecutionReport> BuildFillReportAsync(
@@ -694,12 +744,21 @@ public sealed partial class PaperTradingGateway :
         // 101,250,000. Basis-point commission, fees, slippage and spread cost are charged on that
         // principal (the same 1/100 value factor LiveRunMetricsTracker.ValueFactor applies).
         // Without a convention the OMS's own resolution (100 for an option) applies.
-        var lotConvention = await _tradingParameters.ResolveLotConventionAsync(request.Symbol, ct).ConfigureAwait(false);
+        var (lotConvention, refusal) = await ResolvePaperLotAsync(request, ct).ConfigureAwait(false);
+        if (refusal is not null)
+            return BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Rejected,
+                OrderStatus.Rejected, 0m, null, null, refusal);
         var costMultiplier = lotConvention is { } resolved
             ? (resolved.UnitKind == SecurityLotUnitKind.FaceValue ? FaceValuePercentOfParValueFactor : resolved.Multiplier)
             : UsesFaceValuePercentageOfPar(request)
                 ? FaceValuePercentOfParValueFactor
                 : OrderRiskSizingPolicy.ResolveContractMultiplier(request);
+        // An order can rest through a price move or receive several partial fills. Enforce
+        // the captured ceiling again before consuming size or accepting this execution.
+        if (request.PaperNotionalLimit is > 0m && ExceedsPaperCeiling(
+            request.PaperNotionalLimit.Value, ticket?.FilledPriceQuantity ?? 0m, request.Quantity, fillPrice, costMultiplier))
+            return BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Rejected,
+                OrderStatus.Rejected, 0m, null, null, "Paper execution would exceed the configured order notional limit.");
         var costs = ticket is null
             ? _costModel.Compute(request.Quantity, fillPrice, observation.MidPrice, costMultiplier)
             : ticket.IncrementalCosts(_costModel, request.Quantity, fillPrice, costMultiplier);

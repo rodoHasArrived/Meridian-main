@@ -354,7 +354,9 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
                 bucket.SellNotional += workingNotional;
             }
 
-            bucket.ReferencePrice = bucket.ReferencePrice > 0m ? bucket.ReferencePrice : price;
+            // Keep the fallback in market quote units, just like a held position. The
+            // resolver scales this quote once when valuing a subsequent order or amendment.
+            bucket.ReferencePrice = bucket.ReferencePrice > 0m ? bucket.ReferencePrice : unitPrice;
             buckets[key] = bucket;
         }
 

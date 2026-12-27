@@ -88,6 +88,20 @@ public enum ExecutionReportType
 /// <summary>Request to place a new order.</summary>
 public sealed record OrderRequest
 {
+    // Admission-only evidence. Never trust a serialized request or caller metadata for sizing.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? ResolvedMultiplier { get; internal init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? PaperReferencePrice { get; internal init; }
+
+    internal decimal? PaperNotionalLimit { get; init; }
+
+    internal (string AssetClass, Meridian.Contracts.SecurityMaster.SecurityLotUnitKind UnitKind,
+        decimal Multiplier, Guid SecurityId)? PaperConvention
+    { get; init; }
+    internal bool PaperLookupCompleted { get; init; }
+
     public required string Symbol { get; init; }
     public required OrderSide Side { get; init; }
     public required OrderType Type { get; init; }

@@ -6,10 +6,15 @@ module_id: SRC-EXECUTION-SDK
 path: src/Meridian.Execution.Sdk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-27
 ---
 
 # src/Meridian.Execution.Sdk
+
+A validated native paper request can carry an admission-time lot convention, resolved
+multiplier, reference price and order ceiling. The simulator supplies these values.
+They are excluded from the wire contract and are cleared before a fresh admission.
+Historical fills replay the booked amounts and recorded money multiplier.
 
 `AccountInfo.CashEvidenceComplete` separates valid provider cash evidence from a legacy numeric
 fallback. It is optional and omitted when absent. Consumers deriving nullable financing balances

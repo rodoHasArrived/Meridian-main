@@ -1199,10 +1199,19 @@ public sealed class OrderManagementSystemTests : IDisposable
         }
     }
 
-    private sealed class TypedPaperExecutionGateway(string gatewayId)
-        : TypedPaperExecutionGatewayBase(gatewayId);
+    internal sealed class TypedPaperExecutionGateway(string gatewayId)
+        : TypedPaperExecutionGatewayBase(gatewayId)
+    {
+        public OrderRequest? LastSubmitted { get; private set; }
 
-    private abstract class TypedPaperExecutionGatewayBase(string gatewayId) : IExecutionGateway, IExecutionGatewayModeProvider
+        public override Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
+        {
+            LastSubmitted = request;
+            return base.SubmitOrderAsync(request, ct);
+        }
+    }
+
+    internal abstract class TypedPaperExecutionGatewayBase(string gatewayId) : IExecutionGateway, IExecutionGatewayModeProvider
     {
         public string GatewayId => gatewayId;
 
@@ -2051,8 +2060,11 @@ public sealed class OrderManagementSystemGateTests : IDisposable
                 return Task.FromResult(RiskValidationResult.Approved());
             });
 
+        // Exercise the OMS collection snapshot with a gateway that accepts legs.
+        // The single-symbol paper matcher refuses all packages before risk.
+        var gateway = new OrderManagementSystemTests.TypedPaperExecutionGateway("package-test");
         using var oms = new OrderManagementSystem(
-            _gateway,
+            gateway,
             NullLogger<OrderManagementSystem>.Instance,
             riskValidator: riskValidator);
         await oms.StartAsync();
@@ -2074,6 +2086,7 @@ public sealed class OrderManagementSystemGateTests : IDisposable
             1m,
             "risk must measure the legs as submitted, not as the caller later rewrote them");
         seenByRisk.Should().NotBeSameAs(callerLegs);
+        gateway.LastSubmitted!.Legs!.Single().RatioQuantity.Should().Be(1m);
     }
 
     /// <summary>
