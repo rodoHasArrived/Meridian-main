@@ -1,3 +1,4 @@
+import { StrategyPaperReplay } from "./strategy-paper-replay";
 import { ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
 import { PageHeading } from "@/components/ui/page-heading";
 import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-screen.comparison";
@@ -536,6 +537,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       {showLab && vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Development example · Simulated observations</p> : null}
 
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
+
+      {showLab ? <StrategyPaperReplay /> : null}
 
       {showLab || showRuns ? (
       <Card>
