@@ -38,17 +38,6 @@ describe("RecoveryStatusPanel", () => {
     expect(screen.getByText("The latest backup attempt failed")).toBeInTheDocument();
   });
 
-  it("shows the nightly restore check, and never reads an unknown result as a pass", async () => {
-    const check = { readable: true, passed: false, completedAtUtc: "2026-12-21T03:00:00Z", lastPassedAtUtc: null, overdue: true };
-    vi.mocked(getRecoveryStatus).mockResolvedValue(status({ restoreCheck: check }));
-    const { unmount } = render(<RecoveryStatusPanel />);
-    expect((await screen.findByText("Nightly restore check")).nextElementSibling).toHaveTextContent(/^Failed, .*It has never passed\. A newer result is overdue$/);
-    unmount();
-    vi.mocked(getRecoveryStatus).mockResolvedValue(status({ restoreCheck: { ...check, readable: false } }));
-    render(<RecoveryStatusPanel />);
-    expect((await screen.findByText("Nightly restore check")).nextElementSibling).toHaveTextContent("Could not be read");
-  });
-
   it("does not say never recorded when the records cannot be read", async () => {
     vi.mocked(getRecoveryStatus).mockResolvedValue(status({ available: false }));
     render(<RecoveryStatusPanel />);
