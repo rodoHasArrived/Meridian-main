@@ -335,6 +335,21 @@ public sealed class SecurityMasterRebuildOrchestratorTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task RebuildAsync_SeveralEventsForOneSecurityInABatch_RebuildsItOnce()
+    {
+        var securityId = Guid.NewGuid();
+        var (orchestrator, _, store) = CreateReplayScenario(securityId, events: 2);
+
+        await orchestrator.RebuildAsync();
+
+        await store.Received(1).PersistProjectionBatchAsync("security_master_cache", 7L,
+            Arg.Is<IReadOnlyList<SecurityProjectionRecord>>(records => records.Count == 1 && records[0].SecurityId == securityId),
+            Arg.Any<CancellationToken>());
+        // One read before the rebuild and one after the batch is saved.
+        await store.Received(2).GetProjectionAsync(securityId, Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(4L)]
@@ -608,7 +623,7 @@ public sealed class SecurityMasterRebuildOrchestratorTests
     }
 
     /// <summary>One replayable event past the checkpoint, mirroring the recorded-conflicts scenario.</summary>
-    private static (SecurityMasterRebuildOrchestrator Orchestrator, ISecurityMasterConflictService ConflictService, ISecurityMasterStore Store) CreateReplayScenario(Guid securityId, long? sequence = 6)
+    private static (SecurityMasterRebuildOrchestrator Orchestrator, ISecurityMasterConflictService ConflictService, ISecurityMasterStore Store) CreateReplayScenario(Guid securityId, long? sequence = 6, int events = 1)
     {
         var eventStore = Substitute.For<ISecurityMasterEventStore>();
         var store = Substitute.For<ISecurityMasterStore>();
@@ -625,10 +640,9 @@ public sealed class SecurityMasterRebuildOrchestratorTests
         store.GetCheckpointAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(5L);
         eventStore.GetLatestSequenceAsync(Arg.Any<CancellationToken>()).Returns(7L);
         eventStore.LoadSinceSequenceAsync(5L, 10, Arg.Any<CancellationToken>())
-            .Returns(new[]
-            {
+            .Returns(Enumerable.Range(0, events).Select(offset =>
                 new SecurityMasterEventEnvelope(
-                    sequence,
+                    sequence + offset,
                     securityId,
                     3,
                     "TermsAmended",
@@ -637,8 +651,7 @@ public sealed class SecurityMasterRebuildOrchestratorTests
                     null,
                     null,
                     JsonSerializer.SerializeToElement(projection, Meridian.Core.Serialization.SecurityMasterJsonContext.Default.SecurityProjectionRecord),
-                    JsonSerializer.SerializeToElement(new { sourceSystem = "test" }))
-            });
+                    JsonSerializer.SerializeToElement(new { sourceSystem = "test" }))).ToArray());
         eventStore.LoadSinceSequenceAsync(6L, 10, Arg.Any<CancellationToken>())
             .Returns(Array.Empty<SecurityMasterEventEnvelope>());
         store.GetProjectionAsync(securityId, Arg.Any<CancellationToken>())

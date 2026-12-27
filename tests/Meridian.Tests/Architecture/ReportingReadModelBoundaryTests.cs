@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Reporting.ReadModels;
 using Meridian.Ui.Shared.Services;
 
 namespace Meridian.Tests.Architecture;
@@ -33,11 +34,24 @@ public sealed class ReportingReadModelBoundaryTests
     [InlineData(typeof(ReportingLedgerPopulationSnapshot))]
     [InlineData(typeof(ReportAmountBindingBuilder))]
     [InlineData(typeof(ReportPeriodRange))]
+    [InlineData(typeof(ReportingCertifiedLedgerPresentationInput))]
+    [InlineData(typeof(ReportingAuthoritativeSourceCapture))]
+    [InlineData(typeof(ReportingAuthoritativeSourceCaptureIntent))]
+    [InlineData(typeof(IReportingAuthoritativeSource))]
+    [InlineData(typeof(ReportingAuthoritativeSourceUnavailableException))]
     public void LeafReader_IsOwnedByIndependentReportingAssemblyAndRetainsLegacyIdentity(Type reader)
     {
         reader.Assembly.GetName().Name.Should().Be("Meridian.Reporting.ReadModels");
         Type.GetType($"{reader.FullName}, Meridian.Ui.Shared", throwOnError: true).Should().Be(reader);
     }
+
+    [Theory]
+    [InlineData(typeof(ReportPackDocumentBuilder))]
+    [InlineData(typeof(ReportPackDocument))]
+    [InlineData(typeof(ReportPackFile))]
+    [InlineData(typeof(ReportWriterGridValidation))]
+    public void DocumentProjection_IsOwnedByTheIndependentReaderAssembly(Type reader)
+        => reader.Assembly.GetName().Name.Should().Be("Meridian.Reporting.ReadModels");
 
     private static string FindRepositoryRoot()
     {

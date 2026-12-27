@@ -147,6 +147,7 @@ export interface StatementImportCommitResult {
   statementReconciliationReportWorkflowId?: string | null;
   statementReconciliationReportStatusRoute?: string | null;
   operationsWorkflowId?: string | null;
+  closeHandoff?: { fundAccountId: string; entityId: string; workflowVersion: number } | null;
   accountingScope?: StatementReconciliationAccountingScope | null;
 }
 
@@ -162,6 +163,11 @@ export interface StatementImportReconciliationCaseLink {
 }
 
 export interface StatementFetchSchedule {
+  progress?: {
+    version: number; status: string; attempt: number; attemptedAt: string;
+    retrievedAt?: string | null; importedAt?: string | null;
+    records: number; pages: number; runId?: string | null; hasRetainedDocument: boolean;
+  } | null;
   scheduleId: string;
   connectorId: string;
   externalAccountId: string;

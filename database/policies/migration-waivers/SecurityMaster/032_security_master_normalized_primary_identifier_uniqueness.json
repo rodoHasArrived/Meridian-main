@@ -1,0 +1,11 @@
+{
+  "destructive_changes": [
+    {
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/032_security_master_normalized_primary_identifier_uniqueness.sql",
+      "reason": "The migration drops only the superseded raw-value unique index and normalized non-unique index after its deterministic collision preflight succeeds, then immediately creates the normalized unique index. No table data or identifier history is removed.",
+      "review_after": "2027-02-28",
+      "rule_id": "migration-drop-object"
+    }
+  ],
+  "version": 1
+}

@@ -14,7 +14,8 @@ namespace Meridian.Application.Composition.Startup;
 /// <remarks>
 /// <para>Looking for evidence creates nothing, and evidence that cannot be read counts as evidence.</para>
 /// <para>Two small records keep the answer right across restarts. A start with a file leaves
-/// one beside it, because the data root may be named only in that file. A start without a file leaves
+/// one beside it, because the data root may be named only in that file, and one naming the file in each
+/// data root outside its directory, because the whole directory may be lost. A start without a file leaves
 /// one in the data root before anything else is written there, so the host's own output does not make
 /// its next start look like a lost file. The record says nothing about saved credentials or
 /// configuration copies: those need a configuration file to exist, so they always count.</para>
@@ -45,6 +46,7 @@ public static class MissingConfigurationGuard
     private static readonly string CatalogManifest = Path.Combine("_catalog", "manifest.json");
 
     private const string MissingFilePrefix = "Missing configuration file: ";
+    private const string UsedFilePrefix = "Configuration file: ";
 
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -114,9 +116,9 @@ public static class MissingConfigurationGuard
         var dataRoots = DataRoots(configPath);
         var elsewhere = searched.Where(path => !directories.Contains(Path.GetDirectoryName(path)!, PathComparer)).ToArray();
         return directories.Select(directory => FindCopy(directory, Path.GetFileName(configPath), searched))
-            .Concat(dataRoots.Select(FindRetainedData))
+            .Concat(dataRoots.Select(root => FindRetainedData(root, searched)))
             .Concat(elsewhere.Select(FindCopyElsewhere))
-            .Concat(elsewhere.SelectMany(DataRoots).Except(dataRoots, PathComparer).Select(FindDataElsewhere))
+            .Concat(elsewhere.SelectMany(DataRoots).Except(dataRoots, PathComparer).Select(root => FindDataElsewhere(root, searched)))
             .FirstOrDefault(evidence => evidence is not null);
     }
 
@@ -184,14 +186,17 @@ public static class MissingConfigurationGuard
     /// Looks in a data root above the starting directory for what only Meridian writes. One that cannot
     /// be read is passed over, because a <c>data</c> directory there may belong to anything.
     /// </summary>
-    private static string? FindDataElsewhere(string dataRoot)
+    private static string? FindDataElsewhere(string dataRoot, string[] searched)
     {
         try
         {
-            return FindRecordedUse(dataRoot)
-                ?? (!Exists(Path.Combine(dataRoot, StartedWithoutFileName)) && Exists(Path.Combine(dataRoot, CatalogManifest))
-                    ? $"'{Path.Combine(dataRoot, CatalogManifest)}' is saved data"
-                    : null);
+            if (FindRecordedUse(dataRoot, searched) is { } use)
+                return use;
+            if (Exists(Path.Combine(dataRoot, StartedWithoutFileName)))
+                return null;
+            return new[] { StartedWithFileName, CatalogManifest }.Select(name => Path.Combine(dataRoot, name)).FirstOrDefault(Exists) is { } path
+                ? $"'{path}' is saved data"
+                : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -199,8 +204,8 @@ public static class MissingConfigurationGuard
         }
     }
 
-    /// <summary>Finds what a data root holds only when a configuration file existed.</summary>
-    private static string? FindRecordedUse(string dataRoot)
+    /// <summary>Finds what a data root holds only when one of the searched configuration files existed.</summary>
+    private static string? FindRecordedUse(string dataRoot, string[] searched)
     {
         var vault = new FileProviderCredentialStore(dataRoot).VaultPath;
         foreach (var path in new[] { vault, vault + ".bak" })
@@ -209,16 +214,34 @@ public static class MissingConfigurationGuard
                 return $"'{path}' holds saved provider credentials";
         }
 
-        return Exists(Path.Combine(dataRoot, StartedWithFileName))
-            ? $"'{dataRoot}' was used by a host that had a configuration file"
+        // A record that names only other files does not override the record of a start without this one.
+        // It still counts as saved data where no such record exists.
+        var record = Path.Combine(dataRoot, StartedWithFileName);
+        return Exists(record) && (ReadUsedFiles(record) is not { Length: > 0 } used || used.Intersect(searched, PathComparer).Any())
+            ? $"'{record}' was left by a host that had a configuration file"
             : null;
     }
 
-    private static string? FindRetainedData(string dataRoot)
+    /// <summary>Returns the configuration files a record names, or null when it cannot be read.</summary>
+    private static string[]? ReadUsedFiles(string record)
     {
         try
         {
-            if (FindRecordedUse(dataRoot) is { } use)
+            return [.. File.ReadLines(record)
+                .Where(static line => line.StartsWith(UsedFilePrefix, StringComparison.Ordinal))
+                .Select(static line => line[UsedFilePrefix.Length..])];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? FindRetainedData(string dataRoot, string[] searched)
+    {
+        try
+        {
+            if (FindRecordedUse(dataRoot, searched) is { } use)
                 return use;
             if (Exists(Path.Combine(dataRoot, StartedWithoutFileName)))
                 return null;
@@ -263,13 +286,39 @@ public static class MissingConfigurationGuard
                 TryWrite(() => File.Delete(withoutFile), withoutFile);
         }
 
+        // A data root inside the file's own directory is lost with it, so a record there adds nothing.
+        foreach (var root in roots.Where(root => !IsInside(root, Path.GetDirectoryName(configPath)!)))
+            RecordUse(root, configPath);
+
         var record = configPath + StartedWithFileSuffix;
-        var fallback = Path.Combine(roots[0], StartedWithFileName);
         const string content = "Meridian started with the configuration file beside this record. See docs/start/README.md.\n";
         // A mounted or packaged configuration directory is often read-only; the data root is not.
-        if (File.Exists(record) || File.Exists(fallback) || TryWrite(() => AtomicFileWriter.Write(record, content), record, quiet: true))
+        if (File.Exists(record) || TryWrite(() => AtomicFileWriter.Write(record, content), record, quiet: true))
             return;
-        TryWrite(() => AtomicFileWriter.Write(fallback, content), fallback);
+        RecordUse(roots[0], configPath);
+    }
+
+    /// <summary>Adds the configuration file to the record in a data root, unless the record already names it.</summary>
+    private static void RecordUse(string dataRoot, string configPath)
+    {
+        // The seeded demo's configuration is generated, and it can share the data root through MDC_DATA_ROOT.
+        if (Path.GetFileName(Path.GetDirectoryName(configPath)) == DemoWorkspaceLayout.DemoWorkspaceFolderName)
+            return;
+        var record = Path.Combine(dataRoot, StartedWithFileName);
+        var used = File.Exists(record) ? ReadUsedFiles(record) : [];
+        // One that cannot be read, or that names nothing, already counts for every configuration file.
+        if (used is null || (used.Length == 0 && File.Exists(record)) || used.Contains(configPath, PathComparer))
+            return;
+        var content = string.Concat(used.Append(configPath).Select(static path => $"{UsedFilePrefix}{path}\n")) +
+            "Meridian started here with each of these files. See docs/start/README.md.\n";
+        TryWrite(() => AtomicFileWriter.Write(record, content), record);
+    }
+
+    private static bool IsInside(string path, string directory)
+    {
+        var relative = Path.GetRelativePath(directory, path);
+        return relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !Path.IsPathRooted(relative);
     }
 
     /// <summary>

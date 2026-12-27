@@ -104,7 +104,8 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
                 ProviderCapabilityKind.AccountPositions,
                 ProviderCapabilityKind.CashTransactions,
                 ProviderCapabilityKind.ReconciliationFeed,
-                ProviderCapabilityKind.MarginAndFinancing);
+                ProviderCapabilityKind.MarginAndFinancing,
+                ProviderCapabilityKind.MarginRequirements);
         ProviderAccountCapabilityCatalog.Find("ALPACA", ProviderCapabilityKind.AccountBalances)!.Evidence
             .Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
     }
@@ -144,7 +145,10 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
             ProviderCapabilityKind.ReconciliationFeed,
             ProviderCapabilityKind.SettlementStatus,
             ProviderCapabilityKind.MarginAndFinancing,
-            ProviderCapabilityKind.SecuritiesBorrow);
+            ProviderCapabilityKind.SecuritiesBorrow,
+            ProviderCapabilityKind.BorrowAvailability,
+            ProviderCapabilityKind.MarginRequirements,
+            ProviderCapabilityKind.CollateralHoldings);
         declared.Should().OnlyContain(declaration => declaration.Contract == typeof(IFetchingStatementConnector));
     }
 
@@ -160,7 +164,8 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
             ProviderCapabilityKind.AccountPositions,
             ProviderCapabilityKind.ReconciliationFeed,
             ProviderCapabilityKind.SettlementStatus,
-            ProviderCapabilityKind.MarginAndFinancing);
+            ProviderCapabilityKind.MarginAndFinancing,
+            ProviderCapabilityKind.MarginRequirements);
         ProviderAccountCapabilityCatalog.Find("ib-flex", ProviderCapabilityKind.CashTransactions).Should().NotBeNull();
     }
 
@@ -457,8 +462,19 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
 
     public static TheoryData<ProviderCapabilityKind> ReportedOnly() =>
     [
-        ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.MarginAndFinancing, ProviderCapabilityKind.SecuritiesBorrow
+        ProviderCapabilityKind.SettlementStatus, ProviderCapabilityKind.MarginAndFinancing, ProviderCapabilityKind.SecuritiesBorrow,
+        ProviderCapabilityKind.FinancingTerms, ProviderCapabilityKind.BorrowAvailability, ProviderCapabilityKind.MarginRequirements,
+        ProviderCapabilityKind.CollateralHoldings
     ];
+
+    // A margin loan balance is an amount owed. Until something reads a limit, a rate or a maturity, no
+    // connection may claim to give a loan's terms.
+    [Fact]
+    public void NoAdapterDeclaresFinancingTerms()
+    {
+        ProviderAccountCapabilityCatalog.Declarations
+            .Should().NotContain(declaration => declaration.Capability == ProviderCapabilityKind.FinancingTerms);
+    }
 
     [Theory]
     [MemberData(nameof(ReportedOnly))]
@@ -510,9 +526,12 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
         string[] States(string id) => reports.Single(report => report.ConnectionId == id).Capabilities
             .Where(row => ProviderSafetyModes.IsReportedOnly(Enum.Parse<ProviderCapabilityKind>(row.Capability)))
             .Select(row => $"{row.Capability}:{row.State}").ToArray();
-        States("alpaca-paper").Should().Equal("SettlementStatus:NotOffered", "MarginAndFinancing:ReportedOnly", "SecuritiesBorrow:NotOffered");
-        States("ib-paper").Should().Equal("SettlementStatus:ReportedOnly", "MarginAndFinancing:ReportedOnly", "SecuritiesBorrow:NotOffered");
-        States("plaid-bank").Should().Equal("SettlementStatus:NotOffered", "MarginAndFinancing:NotOffered", "SecuritiesBorrow:NotOffered");
+        string[] Rows(params string[] offered) => Enum.GetValues<ProviderCapabilityKind>()
+            .Where(ProviderSafetyModes.IsReportedOnly)
+            .Select(kind => $"{kind}:{(offered.Contains(kind.ToString()) ? "ReportedOnly" : "NotOffered")}").ToArray();
+        States("alpaca-paper").Should().Equal(Rows("MarginAndFinancing", "MarginRequirements"));
+        States("ib-paper").Should().Equal(Rows("SettlementStatus", "MarginAndFinancing", "MarginRequirements"));
+        States("plaid-bank").Should().Equal(Rows());
         States("plaid-off").Should().Equal(States("plaid-bank"), "enabling the connection would not make Plaid read them");
         States("alpaca-data").Should().BeEmpty("market-data keys reach no account, so there is nothing to be silent about");
     }

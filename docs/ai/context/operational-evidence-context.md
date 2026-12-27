@@ -27,6 +27,7 @@ owns remaining work; a scope decision is not implementation, acceptance, or live
 - Meridian should prove operational records, not just display them.
 - Source evidence must retain enough identity to reconstruct origin, receipt time, source hash or version, provider/file/API context, and review state.
 - Normalized records must remain traceable back to source evidence and mapping or extraction version.
+- For [designer replay](../../architecture/strategy-builder-integration.md#executable-rules), distinguish the document revision from dataset selection, and submissions from confirmed fills.
 - Strategy runs retain exact definition and input versions, parameters, data and runtime assumptions, mode, results, and applicable account scope; dependent promotion review binds those same operands.
 - Orders retain their operator or strategy origin, authenticated account authority, pre-trade evidence, durable command identity, and broker observations. Submission, amendment, or cancellation intent cannot stand in for confirmed broker state.
 - Uncertain dispatches, replacements, and partial fills remain explicit and recoverable. Duplicate or out-of-order reports cannot duplicate portfolio or accounting effects; recovery reconciles retained outcomes before new dispatch.

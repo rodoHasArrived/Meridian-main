@@ -3837,6 +3837,7 @@ export function usePromotionGateViewModel(
 ) {
   const [form, setForm] = useState<PromotionGateForm>(emptyPromotionGateForm);
   const [evaluation, setEvaluation] = useState<PromotionEvaluationResult | null>(null);
+  const [historyState, setHistoryState] = useState<"loading" | "ready" | "failed">("loading");
   const [history, setHistory] = useState<PromotionRecord[]>([]);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -3861,11 +3862,13 @@ export function usePromotionGateViewModel(
       .then((rows) => {
         if (!cancelled) {
           setHistory(rows);
+          setHistoryState("ready");
         }
       })
       .catch(() => {
         if (!cancelled) {
           setHistory([]);
+          setHistoryState("failed");
         }
       });
 
@@ -4041,6 +4044,7 @@ export function usePromotionGateViewModel(
 
   return {
     ...state,
+    historyState,
     updateField,
     acknowledgeDisclosure,
     evaluateGateChecks,

@@ -1,0 +1,26 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationArtifactDto["AccountingWorkflowCertificationArtifactDto"] {
+        +string CertificationId
+        +DateTimeOffset CertifiedAtUtc
+        +string CertifiedBy
+        +string? CompanyId
+        +string? CorrelationId
+        +IReadOnlyList~string~ EvidenceReferences
+        +string FundProfileId
+        +IReadOnlyList~AccountingCertificationArtifactIssueDto~ Issues
+        +IReadOnlyList~AccountingWorkflowCertificationLaneDto~ Lanes
+        +Guid LedgerBookId
+        +string SourceService
+        +AccountingCertificationArtifactStatusDto Status
+    }
+    class Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationLaneDto["AccountingWorkflowCertificationLaneDto"] {
+        +IReadOnlyList~string~ EvidenceReferences
+        +IReadOnlyList~AccountingCertificationArtifactIssueDto~ Issues
+        +AccountingWorkflowCertificationLaneKindDto Kind
+        +AccountingCertificationArtifactLaneStatusDto Status
+    }
+    class Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationLaneKindDto["AccountingWorkflowCertificationLaneKindDto"] {
+    }
+    Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationArtifactDto --> Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationLaneDto
+    Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationLaneDto --> Meridian_Contracts_AccountingSystem_AccountingWorkflowCertificationLaneKindDto

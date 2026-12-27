@@ -1,8 +1,8 @@
+import { ChartAccountPathBuilder } from "./accounting-chart-editor";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ChartAccountPathBuilder,
   ConfigureComboField,
   ConfigureKeyValueField
 } from "@/screens/accounting-screen.configure-panel";
@@ -74,6 +74,7 @@ function makeChartEditor(overrides: Partial<AccountingChartAccountEditorViewMode
     accountNameValue: "",
     accountTypeValue: "",
     accountCodeValue: "",
+    draftScopeKey: "configured-book",
     accountCodeReadOnly: false,
     parentPathValue: "",
     financialAccountIdValue: "",

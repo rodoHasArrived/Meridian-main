@@ -34,7 +34,9 @@ public sealed record LedgerTaxLotDisposalHistoryRecord(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     DateTimeOffset? RecordedAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<LedgerTaxLotDisposalRecipientEvidence>? DeferralRecipients = null);
+    IReadOnlyList<LedgerTaxLotDisposalRecipientEvidence>? DeferralRecipients = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? ProceedsDecimals = null);
 
 /// <summary>
 /// Durable replacement identity and basis attribution, in the same order as the retained wash-sale increases.
@@ -140,7 +142,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                     batch.Value.SalePrice,
                     batch.Value.PolicyRevision,
                     batch.Value.RecordedAt,
-                    hasDeferrals ? retained.Recipients : null);
+                    hasDeferrals ? retained.Recipients : null,
+                    batch.Value.ProceedsDecimals);
             })
             .OrderBy(static record => record.MutationBatchId)
             .ToArray();
@@ -187,7 +190,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                    batch.created_at,
                    batch.security_id,
                    journal.metadata::text,
-                   journal.occurred_at
+                   journal.occurred_at,
+                   batch.proceeds_decimals
             from {Qualified("tax_lot_mutations")} mutation
             join {Qualified("atomic_tax_lot_posting_batches")} batch
               on batch.mutation_batch_id = mutation.mutation_batch_id
@@ -272,7 +276,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
                 ReadUtcDateTimeOffset(reader, 24),
                 canonical.SecurityId,
                 DeserializeMetadata(reader.GetString(26)).EffectiveDate
-                    ?? DateOnly.FromDateTime(ReadUtcDateTimeOffset(reader, 27).UtcDateTime));
+                    ?? DateOnly.FromDateTime(ReadUtcDateTimeOffset(reader, 27).UtcDateTime),
+                reader.IsDBNull(28) ? null : reader.GetInt16(28));
         }
 
         return batches;
@@ -506,7 +511,8 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerTaxLotDisposalHi
         string? PolicyRevision,
         DateTimeOffset RecordedAt,
         Guid SecurityId,
-        DateOnly SaleDate);
+        DateOnly SaleDate,
+        int? ProceedsDecimals);
 
     private sealed record CarriedHoldingPeriodEvidence(Guid TargetBatchId, Guid TargetLotId,
         Guid SourceBatchId, Guid SourceJournalId, Guid LedgerBookId, Guid SecurityId, DateOnly SaleDate,

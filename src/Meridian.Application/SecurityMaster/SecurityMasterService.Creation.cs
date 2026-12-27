@@ -146,28 +146,14 @@ public sealed partial class SecurityMasterService
                 conflictIds = opened;
         }
 
-        // Enqueue a best-effort corporate action backfill for the newly-created security so
-        // that historical corp action data is available immediately for backtesting.
-        if (_corporateActionFetcher is not null)
+        // A create may run inside an outer approval transaction.
+        if (_corporateActionRefresh is not null && _options.EnableCorporateActionRefresh)
         {
-            var ticker = projection.PrimaryIdentifierValue;
-            var securityId = projection.SecurityId;
-            var ct2 = _serviceCts.Token;
-            _ = Task.Run(async () =>
+            await PostgresSecurityMasterMutation.AfterCommitAsync(projection.SecurityId, () =>
             {
-                try
-                {
-                    await _corporateActionFetcher.FetchAndPersistAsync(ticker, securityId, ct2)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) { }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex,
-                        "Background corporate action sync failed for new security {Ticker} ({SecurityId})",
-                        ticker, securityId);
-                }
-            }, ct2);
+                TryScheduleCorporateActionRefresh(projection, request.EffectiveFrom);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
         }
 
         return new SecurityMasterCreateResult(SecurityMasterMapping.ToDetail(projection), conflictIds);

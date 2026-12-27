@@ -220,7 +220,18 @@
                 </workstation:WorkstationTableInspectorControl.InspectorContent>
             </workstation:WorkstationTableInspectorControl>
 
-            <controls:HoldingsLossStudyPanel Grid.Row="4" Margin="0,16,0,0" DataContext="{Binding LossStudy}" />
+            <TabControl Grid.Row="4" Margin="0,16,0,0" AutomationProperties.AutomationId="AggregatePortfolioRiskStudies"
+                        AutomationProperties.Name="What could these holdings lose?">
+                <TabItem Header="Past market days">
+                    <controls:HoldingsLossStudyPanel DataContext="{Binding LossStudy}" />
+                </TabItem>
+                <TabItem Header="What if the market moves">
+                    <controls:HoldingsScenarioPanel DataContext="{Binding Scenario}" />
+                </TabItem>
+                <TabItem Header="Replay a past period">
+                    <controls:HoldingsPeriodReplayPanel DataContext="{Binding PeriodReplay}" />
+                </TabItem>
+            </TabControl>
         </Grid>
     </ScrollViewer>
 </Page>

@@ -8,6 +8,7 @@ import { apiGetJson } from "@/lib/api";
 import { formatNumber, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { workstationRunMonitoringEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { StrategyRunActivityStatus, StrategyRunMonitoring, StrategyRunMonitoringFinding, StrategyRunObservation, StrategyRunToleranceReading } from "@/types";
+import { LOSS_TOLERANCE_ACTION } from "./strategy-screen.deployment-draft.format";
 import { MeasureItem } from "./strategy-screen.research-comparison";
 import { formatBehaviourWindow } from "./strategy-screen.research-comparison.format";
 
@@ -54,10 +55,11 @@ function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
   if (reading.lossTolerance === null) return null;
   const verdict = reading.exceeded === null ? "Cannot be read" : reading.exceeded ? "Passed" : "Not passed";
   return (
-    <dl aria-label="Loss tolerance" className="grid gap-2 sm:grid-cols-3">
+    <dl aria-label="Loss tolerance" className="grid gap-2 sm:grid-cols-4">
       <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd><FinancialValue value={reading.lossTolerance} currency={reading.currency ?? undefined} condition="confirmed" basis="As stated in the deployment draft" /></dd></div>
       <div><dt className="text-muted-foreground">Largest fall between day closes</dt><dd className="tabular-nums">{reading.maxDrawdown === null ? VALUE_STATE_LABELS.unavailable : amount(reading.maxDrawdown)}</dd></div>
       <div><dt className="text-muted-foreground">Tolerance</dt><dd>{verdict}</dd></div>
+      <div><dt className="text-muted-foreground">When passed</dt><dd>{LOSS_TOLERANCE_ACTION[reading.onExceeded ?? "warn"]}</dd></div>
     </dl>
   );
 }

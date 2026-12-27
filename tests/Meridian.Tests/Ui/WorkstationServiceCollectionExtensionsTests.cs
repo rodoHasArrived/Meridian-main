@@ -33,6 +33,27 @@ namespace Meridian.Tests.Ui;
 public sealed class WorkstationServiceCollectionExtensionsTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StandaloneStrategyCatalog_ComposesOnceAndKeepsTheHostDesigner(bool supplyDesigner)
+    {
+        var services = new ServiceCollection();
+        var supplied = supplyDesigner ? new StrategyDesignService() : null;
+        if (supplied is not null)
+            services.AddSingleton(supplied);
+
+        services.AddWorkstationStrategyDefinitions().AddWorkstationStrategyDefinitions();
+        using var host = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var designer = host.GetServices<StrategyDesignService>().Should().ContainSingle().Which;
+        if (supplied is not null)
+            designer.Should().BeSameAs(supplied);
+        host.GetServices<IStrategyEngineDefinitionProvider>().Should().HaveCount(3);
+        host.GetServices<StrategyEngineRegistry>().Should().ContainSingle().Which
+            .GetExact("options-payoff", "1").Should().NotBeNull();
+        host.GetServices<StrategyEngineValidationService>().Should().ContainSingle();
+    }
+
+    [Theory]
     [InlineData("reporting")]
     [InlineData("dated")]
     [InlineData("late-accounts")]

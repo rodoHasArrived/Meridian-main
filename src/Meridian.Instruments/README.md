@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Instruments
 
+A compiled `IInstrumentProjectionModule` calculates schedules from selected terms. See the [bond pilot](../../docs/architecture/modularity-domain.md) for the admission, evidence and posting boundaries.
+
 `BondPortfolioRiskService` can opt into simultaneous parallel-rate and credit-spread shocks through
 the existing `BondWorkflowService`. `BondPortfolioScenarioAnalysisBuilder` composes currency-specific
 paired-population totals and rate/spread/interaction attribution, without introducing another pricing
