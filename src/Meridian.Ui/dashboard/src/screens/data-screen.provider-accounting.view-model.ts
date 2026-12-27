@@ -241,6 +241,9 @@ function buildConnectionPosture(connection: ProviderConnectionHealthSnapshot | n
     case "disconnecting":
       return "Disconnecting — runtime shutdown is in progress.";
     case "failed":
+      if (connection.isReconnecting) {
+        return `Failed — feed is down after ${connection.reconnectAttempts ?? 0} attempts; still retrying${failure}.`;
+      }
       return `Failed — runtime connection could not recover${failure}.`;
     case "connected":
       if (connection.isConnected) return "Connected — runtime probe reports reachable.";
