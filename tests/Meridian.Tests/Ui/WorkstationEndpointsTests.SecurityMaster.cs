@@ -917,6 +917,9 @@ public sealed partial class WorkstationEndpointsTests
         snapshot.DownstreamImpact.ReconciliationExposureSummary.Should().Contain("not been materialized");
         snapshot.DownstreamImpact.Summary.Should().Contain("not been materialized");
         reconciliationService.GetLatestForRunCallCount.Should().Be(1);
+        reconciliationService.LastReadScope.Should().NotBeNull();
+        reconciliationService.LastReadScope!.TenantId.Should().Be(TestReconciliationQueueScope.TenantId);
+        reconciliationService.LastReadScope.CompanyId.Should().Be(TestReconciliationQueueScope.CompanyId);
         reconciliationService.RunAsyncCallCount.Should().Be(0);
     }
 

@@ -29,6 +29,13 @@ The project owns the readers at its root (originally moved from `Meridian.Ui.Sha
 Existing namespaces and constructor signatures remain intact. A source edit to these readers
 can build this project without compiling the larger workstation orchestration layer.
 
+## Report delivery documents
+
+`ReportPackDocumentBuilder` constructs publication, released-run and retained-package
+read models. `ReportWriterGridValidation` supplies one set of fallback checks for each
+consumer. Projection does not render bytes, access a grant or release a package.
+See [report production and delivery](../../docs/architecture/modularity-reporting.md).
+
 ## Important workflows
 
 StatementMovementProjector replays certified control rows and attributes movements to retained

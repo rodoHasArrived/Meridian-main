@@ -22,12 +22,12 @@ public sealed partial class FundOperationsWorkspaceReadService
         ct.ThrowIfCancellationRequested();
 
         var normalizedFundProfileId = fundProfileId.Trim();
-        var currentAsOf = asOf ?? DateTimeOffset.UtcNow;
+        var currentAsOf = asOf ?? _timeProvider.GetUtcNow();
         var baselineAt = baselineAsOf ?? PriorMonthEnd(currentAsOf);
         var generatedAt = DateTimeOffset.UtcNow;
         var current = PointInTimeWindow(currentAsOf, isPartial: asOf is null);
         var baseline = PointInTimeWindow(baselineAt, isPartial: false);
-        var runs = await LoadRunsAsync(normalizedFundProfileId, ct).ConfigureAwait(false);
+        var runs = await LoadRunsAsync(CaptureContext(normalizedFundProfileId, currentAsOf), ct).ConfigureAwait(false);
         var displayName = ResolveDisplayName(normalizedFundProfileId, runs);
         var baseCurrency = ResolveCurrency(currency, []);
 
