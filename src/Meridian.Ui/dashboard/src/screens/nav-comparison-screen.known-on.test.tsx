@@ -108,6 +108,15 @@ it("marks both sides by their own names while the NAV date is unfinished", async
   expect(header).not.toContain("Context · Current");
 });
 
+it("withholds figures and exports when the store cannot prove commit visibility", async () => {
+  const reason = "Historical NAV is unavailable because this ledger cannot verify which journals had committed by the cutoff.";
+  const { section } = show(async () => knownOn({ status: "Unavailable", reason, lines: [], lateJournalCount: null, lateJournals: [] }));
+  expect(await section.findByText(reason)).toBeVisible();
+  expect(section.queryByRole("table")).toBeNull();
+  expect(section.queryByRole("button", { name: "Export CSV" })).toBeNull();
+  expect(section.queryByText(/Both figures are the same/)).toBeNull();
+});
+
 it("retries a failed read", async () => {
   const service = vi.fn().mockRejectedValueOnce(new Error("Ledger offline")).mockResolvedValue(knownOn());
   const { section } = show(service);
