@@ -21,7 +21,11 @@ public sealed record IncomeStudy(
     IncomeObjective Objective,
     decimal FundingRate = 0,
     decimal StressRateShiftBps = 0,
-    decimal MinimumScore = 0);
+    decimal MinimumScore = 0)
+{
+    /// <summary>Positive cash needs after AsOf through Horizon, in study currency.</summary>
+    public IReadOnlyDictionary<DateOnly, decimal>? Withdrawals { get; init; }
+}
 
 /// <summary>
 /// One unit buys the entire projected stream for DirtyCost, including accrued interest.
@@ -91,5 +95,6 @@ public sealed record IncomeStudyResult(
     IncomeScenario Base,
     IncomeScenario Stress)
 {
+    public IReadOnlyList<IncomeCoverage> Coverage { get; init; } = [];
     public bool IsPostable => false;
 }

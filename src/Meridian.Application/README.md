@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains module selection, worker ownership and redacted dependency checks.
+
 [Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
 are documented with their replay and compatibility rules.
 
