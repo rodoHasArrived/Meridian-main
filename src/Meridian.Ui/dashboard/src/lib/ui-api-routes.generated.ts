@@ -684,6 +684,7 @@ export const UI_API_ROUTES = {
   OperationsContinuityReopen: "/api/workstation/operations/continuity/{workflowId:guid}/reopen",
   RunsCompare: "/api/workstation/runs/compare",
   RunsDiff: "/api/workstation/runs/diff",
+  RunsPortfolioDrillIn: "/api/workstation/runs/{runId}/portfolio-drill-in",
   RunsEquityCurve: "/api/workstation/runs/{runId}/equity-curve",
   RunsFills: "/api/workstation/runs/{runId}/fills",
   RunsAttribution: "/api/workstation/runs/{runId}/attribution",

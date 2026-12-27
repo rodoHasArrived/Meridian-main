@@ -432,7 +432,7 @@ describe("StrategyScreen", () => {
     expect(secondComparisonRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected comparison evidence for Index Momentum" })).toBeInTheDocument();
     expect(screen.getByText("+4.20%")).toBeInTheDocument();
-    expect(screen.getByText("-1.80%")).toBeInTheDocument();
+    expect(screen.getByText("-0.018")).toBeInTheDocument();
     expect(api.compareRuns).toHaveBeenCalledOnce();
   });
 
@@ -618,8 +618,8 @@ describe("StrategyScreen", () => {
     expect(screen.getByRole("region", { name: "Strategy run diff for Mean Reversion FX and Index Momentum" }))
       .toBeInTheDocument();
     expect(screen.getByLabelText("Run diff metric summary")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Net P&L delta \+\$1,200/ })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Final equity delta \+\$2,500/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Net P&L delta \+1,200/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Final equity delta \+2,500/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Run diff artifact completeness")).toHaveTextContent(
       "Target Paper / BrokerPaper: Ready 3/5"
     );

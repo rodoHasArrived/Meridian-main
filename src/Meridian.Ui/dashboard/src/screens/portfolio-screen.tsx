@@ -1,3 +1,5 @@
+import { RunInvestigation } from "./run-investigation";
+import { investigationPath, runContext } from "@/lib/run-context";
 import { DenseRowDetailPanel } from "@/components/meridian/dense-row-detail-accessibility";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
 import type { KeyboardEvent } from "react";
@@ -35,10 +37,6 @@ import {
 } from "@/components/charts";
 import {
   getFinancialRecordExplorer,
-  getRunAttribution,
-  getRunCashFlows,
-  getRunEquityCurve,
-  getRunFills,
   saveFinancialRecordExplorerView
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -53,7 +51,6 @@ import {
   type PortfolioBrokerageAccountRow,
   type PortfolioBrokeragePositionRow,
   type PortfolioPositionRow,
-  type PortfolioRunDrillInData,
   type PortfolioWorkflowTaskAction,
   type PortfolioRunRow,
   usePortfolioScreenViewModel
@@ -331,7 +328,17 @@ const portfolioRouteViewCopy: Record<PortfolioRouteViewId, { title: string; desc
   }
 };
 
-export function PortfolioScreen({
+export function PortfolioScreen(props: PortfolioScreenProps) {
+  const { pathname, search } = useLocation();
+  const context = runContext(search);
+  const id = context.get("runId");
+  if (resolvePortfolioRouteView(pathname) === "attribution" && id) {
+    return <RunInvestigation key={JSON.stringify([id, context.get("fundAccountId")])} runId={id} chart={PortfolioDrillInChart} />;
+  }
+  return <PortfolioOverview {...props} />;
+}
+
+function PortfolioOverview({
   portfolio,
   trading,
   strategy,
@@ -355,8 +362,6 @@ export function PortfolioScreen({
   }));
   const brokerageAccountButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const shouldFocusBrokerageAccount = useRef(false);
-  const drillInRequestId = useRef(0);
-  const [selectedRunDrillIn, setSelectedRunDrillIn] = useState<PortfolioRunDrillInData | null>(null);
   const [portfolioExplorer, setPortfolioExplorer] = useState<FinancialRecordExplorerDto | null>(null);
   const vm = usePortfolioScreenViewModel({
     portfolio,
@@ -366,7 +371,6 @@ export function PortfolioScreen({
     brokerageConnection,
     brokeragePortfolio,
     multiAssetCoverage,
-    selectedRunDrillIn,
     pathname: location.pathname
   });
   const positionsTable = usePortfolioPositionsTable();
@@ -394,11 +398,6 @@ export function PortfolioScreen({
     brokerageAccountButtonRefs.current[vm.selectedBrokerageAccountKey]?.focus();
   }, [vm.selectedBrokerageAccountKey]);
 
-  useEffect(() => {
-    if (selectedRunDrillIn && selectedRunDrillIn.runId !== vm.selectedRun?.id) {
-      setSelectedRunDrillIn(null);
-    }
-  }, [selectedRunDrillIn, vm.selectedRun?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -421,47 +420,6 @@ export function PortfolioScreen({
   async function savePortfolioExplorerView(request: FinancialRecordExplorerSavedViewSaveRequestDto) {
     await saveFinancialRecordExplorerView("portfolio", request);
     setPortfolioExplorer(await getFinancialRecordExplorer("portfolio"));
-  }
-
-  async function loadSelectedRunDrillIn() {
-    const runId = vm.selectedRun?.id;
-    if (!runId) {
-      return;
-    }
-
-    const requestId = ++drillInRequestId.current;
-    setSelectedRunDrillIn({
-      runId,
-      attribution: null,
-      drawdownProfile: null,
-      cashFlow: null,
-      trades: null,
-      isLoading: true,
-      error: null
-    });
-
-    const [attribution, drawdownProfile, cashFlow, trades] = await Promise.allSettled([
-      getRunAttribution(runId),
-      getRunEquityCurve(runId),
-      getRunCashFlows(runId),
-      getRunFills(runId)
-    ]);
-
-    if (drillInRequestId.current !== requestId) {
-      return;
-    }
-
-    const failures = [attribution, drawdownProfile, cashFlow, trades]
-      .filter((result): result is PromiseRejectedResult => result.status === "rejected");
-    setSelectedRunDrillIn({
-      runId,
-      attribution: attribution.status === "fulfilled" ? attribution.value : null,
-      drawdownProfile: drawdownProfile.status === "fulfilled" ? drawdownProfile.value : null,
-      cashFlow: cashFlow.status === "fulfilled" ? cashFlow.value : null,
-      trades: trades.status === "fulfilled" ? trades.value : null,
-      isLoading: false,
-      error: failures.length > 0 ? `${failures.length} drill-in request${failures.length === 1 ? "" : "s"} failed.` : null
-    });
   }
 
   function handleBrokerageAccountFilterKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -1399,86 +1357,11 @@ export function PortfolioScreen({
                     ))}
                   </div>
                 </section>
-                <section
-                  aria-label={vm.runDrillInSummary.ariaLabel}
-                  className={cn("rounded-lg border bg-secondary/15 p-4", cashFlowBorderClass[vm.runDrillInSummary.statusTone])}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="eyebrow-label">{vm.runDrillInSummary.title}</div>
-                      <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void loadSelectedRunDrillIn()}
-                      disabled={!vm.selectedRun || vm.runDrillInSummary.actionLabel === "Loading drill-ins..."}
-                      disabledReason={!vm.selectedRun ? "Select a run before loading drill-in evidence." : undefined}
-                      busy={vm.runDrillInSummary.actionLabel === "Loading drill-ins..."}
-                      busyLabel={vm.runDrillInSummary.actionLabel}
-                      aria-label={vm.runDrillInSummary.actionAriaLabel}
-                    >
-                      {vm.runDrillInSummary.actionLabel}
-                    </Button>
-                  </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    {vm.runDrillInSummary.cards.map((card) => (
-                      <div key={card.id} className="rounded-md border border-border/60 bg-background/45 px-3 py-3">
-                        <div className="eyebrow-label">{card.label}</div>
-                        <div className={cn("mt-2 font-mono text-sm font-semibold", detailFieldToneClass[card.tone])}>{card.value}</div>
-                        <p className="mt-2 text-xs leading-5 text-muted-foreground">{card.detail}</p>
-                      </div>
-                    ))}
-                  </div>
-                  {selectedRunDrillIn?.runId === vm.selectedRun?.id &&
-                  (selectedRunDrillIn?.drawdownProfile?.points?.length ?? 0) >= 2 ? (
-                    <div className="mt-3">
-                      <PortfolioDrillInChart
-                        profile={selectedRunDrillIn!.drawdownProfile!}
-                        runTitle={vm.selectedRun?.title ?? "selected run"}
-                      />
-                    </div>
-                  ) : null}
-                  {vm.runDrillInSummary.bridgeRows.length > 0 ? (
-                    <div className="mt-3 grid gap-2 lg:grid-cols-2" aria-label="Selected run realized unrealized bridge">
-                      {vm.runDrillInSummary.bridgeRows.map((row) => (
-                        <div
-                          key={row.id}
-                          className="grid gap-2 rounded-md border border-border/60 bg-background/45 px-3 py-2 sm:grid-cols-[minmax(0,0.45fr)_minmax(0,0.25fr)_minmax(0,1fr)]"
-                        >
-                          <div className="eyebrow-label">{row.label}</div>
-                          <div className={cn("font-mono text-xs font-semibold sm:text-right", detailFieldToneClass[row.tone])}>
-                            {row.value}
-                          </div>
-                          <p className="text-xs leading-5 text-muted-foreground">{row.detail}</p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  {vm.runDrillInSummary.tradeEvidenceRows.length > 0 ? (
-                    <div className="mt-3 overflow-hidden rounded-md border border-border/60 bg-background/45">
-                      <div className="border-b border-border/60 px-3 py-2">
-                        <div className="eyebrow-label">Recent trade evidence</div>
-                      </div>
-                      <div className="grid divide-y divide-border/60">
-                        {vm.runDrillInSummary.tradeEvidenceRows.map((row) => (
-                          <div
-                            key={row.id}
-                            aria-label={row.ariaLabel}
-                            className="grid gap-2 px-3 py-2 text-xs sm:grid-cols-[minmax(0,0.5fr)_minmax(0,0.45fr)_minmax(0,0.45fr)_minmax(0,0.45fr)_minmax(0,0.7fr)_minmax(0,0.7fr)]"
-                          >
-                            <span className="font-semibold text-foreground">{row.symbol}</span>
-                            <span className="font-mono text-muted-foreground">{row.quantity}</span>
-                            <span className="font-mono text-muted-foreground">{row.price}</span>
-                            <span className="font-mono text-muted-foreground">{row.commission}</span>
-                            <span className="font-mono text-muted-foreground">{row.filledAt}</span>
-                            <span className="break-words font-mono text-muted-foreground">{row.accountId}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                </section>
+                {vm.selectedRun && <Button asChild variant="outline">
+                  <Link to={investigationPath(vm.selectedRun.id, location.search + (location.search ? "&" : "?") + "origin=portfolio")}>
+                    Investigate result · {vm.selectedRun.title}
+                  </Link>
+                </Button>}
                 <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
                 <DenseDataTable
                   columns={runColumns}
@@ -1492,7 +1375,7 @@ export function PortfolioScreen({
                   selectedRowId={vm.selectedRun?.id ?? null}
                   emptyText={vm.runEmptyText}
                   ariaLabel={vm.runListLabel}
-                  caption="Select a run row to update the run evidence detail panel."
+                  caption="Select a run to update the evidence detail panel."
                 />
                 <aside
                   id={vm.runDetailId}
@@ -1600,7 +1483,7 @@ function PortfolioChip({ label, value }: { label: string; value: string }) {
   );
 }
 
-const drillInCurrency = (value: number) => `$${Math.round(value).toLocaleString("en-US")}`;
+const drillInCurrency = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 4 });
 const drillInSignedPercent = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 
 /** Concrete equity + underwater drawdown view for a loaded run drill-in profile. Additive
@@ -1638,10 +1521,10 @@ function PortfolioDrillInChartInner({
           { label: "Final equity", value: drillInCurrency(profile.finalEquity) },
           {
             label: "Max drawdown",
-            value: `-${(profile.maxDrawdownPercent * 100).toFixed(2)}%`,
+            value: `${(-Math.abs(profile.maxDrawdownPercent * 100)).toFixed(2)}%`,
             color: "var(--chart-drawdown, #A8443C)"
           },
-          { label: "Sharpe", value: profile.sharpeRatio.toFixed(2) }
+          { label: "Sharpe", value: Number.isFinite(profile.sharpeRatio) ? profile.sharpeRatio.toFixed(2) : "Unavailable" }
         ]}
         height={280}
         style={{ flexShrink: 0 }}

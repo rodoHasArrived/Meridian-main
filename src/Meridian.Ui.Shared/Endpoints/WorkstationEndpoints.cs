@@ -2344,6 +2344,29 @@ public static partial class WorkstationEndpoints
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsPortfolioDrillIn), async (string runId, HttpContext context) =>
+        {
+            var readService = context.RequestServices.GetService<StrategyRunReadService>();
+            if (readService is null)
+            {
+                return Results.Problem("Strategy run service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var drillIn = await readService.GetPortfolioDrillInAsync(
+                    runId,
+                    ResolveStrategyRunReadScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return drillIn is null
+                ? Results.NotFound()
+                : Results.Json(drillIn, jsonOptions);
+        })
+        .WithName("GetRunPortfolioDrillIn").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<RunPortfolioDrillInSummary>(200)
+        .Produces(404)
+        .Produces(501)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsEquityCurve), async (string runId, HttpContext context) =>
         {
             var readService = context.RequestServices.GetService<StrategyRunReadService>();
@@ -3942,22 +3965,6 @@ public static partial class WorkstationEndpoints
         }
 
         return "n/a";
-    }
-
-    private static string FormatSharpeProxy(StrategyRunSummary run)
-    {
-        if (run.TotalReturn is null && run.NetPnl is null)
-        {
-            return "n/a";
-        }
-
-        var proxy = (run.TotalReturn ?? 0m) * 12m;
-        if (run.NetPnl is not null)
-        {
-            proxy += Math.Sign(run.NetPnl.Value) * 0.25m;
-        }
-
-        return proxy.ToString("0.00", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

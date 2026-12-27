@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { clearRunSelection, investigationPath } from "@/lib/run-context";
+import { Link, useSearchParams } from "react-router-dom";
 import { FinancialRecordExplorerShell } from "@/components/meridian/financial-record-explorer";
 import { AccountingTrialBalanceSelectedDetailPanel, trialBalanceColumns } from "@/components/accounting/TrialBalanceRowDetail";
 import { TrialBalanceTable } from "@/components/accounting";
@@ -199,6 +200,7 @@ export function StrategyRunLedgerScreen() {
 
   function selectRun(nextRunId: string) {
     const next = new URLSearchParams(searchParams);
+    clearRunSelection(next);
     if (nextRunId) {
       next.set("runId", nextRunId);
     } else {
@@ -227,6 +229,7 @@ export function StrategyRunLedgerScreen() {
       appliedFilters={[]}
       explorer={explorer}
     >
+      {runId && <Link className="mb-4 inline-block text-primary underline" to={investigationPath(runId, searchParams)}>← Return to investigation</Link>}
       {runOptions.length > 0 ? (
         <FormRow
           label="Strategy run"

@@ -807,13 +807,13 @@ function AppShell({
                       fundAccountId={operatingScopeInput.fundAccountId}
                     />
                   )} />
-                  <Route path="/trading/*" element={<TradingScreen data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
+                  <Route path="/trading/*" element={<TradingScreen key={operatingScopeInput.fundAccountId} data={trading} fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/cash-ladder" element={<CashLadderScreen fundAccountId={operatingScopeInput.fundAccountId ?? undefined} />} />
                   <Route path="/portfolio/asset-detail" element={<AssetDetailScreen />} />
                   <Route path="/portfolio/*" element={(
-                    <PortfolioScreen
+                    <PortfolioScreen key={operatingScopeInput.fundAccountId}
                       portfolio={portfolio}
                       trading={trading}
                       strategy={strategy}
@@ -852,7 +852,7 @@ function AppShell({
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen />} />
-                  <Route path="/strategy/*" element={<StrategyScreen data={strategy} />} />
+                  <Route path="/strategy/*" element={<StrategyScreen key={operatingScopeInput.fundAccountId} data={strategy} />} />
                   <Route path="/data/quotes" element={<MarketDataScreen />} />
                   <Route path="/data/watchlist" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/data/alerts" element={<LegacyWorkspaceRedirect />} />

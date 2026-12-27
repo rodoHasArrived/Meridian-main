@@ -242,10 +242,7 @@ public sealed partial class WorkstationEndpointsTests
             .Should()
             .Contain(mode => mode.GetProperty("drillIn").GetProperty("attribution").GetString() != null);
         research.RootElement.GetProperty("timeline").GetArrayLength().Should().Be(2);
-        research.RootElement.GetProperty("plotTool").GetProperty("workspace").GetProperty("title").GetString()
-            .Should()
-            .Contain("workstation");
-        research.RootElement.GetProperty("plotTool").GetProperty("tabs").GetArrayLength().Should().Be(2);
+        research.RootElement.GetProperty("plotTool").ValueKind.Should().Be(JsonValueKind.Null, "sample observations must never appear as retained results");
 
         research.RootElement.GetProperty("metrics").EnumerateArray()
             .Should()

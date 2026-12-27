@@ -45,7 +45,7 @@ public static partial class WorkstationEndpoints
                 Comparisons: Array.Empty<WorkstationModeComparisonGroup>(),
                 Timeline: Array.Empty<WorkstationTimelineCard>(),
                 Workspace: new WorkstationStrategyWorkspaceSummary(0, null, null, false, false, 0),
-                PlotTool: BuildStrategyPlotToolPayload(Array.Empty<StrategyRunSummary>(), selectedRunIds: Array.Empty<string>()));
+                PlotTool: null);
         }
 
         var activeRuns = runs.Count(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused);
@@ -75,7 +75,7 @@ public static partial class WorkstationEndpoints
                 HasLedgerCoverage: runs.Any(static run => !string.IsNullOrWhiteSpace(run.LedgerReference)),
                 HasPortfolioCoverage: runs.Any(static run => !string.IsNullOrWhiteSpace(run.PortfolioId)),
                 PromotionCandidates: queuedPromotions),
-            PlotTool: BuildStrategyPlotToolPayload(runs, selectedRunIds: Array.Empty<string>()));
+            PlotTool: null);
     }
 
     // Returns null when the strategy run read service is not registered so the route can

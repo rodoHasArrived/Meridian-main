@@ -751,8 +751,8 @@ export function useStrategyRunLibraryViewModel(
   const promotionApprovalInFlightRef = useRef(false);
   const reviewPacketRequestId = useRef(0);
 
-  const metrics = data?.metrics ?? [];
-  const runs = data?.runs ?? [];
+  const metrics = useMemo(() => data?.metrics ?? [], [data]);
+  const runs = useMemo(() => data?.runs ?? [], [data]);
 
   const state = useMemo(
     () => buildStrategyRunLibraryState({
@@ -817,11 +817,11 @@ export function useStrategyRunLibraryViewModel(
     ]
   );
 
-  const toggleRun = useCallback((runId: string) => {
+  const restoreSelection = useCallback((ids: string[]) => {
     runScopedCommandRequestId.current += 1;
     promotionRequestId.current += 1;
-    setInspectedRunId(runId);
-    setSelectedIds((current) => toggleRunSelection(current, runId));
+    setInspectedRunId(ids.at(-1) ?? null);
+    setSelectedIds(ids);
     setComparison([]);
     setSelectedComparisonRowId(null);
     setRunDiff(null);
@@ -838,6 +838,8 @@ export function useStrategyRunLibraryViewModel(
     setActiveCommand((current) => current === "history" ? current : null);
   }, []);
 
+  const toggleRun = useCallback((id: string) => restoreSelection(toggleRunSelection(selectedIds, id)), [restoreSelection, selectedIds]);
+
   const openRunDetail = useCallback((run: StrategyRunRecord) => {
     const requestId = reviewPacketRequestId.current + 1;
     reviewPacketRequestId.current = requestId;
@@ -852,6 +854,9 @@ export function useStrategyRunLibraryViewModel(
           return;
         }
 
+        if (packet.runId !== run.id || packet.run.summary.runId !== run.id) {
+          throw new Error("Review packet does not match the selected run.");
+        }
         const evidenceLoop = packet.run.evidenceLoop ?? null;
         setSelectedRunEvidenceLoop(evidenceLoop);
         setSelectedRunAcceptanceChecklist(packet.run.acceptanceChecklist ?? []);
@@ -944,13 +949,14 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (rows.some(row => !requestedRunIds.includes(row.runId)) || new Set(rows.map(row => row.runId)).size !== rows.length) {
+        throw new Error("Comparison does not match the selected runs.");
+      }
+      if (rows.length === 1) setActionError("Only one selected run returned evidence. Pair comparison is incomplete.");
       setComparison(rows);
       setSelectedComparisonRowId(rows[0]?.runId ?? null);
-      setRunDiff(null);
-      setSelectedDiffPositionKey(null);
-      setSelectedDiffParameterKey(null);
       setComparisonLoaded(true);
-      setRunDiffLoaded(false);
+      return rows.length === 2;
     } catch (err) {
       if (runScopedCommandRequestId.current !== requestId) {
         return;
@@ -982,13 +988,11 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result && (result.baseRunId !== requestedRunIds[0] || result.targetRunId !== requestedRunIds[1])) {
+        throw new Error("Difference does not match the selected runs.");
+      }
       setRunDiff(result);
-      setComparison([]);
-      setSelectedComparisonRowId(null);
-      setSelectedDiffPositionKey(null);
-      setSelectedDiffParameterKey(null);
       setRunDiffLoaded(true);
-      setComparisonLoaded(false);
     } catch (err) {
       if (runScopedCommandRequestId.current !== requestId) {
         return;
@@ -1018,6 +1022,9 @@ export function useStrategyRunLibraryViewModel(
         return;
       }
 
+      if (result.runId !== run.id || (result.targetMode && result.targetMode.toLowerCase() !== "paper")) {
+        throw new Error("Promotion evaluation does not match the selected Backtest-to-Paper transition.");
+      }
       setPromotionEval(result);
       setPromoteState("evaluated");
     } catch (err) {
@@ -1101,6 +1108,7 @@ export function useStrategyRunLibraryViewModel(
   return {
     ...state,
     toggleRun,
+    restoreSelection,
     openRunDetail,
     closeRunDetail,
     closeRunDetailForKey,
@@ -1430,7 +1438,8 @@ export function buildPromotionPanelState({
       actionLabel: "Open governed Trading record",
       actionAriaLabel: `Open governed Trading promotion record for target run ${promotionDecision.newRunId}`,
       actionHref: appendRouteQuery(`${workspacePath("trading")}#promotion-gate-panel`, {
-        runId: promotionDecision.newRunId
+        runId: promotionDecision.newRunId,
+        ...(promotionDecision.promotionId ? { promotionId: promotionDecision.promotionId } : {})
       })
     }
     : null;
@@ -1666,7 +1675,7 @@ export function buildPaperPromotionApprovalRequest(
   reviewPacket: StrategyRunReviewPacket
 ): ApprovePromotionRequest {
   const normalizedRunId = sourceRunId.trim();
-  if (!normalizedRunId || reviewPacket.run.summary.runId !== normalizedRunId) {
+  if (!normalizedRunId || reviewPacket.runId !== normalizedRunId || reviewPacket.run.summary.runId !== normalizedRunId) {
     throw new Error("The retained review packet does not match the selected source run.");
   }
 
@@ -2287,9 +2296,9 @@ export function buildComparisonRow(
   const strategyName = formatText(row.strategyName);
   const modeText = titleCase(formatText(row.mode));
   const statusText = formatText(row.status);
-  const netPnlText = formatMoney(row.netPnl, true);
+  const netPnlText = formatRunAmount(row.netPnl, true);
   const totalReturnText = formatSignedPercent(row.totalReturn);
-  const maxDrawdownText = formatSignedPercent(row.maxDrawdown);
+  const maxDrawdownText = row.maxDrawdown == null ? "Unavailable" : row.maxDrawdown.toLocaleString("en-US", { maximumFractionDigits: 6 });
   const sharpeRatioText = formatNullableNumber(row.sharpeRatio, 3);
   const fillCountText = Number.isFinite(row.fillCount) ? row.fillCount.toLocaleString() : "Unavailable";
   const promotionStateText = formatPromotionState(row.promotionState);
@@ -2300,7 +2309,7 @@ export function buildComparisonRow(
   return {
     runId: row.runId,
     strategyName,
-    equityText: `Equity ${formatMoney(row.finalEquity)}`,
+    equityText: `Equity ${formatRunAmount(row.finalEquity)}`,
     modeText,
     modeBadgeVariant: badgeVariantForMode(row.mode),
     statusText,
@@ -2470,11 +2479,11 @@ export function buildDiffPanel(
 }
 
 function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
-  const netPnlValue = formatMoney(metrics.netPnlDelta, true);
+  const netPnlValue = formatRunAmount(metrics.netPnlDelta, true);
   const returnValue = formatSignedPercent(metrics.totalReturnDelta);
   const fillValue = formatSignedCount(metrics.fillCountDelta);
-  const finalEquityValue = formatMoney(metrics.finalEquityDelta ?? null, true);
-  const drawdownValue = formatMoney(metrics.maxDrawdownDelta ?? null, true);
+  const finalEquityValue = formatRunAmount(metrics.finalEquityDelta ?? null, true);
+  const drawdownValue = formatRunAmount(metrics.maxDrawdownDelta ?? null, true);
   const sharpeValue = formatSignedNullableNumber(metrics.sharpeRatioDelta ?? null, 3);
 
   return [
@@ -2483,7 +2492,7 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Net P&L delta",
       value: netPnlValue,
       tone: toneForSignedValue(metrics.netPnlDelta),
-      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatMoney(metrics.baseNetPnl)}. Target ${formatMoney(metrics.targetNetPnl)}.`
+      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatRunAmount(metrics.baseNetPnl)}. Target ${formatRunAmount(metrics.targetNetPnl)}.`
     },
     {
       id: "return-delta",
@@ -2504,14 +2513,14 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Final equity delta",
       value: finalEquityValue,
       tone: toneForSignedValue(metrics.finalEquityDelta ?? null),
-      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatMoney(metrics.baseFinalEquity ?? null)}. Target ${formatMoney(metrics.targetFinalEquity ?? null)}.`
+      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatRunAmount(metrics.baseFinalEquity ?? null)}. Target ${formatRunAmount(metrics.targetFinalEquity ?? null)}.`
     },
     {
       id: "drawdown-delta",
       label: "Drawdown delta",
       value: drawdownValue,
       tone: toneForDrawdownDelta(metrics.maxDrawdownDelta ?? null),
-      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatMoney(metrics.baseMaxDrawdown ?? null)}. Target ${formatMoney(metrics.targetMaxDrawdown ?? null)}.`
+      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatRunAmount(metrics.baseMaxDrawdown ?? null)}. Target ${formatRunAmount(metrics.targetMaxDrawdown ?? null)}.`
     },
     {
       id: "sharpe-delta",
@@ -2535,9 +2544,9 @@ function buildPositionDiffRow(
   const baseQuantityText = formatCount(item.baseQuantity);
   const targetQuantityText = formatCount(item.targetQuantity);
   const quantityText = `Qty ${formatSignedCount(quantityDelta)}`;
-  const basePnlText = formatMoney(item.basePnl);
-  const targetPnlText = formatMoney(item.targetPnl);
-  const pnlText = `P&L ${formatMoney(pnlDelta, true)}`;
+  const basePnlText = formatRunAmount(item.basePnl);
+  const targetPnlText = formatRunAmount(item.targetPnl);
+  const pnlText = `P&L ${formatRunAmount(pnlDelta, true)}`;
 
   return {
     key,
@@ -3015,8 +3024,12 @@ function ensurePlotToolWorkspaceChartState(workspace: StrategyPlotWorkspaceState
     return workspace;
   }
 
-  const points = workspace.points?.length ? workspace.points : plotToolScatterPoints;
-  const markerPoint = findLastPlotPoint(points, (point) => point.emphasis) ?? points[points.length - 1] ?? plotToolScatterPoints[0];
+  if (!workspace.points?.length) {
+    const empty = buildEmptyPlotToolState().workspace;
+    return { ...empty, ...workspace, points: [], scatterChart: empty.scatterChart };
+  }
+  const points = workspace.points;
+  const markerPoint = findLastPlotPoint(points, (point) => point.emphasis) ?? points[points.length - 1];
   const focusPoint = workspace.focusPoint ?? {
     label: "Current marker",
     xValueText: "Unavailable",
@@ -3050,7 +3063,11 @@ function ensurePlotToolStatisticsChartState(statistics: StrategyPlotStatisticsSt
     return statistics;
   }
 
-  const distributionBars = statistics.distributionBars?.length ? statistics.distributionBars : plotToolDistributionBars;
+  if (!statistics.distributionBars?.length) {
+    const empty = buildEmptyPlotToolState().statistics;
+    return { ...empty, ...statistics, distributionBars: [], distributionChart: empty.distributionChart };
+  }
+  const distributionBars = statistics.distributionBars;
 
   return {
     ...statistics,
@@ -3333,7 +3350,7 @@ function toneForDrawdown(value: number | null | undefined): StrategyComparisonVa
     return "muted";
   }
 
-  return value < 0 ? "danger" : "success";
+  return "danger";
 }
 
 function toneForDrawdownDelta(value: number | null | undefined): StrategyComparisonValueTone {
@@ -3381,4 +3398,10 @@ function findLastPlotPoint<T>(items: T[], predicate: (item: T) => boolean): T | 
   }
 
   return undefined;
+}
+
+// Retained comparison amounts do not carry a verified denomination.
+function formatRunAmount(value: number | null | undefined, signed = false) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
+  return value.toLocaleString("en-US", { maximumFractionDigits: 8, signDisplay: signed ? "exceptZero" : "auto" });
 }

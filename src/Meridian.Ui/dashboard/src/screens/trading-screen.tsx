@@ -2,7 +2,8 @@ import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workben
 import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React from "react";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
-import { useLocation, useNavigate } from "react-router-dom";
+import { investigationPath } from "@/lib/run-context";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldSupportText, joinDescribedByIds } from "@/components/ui/field-support";
@@ -431,7 +432,7 @@ function TradingLoadingPanel({ state }: { state: TradingLoadingState }) {
 }
 
 export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: TradingScreenProps) {
-  const { pathname, search } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const shellVm = useTradingScreenShellViewModel({ pathname, data });
   const blotterVm = useTradingBlotterViewModel(data);
   const fundAccountId = normalizeFundAccountGuid(operatingFundAccountId)
@@ -475,6 +476,23 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
   const sessionReplay = useSessionReplayControlsViewModel();
   const promotionGate = usePromotionGateViewModel();
   const navigate = useNavigate();
+  const promotionLink = hash === "#promotion-gate-panel";
+  const query = new URLSearchParams(search);
+  const linkedRun = query.get("runId");
+  const promotionId = query.get("promotionId");
+  const showRecord = promotionLink && Boolean(linkedRun || promotionId);
+  const matches = showRecord ? promotionGate.history.filter(record =>
+    (!promotionId || record.promotionId === promotionId) &&
+    (!linkedRun || record.targetRunId === linkedRun || record.sourceRunId === linkedRun)) : [];
+  const record = matches.length === 1 ? matches[0] : undefined;
+  function closePromotion() {
+    shellVm.closeWorkflowPanel("promotion");
+    if (promotionLink) {
+      query.delete("promotionId");
+      query.delete("runId");
+      navigate({ pathname, search: query.toString(), hash: "" }, { replace: true });
+    }
+  }
   const routeView = resolveTradingRouteView(pathname);
   const [sessionCloseTarget, setSessionCloseTarget] = React.useState<string | null>(null);
   const [sessionCloseAcknowledged, setSessionCloseAcknowledged] = React.useState(false);
@@ -1552,17 +1570,31 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
       </Sheet>
 
       {/* ---- Promotion Gate Sheet ---- */}
-      <Sheet open={shellVm.promotionSheetOpen} onOpenChange={(open) => shellVm.setWorkflowPanelOpen("promotion", open)}>
+      <Sheet open={promotionLink || shellVm.promotionSheetOpen} onOpenChange={(open) => open ? shellVm.openWorkflowPanel("promotion") : closePromotion()}>
         <SheetContent id="promotion-gate-panel" aria-labelledby="promotion-gate-title" aria-describedby="promotion-gate-description">
           <SheetHeader>
             <SheetTitle id="promotion-gate-title">
               <FlaskConical className="h-4 w-4 text-primary" />
-              Backtest → Paper promotion gate
+              {showRecord ? "Retained promotion" : "Backtest → Paper promotion gate"}
             </SheetTitle>
-            <SheetDescription id="promotion-gate-description">Requires eligibility check before confirmation and audit refresh.</SheetDescription>
-            <SheetCloseButton onClick={() => shellVm.closeWorkflowPanel("promotion")} />
+            <SheetDescription id="promotion-gate-description">{showRecord ? "This decision records promotion only. Execution status is separate." : "Requires eligibility check before confirmation and audit refresh."}</SheetDescription>
+            <SheetCloseButton onClick={closePromotion} />
           </SheetHeader>
           <SheetBody className="space-y-3">
+            {showRecord ? record ? (
+              <section className="space-y-3 break-words" aria-label="Promotion evidence">
+                <h3>{record.strategyName} · {record.decision ?? "Decision unavailable"}</h3>
+                <p>Promotion {record.promotionId} · {record.promotedAt}</p>
+                <p>Source · {record.sourceRunType} · {record.sourceRunId ?? "Unavailable"}</p>
+                <p>Target · {record.targetRunType} · {record.targetRunId ?? "Unavailable"}</p>
+                <p>Approved by {record.approvedBy ?? "Unavailable"} · {record.approvalReason}</p>
+                <p>Audit · {record.auditReference ?? "Unavailable"}</p>
+                <p>Evidence · {record.evidenceReferences?.join(", ") || "Unavailable"}</p>
+                {record.sourceRunId && <Link className="text-primary underline" to={investigationPath(record.sourceRunId, search)}>Investigate source result</Link>}
+              </section>
+            ) : <p role="status">{promotionGate.historyState === "loading" ? "Loading promotion…" :
+              promotionGate.historyState === "failed" ? "Promotion history unavailable." :
+              "No unique retained decision matches this link."}</p> : <>
             <div id="promotion-action-state" className="rounded-lg border border-border/70 bg-secondary/25 px-4 py-3">
               <div className="eyebrow-label">Action state</div>
               <p className="mt-2 text-sm font-semibold text-foreground">{promotionGate.nextActionText}</p>
@@ -1794,6 +1826,7 @@ export function TradingScreen({ data, fundAccountId: operatingFundAccountId }: T
                 ))}
               </ul>
             </div>
+            </>}
           </SheetBody>
         </SheetContent>
       </Sheet>

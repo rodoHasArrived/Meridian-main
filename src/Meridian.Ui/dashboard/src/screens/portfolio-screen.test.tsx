@@ -942,16 +942,25 @@ describe("PortfolioScreen", () => {
     expect(screen.getByText("run-2")).toBeDefined();
   });
 
-  it("loads shared selected-run portfolio drill-in evidence on demand", async () => {
-    vi.spyOn(api, "getRunAttribution").mockResolvedValue({
+  it("loads selected run evidence once and keeps attribution and cash flows together", async () => {
+    vi.spyOn(api, "getRunPortfolioDrillIn").mockResolvedValue({
+      schemaVersion: "v1", runId: "run-1", mode: "Paper", asOf: "2026-05-07T12:00:00Z",
+      currency: "USD", currencySource: "cash-flow-projection", portfolio: null, failedSections: [],
+      summary: {
+        runId: "run-1", strategyId: "mean", strategyName: "Mean Reversion", engine: "Internal",
+        mode: "Paper", status: "Completed", startedAt: "2026-05-01", completedAt: "2026-05-07",
+        lastUpdatedAt: "2026-05-07", netPnl: 200, totalReturn: null, finalEquity: null, fillCount: 0,
+        datasetReference: null, feedReference: null, ledgerReference: null, portfolioId: null, auditReference: null
+      },
+      attribution: {
       runId: "run-1",
       mode: "Paper",
       totalRealizedPnl: 120,
       totalUnrealizedPnl: 80,
       totalCommissions: 5,
       bySymbol: []
-    });
-    vi.spyOn(api, "getRunEquityCurve").mockResolvedValue({
+      },
+      drawdownProfile: {
       runId: "run-1",
       initialEquity: 100000,
       finalEquity: 101250,
@@ -963,8 +972,8 @@ describe("PortfolioScreen", () => {
       points: [
         { date: "2026-05-01", totalEquity: 100000, cash: 50000, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 }
       ]
-    });
-    vi.spyOn(api, "getRunCashFlows").mockResolvedValue({
+      },
+      cashFlow: {
       runId: "run-1",
       asOf: "2026-05-07T12:00:00Z",
       currency: "USD",
@@ -982,13 +991,14 @@ describe("PortfolioScreen", () => {
         netPosition: 1200,
         buckets: []
       }
-    });
-    vi.spyOn(api, "getRunFills").mockResolvedValue({
+      },
+      trades: {
       runId: "run-1",
       mode: "Paper",
       totalFills: 2,
       totalCommissions: 5,
       fills: []
+      },
     });
     const user = userEvent.setup();
 
@@ -996,29 +1006,35 @@ describe("PortfolioScreen", () => {
       initialEntries: ["/portfolio/attribution"]
     });
 
-    await user.click(screen.getByRole("button", { name: "Load portfolio drill-in evidence for Mean Reversion" }));
-
-    const drillIn = await screen.findByLabelText("Selected run portfolio drill-in evidence");
-    expect(drillIn).toHaveTextContent("4/4 drill-in evidence slices loaded for Mean Reversion.");
-    expect(drillIn).toHaveTextContent("Realized +$120; unrealized +$80");
-    expect(drillIn).toHaveTextContent("1.25%");
-    expect(drillIn).toHaveTextContent("+$1,200");
-    expect(api.getRunAttribution).toHaveBeenCalledWith("run-1");
-    expect(api.getRunEquityCurve).toHaveBeenCalledWith("run-1");
-    expect(api.getRunCashFlows).toHaveBeenCalledWith("run-1");
-    expect(api.getRunFills).toHaveBeenCalledWith("run-1");
+    await user.click(screen.getByRole("link", { name: /investigate result/i }));
+    const drillIn = await screen.findByLabelText("Run investigation");
+    expect(await within(drillIn).findByText("120")).toBeDefined();
+    expect(drillIn).toHaveTextContent("80");
+    await user.click(screen.getByRole("button", { name: "Cash flows" }));
+    expect(drillIn).toHaveTextContent("Net 1,200");
+    expect(api.getRunPortfolioDrillIn).toHaveBeenCalledTimes(1);
+    expect(api.getRunPortfolioDrillIn).toHaveBeenCalledWith("run-1", expect.any(AbortSignal));
   });
 
   it("charts the daily-return distribution from a multi-point drill-in equity curve", async () => {
-    vi.spyOn(api, "getRunAttribution").mockResolvedValue({
+    vi.spyOn(api, "getRunPortfolioDrillIn").mockResolvedValue({
+      schemaVersion: "v1", runId: "run-1", mode: "Paper", asOf: "2026-05-07T12:00:00Z",
+      currency: "USD", currencySource: "cash-flow-projection", portfolio: null, failedSections: [],
+      summary: {
+        runId: "run-1", strategyId: "mean", strategyName: "Mean Reversion", engine: "Internal",
+        mode: "Paper", status: "Completed", startedAt: "2026-05-01", completedAt: "2026-05-07",
+        lastUpdatedAt: "2026-05-07", netPnl: 200, totalReturn: null, finalEquity: null, fillCount: 0,
+        datasetReference: null, feedReference: null, ledgerReference: null, portfolioId: null, auditReference: null
+      },
+      attribution: {
       runId: "run-1",
       mode: "Paper",
       totalRealizedPnl: 120,
       totalUnrealizedPnl: 80,
       totalCommissions: 5,
       bySymbol: []
-    });
-    vi.spyOn(api, "getRunEquityCurve").mockResolvedValue({
+      },
+      drawdownProfile: {
       runId: "run-1",
       initialEquity: 100000,
       finalEquity: 101900,
@@ -1034,8 +1050,8 @@ describe("PortfolioScreen", () => {
         { date: "2026-05-04", totalEquity: 102398, cash: 50000, dailyReturn: 0.02, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 },
         { date: "2026-05-05", totalEquity: 101886, cash: 50000, dailyReturn: -0.005, drawdownFromPeak: 512, drawdownFromPeakPercent: 0.005 }
       ]
-    });
-    vi.spyOn(api, "getRunCashFlows").mockResolvedValue({
+      },
+      cashFlow: {
       runId: "run-1",
       asOf: "2026-05-07T12:00:00Z",
       currency: "USD",
@@ -1053,13 +1069,14 @@ describe("PortfolioScreen", () => {
         netPosition: 0,
         buckets: []
       }
-    });
-    vi.spyOn(api, "getRunFills").mockResolvedValue({
+      },
+      trades: {
       runId: "run-1",
       mode: "Paper",
       totalFills: 0,
       totalCommissions: 0,
       fills: []
+      },
     });
     const user = userEvent.setup();
 
@@ -1067,7 +1084,8 @@ describe("PortfolioScreen", () => {
       initialEntries: ["/portfolio/attribution"]
     });
 
-    await user.click(screen.getByRole("button", { name: "Load portfolio drill-in evidence for Mean Reversion" }));
+    await user.click(screen.getByRole("link", { name: /investigate result/i }));
+    await user.click(await screen.findByRole("button", { name: "Equity & drawdown" }));
 
     // Equity/drawdown curve renders for a multi-point profile.
     expect(await screen.findByRole("img", { name: "Equity performance curve" })).toBeDefined();

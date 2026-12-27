@@ -973,7 +973,10 @@ public sealed class StrategyRunReadService
             ParentRunId: run.ParentRunId,
             SweepId: run.SweepId,
             SweepDefinitionHash: run.SweepDefinitionHash,
-            SweepObjective: run.SweepObjective);
+            SweepObjective: run.SweepObjective)
+        {
+            SharpeRatio = metrics?.SharpeRatio is double ratio && double.IsFinite(ratio) ? ratio : null
+        };
     }
 
 
@@ -1471,6 +1474,11 @@ public sealed class StrategyRunReadService
             return null;
         }
 
+        return BuildFills(run);
+    }
+
+    private static RunFillSummary BuildFills(StrategyRunEntry run)
+    {
         var fills = run.Metrics?.Fills ?? [];
         var entries = fills
             .OrderBy(static fill => fill.FilledAt)
@@ -1520,6 +1528,11 @@ public sealed class StrategyRunReadService
             return null;
         }
 
+        return BuildAttribution(run);
+    }
+
+    private static RunAttributionSummary? BuildAttribution(StrategyRunEntry run)
+    {
         var attribution = run.Metrics?.Metrics.SymbolAttribution;
         if (attribution is null)
         {
@@ -1573,41 +1586,50 @@ public sealed class StrategyRunReadService
             return null;
         }
 
-        var attributionTask = scope is null
-            ? GetAttributionAsync(runId, ct)
-            : GetAttributionAsync(runId, scope, ct);
-        var drawdownTask = scope is null
-            ? GetEquityCurveAsync(runId, ct)
-            : GetEquityCurveAsync(runId, scope, ct);
-        var tradeTask = scope is null
-            ? GetFillsAsync(runId, ct)
-            : GetFillsAsync(runId, scope, ct);
-        var cashFlowTask = _cashFlowProjectionService?.GetAsync(runId, ct: ct) ?? Task.FromResult<RunCashFlowSummary?>(null);
+        // Project one authorized snapshot. Never combine a newer fill set with an older curve.
+        var failures = new List<string>();
+        T? Project<T>(string section, Func<T?> read) where T : class
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failures.Add(section);
+                return null;
+            }
+        }
 
-        await Task.WhenAll(attributionTask, drawdownTask, tradeTask, cashFlowTask).ConfigureAwait(false);
+        PortfolioSummary? portfolio = null;
+        try
+        {
+            portfolio = await _portfolioReadService.BuildSummaryAsync(run, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failures.Add("portfolio");
+        }
 
-        var asOf = GetLastUpdatedAt(run);
-        var currency = ResolveCurrencyContext(run, await cashFlowTask.ConfigureAwait(false));
-
+        var cash = _cashFlowProjectionService is null || run.Metrics is null
+            ? null
+            : Project("cashFlow", () => CashFlowProjectionService.Project(run));
+        var summary = ToSummary(run, EmptyPromotionLookup) with { Promotion = null };
         return new RunPortfolioDrillInSummary(
             SchemaVersion: "v1",
             RunId: run.RunId,
-            AsOf: asOf,
-            Currency: currency,
-            Mode: MapMode(run.RunType),
-            Attribution: await attributionTask.ConfigureAwait(false),
-            DrawdownProfile: await drawdownTask.ConfigureAwait(false),
-            CashFlow: await cashFlowTask.ConfigureAwait(false),
-            Trades: await tradeTask.ConfigureAwait(false));
-    }
-
-    private static string ResolveCurrencyContext(StrategyRunEntry run, RunCashFlowSummary? cashFlow)
-    {
-        if (!string.IsNullOrWhiteSpace(cashFlow?.Currency))
-        {
-            return cashFlow.Currency;
-        }
-
-        return "USD";
+            AsOf: summary.LastUpdatedAt,
+            // The cash ladder's filter does not establish a denomination for the run.
+            Currency: cash?.Currency ?? string.Empty,
+            Mode: summary.Mode,
+            Attribution: Project("attribution", () => BuildAttribution(run)),
+            DrawdownProfile: Project("drawdownProfile", () => BuildEquityCurve(run)),
+            CashFlow: cash,
+            Trades: run.Metrics is null ? null : Project("trades", () => BuildFills(run)),
+            Summary: summary,
+            Portfolio: portfolio,
+            FailedSections: failures,
+            CurrencySource: cash is null ? null : "cash-flow-projection");
     }
 }

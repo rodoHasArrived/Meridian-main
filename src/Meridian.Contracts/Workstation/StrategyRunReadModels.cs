@@ -233,7 +233,11 @@ public sealed record StrategyRunSummary(
     string? SweepObjective = null,
     // PR-02: paper/live-compatible status shapes
     StrategyRunLiveStatus? LiveStatus = null,
-    StrategyRunPaperStatus? PaperStatus = null);
+    StrategyRunPaperStatus? PaperStatus = null)
+{
+    /// <summary>Finite retained ratio, absent when the run has no measured value.</summary>
+    public double? SharpeRatio { get; init; }
+}
 
 public sealed record StrategySweepObjectiveRanking(
     string RunId,
@@ -991,7 +995,11 @@ public sealed record RunPortfolioDrillInSummary(
     RunAttributionSummary? Attribution,
     EquityCurveSummary? DrawdownProfile,
     RunCashFlowSummary? CashFlow,
-    RunFillSummary? Trades);
+    RunFillSummary? Trades,
+    StrategyRunSummary? Summary = null,
+    PortfolioSummary? Portfolio = null,
+    IReadOnlyList<string>? FailedSections = null,
+    string? CurrencySource = null);
 
 /// <summary>
 /// Lightweight run identity used to connect Strategy, Trading, and Accounting flows.

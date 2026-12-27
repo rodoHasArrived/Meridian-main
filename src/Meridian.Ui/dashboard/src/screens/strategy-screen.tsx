@@ -1,5 +1,8 @@
+import { investigationPath, runContext } from "@/lib/run-context";
+import { useRunHistory } from "./use-run-history";
+import { toggleRunSelection } from "./strategy-screen.view-model";
 import { WorkspaceTaskWorkbench } from "@/components/meridian/workspace-task-workbench";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { BarChart3, BookOpenText, ChartScatter, Network, Sigma, Sparkles } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
@@ -237,7 +240,14 @@ const strategyRouteViewCopy: Record<StrategyRouteViewId, { title: string; descri
   }
 };
 
-export function StrategyScreen({ data }: StrategyScreenProps) {
+export function StrategyScreen(props: StrategyScreenProps) {
+  const { search } = useLocation();
+  return <ScopedStrategyScreen key={runContext(search).get("fundAccountId")} {...props} />;
+}
+
+function ScopedStrategyScreen({ data: recent }: StrategyScreenProps) {
+  const history = useRunHistory(recent);
+  const data = history.data;
   const vm = useStrategyRunLibraryViewModel(data);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -246,6 +256,49 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
   const requestedRunId = new URLSearchParams(search).get("runId")?.trim() ?? "";
+  const context = runContext(search);
+  const base = context.get("baseRunId");
+  const target = context.get("comparisonRunId");
+  const pairKey = JSON.stringify([base, target]);
+  const initialized = useRef("");
+  const pending = useRef("");
+  const edited = useRef("");
+  useEffect(() => () => { initialized.current = ""; }, []);
+  const pairAvailable = Boolean(base && target && base !== target && [base, target].every(id => vm.runs.some(run => run.id === id)));
+  useEffect(() => {
+    if (!showRuns) return;
+    if ((base && !vm.runs.some(run => run.id === base)) || (target && !pairAvailable)) {
+      initialized.current = "";
+      pending.current = "";
+      if (vm.selectedIds.length) vm.restoreSelection([]);
+      return;
+    }
+    if (initialized.current === pairKey) return;
+    initialized.current = pairKey;
+    pending.current = pairAvailable && edited.current !== pairKey ? pairKey : "";
+    edited.current = "";
+    vm.restoreSelection([base, target].filter((id): id is string => Boolean(id)));
+  }, [base, target, pairKey, pairAvailable, showRuns, vm]);
+  useEffect(() => {
+    if (pending.current !== pairKey || JSON.stringify(vm.selectedIds) !== pairKey) return;
+    pending.current = "";
+    void vm.compareSelectedRuns().then(ok => { if (ok && initialized.current === pairKey) void vm.diffSelectedRuns(); });
+  }, [pairKey, vm]);
+
+  const selectForComparison = useCallback((id: string) => {
+    const ids = toggleRunSelection(vm.selectedIds, id);
+    const next = new URLSearchParams(search);
+    ["baseRunId", "comparisonRunId"].forEach((key, i) => ids[i] ? next.set(key, ids[i]) : next.delete(key));
+    edited.current = JSON.stringify([ids[0] ?? null, ids[1] ?? null]);
+    pending.current = "";
+    navigate({ pathname, search: next.toString() }, { replace: true });
+  }, [navigate, pathname, search, vm.selectedIds]);
+
+  const investigate = useCallback((id: string) => {
+    const next = runContext(search);
+    next.set("origin", "library");
+    return <Link className="text-primary underline" to={investigationPath(id, next)} aria-label={"Investigate result " + id}>Investigate result</Link>;
+  }, [search]);
   const routeTabs = strategyRouteTabs.map((tab) => ({
     id: tab.id,
     label: tab.label,
@@ -267,7 +320,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
 
     openedDeepLinkRunId.current = requestedRunId;
     vm.openRunDetailById(requestedRunId);
-  }, [requestedRunId, showRuns, vm.openRunDetailById, vm.runs]);
+  }, [requestedRunId, showRuns, vm]);
 
   const runColumns = useMemo<DenseDataTableColumn<StrategyRunTableRow>[]>(() => [
     {
@@ -279,7 +332,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
           type="checkbox"
           aria-label={run.selectAriaLabel}
           checked={run.selectedForComparison}
-          onChange={() => vm.toggleRun(run.id)}
+          onChange={() => selectForComparison(run.id)}
           className="h-4 w-4 rounded border-border bg-background text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
         />
       )
@@ -287,7 +340,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
     {
       id: "strategy",
       label: "Strategy",
-      render: (run) => <span className="font-semibold text-foreground">{run.strategyName}</span>
+      render: (run) => <div><strong>{run.strategyName}</strong><p className="font-mono text-xs">{run.id}</p>{investigate(run.id)}</div>
     },
     {
       id: "mode",
@@ -323,7 +376,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
       label: "Updated",
       render: (run) => <span className="font-mono text-xs text-muted-foreground">{run.lastUpdatedText}</span>
     }
-  ], [vm]);
+  ], [investigate, selectForComparison]);
 
   const promotionHistoryColumns = useMemo<DenseDataTableColumn<StrategyPromotionHistoryRow>[]>(() => [
     {
@@ -361,7 +414,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
       id: "strategy",
       label: "Strategy",
       render: (row) => (
-        <span className="font-semibold text-foreground">{row.strategyName}</span>
+        <div><strong>{row.strategyName}</strong><p className="font-mono text-xs">{row.runId}</p>{investigate(row.runId)}</div>
       )
     },
     {
@@ -409,10 +462,13 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
       className: "font-mono",
       render: (row) => row.fillCountText
     }
-  ], []);
+  ], [investigate]);
 
   // Keep this after every hook call: an early return before the useMemo columns would
   // change the hook order when the strategy slice arrives and crash the mounted screen.
+  if (!data && history.failed) {
+    return <p role="alert">Run history unavailable. <button onClick={history.retry}>Retry history</button></p>;
+  }
   if (!data) {
     return (
       <Card
@@ -475,6 +531,8 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
         />
       </section>
 
+      {history.failed && <p role="status">Run history unavailable. Showing only loaded workspace results. <button onClick={history.retry}>Retry history</button></p>}
+      {showRuns && target && !pairAvailable && <p role="status">Comparison requires two distinct runs in the loaded history.</p>}
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
 
       {showLab || showRuns ? (
@@ -653,7 +711,14 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
                     aria-label={vm.promotionPanel.approval.actionAriaLabel}
                     onClick={() => {
                       if (vm.promotionPanel.approval) {
-                        navigate(vm.promotionPanel.approval.actionHref);
+                        const link = new URL(vm.promotionPanel.approval.actionHref, window.location.origin);
+                        const scope = runContext(search);
+                        for (const key of ["fundAccountId", "from", "to", "date", "asOf"]) {
+                          const value = scope.get(key);
+                          if (value) link.searchParams.set(key, value);
+                        }
+                        link.searchParams.set("origin", "library");
+                        navigate(link.pathname + link.search + link.hash);
                       }
                     }}
                   >
@@ -889,7 +954,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
         <Card role="region" aria-label={vm.diffPanel.ariaLabel}>
           <CardHeader>
             <CardTitle>{vm.diffPanel.title}</CardTitle>
-            <CardDescription>{vm.diffPanel.description}</CardDescription>
+            <CardDescription>{vm.diffPanel.description} Monetary amounts use unverified run units. Confirm a common currency before interpreting differences.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {vm.diffPanel.metrics.length > 0 && (
@@ -1043,6 +1108,7 @@ export function StrategyScreen({ data }: StrategyScreenProps) {
           >
             <DialogHeader className="mb-5 flex flex-row items-start justify-between gap-4 space-y-0">
               <div className="min-w-0">
+                {vm.selectedRun && investigate(vm.selectedRun.id)}
                 <div className="eyebrow-label">{vm.selectedRunDetail.eyebrow}</div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <DialogTitle id={vm.selectedRunDetail.dialogTitleId}>
@@ -1861,13 +1927,18 @@ const strategyHubRoutes = [
 
 function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
   const plotToolConnected = vm.plotTool.workspace.statusBadgeLabel !== "NOT CONNECTED";
-  const runs = vm.runs.map((run) => ({
+  const { search, pathname } = useLocation();
+  const navigate = useNavigate();
+  const context = runContext(search);
+  const mode = context.get("modeFilter");
+  const runs = vm.runs.filter(run => !mode || run.mode === mode).map((run) => ({
     id: run.id,
     title: run.strategyName,
-    description: `${run.engine} · ${run.mode} · ${run.dataset}`,
+    description: `${run.id} · ${run.engine} · ${run.mode} · ${run.dataset}`,
     status: run.status,
-    href: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
-    actionLabel: "Review run",
+    href: investigationPath(run.id, search),
+    replaceQuery: true,
+    actionLabel: "Investigate result",
     facts: [
       { label: "Run", value: run.id },
       { label: "Engine", value: run.engine },
@@ -1882,7 +1953,17 @@ function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
   }));
   return (
     <section className="space-y-3" aria-label="Strategy run workbench">
-      <WorkspaceTaskWorkbench title="Retained strategy runs" description="Select a run to inspect its source, results, and next review action. Comparison and promotion controls remain in the run library." items={runs} stateKey="strategyRun" emptyText="No retained runs are available yet. Open a focused lab to create or inspect strategy evidence." />
+      <div className="flex flex-wrap items-center gap-3">
+        <label>Run mode <select className="bg-background" value={mode ?? ""} onChange={event => {
+          const next = new URLSearchParams(search);
+          next.delete("strategyRun");
+          if (event.target.value) next.set("modeFilter", event.target.value);
+          else next.delete("modeFilter");
+          navigate({ pathname, search: next.toString() });
+        }}><option value="">All modes</option>{["backtest", "paper", "live"].map(value => <option key={value}>{value}</option>)}</select></label>
+        <Link className="text-primary underline" to={{ pathname: "/strategy/promotions", search }}>Compare runs and review promotions →</Link>
+      </div>
+      <WorkspaceTaskWorkbench title="Retained strategy runs" description="Search up to 500 recent runs by ID, strategy, dataset or status. Investigate a result to see attribution and fills." items={runs} stateKey="strategyRun" emptyText="No retained runs are available yet. Open a focused lab to create or inspect strategy evidence." />
       <div className="workspace-task-health" role="status">
         <strong>PlotTool analytics</strong>
         <Badge variant={vm.plotTool.workspace.statusBadgeVariant}>{vm.plotTool.workspace.statusBadgeLabel}</Badge>

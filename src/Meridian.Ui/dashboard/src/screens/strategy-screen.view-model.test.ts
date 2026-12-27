@@ -441,11 +441,11 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.caption).toBe("Run comparison evidence returned by the workstation API.");
     expect(comparisonTable.rows[0].modeBadgeVariant).toBe("paper");
     expect(comparisonTable.rows[0].statusBadgeVariant).toBe("warning");
-    expect(comparisonTable.rows[0].netPnlText).toBe("+$3,200");
+    expect(comparisonTable.rows[0].netPnlText).toBe("+3,200");
     expect(comparisonTable.rows[0].netPnlTone).toBe("success");
     expect(comparisonTable.rows[0].totalReturnText).toBe("+4.20%");
     expect(comparisonTable.rows[0].totalReturnTone).toBe("success");
-    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-1.80%");
+    expect(comparisonTable.rows[0].maxDrawdownText).toBe("-0.018");
     expect(comparisonTable.rows[0].maxDrawdownTone).toBe("danger");
     expect(comparisonTable.rows[0].equityText).toBe("Equity Unavailable");
     expect(comparisonTable.rows[0].promotionStateText).toBe("Candidate for paper");
@@ -455,7 +455,7 @@ describe("strategy-screen view model", () => {
     expect(comparisonTable.rows[0].detailExpanded).toBe(true);
     expect(comparisonTable.rows[0].detailPanelId).toBe("strategy-run-comparison-selected-detail");
     expect(comparisonTable.rows[0].rowSelectAriaLabel).toBe("Inspect Mean Reversion FX comparison evidence");
-    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +$3,200");
+    expect(comparisonTable.rows[0].ariaLabel).toContain("Mean Reversion FX: Running; net P&L +3,200");
     expect(comparisonTable.rows[0].sharpeRatioText).toBe("Unavailable");
     expect(comparisonTable.rows[0].fillCountText).toBe("Unavailable");
     expect(buildComparisonTable([]).emptyText).toBe("No comparison rows returned for the selected pair.");
@@ -483,11 +483,11 @@ describe("strategy-screen view model", () => {
 
     const emptyDiff = buildDiffPanel(diff);
     expect(emptyDiff.summaryLabel).toBe("Run diff metric summary");
-    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+$1,200", tone: "success" });
+    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+1,200", tone: "success" });
     expect(emptyDiff.metrics[1]).toMatchObject({ label: "Return delta", value: "+1.00%", tone: "success" });
     expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "success" });
-    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+$2,500", tone: "success" });
-    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-$750", tone: "success" });
+    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+2,500", tone: "success" });
+    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-750", tone: "success" });
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
@@ -636,11 +636,11 @@ describe("strategy-screen view model", () => {
       baseQuantityText: "0",
       targetQuantityText: "100",
       quantityText: "Qty +100",
-      basePnlText: "$0",
-      targetPnlText: "$250",
-      pnlText: "P&L +$250",
+      basePnlText: "0",
+      targetPnlText: "250",
+      pnlText: "P&L +250",
       badgeVariant: "success",
-      ariaLabel: "AAPL Added. Qty +100. P&L +$250.",
+      ariaLabel: "AAPL Added. Qty +100. P&L +250.",
       rowSelectAriaLabel: "Inspect AAPL added position diff",
       detailPanelId: "strategy-run-diff-selected-position-detail",
       detailExpanded: true
@@ -685,7 +685,7 @@ describe("strategy-screen view model", () => {
     expect(selectedSecond.positionChanges[1]).toMatchObject({
       detailExpanded: true,
       quantityText: "Qty +15",
-      pnlText: "P&L +$60"
+      pnlText: "P&L +60"
     });
     expect(selectedSecond.selectedParameterKey).toBe("threshold");
     expect(selectedSecond.parameterChanges[1]).toMatchObject({
@@ -1091,7 +1091,7 @@ describe("strategy-screen view model", () => {
       title: "Paper promotion approved - target run paper-run-123",
       detail: "Strategy promoted from Backtest to Paper. Durable promotion promotion-123 is retained with audit audit-123.",
       actionAriaLabel: "Open governed Trading promotion record for target run paper-run-123",
-      actionHref: "/trading?runId=paper-run-123#promotion-gate-panel"
+      actionHref: "/trading?runId=paper-run-123&promotionId=promotion-123#promotion-gate-panel"
     });
   });
 

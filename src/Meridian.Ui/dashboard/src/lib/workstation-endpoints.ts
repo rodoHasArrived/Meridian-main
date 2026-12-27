@@ -1996,3 +1996,7 @@ function queryString(params: Record<string, string | number | boolean | readonly
   const value = search.toString();
   return value ? `?${value}` : "";
 }
+
+export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
+}

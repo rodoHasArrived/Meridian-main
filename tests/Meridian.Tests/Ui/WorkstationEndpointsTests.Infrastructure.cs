@@ -35,6 +35,7 @@ using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,13 +69,17 @@ public sealed partial class WorkstationEndpointsTests
         string currentUserName = "ops-user",
         bool? mapLedgerApi = null,
         string? currentUserTenantId = null,
+        bool browserLoopback = false,
         [System.Runtime.CompilerServices.CallerFilePath] string callerFilePath = "")
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             EnvironmentName = Environments.Development
         });
-        builder.WebHost.UseTestServer();
+        if (browserLoopback)
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+        else
+            builder.WebHost.UseTestServer();
         configureServices?.Invoke(builder.Services);
         builder.Services.TryAddSingleton<IFundProfileTenancyRegistry>(
             new TestCurrentScopeFundProfileTenancyRegistry(

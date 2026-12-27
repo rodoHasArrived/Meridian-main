@@ -1356,8 +1356,8 @@ export interface RunAttributionSummary {
 // --- Strategy run summary ---
 
 export type StrategyRunMode = "Backtest" | "Paper" | "Live";
-export type StrategyRunEngine = "Internal" | "QuantConnect" | "External";
-export type StrategyRunStatus = "Running" | "Paused" | "Completed" | "Failed" | "Cancelled" | "Stopped";
+export type StrategyRunEngine = "Unknown" | "MeridianNative" | "Lean" | "BrokerPaper" | "BrokerLive" | "Internal" | "QuantConnect" | "External";
+export type StrategyRunStatus = "Pending" | "Running" | "Paused" | "Completed" | "Failed" | "Cancelled" | "Stopped";
 export type StrategyRunPromotionState =
   | "None"
   | "RequiresCompletion"
@@ -1366,6 +1366,7 @@ export type StrategyRunPromotionState =
   | "LiveManaged";
 
 export interface StrategyRunSummary {
+  sharpeRatio?: number | null;
   runId: string;
   strategyId: string;
   strategyName: string;
@@ -1827,4 +1828,20 @@ export interface SecurityMasterScheduleProvenance {
   sourceReason: string | null;
   streamVersion: number | null;
   eventType: string | null;
+}
+
+export interface RunPortfolioDrillInSummary {
+  schemaVersion: "v1";
+  runId: string;
+  asOf: string;
+  currency: string;
+  currencySource: "cash-flow-projection" | null;
+  mode: StrategyRunMode;
+  summary: StrategyRunSummary;
+  portfolio: PortfolioSummary | null;
+  attribution: RunAttributionSummary | null;
+  drawdownProfile: EquityCurveSummary | null;
+  cashFlow: RunCashFlowSummary | null;
+  trades: RunFillSummary | null;
+  failedSections: string[];
 }

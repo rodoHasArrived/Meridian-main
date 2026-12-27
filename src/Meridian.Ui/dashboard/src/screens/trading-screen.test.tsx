@@ -344,6 +344,20 @@ async function openStrategyControls(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("TradingScreen", () => {
+  it("opens only the retained source of a matching promotion deep link", async () => {
+    await renderTradingScreen(data, "/trading?runId=paper-1&promotionId=promo-1#promotion-gate-panel");
+    const record = await screen.findByRole("region", { name: "Promotion evidence" });
+    expect(record).toHaveTextContent("audit-promo-1");
+    expect(within(record).getByRole("link", { name: "Investigate source result" })).toHaveAttribute("href", "/portfolio/attribution?runId=run-1");
+    expect(screen.queryByText("Action state")).not.toBeInTheDocument();
+  });
+
+  it("does not select a different decision when target and promotion disagree", async () => {
+    await renderTradingScreen(data, "/trading?runId=other&promotionId=promo-1#promotion-gate-panel");
+    expect(await screen.findByText("No unique retained decision matches this link.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Promotion evidence" })).not.toBeInTheDocument();
+  });
+
   it("renders a VM-owned pending state while the cockpit data loads", async () => {
     await renderTradingScreen(null, "/trading/positions");
 

@@ -779,7 +779,7 @@ export interface StrategyRunRecord {
   strategyName: string;
   engine: string;
   mode: "backtest" | "paper" | "live";
-  status: "Running" | "Queued" | "Needs Review" | "Completed";
+  status: import("./workstation-6").StrategyRunStatus | "Queued" | "Needs Review" | "Completed";
   dataset: string;
   window: string;
   pnl: string;

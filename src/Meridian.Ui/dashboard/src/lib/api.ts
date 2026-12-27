@@ -193,6 +193,8 @@ import type {
   StrategyRunSummaryApiRecord,
   StrategyWorkspaceResponse,
   RunAttributionSummary,
+  RunPortfolioDrillInSummary,
+  StrategyRunSummary,
   RunCashFlowSummary,
   RunComparisonRow,
   RunDiff,
@@ -515,6 +517,7 @@ import {
   workstationRunContinuityEndpoint,
   workstationRunDiffEndpoint,
   workstationRunEquityCurveEndpoint,
+  workstationRunPortfolioDrillInEndpoint,
   workstationRunFillsEndpoint,
   workstationRunHistoryEndpoint,
   workstationRunLedgerEndpoint,
@@ -2721,7 +2724,7 @@ export function rejectPromotion(request: RejectPromotionRequest) {
 }
 
 export function getPromotionHistory() {
-  return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history);
+  return getJson<PromotionRecord[]>(PROMOTION_API_ENDPOINTS.history, { allowDevelopmentFallback: false });
 }
 
 // --- Order management ---
@@ -2929,7 +2932,7 @@ export function getRunReviewPacketPath(runId: string, fundAccountId?: string) {
 }
 
 export function getRunReviewPacket(runId: string, fundAccountId?: string) {
-  return getJson<StrategyRunReviewPacket>(getRunReviewPacketPath(runId, fundAccountId));
+  return getJson<StrategyRunReviewPacket>(getRunReviewPacketPath(runId, fundAccountId), { allowDevelopmentFallback: false });
 }
 
 export function getRunReconciliation(runId: string) {
@@ -2941,7 +2944,7 @@ export function getRunReconciliationHistory(runId: string) {
 }
 
 export function getRunHistory(options: { mode?: string; status?: string; limit?: number } = {}) {
-  return getJson<unknown>(workstationRunHistoryEndpoint(options));
+  return getJson<StrategyRunSummary[]>(workstationRunHistoryEndpoint(options), { allowDevelopmentFallback: false });
 }
 
 export function getRunTimeline(options: { mode?: string; status?: string; strategyId?: string; limit?: number } = {}) {
@@ -4097,3 +4100,9 @@ export const {
   testProviderModule,
   restartProviderHost
 } = createProviderModulesApi(getJson, postJson, putJson, deleteJson);
+
+export function getRunPortfolioDrillIn(runId: string, signal?: AbortSignal) {
+  return getJson<RunPortfolioDrillInSummary>(workstationRunPortfolioDrillInEndpoint(runId), {
+    signal, allowDevelopmentFallback: false
+  });
+}

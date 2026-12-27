@@ -299,6 +299,8 @@ Focused proof: `operations-continuity-screen.view-model.test.ts` and `operations
 
 ## Task-centered workbenches
 
+See [run investigation](../../../docs/product/run-investigation.md) for retained history, scoped evidence, comparison return links and service-backed browser validation.
+
 The browser workspaces retain the seven root destinations and existing route ownership. Strategy
 now leads with retained runs; Data leads with loaded historical repair jobs; Settings leads with a
 searchable task directory. Authoring, intake, connections, exports, and analytics tools remain in

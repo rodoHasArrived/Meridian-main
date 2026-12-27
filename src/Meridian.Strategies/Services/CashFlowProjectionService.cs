@@ -1,3 +1,4 @@
+using Meridian.Strategies.Models;
 using Meridian.Contracts.Workstation;
 using Meridian.FSharp.CashFlowInterop;
 
@@ -48,31 +49,37 @@ public sealed class CashFlowProjectionService
                 continue;
             }
 
-            var effectiveAsOf = asOf ?? run.StartedAt;
-            var effectiveCcy = string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency!;
-            var effectiveBuckets = ClampBucketDays(effectiveAsOf, bucketDays ?? DefaultBucketDays);
-
-            var cashFlows = run.Metrics?.CashFlows ?? [];
-            var entries = BuildEntries(cashFlows, effectiveCcy);
-            var inputs = BuildProjectionInputs(cashFlows, effectiveCcy);
-            var ladder = CashFlowProjector.BuildLadder(effectiveAsOf, effectiveCcy, effectiveBuckets, inputs);
-
-            var totalInflows = entries.Sum(static e => e.Amount > 0m ? e.Amount : 0m);
-            var totalOutflows = entries.Sum(static e => e.Amount < 0m ? -e.Amount : 0m);
-
-            return new RunCashFlowSummary(
-                RunId: run.RunId,
-                AsOf: effectiveAsOf,
-                Currency: effectiveCcy,
-                TotalEntries: entries.Length,
-                TotalInflows: totalInflows,
-                TotalOutflows: totalOutflows,
-                NetCashFlow: totalInflows - totalOutflows,
-                Entries: entries,
-                Ladder: MapLadder(ladder, effectiveCcy, effectiveBuckets));
+            return Project(run, asOf, currency, bucketDays);
         }
 
         return null;
+    }
+
+    internal static RunCashFlowSummary Project(StrategyRunEntry run, DateTimeOffset? asOf = null,
+        string? currency = null, int? bucketDays = null)
+    {
+        var effectiveAsOf = asOf ?? run.StartedAt;
+        var effectiveCcy = string.IsNullOrWhiteSpace(currency) ? DefaultCurrency : currency!;
+        var effectiveBuckets = ClampBucketDays(effectiveAsOf, bucketDays ?? DefaultBucketDays);
+
+        var cashFlows = run.Metrics?.CashFlows ?? [];
+        var entries = BuildEntries(cashFlows, effectiveCcy);
+        var inputs = BuildProjectionInputs(cashFlows, effectiveCcy);
+        var ladder = CashFlowProjector.BuildLadder(effectiveAsOf, effectiveCcy, effectiveBuckets, inputs);
+
+        var totalInflows = entries.Sum(static e => e.Amount > 0m ? e.Amount : 0m);
+        var totalOutflows = entries.Sum(static e => e.Amount < 0m ? -e.Amount : 0m);
+
+        return new RunCashFlowSummary(
+            RunId: run.RunId,
+            AsOf: effectiveAsOf,
+            Currency: effectiveCcy,
+            TotalEntries: entries.Length,
+            TotalInflows: totalInflows,
+            TotalOutflows: totalOutflows,
+            NetCashFlow: totalInflows - totalOutflows,
+            Entries: entries,
+            Ladder: MapLadder(ladder, effectiveCcy, effectiveBuckets));
     }
 
     private static int ClampBucketDays(DateTimeOffset asOf, int requestedBucketDays)
