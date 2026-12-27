@@ -164,4 +164,36 @@ public partial class ProjectionTests
             (Value(loan, "Regular principal total") + Value(loan, "Contract balloon")).Should().Be(1200000);
         }
     }
+
+    [Fact]
+    public void BoundaryProfiles()
+    {
+        var floating = Series with { Index = "reset", Transition = Date, SpreadBp = 250, Cap = .06m };
+        foreach (var delta in new[] { -1, 0, 1 })
+        {
+            var quarter = Run(floating with { NextFixing = .035m + delta / 10000m }, "E");
+            Value(quarter, "Next quarter").Should().Be(delta < 0 ? 3743.75m : 3750);
+            var loan = Run(Loan with { Nominal = .1m, NormalizedNoi = 150000 + delta }, "G");
+            Check(loan, ("Modeled coverage", delta < 0 ? "Breach" : "Pass"));
+            var capital = Run(OpenCall(1000 + delta), "H");
+            Value(capital, "Uncalled").Should().Be(-delta);
+            var calls = Run(Pool() with { Settled = 100 + delta }, "K");
+            Value(calls, "Additional calls").Should().Be(delta < 0 ? 0 : 1);
+            var sold = Run(Lot with { Sold = 100, RemainingCleanMark = null, Proceeds = 968 + delta });
+            Value(sold, "Realized sale").Should().Be(delta);
+            Value(sold, "Closing cost").Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public void RejectBrokenHistoryAndUnsupportedTerms()
+    {
+        Action gap = () => Replay(Known.AddDays(1), Snapshot(Lot, revision: 2));
+        Action yieldMismatch = () => Run(Lot with { AnnualYield = .06m });
+        Action sharedLien = () => Run(Loan with { SoleFirstLien = false }, "G");
+        Action ratio = () => Run(Series with { UnitsPerShare = 0 }, "E");
+        foreach (var invalid in new[] { gap, yieldMismatch, sharedLien, ratio })
+            invalid.Should().Throw<InvalidDataException>();
+        Check(Run(Pool() with { SingleStock = false }, "K"), ("Additional calls", "Unsupported deliverable"));
+    }
 }

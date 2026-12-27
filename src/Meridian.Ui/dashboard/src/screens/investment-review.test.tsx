@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals());
 it.each(["F", "E", "G", "H", "K"])("%s replays, cancels and discards late evidence", async family => {
   const result = {
     cutoff: "2024-02-29T12:00Z", version: "1",
-    snapshot: { scope: { account: "A", currency: "USD", instrumentRevision: "asset" },
+    snapshot: { scope: { family, account: "A", currency: "USD", instrumentRevision: "asset" },
       revision: 1, policy: "test", source: "source", asOf: "2024-02-29" },
     lines: [{ label: "Reviewed balance", value: "965", unit: "money", evidence: "source" }]
   };

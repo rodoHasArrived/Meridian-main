@@ -1,3 +1,4 @@
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { useEffect, useId, useRef, useState } from "react";
 import { getJson } from "@/lib/api/http-client";
 import { Button } from "@/components/ui/button";
@@ -80,7 +81,15 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     }
   }
   const s = result?.snapshot;
+  const amount = (label: string) => result?.lines.find(row => row.label === label)?.value ?? "Unavailable";
   const rows = result?.lines.filter(row => {
+    if (basis === "maturity") return /balloon|principal total|payoff|appraisal|DSCR|LTV|modeled/i.test(row.label);
+    if (basis === "due") return /^(Due|Overdue)/.test(row.label);
+    if (["sale", "pledge", "cover"].includes(basis)) {
+      if (row.label.includes(" blocks ")) return row.label.split(" blocks ")[1]?.includes(basis);
+      if (/^(sale|pledge|cover) /.test(row.label)) return row.label.startsWith(basis + " ");
+      return basis === "cover" || !["Additional calls", "Remainder"].includes(row.label);
+    }
     if (basis === "cost") return !/fair|overlay|spread/i.test(row.label);
     if (basis === "fair") return !/cost unexplained|recorded cost/i.test(row.label);
     return !basis || row.unit !== basis;
@@ -106,6 +115,27 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     {result && s && <>
       <p className="my-2">{s.scope.account} · {s.scope.instrumentRevision} · {s.scope.currency} · {s.asOf} · cutoff {result.cutoff}</p>
       <p>{s.policy} · {result.version} · {s.source} r{s.revision} · observed {s.known}</p>
+      {s.scope.family === "F" && !basis && <DenseDataTable
+        ariaLabel="Book comparison" emptyText="No comparable values"
+        rows={["Closing", "Recorded", "Unexplained"].map(label => ({
+          label, cost: amount(label === "Unexplained" ? "Cost unexplained" : label + " cost"),
+          fair: amount(label === "Unexplained" ? "Fair unexplained" : label + " fair")
+        }))}
+        getRowId={row => row.label}
+        columns={[
+          { id: "measure", label: s.scope.currency, render: row => row.label },
+          { id: "cost", label: "Amortized cost", numeric: true, render: row => row.cost },
+          { id: "fair", label: "Fair value", numeric: true, render: row => row.fair }
+        ]}
+      />}
+      {["K", "G", "H"].includes(s.scope.family) && <label>Show<Select value={basis}
+        onChange={e => { setBasis(e.target.value); setPage(0); }}>
+        <option value="">All lines</option>
+        {s.scope.family === "G" && <option value="maturity">Maturity and covenants</option>}
+        {s.scope.family === "H" && <option value="due">Due and overdue calls</option>}
+        {s.scope.family === "K" && <><option value="sale">Sale</option><option value="pledge">Pledge</option>
+          <option value="cover">Covered calls</option></>}
+      </Select></label>}
       {s.scope.family === "F" && <label>Book basis<Select value={basis}
         onChange={e => { setBasis(e.target.value); setPage(0); }}>
         <option value="">Compare both books</option><option value="cost">Effective interest</option><option value="fair">Fair value overlay</option>
@@ -114,13 +144,19 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
         onChange={e => { setBasis(e.target.value); setPage(0); }}>
         <option value="">Both</option><option value="per unit">Underlying shares</option><option value="per share">Depositary units</option>
       </Select></label>}
-      <table className="w-full text-left"><caption>{rows.length} lines including exceptions</caption>
-        <thead><tr><th>Measure</th><th className="text-right">Result</th><th>Unit</th><th>Evidence</th></tr></thead>
-        <tbody>{rows.slice(page * 25, page * 25 + 25).map((row, i) => <tr key={i}>
-          <th scope="row">{row.label}</th><td className="text-right tabular-nums">{row.value}</td>
-          <td>{row.unit === "money" ? s.scope.currency : row.unit}</td>
-          <td><a href={"#" + evidence}>{row.evidence}</a></td></tr>)}</tbody>
-      </table>
+      <DenseDataTable
+        ariaLabel="Investment evidence" emptyText="No lines for the selected basis"
+        caption={rows.length + " lines including exceptions"}
+        rows={rows.slice(page * 25, page * 25 + 25).map((row, i) => ({ ...row, id: String(page * 25 + i) }))}
+        getRowId={row => row.id}
+        columns={[
+          { id: "measure", label: "Measure", render: row => row.label },
+          { id: "result", label: "Result", numeric: true, render: row => row.value },
+          { id: "unit", label: "Unit", render: row => row.unit === "money" ? s.scope.currency : row.unit },
+          { id: "source", label: "Evidence", render: row => <a href={"#" + evidence}
+            onClick={() => document.getElementById(evidence)?.setAttribute("open", "")}>{row.evidence}</a> }
+        ]}
+      />
       {page > 0 && <Button type="button" onClick={() => setPage(page - 1)}>Previous lines</Button>}
       {(page + 1) * 25 < rows.length && <Button type="button" onClick={() => setPage(page + 1)}>Next lines</Button>}
       <details id={evidence}><summary>Selected evidence</summary><pre className="overflow-auto">{s.facts}</pre></details>
