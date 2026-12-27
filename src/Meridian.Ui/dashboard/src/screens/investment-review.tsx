@@ -9,6 +9,8 @@ import { Select } from "@/components/ui/select";
 type Result = {
   version: string;
   cutoff: string;
+  documentId?: string;
+  ownerVersion?: string;
   snapshot: { source: string; revision: number; policy: string; known: string; asOf: string;
     scope: { account: string; currency: string; instrumentRevision: string; family: string }; facts: string };
   lines: { label: string; value: string; unit: string; evidence: string }[];
@@ -22,6 +24,7 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<Result>();
   const [page, setPage] = useState(0);
+  const [size, setSize] = useState(25);
   const [basis, setBasis] = useState("");
   const evidence = useId();
   const [address, setAddress] = useState("");
@@ -56,7 +59,7 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
       if (!controller.signal.aborted) setMessage("Evidence unavailable. Check scope, source revisions and cutoff, then retry.");
     }
   }
-  async function download() {
+  async function recheck(action: number | "export" | "evidence", filter?: string, pageSize?: number) {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
@@ -67,6 +70,19 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
       });
       if (controller.signal.aborted) return;
       if (JSON.stringify(fresh) !== JSON.stringify(result)) throw new Error();
+      setMessage("");
+      if (typeof action === "number") {
+        if (filter !== undefined) setBasis(filter);
+        if (pageSize !== undefined) setSize(pageSize);
+        setPage(action);
+        return;
+      }
+      if (action === "evidence") {
+        const detail = document.getElementById(evidence);
+        detail?.setAttribute("open", "");
+        detail?.focus();
+        return;
+      }
       const link = document.createElement("a");
       const resource = URL.createObjectURL(new Blob([JSON.stringify(fresh)], { type: "application/json" }));
       link.href = resource;
@@ -77,7 +93,7 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     } catch {
       if (!controller.signal.aborted) {
         clear();
-        setMessage("Export unavailable. Review the current evidence again.");
+        setMessage("Evidence changed or access is unavailable. Refresh the review.");
       }
     }
   }
@@ -116,6 +132,10 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
     {result && s && <>
       <p className="my-2">{s.scope.account} · {s.scope.instrumentRevision} · {s.scope.currency} · {formatUtcDate(new Date(s.asOf))} · cutoff {formatTimestamp(result.cutoff)}</p>
       <p>{s.policy} · {result.version} · {s.source} r{s.revision} · observed {formatTimestamp(s.known)}</p>
+      {result.ownerVersion && <p className="break-all text-xs text-muted-foreground">Source version {result.ownerVersion}
+        {result.documentId && <> · Reviewed document {result.documentId}</>}</p>}
+      {result.lines.filter(row => row.label === "Projection").map(row => <p key={row.label} role="status">
+        {row.value}. Only retained source balances are available.</p>)}
       {s.scope.family === "F" && !basis && <DenseDataTable
         ariaLabel="Book comparison" emptyText="No comparable values"
         rows={["Closing", "Recorded", "Unexplained"].map(label => ({
@@ -130,7 +150,7 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
         ]}
       />}
       {["K", "G", "H"].includes(s.scope.family) && <label>Show<Select value={basis}
-        onChange={e => { setBasis(e.target.value); setPage(0); }}>
+        onChange={e => void recheck(0, e.target.value)}>
         <option value="">All lines</option>
         {s.scope.family === "G" && <option value="maturity">Maturity and covenants</option>}
         {s.scope.family === "H" && <option value="due">Due and overdue calls</option>}
@@ -138,30 +158,39 @@ export function InvestmentReview({ account, inventoryOnly = false }: { account?:
           <option value="cover">Covered calls</option></>}
       </Select></label>}
       {s.scope.family === "F" && <label>Book basis<Select value={basis}
-        onChange={e => { setBasis(e.target.value); setPage(0); }}>
+        onChange={e => void recheck(0, e.target.value)}>
         <option value="">Compare both books</option><option value="cost">Effective interest</option><option value="fair">Fair value overlay</option>
       </Select></label>}
       {result.lines.some(row => row.unit === "per share") && <label>Display basis<Select value={basis}
-        onChange={e => { setBasis(e.target.value); setPage(0); }}>
+        onChange={e => void recheck(0, e.target.value)}>
         <option value="">Both</option><option value="per unit">Underlying shares</option><option value="per share">Depositary units</option>
       </Select></label>}
       <DenseDataTable
         ariaLabel="Investment evidence" emptyText="No lines for the selected basis"
         caption={rows.length + " lines including exceptions"}
-        rows={rows.slice(page * 25, page * 25 + 25).map((row, i) => ({ ...row, id: String(page * 25 + i) }))}
+        rows={rows.slice(page * size, (page + 1) * size).map((row, i) => ({ ...row, id: String(page * size + i) }))}
         getRowId={row => row.id}
         columns={[
           { id: "measure", label: "Measure", render: row => row.label },
           { id: "result", label: "Result", numeric: true, render: row => row.value },
           { id: "unit", label: "Unit", render: row => row.unit === "money" ? s.scope.currency : row.unit },
           { id: "source", label: "Evidence", render: row => <a href={"#" + evidence}
-            onClick={() => document.getElementById(evidence)?.setAttribute("open", "")}>{row.evidence}</a> }
+            onClick={event => { event.preventDefault(); void recheck("evidence"); }}>{row.evidence}</a> }
         ]}
       />
-      {page > 0 && <Button type="button" onClick={() => setPage(page - 1)}>Previous lines</Button>}
-      {(page + 1) * 25 < rows.length && <Button type="button" onClick={() => setPage(page + 1)}>Next lines</Button>}
-      <details id={evidence}><summary>Selected evidence</summary><pre className="overflow-auto">{s.facts}</pre></details>
-      <Button type="button" variant="outline" onClick={() => void download()}>Export full review</Button>
+      {rows.length > 25 && <label>Lines per page<Select value={String(size)}
+        onChange={e => void recheck(0, undefined, Number(e.target.value))}>
+        <option value="25">25</option><option value="100">100</option>
+      </Select></label>}
+      {page > 0 && <Button type="button" onClick={() => void recheck(page - 1)}>Previous lines</Button>}
+      {(page + 1) * size < rows.length && <Button type="button" onClick={() => void recheck(page + 1)}>Next lines</Button>}
+      <details id={evidence} tabIndex={-1}><summary onClick={event => {
+        if (!event.currentTarget.parentElement?.hasAttribute("open")) {
+          event.preventDefault();
+          void recheck("evidence");
+        }
+      }}>Selected evidence</summary><pre className="overflow-auto">{s.facts}</pre></details>
+      <Button type="button" variant="outline" onClick={() => void recheck("export")}>Export full review</Button>
     </>}
   </details>;
 }
