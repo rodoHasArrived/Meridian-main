@@ -68,6 +68,9 @@ public sealed class Review
             case "G":
                 item.Facts.Deserialize<Mortgage>(Json)!.Project(report, item.AsOf, ct);
                 break;
+            case "H":
+                item.Facts.Deserialize<Interest>(Json)!.Project(report, item.AsOf);
+                break;
             case "F":
                 item.Facts.Deserialize<Bullet>(Json)!.Project(report);
                 break;
