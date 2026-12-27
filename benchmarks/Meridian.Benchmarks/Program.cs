@@ -9,6 +9,33 @@ const string VelocityJob = "velocity";
 if (args.Contains("--durable-pipeline"))
     return await DurablePipelineProbe.RunAsync(args);
 
+if (args.Contains("--cold-bars"))
+    return await HistoricalBarsBenchmarks.RunColdAsync(args);
+if (args.Contains("--latency-mean"))
+    return LatencyMeanProbe.Run();
+
+#if !PIPELINE_BUDGET_ONLY
+if (args.Contains("--backtest-pair"))
+{
+    var replay = new BacktestReplayBenchmarks { Symbols = 40, Days = 250 };
+    try
+    {
+        replay.Setup();
+        for (var run = 1; run <= 2; run++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            await replay.ReplayDailyBars_ReadingPositionsEachBar();
+            Console.WriteLine($"Replay {run} took {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds:F3} s");
+        }
+        return 0;
+    }
+    finally
+    {
+        replay.Cleanup();
+    }
+}
+#endif
+
 var benchmarkConfig = ResolveBenchmarkConfig(args);
 
 // Handle --export-budgets flag: serialize the budget registry to perf-budgets.json

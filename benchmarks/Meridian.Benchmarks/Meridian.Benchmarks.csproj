@@ -8,6 +8,7 @@
 
     <!-- Optimize for benchmarking -->
     <Optimize>true</Optimize>
+    <DefineConstants Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">$(DefineConstants);PIPELINE_BUDGET_ONLY</DefineConstants>
     <DebugType>pdbonly</DebugType>
     <DebugSymbols>true</DebugSymbols>
 
@@ -41,7 +42,7 @@
        removed by name, so a new helper that Program.cs calls stays in both builds. -->
   <ItemGroup Condition="'$(MeridianPipelineBudgetOnly)' == 'true'">
     <Compile Remove="*Benchmarks.cs;*Workload.cs;AuditChainVerificationProbe.cs" />
-    <Compile Include="PipelineBudgetBenchmarks.cs" />
+    <Compile Include="PipelineBudgetBenchmarks.cs;HistoricalBarsBenchmarks.cs" />
   </ItemGroup>
 
 </Project>

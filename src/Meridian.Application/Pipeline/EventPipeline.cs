@@ -61,7 +61,11 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
     private readonly IEventValidator? _validator;
     private readonly DeadLetterSink? _deadLetterSink;
     private readonly IDedupStore? _dedupLedger;
+    // End-to-end probe hook, invoked once per durable WAL batch.
+    internal Action<int>? WalBatchFlushed { get; init; }
+
     private readonly PipelineCheckpointer? _checkpointer;
+    private readonly IWalCheckpointSink? _windowSink;
     private readonly Task? _checkpointLoop;
     private readonly int _consumerCount;
     private readonly bool _includePerEventLogScopes;
@@ -277,8 +281,13 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         _enablePeriodicFlush = enablePeriodicFlush;
         _consumerCount = DetermineConsumerCount(consumerCount, _wal, _validator, _deadLetterSink, _dedupLedger, _logger);
 
+        // Recovery must recognize a previous grouped window even if the interval changed.
+        if (_wal is not null && _dedupLedger is not null && _sink is IWalCheckpointSink { SupportsCheckpoints: true } window)
+            _windowSink = window;
+
         if (checkpointInterval is { } interval && interval > TimeSpan.Zero &&
-            _wal is not null && _dedupLedger is not null && _sink is ICheckpointedStorageSink checkpointed)
+            _wal is not null && _dedupLedger is not null && _sink is ICheckpointedStorageSink checkpointed &&
+            checkpointed is not IWalCheckpointSink { SupportsCheckpoints: false })
         {
             _checkpointer = new PipelineCheckpointer(checkpointed, _dedupLedger, _wal, interval, _timeProvider,
                 sequence => Interlocked.Exchange(ref _lastCommittedWalSequence, sequence),
@@ -528,6 +537,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
         if (_metricsEnabled)
         {
             _metrics.IncDropped();
+            PrometheusMetrics.RecordPipelineDrop(_fullMode.ToString());
         }
 
         if (_auditTrail != null)
@@ -718,6 +728,8 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
             FaultedConsumers: _consumers.Count(static t => t.IsFaulted),
             ConsumerIterationFailures: Interlocked.Read(ref _consumerIterationFailures),
             LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null,
+            CheckpointPendingEvents: _checkpointer?.PendingEvents ?? 0,
+            OldestPendingAge: _checkpointer?.OldestPendingAge ?? TimeSpan.Zero,
             TimeSinceLastPublish: TimeSinceLastPublish
         );
     }
@@ -1039,6 +1051,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
                         await _wal!.FlushAsync(_cts.Token).ConfigureAwait(false);
                         PipelineStageMetrics.Observe(PipelineStageMetrics.WalFlush, walFlushStart);
                         walBatchFlushed = true;
+                        WalBatchFlushed?.Invoke(batchBuffer.Count);
                     }
 
                     // Phase 3 — sink appends (resumable per event). A failure here retries from
@@ -1071,6 +1084,7 @@ public sealed partial class EventPipeline : IMarketEventPublisher, IEtlEventPipe
 
                         try
                         {
+                            _windowSink?.TrackSequence(evt, tracedEvent.WalSequence);
                             await _sink.AppendAsync(evt, _cts.Token).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)

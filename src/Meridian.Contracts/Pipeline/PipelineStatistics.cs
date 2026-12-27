@@ -29,5 +29,7 @@ public readonly record struct PipelineStatistics(
     int FaultedConsumers = 0,
     long ConsumerIterationFailures = 0,
     DateTimeOffset? LastConsumerFaultAtUtc = null,
-    TimeSpan? TimeSinceLastPublish = null
+    TimeSpan? TimeSinceLastPublish = null,
+    int CheckpointPendingEvents = 0,
+    TimeSpan OldestPendingAge = default
 );

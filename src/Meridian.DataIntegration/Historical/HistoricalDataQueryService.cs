@@ -250,32 +250,52 @@ public sealed class HistoricalDataQueryService
             .Select(file => (File: file, Date: ExtractDateFromPath(Path.GetRelativePath(_dataRoot, file))))
             .OrderBy(static item => item.Date ?? DateOnly.MinValue)
             .ToList();
-        for (var index = 0; index < ordered.Count; index++)
+        // Bound prefetch and fold in file order, including partial results from damaged gzip files.
+        var width = Math.Clamp(Environment.ProcessorCount, 1, 4);
+        for (var index = 0; index < ordered.Count && skipped == 0; index += width)
         {
             ct.ThrowIfCancellationRequested();
-            var (file, date) = ordered[index];
-            if (date is { } day && bars.Count >= maxBars && maxBars > 0 && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+            var batch = ordered.GetRange(index, Math.Min(width, ordered.Count - index));
+            var reads = await Task.WhenAll(batch.Select(async item =>
             {
-                skipped = ordered.Count - index;
-                break;
-            }
+                IReadOnlyList<TradeMinute> minutes = [];
+                try
+                {
+                    await ReadTradeMinutesAsync(item.File, item.Date, query.Symbol, value => minutes = value, ct)
+                        .ConfigureAwait(false);
+                    return (Minutes: minutes, Failure: (Exception?)null);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    return (Minutes: minutes, Failure: (Exception?)ex);
+                }
+            })).ConfigureAwait(false);
 
-            try
+            for (var offset = 0; offset < reads.Length; offset++)
             {
-                await ReadTradeMinutesAsync(
-                    file, date, query.Symbol,
-                    minutes => AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary),
-                    ct).ConfigureAwait(false);
-                filesProcessed++;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex, "Failed to aggregate bars from file {File}", file);
-                failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), ex.Message));
+                var (file, date) = batch[offset];
+                if (date is { } day && maxBars > 0 && bars.Count >= maxBars && StartsAfter(day, bars.Keys.ElementAt(maxBars - 1)))
+                {
+                    skipped = ordered.Count - index - offset;
+                    break;
+                }
+
+                var (minutes, failure) = reads[offset];
+                try
+                {
+                    AddMinutes(minutes, bars, bucketTicks, fromBoundary, toBoundary);
+                    if (failure is null)
+                        filesProcessed++;
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+                if (failure is not null)
+                {
+                    _log.LogWarning(failure, "Failed to aggregate bars from file {File}", file);
+                    failures.Add(new HistoricalFileFailure(Path.GetRelativePath(_dataRoot, file), failure.Message));
+                }
             }
         }
 
@@ -355,6 +375,13 @@ public sealed class HistoricalDataQueryService
             return;
         }
 
+        if (version is { } stamp && TradeMinuteArchive.Read(filePath, symbol, stamp) is { } saved)
+        {
+            _minuteCache.Add(filePath, symbol, stamp, saved);
+            onRead(saved);
+            return;
+        }
+
         await using var file = _openRead(filePath);
         await using var gzip = filePath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
             ? new GZipStream(file, CompressionMode.Decompress)
@@ -371,7 +398,10 @@ public sealed class HistoricalDataQueryService
 
         // Keep the result only if the file did not change while it was read.
         if (version is { } before && StoredFileVersion.TryRead(filePath) == before)
+        {
             _minuteCache.Add(filePath, symbol, before, scanner.Minutes);
+            TradeMinuteArchive.Write(filePath, symbol, before, scanner.Minutes);
+        }
     }
 
     private static void AddMinutes(

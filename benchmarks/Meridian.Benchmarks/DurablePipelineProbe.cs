@@ -20,10 +20,10 @@ namespace Meridian.Benchmarks;
 /// flush cost or cost that grows with the size of a day file.
 /// </summary>
 /// <remarks>
-/// <c>dotnet Meridian.Benchmarks.dll --durable-pipeline [--output file] [--directory path]</c>. The limits
-/// are ratios and counts, which hold on any disk, plus one throughput floor far below a working host.
+/// <c>dotnet Meridian.Benchmarks.dll --durable-pipeline [--output file] [--directory path]</c>. Use
+/// <c>--stall-batch</c> for a negative control and <c>--crash-check</c> for process-kill recovery.
 /// </remarks>
-public static class DurablePipelineProbe
+public static partial class DurablePipelineProbe
 {
     private const double MinimumEventsPerSecond = 2_000;
     private const double MaximumFlushesPerEvent = 0.02;
@@ -32,15 +32,38 @@ public static class DurablePipelineProbe
 
     public static async Task<int> RunAsync(string[] args)
     {
-        var directory = Option(args, "--directory") ?? Path.Combine(Path.GetTempPath(), $"meridian-durable-{Guid.NewGuid():N}");
+        if (Option(args, "--crash-child") is { } child)
+            return await CrashChildAsync(child, int.Parse(Option(args, "--phase")!));
+
+        var directory = Path.Combine(Option(args, "--directory") ?? Path.GetTempPath(), $"meridian-durable-{Guid.NewGuid():N}");
         try
         {
+            if (args.Contains("--crash-check"))
+                return await CrashCheckAsync(directory);
+
             await MeasureAsync(Path.Combine(directory, "warm-up"), 5_000, 50, 0);
             var spread = await MeasureAsync(Path.Combine(directory, "spread"), 100_000, 50, 0);
             var fresh = await MeasureAsync(Path.Combine(directory, "fresh"), 50_000, 1, 0);
             var large = await MeasureAsync(Path.Combine(directory, "large"), 50_000, 1, LargeFileMegabytes);
 
+            var parquet = new List<Measurement>();
+            var paced = new List<Measurement>();
+            var parquetPaced = new List<Measurement>();
+            var stall = args.Contains("--stall-batch") ? 20 : 0;
+            for (var i = 0; i < 3; i++)
+            {
+                parquet.Add(await MeasureAsync(Path.Combine(directory, $"parts-{i}"), 50_000, 50, 0, parquet: true));
+                paced.Add(await MeasureAsync(Path.Combine(directory, $"paced-{i}"), 30_000, 50, 0, rate: 10_000, stallMs: stall));
+                parquetPaced.Add(await MeasureAsync(Path.Combine(directory, $"parts-paced-{i}"), 15_000, 50, 0, parquet: true, rate: 5_000));
+            }
+
             var failures = new List<string>();
+            if (parquet.OrderBy(m => m.EventsPerSecond).ElementAt(1).EventsPerSecond < 15_000)
+                failures.Add("Parquet median throughput below 15,000/s");
+            if (paced.OrderBy(m => m.P99Ms).ElementAt(1).P99Ms > 18)
+                failures.Add("10,000/s median p99 above 18 ms");
+            if (parquetPaced.OrderBy(m => m.P99Ms).ElementAt(1).P99Ms > 15)
+                failures.Add("Parquet 5,000/s median p99 above 15 ms");
             if (spread.EventsPerSecond < MinimumEventsPerSecond)
                 failures.Add($"50 symbols: {spread.EventsPerSecond:F0} events/s is below {MinimumEventsPerSecond:F0}");
             if (spread.FlushesPerEvent > MaximumFlushesPerEvent)
@@ -49,7 +72,7 @@ public static class DurablePipelineProbe
                 failures.Add($"a {LargeFileMegabytes} MB day file runs at {large.EventsPerSecond / fresh.EventsPerSecond:P0} of an empty one; the limit is {MinimumLargeFileRatio:P0}");
 
             var report = JsonSerializer.Serialize(
-                new { spread, fresh, large, largeFileMegabytes = LargeFileMegabytes, failures, processors = Environment.ProcessorCount },
+                new { spread, fresh, large, parquet, paced, parquetPaced, largeFileMegabytes = LargeFileMegabytes, failures, processors = Environment.ProcessorCount },
                 new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
             Console.WriteLine(report);
             if (Option(args, "--output") is { } output)
@@ -70,7 +93,8 @@ public static class DurablePipelineProbe
     private static string? Option(string[] args, string name) =>
         Array.IndexOf(args, name) is >= 0 and var index && index + 1 < args.Length ? args[index + 1] : null;
 
-    private static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes)
+    private static async Task<Measurement> MeasureAsync(string root, int events, int symbols, int existingMegabytes,
+        bool parquet = false, int rate = 0, int stallMs = 0)
     {
         var options = new StorageConfig().ToStorageOptions(root, compress: null);
         var policy = new JsonlStoragePolicy(options);
@@ -81,21 +105,51 @@ public static class DurablePipelineProbe
         var sink = new JsonlStorageSink(options, policy, JsonlBatchOptions.Default, null, null, Path.Combine(root, "_wal", "sink-checkpoint.json"));
         await using var ledger = new PersistentDedupLedger(Path.Combine(root, "_dedup"));
         await ledger.InitializeAsync();
-        await using var pipeline = new EventPipeline(sink, EventPipelinePolicy.DurableStreaming,
-            wal: new WriteAheadLog(Path.Combine(root, "_wal")), dedupLedger: ledger, checkpointInterval: TimeSpan.FromSeconds(1));
+        var latencies = rate > 0 ? new double[events] : [];
+        var observed = 0;
+        long started = 0;
+        long Intended(int index) => started + (long)index * Stopwatch.Frequency / rate;
+        void Observe(int size)
+        {
+            if (stallMs > 0)
+                Thread.Sleep(stallMs);
+            var now = Stopwatch.GetTimestamp();
+            for (var i = 0; i < size; i++, observed++)
+                latencies[observed] = Stopwatch.GetElapsedTime(Intended(observed), now).TotalMilliseconds;
+        }
+
+        await using var pipeline = new EventPipeline(parquet ? new CompositeSink([sink, new ParquetStorageSink(options)],
+            backlogDirectory: Path.Combine(root, "_backlog")) : sink, EventPipelinePolicy.DurableStreaming,
+            wal: new WriteAheadLog(Path.Combine(root, "_wal")), dedupLedger: ledger, checkpointInterval: TimeSpan.FromSeconds(1))
+        {
+            WalBatchFlushed = rate > 0 ? Observe : null
+        };
         await pipeline.RecoverAsync();
 
         var allocated = GC.GetTotalAllocatedBytes(precise: true);
-        var started = Stopwatch.GetTimestamp();
-        foreach (var evt in workload)
-            await pipeline.PublishAsync(evt);
+        started = Stopwatch.GetTimestamp();
+        for (var i = 0; i < events; i++)
+        {
+            if (rate > 0)
+            {
+                var due = Intended(i);
+                while (Stopwatch.GetTimestamp() < due)
+                    Thread.SpinWait(16);
+            }
+            await pipeline.PublishAsync(workload[i]);
+        }
         await pipeline.FlushAsync();
         var elapsed = Stopwatch.GetElapsedTime(started);
         if (pipeline.ConsumedCount != events)
             throw new InvalidOperationException($"Stored {pipeline.ConsumedCount} of {events} events.");
 
+        if (rate > 0 && observed != events)
+            throw new InvalidOperationException($"Timed {observed} of {events} WAL records.");
+        Array.Sort(latencies);
+        double Percentile(double p) => rate == 0 ? 0 : latencies[(int)Math.Ceiling(p * events) - 1];
         return new Measurement(events, symbols, events / elapsed.TotalSeconds,
-            (double)sink.GetStatistics().FsyncCount / events, (GC.GetTotalAllocatedBytes(precise: true) - allocated) / events);
+            (double)sink.GetStatistics().FsyncCount / events, (GC.GetTotalAllocatedBytes(precise: true) - allocated) / events,
+            rate, Percentile(0.5), Percentile(0.99), Percentile(0.999));
     }
 
     // Whatever format the sink writes for this configuration, the file already holds this much.
@@ -133,5 +187,6 @@ public static class DurablePipelineProbe
         return events;
     }
 
-    private sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent);
+    private sealed record Measurement(int Events, int Symbols, double EventsPerSecond, double FlushesPerEvent, long AllocatedBytesPerEvent,
+        int OfferedRate, double P50Ms, double P99Ms, double P999Ms);
 }

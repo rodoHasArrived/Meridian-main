@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using BenchmarkDotNet.Attributes;
@@ -10,8 +11,8 @@ using Meridian.Domain.Events;
 namespace Meridian.Benchmarks;
 
 /// <summary>
-/// The stored-trades price chart: one busy day, and a month of compressed days. <c>FirstRead</c> parses
-/// the files, as the first chart after a start and every read of the current day do. <c>Repeat</c> asks
+/// The stored-trades price chart: one busy day, and a month of compressed days. <c>Restart</c> reads
+/// closed minutes from disk with a new service. <c>Repeat</c> asks
 /// again, as a change of timeframe does.
 /// </summary>
 /// <remarks>Deterministic seed-42 trades of one symbol, with as many quotes stored beside them.</remarks>
@@ -59,10 +60,49 @@ public class HistoricalBarsBenchmarks
     public void Cleanup() => Directory.Delete(_root, recursive: true);
 
     [Benchmark]
-    public Task<HistoricalBarsResult> FirstRead() => new HistoricalDataQueryService(_root).GetBarsAsync(_query);
+    public Task<HistoricalBarsResult> Restart() => new HistoricalDataQueryService(_root).GetBarsAsync(_query);
 
     [Benchmark]
     public Task<HistoricalBarsResult> Repeat() => _warm.GetBarsAsync(_query);
+
+    // --cold-bars launches a fresh runtime so the timer includes JIT and the first cache read.
+    internal static async Task<int> RunColdAsync(string[] args)
+    {
+        var index = Array.IndexOf(args, "--read-root");
+        if (index >= 0)
+        {
+            var started = Stopwatch.GetTimestamp();
+            var bars = await new HistoricalDataQueryService(args[index + 1]).GetBarsAsync(
+                new HistoricalBarsQuery("BENCH", 60, FirstDay, FirstDay.AddDays(20), MaxBars: 1_500));
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            Console.WriteLine($"Cold process read {bars.Bars.Count} bars in {elapsed.TotalMilliseconds:F2} ms");
+            var expected = await File.ReadAllTextAsync(Path.Combine(args[index + 1], "expected.json"));
+            if (!bars.Success || JsonSerializer.Serialize(bars.Bars) != expected)
+                throw new InvalidDataException("Cold bars differ from the full scan.");
+            return elapsed.TotalMilliseconds < 100 ? 0 : 1;
+        }
+
+        var benchmark = new HistoricalBarsBenchmarks { Shape = "20 gzip days x 100k" };
+        try
+        {
+            await benchmark.Setup();
+            var expected = await benchmark.Repeat();
+            await File.WriteAllTextAsync(Path.Combine(benchmark._root, "expected.json"), JsonSerializer.Serialize(expected.Bars));
+            var start = new ProcessStartInfo(Environment.ProcessPath!);
+            if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                start.ArgumentList.Add(typeof(HistoricalBarsBenchmarks).Assembly.Location);
+            start.ArgumentList.Add("--cold-bars");
+            start.ArgumentList.Add("--read-root");
+            start.ArgumentList.Add(benchmark._root);
+            using var process = Process.Start(start)!;
+            await process.WaitForExitAsync();
+            return process.ExitCode;
+        }
+        finally
+        {
+            benchmark.Cleanup();
+        }
+    }
 
     private StreamWriter Create(string type, DateOnly day, bool gzip)
     {

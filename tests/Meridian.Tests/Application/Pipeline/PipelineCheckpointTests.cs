@@ -239,12 +239,60 @@ public sealed class PipelineCheckpointTests : IAsyncLifetime
         restarted.Pipeline.RecoveredCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Composite_PublishesImmutablePartsAndReplaysOnlyMissingRows(bool compactBeforeCrash)
+    {
+        var root = Path.Combine(_root, "live");
+        ParquetStorageSink Parts(string directory) => new(new StorageOptions { RootPath = directory },
+            new ParquetStorageOptions { BufferSize = 10, FlushInterval = Never });
+        var parts = Parts(root);
+        await using var run = await Run.StartAsync(root, Never, wrap: json => new CompositeSink([json, parts]));
+        await run.PublishAsync(1, 300);
+        run.Pipeline.GetStatistics().CheckpointPendingEvents.Should().Be(300);
+        Directory.GetFiles(root, "*.parquet-part", SearchOption.AllDirectories).Should().BeEmpty();
+        await run.Pipeline.FlushAsync();
+        var first = Directory.GetFiles(root, "*.parquet-part", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        first.Should().HaveCount(5);
+        await run.PublishAsync(301, 200);
+        await parts.FlushAsync();
+        foreach (var (file, bytes) in first)
+            File.ReadAllBytes(file).Should().Equal(bytes);
+        Directory.GetFiles(root, "*.parquet-part", SearchOption.AllDirectories).Should().HaveCount(10);
+        if (compactBeforeCrash)
+            await parts.DisposeAsync();
+
+        var copy = CopyRoot(root);
+        await using (await Run.StartAsync(copy, TimeSpan.Zero, wrap: json => new CompositeSink([json, Parts(copy)])))
+        {
+        }
+        ReadSequences(copy).Should().Equal(Enumerable.Range(1, 500).Select(i => (long)i));
+        long rows = 0;
+        foreach (var file in Directory.GetFiles(copy, "*.parquet*", SearchOption.AllDirectories)
+            .Where(path => Path.GetExtension(path) is ".parquet" or ".parquet-part"))
+        {
+            await using var stream = File.OpenRead(file);
+            await using var reader = await Parquet.ParquetReader.CreateAsync(stream);
+            for (var i = 0; i < reader.RowGroupCount; i++)
+            {
+                using var group = reader.OpenRowGroupReader(i);
+                rows += group.RowCount;
+            }
+        }
+        rows.Should().Be(500);
+    }
+
     [Fact]
     public async Task ManyBatches_ShareOneFlushPerFile()
     {
         await using var run = await Run.StartAsync(Path.Combine(_root, "live"), Never);
         await run.PublishAsync(1, 5_000);
+        run.Pipeline.GetStatistics().CheckpointPendingEvents.Should().Be(5_000);
+        run.Pipeline.GetStatistics().OldestPendingAge.Should().BePositive();
         await run.Pipeline.FlushAsync();
+        run.Pipeline.GetStatistics().CheckpointPendingEvents.Should().Be(0);
+        run.Pipeline.GetStatistics().OldestPendingAge.Should().Be(TimeSpan.Zero);
 
         run.Sink.GetStatistics().FsyncCount.Should().Be(5, "each of the five files is flushed once for all batches");
     }

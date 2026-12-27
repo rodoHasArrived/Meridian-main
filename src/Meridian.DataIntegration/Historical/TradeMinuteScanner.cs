@@ -34,6 +34,54 @@ internal sealed class TradeMinute(DateTimeOffset start)
     public IEnumerable<string> Sources =>
         _firstSource is null ? [] : _otherSources is null ? [_firstSource] : _otherSources.Prepend(_firstSource);
 
+    internal void Write(BinaryWriter writer)
+    {
+        writer.Write(Start.UtcTicks);
+        writer.Write(FirstOrdinal);
+        writer.Write(LastOrdinal);
+        writer.Write(Open);
+        writer.Write(High);
+        writer.Write(Low);
+        writer.Write(Close);
+        writer.Write(Volume);
+        writer.Write(PriceVolume);
+        writer.Write(TradeCount);
+        writer.Write(HasUnattributedEvents);
+        writer.Write(IsAdjusted.HasValue);
+        if (IsAdjusted.HasValue)
+            writer.Write(IsAdjusted.Value);
+        writer.Write(_firstSource is not null);
+        if (_firstSource is not null)
+            writer.Write(_firstSource);
+        writer.Write(_otherSources?.Count ?? 0);
+        if (_otherSources is not null)
+            foreach (var source in _otherSources)
+                writer.Write(source);
+    }
+
+    internal static TradeMinute Read(BinaryReader reader)
+    {
+        var minute = new TradeMinute(new DateTimeOffset(reader.ReadInt64(), TimeSpan.Zero))
+        {
+            FirstOrdinal = reader.ReadInt32(),
+            LastOrdinal = reader.ReadInt32(),
+            Open = reader.ReadDecimal(),
+            High = reader.ReadDecimal(),
+            Low = reader.ReadDecimal(),
+            Close = reader.ReadDecimal(),
+            Volume = reader.ReadInt64(),
+            PriceVolume = reader.ReadDecimal(),
+            TradeCount = reader.ReadInt32(),
+            HasUnattributedEvents = reader.ReadBoolean(),
+            IsAdjusted = reader.ReadBoolean() ? reader.ReadBoolean() : null,
+            _firstSource = reader.ReadBoolean() ? reader.ReadString() : null
+        };
+        var count = reader.ReadInt32();
+        for (var i = 0; i < count; i++)
+            (minute._otherSources ??= []).Add(reader.ReadString());
+        return minute;
+    }
+
     public void Add(int ordinal, decimal price, long size, string? source, bool? isAdjusted)
     {
         if (FirstOrdinal < 0)

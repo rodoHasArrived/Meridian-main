@@ -393,6 +393,32 @@ public sealed class AlertRunbookRegistry
 
         Register(new AlertRunbookEntry
         {
+            AlertName = "MeridianCheckpointOverdue",
+            Severity = "critical",
+            IncidentPriority = "P1",
+            Summary = "Pipeline checkpoint overdue",
+            RunbookUrl = "docs/operators/operator-runbook.md#pipeline-consumer-failing",
+            SloId = "SLO-ST-001",
+            ProbableCauses = ["Slow disk", "Blocked flush", "Unavailable dedup ledger"],
+            ImmediateActions = ["Check disk space and checkpoint logs", "Preserve the WAL"],
+            RollbackCriteria = "Oldest pending age falls below 30 seconds and pending events drain"
+        });
+
+        Register(new AlertRunbookEntry
+        {
+            AlertName = "MeridianSinkUndelivered",
+            Severity = "warning",
+            IncidentPriority = "P2",
+            Summary = "Storage sink has undelivered events",
+            RunbookUrl = "docs/operators/operator-runbook.md#sink-write-failures",
+            SloId = "SLO-ST-001",
+            ProbableCauses = ["Open sink circuit", "Unavailable disk"],
+            ImmediateActions = ["Restore sink access", "Monitor redelivery and preserve backlog files"],
+            RollbackCriteria = "Undelivered events return to zero"
+        });
+
+        Register(new AlertRunbookEntry
+        {
             AlertName = "MeridianSinkWriteFailing",
             Severity = "critical",
             IncidentPriority = "P1",

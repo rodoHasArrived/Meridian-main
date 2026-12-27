@@ -49,8 +49,10 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
             var interval = new[] { 1, 5, 7, 60, 1440 }[random.Next(5)];
             DateOnly? from = random.Next(3) == 0 ? new DateOnly(2024, 6, 3) : null;
             var service = new HistoricalDataQueryService(Path.Combine(_root, $"s{seed}"));
-            for (var pass = 0; pass < 2; pass++)
+            for (var pass = 0; pass < 3; pass++)
             {
+                if (pass == 2)
+                    service = new HistoricalDataQueryService(Path.Combine(_root, $"s{seed}"));
                 var actual = await service.GetBarsAsync(new HistoricalBarsQuery("AAPL", interval, from));
                 actual.Success.Should().BeTrue();
                 actual.Bars.Should().Equal(ReadLines(files, "AAPL", interval, from), "seed {0}, pass {1}", seed, pass);
@@ -134,9 +136,18 @@ public sealed class HistoricalBarsReaderEquivalenceTests : IDisposable
         opens.Should().Be(1, "a longer interval is built from the same minutes");
         (hour.Open, hour.Close, hour.TradeCount).Should().Be((10m, 12m, 2));
 
+        var now = new DateTimeOffset(2024, 6, 5, 0, 0, 1, TimeSpan.Zero);
+        var query = new HistoricalBarsQuery("AAPL", 60);
+        (await Counting(() => opens++, now).GetBarsAsync(query)).Bars.Single().Should().Be(hour);
+        opens.Should().Be(1);
+        var cache = Directory.GetFiles(_root, "*.minutes", SearchOption.AllDirectories).Single();
+        File.WriteAllText(cache, "damaged");
+        (await Counting(() => opens++, now).GetBarsAsync(query)).Bars.Single().Should().Be(hour);
+        opens.Should().Be(2);
+
         File.AppendAllText(path, Trade("2024-06-03T14:37:00Z", 13m) + "\n");
         (await service.GetBarsAsync(new HistoricalBarsQuery("AAPL", 60))).Bars[0].Close.Should().Be(13m);
-        opens.Should().Be(2);
+        opens.Should().Be(3);
 
         // A correction of the same length is seen by its write time.
         var modified = File.GetLastWriteTimeUtc(path);

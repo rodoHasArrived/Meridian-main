@@ -167,6 +167,9 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
     /// <summary>The directory this instance owns.</summary>
     public string WalDirectory => _walDirectory;
 
+    // Set before yielding any records. Recovery indexes may skip older immutable parts.
+    internal long RecoveredThrough { get; private set; }
+
     /// <summary>
     /// Initialize the WAL, recovering any uncommitted transactions.
     /// </summary>
@@ -625,6 +628,7 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
             }
         }
 
+        RecoveredThrough = lastCommittedSequence;
         // Second pass: stream uncommitted records without loading all into memory
         const int batchSize = 10_000;
         var batch = new List<WalRecord>(batchSize);

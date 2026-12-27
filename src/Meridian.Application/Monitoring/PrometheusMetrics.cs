@@ -464,6 +464,20 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_peak_queue_depth", "Highest sampled pipeline channel depth since the pipeline started",
         new GaugeConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Counter PipelineDropsByReason = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_dropped_events_total", "Queue drops by backpressure policy",
+        new CounterConfiguration { LabelNames = ["reason"] });
+
+    internal static void RecordPipelineDrop(string reason) => PipelineDropsByReason.WithLabels(reason).Inc();
+
+    private static readonly Gauge CheckpointPending = Prometheus.Metrics.CreateGauge(
+        "mdc_checkpoint_pending_events", "Stored events awaiting checkpoint",
+        new GaugeConfiguration { LabelNames = PipelineLabel });
+
+    private static readonly Gauge CheckpointAge = Prometheus.Metrics.CreateGauge(
+        "mdc_checkpoint_oldest_pending_seconds", "Age of the oldest batch awaiting checkpoint",
+        new GaugeConfiguration { LabelNames = PipelineLabel });
+
     private static readonly Gauge PipelineSecondsSinceLastFlush = Prometheus.Metrics.CreateGauge(
         "mdc_pipeline_seconds_since_last_flush", "Seconds since the pipeline last flushed its storage sink",
         new GaugeConfiguration { LabelNames = PipelineLabel });
@@ -758,6 +772,8 @@ public static partial class PrometheusMetrics
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeline);
 
+        CheckpointPending.WithLabels(pipeline).Set(statistics.CheckpointPendingEvents);
+        CheckpointAge.WithLabels(pipeline).Set(statistics.OldestPendingAge.TotalSeconds);
         PipelineQueueDepth.WithLabels(pipeline).Set(statistics.CurrentQueueSize);
         PipelineQueueCapacity.WithLabels(pipeline).Set(statistics.QueueCapacity);
         // PipelineStatistics.QueueUtilization is a percentage (0-100); the ratio form is the
