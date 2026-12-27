@@ -1399,7 +1399,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
         (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
         (await resolver.ResolveAsync(request)).Should().BeNull();
         (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, sharedTicker, null)).Should().BeNull();
-        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, now)).Should().BeNull();
+        (await query.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, tieTicker, null, asOfUtc: now)).Should().BeNull();
     }
 
     private static async Task CreateWithTickersAsync(
