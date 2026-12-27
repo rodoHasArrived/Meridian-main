@@ -2,6 +2,7 @@ import { useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TextArea } from "@/components/ui/text-area";
 import { apiGetJson, apiPostJson } from "@/lib/api";
 import { formatMoney } from "@/lib/format";
 import { STRATEGY_DESIGNER_API_ENDPOINTS as endpoints } from "@/lib/workstation-endpoints";
@@ -117,7 +118,7 @@ export function DesignerReplayPanel() {
               <Input type="number" min="0" value={cash} onChange={event => setCash(event.target.value)} />
             </label>
             <label className="block">Session date, {design.universe.join(", ")}
-              <textarea className="block w-full rounded-md border border-border bg-background p-2 font-mono"
+              <TextArea className="block w-full font-mono"
                 rows={9} value={prices} onChange={event => setPrices(event.target.value)} />
             </label>
             <p className="text-xs leading-5 text-muted-foreground">
@@ -156,7 +157,7 @@ export function DesignerReplayPanel() {
                 { id: "cash", label: "Cash", render: row => usd(row.cash) },
                 { id: "equity", label: "Equity", render: row => usd(row.equity) },
                 { id: "shares", label: "Shares", render: row => Object.entries(row.holdings).map(([s, n]) => s + " " + n).join(", ") || "Flat" },
-                { id: "orders", label: "Orders", render: row => row.orders.map(o => [o.symbol, o.quantity, o.status, o.fillPrice == null ? null : usd(o.fillPrice)].join(" ")).join(", ") || "—" },
+                { id: "orders", label: "Orders", render: row => row.orders.map(o => [o.symbol, o.quantity, o.status, o.fillPrice == null ? null : usd(o.fillPrice)].join(" ")).join(", ") || "No orders" },
                 { id: "trace", label: "Decisions", render: row => <details><summary className="cursor-pointer">Trace ({row.decisions.length})</summary>
                   {row.decisions.map((d, i) => <p key={i}>{d.symbol} · {d.cellId} · {d.outcome}</p>)}
                 </details> }
