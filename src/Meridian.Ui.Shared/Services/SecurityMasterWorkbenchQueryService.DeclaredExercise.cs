@@ -163,11 +163,12 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         BondExerciseNoticeWatchResult? declaredExercise,
         JsonElement? economicTerms,
         string currency,
-        WinningSourceInfo? winningSource)
+        WinningSourceInfo? winningSource,
+        DateOnly asOfDate)
     {
         if (declaredExercise is null)
         {
-            AppendLifecycleEvent(events, CallEventType, TryGetNestedJsonDateOnly(economicTerms, "call", "firstCallDate"), currency, winningSource);
+            AppendLifecycleEvent(events, CallEventType, TryGetNestedJsonDateOnly(economicTerms, "call", "firstCallDate"), currency, winningSource, asOfDate);
             return;
         }
 

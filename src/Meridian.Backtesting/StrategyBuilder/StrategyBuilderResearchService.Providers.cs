@@ -213,8 +213,7 @@ public sealed partial class StrategyBuilderResearchService
                 }
 
                 shared++;
-                var average = (leftClose + rightClose) / 2m;
-                var difference = average == 0m ? 0m : Math.Abs(leftClose - rightClose) / Math.Abs(average) * 10_000m;
+                var difference = GapBasisPoints(leftClose, rightClose);
                 if (difference > toleranceBasisPoints)
                 {
                     differing++;
@@ -310,6 +309,13 @@ public sealed partial class StrategyBuilderResearchService
     // Zero is neither a gain nor a loss, so a flat run never differs in sign from another.
     private static bool OppositeSigns(decimal first, decimal second) =>
         (first > 0m && second < 0m) || (first < 0m && second > 0m);
+
+    /// <summary>How far two closes differ, as a fraction of their average in basis points.</summary>
+    private static decimal GapBasisPoints(decimal first, decimal second)
+    {
+        var average = (first + second) / 2m;
+        return average == 0m ? 0m : Math.Abs(first - second) / Math.Abs(average) * 10_000m;
+    }
 
     private static Dictionary<DateOnly, decimal> Closes(StrategyBuilderDailySeries? daily, string alias)
     {

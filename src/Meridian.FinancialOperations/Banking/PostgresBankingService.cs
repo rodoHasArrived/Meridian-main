@@ -32,8 +32,8 @@ public sealed class PostgresBankingService : IBankingService
         ArgumentNullException.ThrowIfNull(request);
         var pending = CreatePending(entityId, request);
 
-        await _store.UpsertPendingPaymentAsync(pending, ct);
-        return pending;
+        var retained = await _store.UpsertPendingPaymentAsync(pending, ct).ConfigureAwait(false);
+        return ResolveRequest(retained, pending);
     }
 
     public async Task<PendingPaymentDto?> ApprovePaymentAsync(
@@ -50,6 +50,7 @@ public sealed class PostgresBankingService : IBankingService
         if (retained is { Status: PaymentApprovalStatus.Pending })
         {
             PaymentApproverSeparation.EnsureIndependent(retained, request.ReviewedBy);
+            EnsurePayable(retained, retained.Currency);
             await PaymentBookOfRecordBinding.EnsureBookOfRecordAsync(_bookOfRecord, retained, ct).ConfigureAwait(false);
         }
 
@@ -83,6 +84,10 @@ public sealed class PostgresBankingService : IBankingService
             "Payment remediation");
         var actor = NormalizeRemediationActor(request.RemediatedBy);
         var reason = NormalizeRemediationReason(request.Reason);
+        // The amount never changes once retained, so checking it before the update is enough.
+        var retained = await _store.GetPendingPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
+        if (retained is { Status: PaymentApprovalStatus.Pending, Currency: null })
+            EnsurePayable(retained, currency);
         var remediated = await _store.TryRemediatePendingPaymentCurrencyAsync(
             pendingPaymentId,
             currency,

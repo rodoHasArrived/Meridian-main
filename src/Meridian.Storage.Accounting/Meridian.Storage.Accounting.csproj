@@ -19,6 +19,8 @@
     <PackageReference Include="Serilog" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Meridian.Execution" />
+    <InternalsVisibleTo Include="Meridian.FinancialOperations" />
     <InternalsVisibleTo Include="Meridian.Tests" />
     <InternalsVisibleTo Include="Meridian.Storage.Tests" />
     <InternalsVisibleTo Include="Meridian.Execution.Tests" />

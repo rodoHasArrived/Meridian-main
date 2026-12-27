@@ -25,6 +25,8 @@ internal sealed class OrderManagementLifecycleCoordinator(
     private bool _started;
     private bool _shutdownStarted;
 
+    internal Task ReportPumpCompletion => _reportPumpTask;
+
     internal Task StartAsync(CancellationToken cancellationToken = default)
     {
         lock (_sync)

@@ -114,7 +114,7 @@ public sealed partial class PostgresLedgerJournalStore
             if (contexts.Count == 0)
             {
                 if (hasCommittedReplay)
-                    _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+                    _ = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
                 var replayScope = new PostingAuthorityScope(this, transaction, contexts, leases, reviewOnly);
                 _postingAuthorityScopes.Add(transaction, replayScope);
                 return replayScope;
@@ -144,7 +144,7 @@ public sealed partial class PostgresLedgerJournalStore
                     throw new LedgerValidationException(string.Join(" ", context.Decisions.Where(item => !item.Allowed).Select(item => item.Message)));
             }
             if (hasCommittedReplay)
-                _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+                _ = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
             var scope = new PostingAuthorityScope(this, transaction, contexts, leases, reviewOnly);
             _postingAuthorityScopes.Add(transaction, scope);
             return scope;

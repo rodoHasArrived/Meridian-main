@@ -119,13 +119,14 @@ public sealed partial class BrokeragePortfolioSyncService
     /// replaced link's history on disk as retained evidence.
     /// </summary>
     private string BuildAccountConditionHistoryPath(BrokerReportedAccountStateDto account)
-    {
-        var key = account.LinkId is { } linkId
+        => Path.Combine(_options.RootDirectory, "account-condition-history",
+            account.FundAccountId.ToString("N"), $"{AccountLinkKey(account)}.json");
+
+    /// <summary>The name evidence for one link is filed under. Retained files depend on it, so it must not change.</summary>
+    private static string AccountLinkKey(BrokerReportedAccountStateDto account)
+        => account.LinkId is { } linkId
             ? linkId.ToString("N")
             : "unkeyed-" + Sha256Digest.ComputeUtf8(string.Join('\n',
                 account.ProviderId?.Trim().ToLowerInvariant(), account.ExternalAccountId,
                 account.ConnectionId, account.Environment?.Trim()))[..32];
-        return Path.Combine(
-            _options.RootDirectory, "account-condition-history", account.FundAccountId.ToString("N"), $"{key}.json");
-    }
 }

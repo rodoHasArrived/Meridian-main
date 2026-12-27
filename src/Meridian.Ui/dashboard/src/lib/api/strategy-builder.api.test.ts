@@ -22,6 +22,7 @@ import {
   getStrategyBuilderEvidence,
   getStrategyBuilderResearch,
   getStrategyBuilderSavedScans,
+  getStrategyBuilderBarVersions,
   getStrategyBuilderScanSymbols,
   getStrategyBuilderTrials,
   importStrategyBuilderDividends,
@@ -41,6 +42,7 @@ import {
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
   runStrategyBuilderPlacebo,
+  runStrategyBuilderDecisiveDays,
   runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
@@ -219,6 +221,15 @@ describe("research studies", () => {
     vi.stubGlobal("fetch", retry);
     await runStrategyBuilderProviderSensitivity(request);
     expect(sent(retry)).toEqual({ path, method: "POST", body: request });
+  });
+
+  it("posts a disputed-day test and returns a refusal with its suggested tolerance", async () => {
+    const request = { backtest, baseSource: "ALPHA", otherSource: "BETA", priceToleranceBasisPoints: 10 };
+    const refusal = { validation, priceToleranceBasisPoints: 10, disputedDays: 118, toleranceForLimit: 42.17, error: "118 days are disputed at 10 bp." };
+    const fetchMock = respond(400, refusal);
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await runStrategyBuilderDecisiveDays(request)).toEqual(refusal);
+    expect(sent(fetchMock)).toEqual({ path: "/api/workstation/strategy/builder/provider-sensitivity/days", method: "POST", body: request });
   });
 
   it("posts a cost sensitivity study with its slippage levels", async () => {
@@ -407,6 +418,18 @@ describe("scans", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(getStrategyBuilderScanSymbols("2012-01-03", "2018-12-31")).resolves.toEqual(["PCG-PA", "PCG-PB"]);
     expect(call(fetchMock)[0]).toBe("/api/workstation/strategy/builder/scan/symbols?from=2012-01-03&to=2018-12-31");
+  });
+
+  it("asks for the stored versions of the bars, at a cutoff when one is given", async () => {
+    const fetchMock = respond(200, { changedSessions: 0, bars: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getStrategyBuilderBarVersions(["PCG-PA", "PCG-PB"], "2012-01-03", "2018-12-31", "2026-12-20T09:30:00+00:00"))
+      .resolves.toEqual({ changedSessions: 0, bars: [] });
+    const url = new URL(call(fetchMock)[0], "http://host");
+    expect(url.pathname).toBe("/api/workstation/strategy/builder/bar-versions");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      symbols: "PCG-PA,PCG-PB", from: "2012-01-03", to: "2018-12-31", receivedThrough: "2026-12-20T09:30:00+00:00"
+    });
   });
 });
 

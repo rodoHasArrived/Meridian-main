@@ -21,7 +21,7 @@ back to it. Reopening runs it again on the holdings you have then. From an order
 
 ### On the desktop
 
-Open Portfolio → Aggregate portfolio and scroll to the same panel. It uses the same calculation and
+Open Portfolio → Aggregate portfolio and select the **Past market days** tab under the positions. It uses the same calculation and
 asks for the same inputs. It studies the account selected in the operating context. When none is
 selected, or only a fund is, it studies every position you can read, and the panel says which. The desktop does not keep the inputs when you leave the page.
 

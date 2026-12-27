@@ -21,7 +21,7 @@ namespace Meridian.Ledger;
 /// </para>
 /// <para>
 /// <see cref="FinancialAccountId"/> participates in equality case-insensitively: read-side account
-/// scoping (see <c>Ledger.MatchesFinancialAccount</c>) matches account ids with
+/// scoping (see <see cref="LedgerDimensionScope.MatchesFinancialAccount"/>) matches account ids with
 /// <see cref="StringComparison.OrdinalIgnoreCase"/>, so posting-side account identity must agree.
 /// Otherwise postings whose account ids differ only by casing accumulate in separate balance
 /// buckets that every read-side filter then reports as a single account.

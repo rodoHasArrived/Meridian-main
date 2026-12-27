@@ -77,6 +77,11 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
     [Fact]
+    public void NavKnownOnViews_UseTheNavComparisonPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-known-on"]
+            .Should().BeEquivalentTo(WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-comparison"]);
+
+    [Fact]
     public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
     {
         WorkstationEndpoints.WorkstationTablePermissions["capital-account-currency-roll-forward"]
@@ -100,6 +105,14 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
             .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
 
+    [Theory]
+    [InlineData("statement-batch-controls")]
+    [InlineData("statement-batch-rows")]
+    [InlineData("statement-batch-segments")]
+    public void StatementBatchSavedViews_UseTheBatchInspectionPermissions(string tableId)
+        => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
+            [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
+
     [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {
@@ -112,6 +125,19 @@ public sealed class WorkstationTableViewRegistrationTests
                 UserPermission.AdminMaintenance
             });
     }
+
+    [Theory]
+    [InlineData("movement-journals")]
+    [InlineData("movement-inputs")]
+    [InlineData("dependency-links")]
+    [InlineData("related-lines")]
+    [InlineData("correction-effects")]
+    [InlineData("correction-postings")]
+    [InlineData("impact-history")]
+    public void FinancialEvidenceSavedViews_UseTheReportingReadPermissions(string evidenceId)
+        => WorkstationEndpoints.WorkstationTablePermissions[$"financial-{evidenceId}"].Should().BeEquivalentTo(
+            [UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance]);
 
     [Fact]
     public void IncomeAndInstrumentSavedViews_UseThePermissionsOfTheirDataEndpoints()

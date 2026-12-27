@@ -1,0 +1,89 @@
+classDiagram
+    %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_DecideIntercompanyAccrualScheduleRequest["DecideIntercompanyAccrualScheduleRequest"] {
+        +IntercompanyAccrualScheduleActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_DecideIntercompanyConfirmationClosePolicyRequest["DecideIntercompanyConfirmationClosePolicyRequest"] {
+        +IntercompanyConfirmationClosePolicyActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_DecideIntercompanyObligationHorizonRequest["DecideIntercompanyObligationHorizonRequest"] {
+        +IntercompanyObligationHorizonActionDto Action
+        +long ExpectedVersion
+        +string? Reason
+        +Guid RequestId
+    }
+    class Meridian_Contracts_Ledger_DeclareLedgerBookEventRecognitionRequestDto["DeclareLedgerBookEventRecognitionRequestDto"] {
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string Reason
+        +IReadOnlyList~string~ SourceEventTypes
+    }
+    class Meridian_Contracts_Ledger_DepreciationPreviewAssetDto["DepreciationPreviewAssetDto"] {
+        +decimal Amount
+        +Guid AssetId
+        +string DisplayName
+        +decimal EarlierAmount
+        +int Periods
+    }
+    class Meridian_Contracts_Ledger_DepreciationPreviewDto["DepreciationPreviewDto"] {
+        +string Currency
+        +string Fingerprint
+        +IReadOnlyList~DepreciationPreviewRunDto~ Runs
+        +string ScheduleId
+    }
+    class Meridian_Contracts_Ledger_DepreciationPreviewRunDto["DepreciationPreviewRunDto"] {
+        +decimal Amount
+        +IReadOnlyList~DepreciationPreviewAssetDto~ Assets
+        +string? Blocker
+        +decimal EarlierAmount
+        +DateOnly EffectiveDate
+        +bool PeriodMissing
+        +DateOnly? WindowStart
+    }
+    class Meridian_Contracts_Ledger_DepreciationRunDto["DepreciationRunDto"] {
+        +decimal Amount
+        +int AssetCount
+        +DateOnly EffectiveDate
+        +Guid? JournalEntryId
+        +string? JournalStatus
+        +string? LockOwner
+        +string OccurrenceId
+        +string? PeriodId
+        +string? Reason
+        +string? ReopenPath
+        +string ScheduleId
+        +string State
+    }
+    class Meridian_Contracts_Ledger_DepreciationScheduleDto["DepreciationScheduleDto"] {
+        +string Cadence
+        +DateTimeOffset CreatedAtUtc
+        +string CreatedBy
+        +DateOnly? EndsOn
+        +string EntityId
+        +DateOnly FirstRunOn
+        +bool MonthEnd
+        +string ScheduleId
+        +int Version
+    }
+    class Meridian_Contracts_Ledger_DimensionMappingProfileDto["DimensionMappingProfileDto"] {
+        +AccountingCertificationStateDto CertificationState
+        +string DisplayName
+        +LedgerDimensionSetDto ExternalDimensions
+        +LedgerDimensionSetDto MeridianDimensions
+        +string ProfileId
+        +string ProviderId
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
+    class Meridian_Contracts_Ledger_DraftIntercompanyProfileRepinsRequest["DraftIntercompanyProfileRepinsRequest"] {
+        +int AgreementVersion
+        +string Reason
+        +Guid RequestId
+    }
+    Meridian_Contracts_Ledger_DepreciationPreviewDto --> Meridian_Contracts_Ledger_DepreciationPreviewRunDto
+    Meridian_Contracts_Ledger_DepreciationPreviewRunDto --> Meridian_Contracts_Ledger_DepreciationPreviewAssetDto

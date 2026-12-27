@@ -11,6 +11,22 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+The [host capability guide](../../docs/architecture/modularity-capabilities.md) explains module selection, worker ownership and redacted dependency checks.
+
+[Opening principal and price-source limits](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+Security Master price evaluation is shared between indicative previews and explicit retained selections. Only the selection operation issues a receipt. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The [domain guide](../../docs/architecture/modularity-domain.md) covers conditional conflict resolution, corporate action refresh and bond composition.
+
+The [registration guide](../../docs/architecture/modularity-registration.md) documents the
+ordered host plan and database setting precedence. The composition adapters in
+`Composition/Features/SecurityMasterServiceRegistration.cs` and
+`InstrumentServiceRegistration.cs` bind optional stores and register their services.
+An explicitly supplied host configuration owns even missing keys. Invalid settings on an
+enabled store fail startup with the setting name and a redacted error.
+
 Security Master file imports return the IDs opened or reopened by each confirmed write on its existing row receipt. An empty list confirms zero. A legacy writer, missing committed readback, newer revision or recording failure leaves attribution unknown (null). The import counts distinct IDs only when every confirmed row has known attribution. Conflict refresh availability is independent of that count. Completed status retains only aggregates.
 
 `BackfillCoordinator.DescribeRequestProviders` projects the tenant's selectable
@@ -91,6 +107,23 @@ approves or posts; the reviewer still prepares the reviewed successor instructio
 `CanonicalLotCorporateActionService`. Exposed as `POST
 /api/security-master/corporate-actions/cases/{caseId}/lot-plan-proposal`. Focused coverage:
 `CorporateActionLotPlanProposerTests`.
+
+`CorporateActionImpactPreviewService` lists the lots and posted journals a source proposal could affect
+before it is accepted. It is read-only and calculates no money effect. It finds the replaced action
+through `CorporateActionSourceAncestry`, the same walk acceptance uses. Lots come from the retained lot
+history on the day before each ex-date, for books that have held the security. Quantity comes from the
+as-of lot read; cost comes from `ListTaxLotStatesAsOfAsync`, because the as-of read keeps today's basis,
+and is null when that history cannot prove it. Lots with no security identity are not listed; their book
+is reported when the ticker matches or is missing. Journals come from every
+book the caller's company owns and the caller may read: `RecordedLink` rows name the action through a
+`DividendJournalKeys` key, a case's posted journal, or the journal they reverse; other rows only share
+the security or ticker. `IsReadComplete` means every read succeeded and no such
+lot was found, not that the list is exhaustive. A
+failed book is named and never blanks the others. The lot read takes the ledger's shared book lock, so
+it can wait briefly behind a posting. Exposed as `GET
+/api/security-master/corporate-actions/source-proposals/{proposalId}/impact`, which needs
+`ViewCorporateActions` and `ViewLedgerReports`. Focused coverage:
+`CorporateActionImpactPreviewServiceTests` and `CorporateActionImpactPreviewPostgresTests`.
 
 Cross-source backfill reconciliation resolves a complete, bounded exchange-session calendar before
 judging provider agreement. Missing leading, interior or trailing sessions block closure even when
@@ -498,7 +531,7 @@ ingest amendments cannot change this field, even where other direct edits are pe
 
 `DeadLetterSink` and `DroppedEventAuditTrail` append each record in place instead of rewriting the whole file, and records that queue behind a write share the next one. One background writer does the appends and completes each caller as soon as its own record is on disk, so a caller never waits for a later batch. At most 10,000 records wait for the disk at once, so sustained backpressure cannot pile up pending audit writes; drops over that cap are still counted and are reported as `AuditRecordsNotWritten`. A dead-letter write that fails keeps its record in memory and is retried by a later record (after a one-second back-off), by `FlushAsync`, and on disposal; `TotalPersisted`, `PendingRetryCount` and `TotalLost` report the outcome.
 
-`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts, and a legacy admission whose own line is not yet appended is left out of the rewrite.
+`PersistentDedupLedger` compacts its own file once it holds twice the lines the last rewrite kept (never below 100,000 lines), so the file no longer grows for the life of the deployment. Only an instance that loaded the whole file compacts. The rewrite runs in the background and copies the lines whose identity and time the ledger still holds; commits wait for it only while the last appended lines are copied and the file is renamed. In memory an identity is 128 bits of its key's SHA-256, so the readable key exists only in the file, whose format is unchanged.
 
 Historical backfill enforces its adaptive concurrency: after a provider rate limit, workers beyond the reduced limit wait for a slot instead of continuing at the original parallelism.
 
@@ -830,7 +863,10 @@ Unspecified (`Other`) and undefined currency values leave monetary totals unavai
 
 
 Direct-lending outbox deliveries with unsupported topics or missing journal source evidence
-remain failed and retryable; they are never silently acknowledged as processed.
+remain failed and retryable; they are never silently acknowledged as processed. Each failure doubles
+the wait before the next attempt, from 30 seconds up to one hour. Due messages are claimed in due
+order, so deliveries that can never succeed do not hold up newer ones. From the tenth failed attempt
+the dispatcher logs each failure as an error, because the delivery then needs a person.
 
 Direct-lending storage falls back to the Security Master connection string, so it can compose
 without a ledger database. `LoanAccountingProjector` therefore resolves the ledger journal store
@@ -858,7 +894,7 @@ before mutation when it is missing or invalid. Internal calls without an identit
 legacy new-run behavior and must not be treated as safe automatic retries.
 
 
-`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. Previewing returns affected position and valuation counts without retaining a draft.
+`DailyMarkToMarketService` uses the shared `ValuationFreshnessPolicy` for both impact previews and draft generation. Missing, future-dated, low-confidence, or over-age marks produce position-specific review reasons and prevent partial valuation batches from becoming approved support. A zero-quantity position releases the carrying value of a sold holding; if it has no admissible price it is reported as rejected without blocking held positions. Previewing returns affected position and valuation counts without retaining a draft.
 The valuation request carries the posting entity into the carrying-value read and projection.
 Retained mark evidence and draft identity preserve that entity through governed intake and posting.
 
@@ -1671,7 +1707,9 @@ Core workstation host. Do not introduce a second listener or independent monitor
   every 30 seconds and publishes alerts for `/api/health/events` and `/api/health/objectives`.
   `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
   from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
-  path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
+  path. The same samples fill `mdc_provider_receive_lag_seconds`, and samples it had to skip count in
+  `mdc_quality_samples_dropped_total`. `CompositeDataQualityReadService` refreshes the stored-file
+  report in the background and serves the previous one meanwhile; only the first caller waits. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
   the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients
   that report a real lifecycle) and, with or without failover, publishes the monitor through
   `ConnectionHealthRegistry`. Shared pipeline

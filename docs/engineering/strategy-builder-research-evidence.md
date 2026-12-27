@@ -210,6 +210,59 @@ receipts as unreadable. These checks do not authenticate file contents. Back up 
 directory before downgrading. Earlier strict JSON readers can reject the new field.
 No database migration, new route or execution permission is needed.
 
+### Running a walk-forward study in the background
+
+A long study does not need the page left open. On the **Walk-forward** tab choose **Run in
+background** beside **Run walk-forward study**. Leave the page, and return to **Background
+walk-forward studies** above the study tabs. **Open result** shows the same result view, and the
+address (`?studyRun=<id>`) opens the same study after a reload or from a shared link, for anyone in
+the company who may view strategies.
+
+| State | What it means |
+| --- | --- |
+| Queued | Waiting to start. The row names an earlier study only when it is your own company's. |
+| Running | Window and backtest counts, or "Progress is not known yet". There is no percentage or finish time. The backtest total is an upper bound. |
+| Cancelling | Cancel was requested and the study has not stopped yet. |
+| Completed | The result is stored. |
+| Failed | The study was refused, no window produced a test result, the result was over 8 MB, or an error stopped it. |
+| Cancelled | Who asked and when. No result is kept. |
+| Interrupted | The host stopped while it was running. No result is kept, and no finish time is shown because it is not known. It is not restarted; **Start again** submits the same study as a new run. |
+
+- The study keeps running while the host is running. Waiting studies start after a restart; a
+  running one becomes Interrupted.
+- Stored bars and imported dividends are read from when the study starts, not when it was submitted.
+  Bars replaced while it runs can affect its later windows. Use a sealed working set to pin them.
+- One study runs at a time for all companies on the host. A company can have 5 waiting or running.
+  The latest 50 finished studies are kept.
+- A background result is not recorded evidence. It does not protect its market data from retention,
+  is not counted as a variant, and gives no authority to trade. **Record walk-forward** runs the
+  study again, inside the page request.
+- Only walk-forward studies run in the background.
+
+**Routes** (`/api/workstation/strategy/builder/study-runs`). `GET` lists, `POST` starts with
+`{ submissionId, request }`, `GET /{runId}` reads one with its request, `GET /{runId}/result` returns
+the stored study response, and `POST /{runId}/cancel` cancels. Sending the same `submissionId` and
+request again returns the study already stored; a different request under it is a 409. Reading needs
+`ViewStrategies` or `ManageStrategies`; starting and cancelling need `ManageStrategies`. Another
+tenant's or company's study is a 404. A host that does not hold the worker lock can read, and answers
+503 to start and cancel.
+
+**How it runs.** `StrategyBuilderStudyRunService` is a hosted service over
+`StrategyBuilderStudyRunStore`. It has no web request, so it reads retained economic data through
+`StrategyBuilderBacktestService.UseScope` with the tenant and company saved from the authenticated
+submission. The scope cannot be nested, is cleared after each study, and is refused when the host is
+itself signed in to another company; on such a host that company's studies stay queued. `Running` is
+stored before the first backtest, and `Completed` only after the result bytes, whose SHA-256 is
+checked when the result is opened.
+
+`BacktestStudioRunOrchestrator` was not used. No host registers it, it keeps its handles in memory,
+it has no start-up recovery, and it would put every study into strategy run history.
+
+**Still to test.** No real study duration has been measured, and the review that asked for this gives
+no value test. Proposed test: a researcher starts a real study, leaves, and finds the result unaided.
+Measure how long real studies take first, and do not extend this to sweeps if they normally finish
+while the page is still open.
+
 ### Carrying walk-forward figures to the live promotion gate
 
 The paper-to-live promotion policy refuses a paper run that carries no walk-forward
@@ -389,6 +442,72 @@ Builder has no path to paper or live execution; promotion remains the governed S
 Designer and promotion-service path. A complete review is a statement about retained research
 for one revision, not about future returns.
 
+## Which disputed days mattered
+
+The source comparison counts disputed days. This study says which of them changed the simulated
+result. In Studies, Data sources, a pair with disputed closes has a section **Which days
+mattered?**. Choose the source to start from and press **Test each disputed day**.
+
+`POST /api/workstation/strategy/builder/provider-sensitivity/days` takes the backtest, `baseSource`,
+`otherSource` and `priceToleranceBasisPoints`. It runs the base source, the other source, the base
+source with every disputed day read from the other source, and the base source once per disputed
+day. That is at most 33 backtests, each with its rules-off baseline when the definition has rules.
+Nothing is recorded, and the runs are not counted as trials.
+
+- A day is disputed when any instrument's two closes differ by more than the tolerance, measured
+  as in the source comparison. On a replaced day, every instrument both sources priced is read from
+  the other source. An instrument only the base source priced keeps its bar. Days only one source
+  has are counted and never tested.
+- The parts always add up when every run succeeds: *each day on its own* + *days acting together* +
+  *everything outside the disputed days* = the other source's net P&L less the base source's.
+  *Outside* holds differences within the tolerance, opens, highs, lows and volumes on other days,
+  one-sided days, and warm-up bars. Warm-up days are never tested, and a run with a warm-up says so.
+- `No material change` means the same trades and net P&L within 0.01. The exact effect is still shown.
+- On adjusted prices, dividend factors use the close before each ex-date, as in any adjusted run.
+  Replacing the day before an ex-date therefore also changes every earlier price, and that counts in
+  the day's effect. The study warns about this. Different factors from undisputed days fall in
+  *Outside*. The closes shown are each source's adjusted closes.
+- A failed day has no effect figure, not zero. *Days acting together* is then named *Not separated,
+  includes failed days*. If the run with every day replaced fails, the parts that need it are unknown.
+- More than 30 disputed days are refused before any day is run, because testing some would hide the
+  others. The refusal gives a tolerance that leaves 30 or fewer.
+- Also refused: a source with no bars for an instrument, a source with two bars for one day, the
+  same source twice, and a sealed working set that does not verify the same dataset in every run that finishes, or
+  whose stored data has changed when a run fails. Any other failed run on a sealed set is a failed day.
+
+The result depends on the source you start from. It shows which prices to check first. It does not
+show which source is right. If the sources adjust prices differently, replacing one day adds a false
+jump. The study warns when more than half of the shared days are disputed, but it cannot detect a
+single such day.
+
+**Value test (2026-12-25).** The study is an experiment. It should go if days matter mostly in
+combination, or if the 30-day limit refuses most real studies. The recorded synthetic study is a
+year of random-walk prices from two sources that differ by up to 3 bp every day and by 50 to 300 bp
+on 12 days, traded by the stock mean-reversion example at its default costs:
+
+| Part | Net P&L |
+| --- | ---: |
+| ALPHA | 1,137.90 |
+| BETA | -199.05 |
+| BETA less ALPHA | -1,336.96 |
+| 2021-07-23 replaced alone | -1,339.21 |
+| 2021-04-26 replaced alone | +1,129.89 |
+| The other 10 disputed days, each alone | 0.00 |
+| Days acting together | -1,129.89 |
+| Outside the disputed days | +2.25 |
+
+It passed: two of twelve days are named, and the first one accounts for almost the whole
+difference. It also shows the limit. The second day's effect disappears once the other days are
+replaced too, so the days acting together are nearly as large as the largest single day.
+
+The same fixture with 20 random seeds, this one included: in 17 studies at least one day changed the
+trades or the result, and in the other 3 the whole difference was below 21. In 3 of the 20, the days
+acting together were larger than every single day. Synthetic prices do not show how often real
+sources pass the 30-day limit. Repeat the test on real disputed studies before relying on it.
+
+Code: `StrategyBuilderResearchService.DecisiveDaysAsync`, `BarSourceSubstitution`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderDecisiveDaysTests.cs`.
+
 ## Probability of backtest overfitting
 
 A sweep also reports `overfitting`, the probability of backtest overfitting by combinatorially
@@ -476,8 +595,8 @@ Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
 
 ## Limits
 
-- Evidence is kept only when a researcher records it. Studies run from the existing buttons
-  still keep no result. Backtests and sweeps of a saved definition are counted (see
+- Evidence is kept only when a researcher records it. Studies run on the page keep no result, and a
+  [background study's](#running-a-walk-forward-study-in-the-background) kept result is not evidence. Backtests and sweeps of a saved definition are counted (see
   [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
   `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
   Meridian are still known only when declared.

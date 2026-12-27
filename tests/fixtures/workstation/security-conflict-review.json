@@ -1,0 +1,17 @@
+{
+  "securityId": "117b0824-2000-4100-81bc-000000000001",
+  "fundProfileId": "fund-alpha",
+  "rows": [
+    { "conflictId": "117b0824-2000-4100-81bc-000000000101", "isBulkEligible": true, "bulkIneligibilityReason": null },
+    { "conflictId": "117b0824-2000-4100-81bc-000000000102", "isBulkEligible": false, "bulkIneligibilityReason": "Manual review required for this field." },
+    { "conflictId": "117b0824-2000-4100-81bc-000000000103", "isBulkEligible": true, "bulkIneligibilityReason": null }
+  ],
+  "result": {
+    "requested": 2,
+    "eligible": 1,
+    "resolved": 1,
+    "skipped": 1,
+    "resolvedConflictIds": ["117b0824-2000-4100-81bc-000000000101"],
+    "skippedReasons": { "117b0824-2000-4100-81bc-000000000103": "The winning value changed after preview." }
+  }
+}

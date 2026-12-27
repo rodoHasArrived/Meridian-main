@@ -1,21 +1,8 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using Meridian.Application.SecurityMaster;
-using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
+
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -24,32 +11,40 @@ public sealed partial class SecurityMasterWorkbenchQueryService
 {
     private async Task<ReferenceDataControlEvidence> BuildReferenceDataEvidenceAsync(
         Guid securityId,
-        string? fundProfileId,
+        WorkspaceReadContext context,
+        string? accountId,
+        SecurityCashFlowSourceDto? cashFlowSource,
         CancellationToken ct)
     {
-        var goldenCopy = _pricingService is null
-            ? null
-            : await _pricingService.GetGoldenCopyPriceAsync(securityId, fundProfileId, ct).ConfigureAwait(false);
-        var hierarchy = _pricingService is null
-            ? null
-            : await _pricingService.GetPricingHierarchyAsync(securityId, fundProfileId, ct).ConfigureAwait(false);
-        var cashFlowSource = _cashFlowService is null
-            ? null
-            : await _cashFlowService.GetCashFlowSourceAsync(securityId, ct).ConfigureAwait(false);
-        var entitlements = _entitlementService is null
-            ? []
-            : await _entitlementService.GetAllAsync(ct).ConfigureAwait(false);
-        var qualityReport = _dataQualityService is null
-            ? null
-            : await _dataQualityService.GetLatestReportAsync(ct).ConfigureAwait(false);
+        var pricing = await _pricingReader.ReadAsync(context, securityId, _logger, ct).ConfigureAwait(false);
+        var entitlements = await _entitlementReader.ReadAsync(context, securityId, accountId, _logger, ct)
+            .ConfigureAwait(false);
+        SecurityMasterQualityReportDto? qualityReport = null;
+        if (_dataQualityService is not null)
+        {
+            try
+            {
+                var report = await _dataQualityService.GetLatestReportAsync(ct).ConfigureAwait(false);
+                if (report?.RunAt <= context.AsOfUtc)
+                    qualityReport = report;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Quality evidence unavailable for security {SecurityId}", securityId);
+            }
+        }
+        ct.ThrowIfCancellationRequested();
 
         return new ReferenceDataControlEvidence(
             securityId,
-            goldenCopy,
-            hierarchy,
+            pricing.Price,
+            pricing.Hierarchy,
             cashFlowSource,
-            entitlements,
-            qualityReport);
+            entitlements.Entitlements,
+            qualityReport,
+            context.AsOfUtc,
+            pricing.Unavailable,
+            entitlements.Unavailable);
     }
 
     private static IReadOnlyList<InstrumentPassportReferenceDataWorkbenchSectionDto> BuildReferenceDataControlSections(
@@ -69,6 +64,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     private static InstrumentPassportReferenceDataWorkbenchSectionDto BuildPricingHierarchySection(
         ReferenceDataControlEvidence evidence)
     {
+        if (evidence.PricingUnavailable is { } reason)
+            return new("pricing-hierarchy", "Pricing hierarchy and stale fallback", "Unavailable", reason, 0, 1);
+
         var hierarchyCount = evidence.PricingHierarchy?.Entries.Count ?? 0;
         if (evidence.GoldenCopyPrice is null)
         {
@@ -110,7 +108,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         }
 
         var ageDays = evidence.CashFlowSource.LastUpdatedUtc.HasValue
-            ? (int)Math.Max(0, (DateTimeOffset.UtcNow - evidence.CashFlowSource.LastUpdatedUtc.Value).TotalDays)
+            ? (int)Math.Max(0, (evidence.AsOfUtc - evidence.CashFlowSource.LastUpdatedUtc.Value).TotalDays)
             : (int?)null;
         var isStaleClientOverride = evidence.CashFlowSource.IsClientOverride
             && (!evidence.CashFlowSource.ClientConfirmedAt.HasValue || ageDays is null or > 7);
@@ -130,6 +128,9 @@ public sealed partial class SecurityMasterWorkbenchQueryService
     private static InstrumentPassportReferenceDataWorkbenchSectionDto BuildVendorEntitlementSection(
         ReferenceDataControlEvidence evidence)
     {
+        if (evidence.EntitlementsUnavailable is { } reason)
+            return new("vendor-entitlements", "Vendor licensing and entitlements", "Unavailable", reason, 0, 1);
+
         var entitlements = evidence.VendorEntitlements;
         var directContractCount = entitlements.Count(static item => item.RequiresDirectClientContract);
         var atRiskCount = entitlements.Count(static item =>

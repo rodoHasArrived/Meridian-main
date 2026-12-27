@@ -271,7 +271,10 @@ public sealed class SetupWizardStateService : ISetupWizardStateService
         }
         else
         {
-            rootNode = new JsonObject();
+            var document = new JsonObject();
+            if (Meridian.Core.Config.NewInstallationDefaults.IsNewInstallation(configFilePath))
+                Meridian.Core.Config.NewInstallationDefaults.AddTo(document);
+            rootNode = document;
         }
 
         rootNode["DataSource"] = provider;

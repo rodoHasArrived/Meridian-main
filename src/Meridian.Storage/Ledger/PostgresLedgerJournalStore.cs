@@ -23,6 +23,10 @@ public sealed partial class PostgresLedgerJournalStore :
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private readonly LedgerJournalStoreOptions _options;
 
+    /// <inheritdoc />
+    /// <remarks>journal_entries.created_at defaults to now(), no insert supplies it, and V_ledger_030 blocks edits.</remarks>
+    public bool StampsRecordingTime => true;
+
     // SEC-005 slice 4c-ii: ambient caller-tenant resolver. Optional so existing construction sites
     // (tests, in-memory wiring) keep compiling and stay fail-open; the workstation host injects an
     // IHttpContextAccessor-backed implementation. When it resolves null (no tenant in scope — a
@@ -106,6 +110,8 @@ public sealed partial class PostgresLedgerJournalStore :
 
     private async Task AppendOnceAsync(LedgerJournalEntryWrite entry, CancellationToken ct)
     {
+        using var admission = await LedgerPostingAdmission
+            .EnterAsync(_options.ConnectionString, LedgerPostingAdmission.LongestWait, ct).ConfigureAwait(false);
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await WaitForBookBarriersAsync(connection, entry, ct).ConfigureAwait(false);
         await using var queue = await LedgerPostingQueue
@@ -268,13 +274,15 @@ public sealed partial class PostgresLedgerJournalStore :
         await ValidateThreeWayFeeCorrectionOwnerAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         entry = RetainPostingAuthorityDecision(transaction, entry, period);
         await ValidateAndRecordCouponRecognitionAsync(connection, transaction, entry, ct).ConfigureAwait(false);
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         await ValidatePostingDateNotHardClosedElsewhereAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateOpeningCutoverAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateAgreementReversalNotAlreadyPostedAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await ValidateNotAlreadyReversedAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         await ValidateCurrentConsolidationSourcesAsync(connection, transaction, entry, ct).ConfigureAwait(false);
         await ValidateAndRecordCapitalPostingAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
+        await ValidatePayableSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
+        await ValidateLoanCashSettlementAsync(connection, transaction, entry, period, ct).ConfigureAwait(false);
         try
         {
             await InsertJournalEntryAsync(connection, transaction, entry, ct).ConfigureAwait(false);
@@ -422,6 +430,18 @@ public sealed partial class PostgresLedgerJournalStore :
         {
             command.CommandText += " and jl_filter.account_name = @account_name";
             command.Parameters.AddWithValue("account_name", query.AccountName.Trim());
+        }
+
+        if (query.FinancialAccountIds is { } financialAccountIds)
+        {
+            command.CommandText += " and jl_filter.financial_account_id = any(@financial_account_ids)";
+            command.Parameters.AddWithValue("financial_account_ids", financialAccountIds.ToArray());
+        }
+
+        if (query.RuleIds is { } ruleIds)
+        {
+            command.CommandText += " and je_filter.rule_id = any(@rule_ids)";
+            command.Parameters.AddWithValue("rule_ids", ruleIds.ToArray());
         }
 
         if (query.OccurredFrom.HasValue)
@@ -718,7 +738,8 @@ public sealed partial class PostgresLedgerJournalStore :
                 await LockCloseSnapshotHistoryAsync(connection, transaction, current, ct).ConfigureAwait(false);
         }
 
-        var auditHead = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+        var auditHead = await VerifyLedgerAuditForPeriodChangeAsync(connection, transaction,
+            closeEvent?.ClosedBy ?? period.MutationActor, ct).ConfigureAwait(false);
         if (requireClosedTemporaryAccounts)
         {
             if (current is { Status: "HardClosed" } && current.Version == expectedVersion + 1 && closeEvent is not null)
@@ -1218,11 +1239,12 @@ public sealed partial class PostgresLedgerJournalStore :
         LedgerJournalEntryWrite entry,
         CancellationToken ct)
     {
+        // One round trip per 500 lines instead of one per line; the statements are unchanged.
+        await using var batch = new NpgsqlBatch(connection, transaction);
         for (var i = 0; i < entry.Entry.Lines.Count; i++)
         {
             var leg = entry.Entry.Lines[i];
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
+            var command = new NpgsqlBatchCommand();
             command.CommandText =
                 $"""
                 insert into {Qualified("journal_legs")} (
@@ -1315,7 +1337,7 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("account_type", leg.Account.AccountType.ToString());
             command.Parameters.AddWithValue("symbol", (object?)leg.Account.Symbol ?? DBNull.Value);
             command.Parameters.AddWithValue("financial_account_id", (object?)leg.Account.FinancialAccountId ?? DBNull.Value);
-            AddAccountSecurityIdParameter(command, leg.Account);
+            AddAccountSecurityIdParameter(command.Parameters, leg.Account);
             command.Parameters.AddWithValue("debit", leg.Debit);
             command.Parameters.AddWithValue("credit", leg.Credit);
             command.Parameters.AddWithValue("description", leg.Description);
@@ -1329,7 +1351,12 @@ public sealed partial class PostgresLedgerJournalStore :
             command.Parameters.AddWithValue("chart_account", leg.ChartAccount is { } chartAccount
                 ? JsonSerializer.Serialize(chartAccount, JsonOptions)
                 : (object)DBNull.Value);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(command);
+            if (batch.BatchCommands.Count == 500 || i == entry.Entry.Lines.Count - 1)
+            {
+                await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                batch.BatchCommands.Clear();
+            }
         }
     }
 
@@ -1789,7 +1816,7 @@ public sealed partial class PostgresLedgerJournalStore :
         command.Parameters.AddWithValue("account_type", account.AccountType.ToString());
         command.Parameters.AddWithValue("symbol", (object?)NormalizeOptional(account.Symbol) ?? DBNull.Value);
         command.Parameters.AddWithValue("financial_account_id", (object?)NormalizeOptional(account.FinancialAccountId) ?? DBNull.Value);
-        AddAccountSecurityIdParameter(command, account);
+        AddAccountSecurityIdParameter(command.Parameters, account);
     }
 
     /// <summary>
@@ -1797,8 +1824,8 @@ public sealed partial class PostgresLedgerJournalStore :
     /// a SecurityId-keyed account matches on SecurityId alone, a legacy account on its ticker
     /// (see <see cref="AccountInstrumentMatch"/>).
     /// </summary>
-    private static void AddAccountSecurityIdParameter(NpgsqlCommand command, LedgerAccount account, string name = "account_security_id")
-        => command.Parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Uuid)
+    private static void AddAccountSecurityIdParameter(NpgsqlParameterCollection parameters, LedgerAccount account, string name = "account_security_id")
+        => parameters.Add(new NpgsqlParameter(name, NpgsqlTypes.NpgsqlDbType.Uuid)
         {
             Value = account.SecurityId is { } securityId ? securityId : DBNull.Value
         });

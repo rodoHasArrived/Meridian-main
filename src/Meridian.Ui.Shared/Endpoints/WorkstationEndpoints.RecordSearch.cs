@@ -230,7 +230,7 @@ public static partial class WorkstationEndpoints
                 }
             }
 
-            foreach (var group in ownedBooks.GroupBy(static book => BookScope(book.FundStructureNodeKind)))
+            foreach (var group in ownedBooks.GroupBy(static book => LedgerBookAccessScopes.KindFor(book.FundStructureNodeKind)))
             {
                 if (group.Key is not { } kind)
                 {
@@ -425,7 +425,7 @@ public static partial class WorkstationEndpoints
             {
                 var store = context.RequestServices.GetService<ILedgerJournalStore>();
                 var book = store is null ? null : await store.GetLedgerBookAsync(id, _ct).ConfigureAwait(false);
-                if (book?.LedgerBookId == id && BookScope(book.FundStructureNodeKind) is { } kind &&
+                if (book?.LedgerBookId == id && LedgerBookAccessScopes.KindFor(book.FundStructureNodeKind) is { } kind &&
                     await OwnsFundAsync(book.FundProfileId).ConfigureAwait(false) &&
                     (await AuthorizeAsync(kind, [book.FundStructureNodeId], OperationsPermissions).ConfigureAwait(false))
                     .Contains(book.FundStructureNodeId))
@@ -537,20 +537,6 @@ public static partial class WorkstationEndpoints
         private static string Date(DateTimeOffset value) => Date(DateOnly.FromDateTime(value.UtcDateTime));
 
         private static string Date(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-        private static AccessScopeKindDto? BookScope(FundStructureNodeKindDto kind) => kind switch
-        {
-            FundStructureNodeKindDto.Organization => AccessScopeKindDto.Organization,
-            FundStructureNodeKindDto.Business => AccessScopeKindDto.Business,
-            FundStructureNodeKindDto.Client => AccessScopeKindDto.Client,
-            FundStructureNodeKindDto.Fund => AccessScopeKindDto.Fund,
-            FundStructureNodeKindDto.Sleeve => AccessScopeKindDto.Sleeve,
-            FundStructureNodeKindDto.Vehicle => AccessScopeKindDto.Vehicle,
-            FundStructureNodeKindDto.InvestmentPortfolio => AccessScopeKindDto.InvestmentPortfolio,
-            FundStructureNodeKindDto.Entity => AccessScopeKindDto.LegalEntity,
-            FundStructureNodeKindDto.Account => AccessScopeKindDto.Account,
-            _ => null
-        };
 
         private sealed record RankedHit(int Rank, WorkstationRecordSearchHit Item);
     }

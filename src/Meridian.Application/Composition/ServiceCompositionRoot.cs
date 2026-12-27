@@ -32,24 +32,24 @@ public static class ServiceCompositionRoot
     // One ordered plan owns feature membership and activation. Keep configuration/storage before
     // their consumers, providers before symbol/backfill services, and canonicalization after pipeline.
     // Modules are stateless registration helpers; instances are reused across independent hosts.
-    private static readonly (IServiceFeatureRegistration Module, Func<CompositionOptions, bool> IsEnabled)[] FeatureModules =
+    private static readonly (string Id, IServiceFeatureRegistration Module, Func<CompositionOptions, bool> IsEnabled)[] FeatureModules =
     [
-        (new ConfigurationFeatureRegistration(), static _ => true),
-        (new CoordinationFeatureRegistration(), static _ => true),
-        (new StorageFeatureRegistration(), static _ => true),
-        (new LedgerFeatureRegistration(), static _ => true),
-        (new CredentialFeatureRegistration(), static options => options.EnableCredentialServices),
-        (new ProviderFeatureRegistration(), static options => options.EnableProviderServices),
-        (new ProviderRoutingFeatureRegistration(), static options => options.EnableProviderServices),
-        (new SymbolManagementFeatureRegistration(), static options => options.EnableSymbolManagement),
-        (new BackfillFeatureRegistration(), static options => options.EnableBackfillServices),
-        (new EtlFeatureRegistration(), static options => options.EnableEtlServices),
-        (new MaintenanceFeatureRegistration(), static options => options.EnableMaintenanceServices),
-        (new DiagnosticsFeatureRegistration(), static options => options.EnableDiagnosticServices),
-        (new PipelineFeatureRegistration(), static options => options.EnablePipelineServices),
-        (new CollectorFeatureRegistration(), static options => options.EnableCollectorServices),
-        (new CanonicalizationFeatureRegistration(), static options => options.EnableCanonicalizationServices),
-        (new HttpClientFeatureRegistration(), static options => options.EnableHttpClientFactory),
+        ("configuration", new ConfigurationFeatureRegistration(), static _ => true),
+        ("coordination", new CoordinationFeatureRegistration(), static _ => true),
+        ("storage", new StorageFeatureRegistration(), static _ => true),
+        ("ledger", new LedgerFeatureRegistration(), static _ => true),
+        ("credentials", new CredentialFeatureRegistration(), static options => options.EnableCredentialServices),
+        ("providers", new ProviderFeatureRegistration(), static options => options.EnableProviderServices),
+        ("provider-routing", new ProviderRoutingFeatureRegistration(), static options => options.EnableProviderServices),
+        ("symbols", new SymbolManagementFeatureRegistration(), static options => options.EnableSymbolManagement),
+        ("backfill", new BackfillFeatureRegistration(), static options => options.EnableBackfillServices),
+        ("etl", new EtlFeatureRegistration(), static options => options.EnableEtlServices),
+        ("maintenance", new MaintenanceFeatureRegistration(), static options => options.EnableMaintenanceServices),
+        ("diagnostics", new DiagnosticsFeatureRegistration(), static options => options.EnableDiagnosticServices),
+        ("pipeline", new PipelineFeatureRegistration(), static options => options.EnablePipelineServices),
+        ("collectors", new CollectorFeatureRegistration(), static options => options.EnableCollectorServices),
+        ("canonicalization", new CanonicalizationFeatureRegistration(), static options => options.EnableCanonicalizationServices),
+        ("http-client", new HttpClientFeatureRegistration(), static options => options.EnableHttpClientFactory),
     ];
 
     /// <summary>
@@ -81,11 +81,20 @@ public static class ServiceCompositionRoot
         services.AddDatabaseStartupPlan();
         services.AddFundScopeTenantServices();
 
-        foreach (var (module, isEnabled) in FeatureModules)
+        var modules = new List<string>();
+        foreach (var (id, module, isEnabled) in FeatureModules)
         {
-            if (isEnabled(options))
-                module.Register(services, options);
+            if (!isEnabled(options))
+                continue;
+            module.Register(services, options);
+            modules.Add(id);
         }
+
+        var master = services.LastOrDefault(descriptor => !descriptor.IsKeyedService
+            && descriptor.ServiceType == typeof(Meridian.Contracts.SecurityMaster.SecurityMasterOptions))
+            ?.ImplementationInstance as Meridian.Contracts.SecurityMaster.SecurityMasterOptions;
+        services.TryAddSingleton(new HostCapabilityPlan(modules, options.EnableProcessWideHostedServices,
+            master?.EnableCorporateActionRefresh));
 
         ProductionServiceRegistrationPolicy.Validate(services);
 

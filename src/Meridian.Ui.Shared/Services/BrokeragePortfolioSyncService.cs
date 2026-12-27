@@ -55,6 +55,8 @@ public sealed partial class BrokeragePortfolioSyncService
     /// <summary>How old a broker observation may be before this service treats it as stale.</summary>
     public TimeSpan StaleAfter => _options.StaleAfter;
 
+    internal DateTimeOffset Now => _timeProvider.GetUtcNow();
+
     private readonly BrokeragePortfolioSyncOptions _options;
     private readonly IReadOnlyDictionary<string, IBrokerageAccountCatalog> _catalogs;
     private readonly IReadOnlyDictionary<string, IBrokeragePortfolioSync> _portfolioAdapters;
@@ -345,6 +347,7 @@ public sealed partial class BrokeragePortfolioSyncService
             // Only an account report read in this attempt is a new observation; one carried
             // forward from an earlier sync has already been compared.
             await AppendAccountConditionAsync(projection.AccountState, ct).ConfigureAwait(false);
+            await AppendMarginLoanObservationAsync(projection.AccountState, rawPath, ct).ConfigureAwait(false);
         }
 
         if (retainedActivity is not null)

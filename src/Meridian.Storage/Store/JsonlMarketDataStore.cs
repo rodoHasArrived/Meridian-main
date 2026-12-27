@@ -45,6 +45,9 @@ public sealed partial class JsonlMarketDataStore : IMarketDataStore
         "Total number of truncated compressed file tails encountered while reading the market data store");
 
     private readonly string _root;
+
+    /// <summary>Root the bars are stored under.</summary>
+    public string RootPath => _root;
     private long _malformedLinesSkipped;
     private long _truncatedTailsDetected;
     private long _nonDailyBarsExcluded;

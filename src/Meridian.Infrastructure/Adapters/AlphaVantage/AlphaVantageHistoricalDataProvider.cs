@@ -151,6 +151,8 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
             }
 
             // Alpha Vantage returns 200 OK with error/rate limit messages in body
+            if (IsPremiumRefusal(json))
+                RecordHistoricalAccess("daily bars", HistoricalAccessRefusal.PlanLimit);
             if (IsRateLimitResponse(json))
             {
                 Log.Warning("Alpha Vantage rate limit hit for {Symbol}. Message in response.", symbol);
@@ -172,6 +174,7 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
                 return Array.Empty<AdjustedHistoricalBar>();
             }
 
+            RecordHistoricalAccess("daily bars", refusal: null);
             var bars = ParseDailyResponse(data.TimeSeries, symbol, from, to);
 
             Log.Information("Fetched {Count} bars for {Symbol} from Alpha Vantage", bars.Count, symbol);
@@ -189,6 +192,13 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         if (string.IsNullOrEmpty(_apiKey))
             throw new InvalidOperationException("Alpha Vantage API key is required. Set ALPHA_VANTAGE_API_KEY environment variable.");
     }
+
+    // Alpha Vantage answers HTTP 200 and puts any refusal in the body.
+    protected override bool RefusesInResponseBody => true;
+
+    // Its rate-limit message also mentions premium plans. Only this phrase says the endpoint needs one.
+    private static bool IsPremiumRefusal(string text)
+        => text.Contains("premium endpoint", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRateLimitResponse(string json)
     {

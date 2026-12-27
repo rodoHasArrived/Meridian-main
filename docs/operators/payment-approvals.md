@@ -40,7 +40,7 @@ place such a payment under your company, reject it and start a new one.
 
 ## Upgrade
 
-Banking migration `007_payment_company_scope.sql` must be applied with this version. Without it,
+Banking migration `010_payment_company_scope.sql` must be applied with this version. Without it,
 PostgreSQL refuses a new payment that names no ledger book. The host applies it at startup.
 
 If a session's tenant or company ID is later changed, payments started under the old ID are no longer

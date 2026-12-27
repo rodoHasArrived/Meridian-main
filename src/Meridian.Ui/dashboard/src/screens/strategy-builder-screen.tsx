@@ -43,6 +43,7 @@ import { StrategyBuilderScansPanel } from "@/screens/strategy-builder-scans";
 import { useStrategyBuilderScans } from "@/screens/strategy-builder-scans.state";
 import { StrategyBuilderStudiesPanel } from "@/screens/strategy-builder-studies";
 import { useStrategyBuilderStudies } from "@/screens/strategy-builder-studies.state";
+import { useStrategyBuilderStudyRuns } from "@/screens/strategy-builder-study-runs.state";
 import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
 import { pluralizeCount } from "@/lib/format";
 
@@ -82,6 +83,7 @@ export function StrategyBuilderScreen({ onRunAdded }: {
   const builder = useStrategyBuilder();
   useLinkedDefinition(builder.openSaved);
   const studies = useStrategyBuilderStudies(builder);
+  const studyRuns = useStrategyBuilderStudyRuns();
   const scans = useStrategyBuilderScans(builder);
   const { updateUniverse } = scans;
   const listInUniverseScan = useCallback(
@@ -168,7 +170,7 @@ export function StrategyBuilderScreen({ onRunAdded }: {
         definitionSymbols={definitionSymbols}
       />
 
-      <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
+      <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} background={studyRuns} />
 
       <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
@@ -308,6 +310,19 @@ function ValidationSummaryPanel({ builder, counts, listAll }: {
             ))}
           </ul>
         </div>
+      ) : null}
+      {builder.expandedSeries ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">{pluralizeCount(builder.expandedSeries.length, "series", { plural: "series" })} calculated each day</summary>
+          <dl className="mt-2 max-h-64 space-y-1 overflow-y-auto text-xs">
+            {builder.expandedSeries.map((series) => (
+              <div key={series.name} className="min-w-0">
+                <dt className="font-mono font-semibold">{series.name}</dt>
+                <dd className="break-all font-mono text-muted-foreground">{series.expression}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       ) : null}
     </section>
   );

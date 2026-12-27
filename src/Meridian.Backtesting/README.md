@@ -125,6 +125,12 @@ search looked through. A comparison with today pins those dates and closes, and 
 were corrected since. Kept scenarios and replays share `KeptStudyFiles` (one file per study, by account) and
 `HoldingsAttribution` (how a difference is split).
 
+A replay may hold 250,000 closes, so a list never holds more than it must. `KeptStudyFiles.ListAsync` checks and
+parses one file, keeps its summary and lets the study go before the next. `KeptStudyListing` limits this host to
+two such files at a time, whatever the account or kind, so lists that run together wait for each other. A summary
+must not refer to the result, path, holdings or baseline. A file over 64 MiB is counted as unreadable. See the
+[measurements](../../benchmarks/results/kept-study-listing-2026-12-26/README.md).
+
 ## Source-sensitive research
 
 Before selecting a universe, check the [discovery workflow](../../docs/engineering/strategy-builder-discovery.md)
@@ -167,6 +173,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 ## Key folders and files
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
+- [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is
@@ -510,6 +517,10 @@ definition model) to the workstation:
     `StrategyBuilderWalkForwardDiagnostics`, including selected overrides, observed coverage,
     sealed dataset identity when applicable, and the result with each test omitted. See
     [reading walk-forward evidence](../../docs/engineering/strategy-builder-research-evidence.md#reading-walk-forward-evidence).
+    `StrategyBuilderStudyRunService` runs the same study in the background (`/study-runs`) and
+    `StrategyBuilderStudyRunStore` keeps its state and result. `AddMeridianStrategyBuilderStudyRuns`
+    starts the worker; only the workstation host calls it. See
+    [running a walk-forward study in the background](../../docs/engineering/strategy-builder-research-evidence.md#running-a-walk-forward-study-in-the-background).
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
   - **Data sources** (`/provider-sensitivity`): the same run once per stored source, each on that
@@ -531,6 +542,13 @@ definition model) to the workstation:
     the limit or names an absent source, the refusal also carries `storedSources`. Clients can
     offer those names for a new request. The service checks availability again on every run.
     An empty restriction remains invalid and omission requests all sources.
+  - **Which days mattered** (`/provider-sensitivity/days`): the run on `baseSource`, repeated once
+    per disputed day with only that day read from `otherSource`
+    (`StrategyBuilderResearchService.DecisiveDaysAsync`), and once with every disputed day replaced.
+    More than 30 disputed days are refused with a tolerance that leaves 30 or fewer. Days are
+    replaced at replay by `StudyReplayInputs.Substituting`, which reads no file twice and which no
+    API caller can set. See
+    [which disputed days mattered](../../docs/engineering/strategy-builder-research-evidence.md#which-disputed-days-mattered).
   - **Periods** (`/periods`): one run split by calendar month, quarter or year
     (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
     rules-off baseline's change, the difference (what the rules added), its return, the largest
@@ -614,7 +632,7 @@ Copies of a session with the same source, prices, volume and price basis (two ba
 days) are replayed once. Bars from a file named weekly, monthly or intraday are left out, and the run
 says how many. A run whose instrument has only such bars is refused.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
 trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
@@ -685,7 +703,7 @@ run that promotion refuses.
   The review is a reading of retained research. It is not an approval, is not an input to
   promotion, and grants no authority to trade.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,provider-sensitivity/days,periods,combination,placebo,scan/*,saved-scans,dividends}`
 and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
 running backtests or studies, and recording a thesis, evidence or a re-run need
@@ -820,8 +838,17 @@ accepted partial fills rather than charging each execution as a new order.
   fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
   points, as the execution journal does for paper orders. Under next-bar timing that includes the
   move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
-  run's decision cost with that figure when the parent backtest's fills carry decision prices, and
-  with the flat slippage otherwise (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+  run's decision cost with that figure when the parent backtest's fills or retained cost report
+  carry it, then with the average slippage charged, and with the stated slippage otherwise
+  (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+- Bar-midpoint fills scale `SlippageBasisPoints` by `1 + (high - low) / price x
+  SlippageVolatilityMultiplier`. The multiplier defaults to 50, so 5 bp stated is 10 bp charged on a
+  bar with a 2% range; 0 charges exactly the stated figure (backtesting-012). It is part of the
+  realism fingerprint and serialized request only when it is not 50, so earlier hashes are
+  unchanged. `TcaReport.EffectiveSlippage` and the `slippage` bias-disclosure item report the
+  average charged to market fills. Sweeps accept it by name and QuantScript through
+  `WithSlippageVolatilityMultiplier`. Named cost presets do not carry it. Market-impact fills charge
+  the stated figure and add impact.
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the

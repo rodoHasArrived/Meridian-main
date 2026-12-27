@@ -34,7 +34,7 @@ public sealed partial class PostgresLedgerJournalStore
         if ((entry.LedgerBookId ?? entry.PostingCommand?.LedgerBookId) is { } claimedBook && claimedBook != period.LedgerBookId)
             throw new LedgerValidationException("The replay book differs from the retained posting's authoritative book.");
         if (verifyAudit)
-            _ = await LockAndVerifyLedgerAuditAsync(connection, transaction, ct).ConfigureAwait(false);
+            _ = await LockAndCheckLedgerAuditForPostingAsync(connection, transaction, ct).ConfigureAwait(false);
         return true;
     }
 }

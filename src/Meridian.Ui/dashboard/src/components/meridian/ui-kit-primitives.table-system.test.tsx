@@ -247,6 +247,19 @@ describe("sortRowsByValue", () => {
     expect(sortRowsByValue(items, (item) => item.name, "desc").map((item) => item.id)).toEqual(["1", "2", "3"]);
   });
 
+  it("keeps mixed journal keys stable and missing values last without changing source rows", () => {
+    const rows = [undefined, "É10", "e2", "É02", 0, "0", null, NaN, 10, "2"].map(key => Object.freeze({ key }));
+    Object.freeze(rows);
+    const sort = (direction: "asc" | "desc") => {
+      let reads = 0;
+      const sorted = sortRowsByValue(rows, row => { reads++; return row.key; }, direction);
+      expect(reads).toBe(rows.length);
+      return sorted.map(row => rows.indexOf(row));
+    };
+    expect(sort("asc")).toEqual([4, 5, 9, 8, 2, 3, 1, 0, 6, 7]);
+    expect(sort("desc")).toEqual([1, 2, 3, 8, 9, 4, 5, 0, 6, 7]);
+  });
+
   it("puts NaN, null and undefined last in both directions", () => {
     const items = [{ v: Number.NaN }, { v: 3 }, { v: null }, { v: 1 }];
     expect(sortRowsByValue(items, (item) => item.v, "asc").map((item) => item.v)).toEqual([1, 3, Number.NaN, null]);
