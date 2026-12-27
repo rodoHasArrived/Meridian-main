@@ -131,10 +131,10 @@ function ExpressionSemanticsField() {
       role="group" aria-label="Expression semantics" aria-describedby={detailId}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-muted-foreground">Expression semantics</span>
-        <Badge variant={legacy ? "warning" : "success"} data-testid="strategy-builder-expression-semantics">{semantics}</Badge>
+        <Badge variant={legacy ? "warning" : "success"} data-testid="strategy-builder-expression-semantics">{legacy ? "Original rules (v1)" : "Designer rules (v2)"}</Badge>
         {legacy ? (
           <Button type="button" size="sm" variant="outline" onClick={() => editStructure(upgradeExpressionSemantics)}>
-            Upgrade to aligned-v2
+            Upgrade to Designer rules (v2)
           </Button>
         ) : null}
       </div>

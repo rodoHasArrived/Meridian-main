@@ -643,17 +643,17 @@ describe("StrategyBuilderScreen", () => {
       validation: runnable
     }));
     renderScreen();
-    expect(await screen.findByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
-    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+    expect(await screen.findByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Designer rules (v2)");
+    expect(screen.queryByRole("button", { name: "Upgrade to Designer rules (v2)" })).not.toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: "Open Pair rotation" }));
     expect(await screen.findByText('Opened "Pair rotation".')).toBeInTheDocument();
-    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("builder-v1");
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Original rules (v1)");
     expect(screen.getByText("No unsaved changes")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Upgrade to aligned-v2" }));
-    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("aligned-v2");
-    expect(screen.queryByRole("button", { name: "Upgrade to aligned-v2" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upgrade to Designer rules (v2)" }));
+    expect(screen.getByTestId("strategy-builder-expression-semantics")).toHaveTextContent("Designer rules (v2)");
+    expect(screen.queryByRole("button", { name: "Upgrade to Designer rules (v2)" })).not.toBeInTheDocument();
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     await waitFor(() => expect(validateStrategyBuilderDefinition).toHaveBeenLastCalledWith(
       expect.objectContaining({ expressionSemantics: "aligned-v2" }), expect.anything()));
