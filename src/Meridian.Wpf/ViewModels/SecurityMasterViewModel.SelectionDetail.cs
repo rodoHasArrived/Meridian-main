@@ -223,7 +223,9 @@ public sealed partial class SecurityMasterViewModel
                 return false;
             }
 
-            if (_selectedSecurityLoadCts is not null && _selectedSecurityLoadTargetId == securityId)
+            var fund = GetCurrentFundProfileId();
+            if (_selectedSecurityLoadCts is not null && _selectedSecurityLoadTargetId == securityId
+                && string.Equals(fund, _selectedSecurityLoadFund, StringComparison.OrdinalIgnoreCase))
             {
                 loadRevision = _selectedSecurityLoadRevision;
                 loadCts.Dispose();
@@ -234,6 +236,7 @@ public sealed partial class SecurityMasterViewModel
             previousLoadCts = _selectedSecurityLoadCts;
             _selectedSecurityLoadCts = loadCts;
             _selectedSecurityLoadTargetId = securityId;
+            _selectedSecurityLoadFund = fund;
         }
 
         CancelAndDisposeSelectedSecurityLoad(previousLoadCts);
@@ -264,6 +267,7 @@ public sealed partial class SecurityMasterViewModel
         {
             return !_disposed &&
                    !loadToken.IsCancellationRequested &&
+                   string.Equals(_selectedSecurityLoadFund, GetCurrentFundProfileId(), StringComparison.OrdinalIgnoreCase) &&
                    loadRevision == _selectedSecurityLoadRevision &&
                    _selectedSecurityLoadTargetId == securityId;
         }
@@ -424,7 +428,7 @@ public sealed partial class SecurityMasterViewModel
                     return;
                 }
 
-                if (passport is not null && passport.SecurityId != securityId)
+                if (passport is not null && !SecurityMasterConflictSectionViewModel.MatchesPassport(passport, securityId, fundProfileId))
                 {
                     InstrumentPassportErrorText = "Instrument passport identity did not match the current selection.";
                     return;
@@ -475,11 +479,7 @@ public sealed partial class SecurityMasterViewModel
         SyncLegacySelectionStateFromSnapshot(snapshot);
 
         SelectedTrustSnapshot = snapshot;
-        _conflictAssessmentById.Clear();
-        foreach (var assessment in snapshot.ConflictAssessments)
-        {
-            _conflictAssessmentById[assessment.Conflict.ConflictId] = assessment;
-        }
+        _conflictSection.SetSnapshot(snapshot);
 
         ProvenanceCandidates.Clear();
         foreach (var candidate in snapshot.ProvenanceCandidates
@@ -628,10 +628,32 @@ public sealed partial class SecurityMasterViewModel
             link.IsActive &&
             string.Equals(link.Target, target, StringComparison.OrdinalIgnoreCase));
 
-    private string? GetCurrentFundProfileId()
-        => string.IsNullOrWhiteSpace(_fundContextService.CurrentFundProfile?.FundProfileId)
-            ? _fundContextService.LastSelectedFundProfileId
-            : _fundContextService.CurrentFundProfile?.FundProfileId;
+    // A saved navigation preference is not an active fund selection.
+    private string? GetCurrentFundProfileId() => _fundContextService.CurrentFundProfile?.FundProfileId;
+
+    private void OnFundSelectionChanged(object? sender, EventArgs e) => InvalidateSelectedScope();
+
+    private void InvalidateSelectedScope()
+    {
+        CancelSelectedSecurityLoad();
+        var revision = _selectedSecurityLoadRevision;
+        void ResetScope()
+        {
+            if (_disposed || revision != _selectedSecurityLoadRevision)
+                return;
+            IsLoading = false;
+            IsTrustSnapshotLoading = false;
+            ClearSelectedSecurityAssuranceState();
+            ConflictNoteText = string.Empty;
+            NotifyConflictWorkflowCommandsChanged();
+            RefreshSelectedTrustSnapshotCommand.NotifyCanExecuteChanged();
+        }
+
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            _ = dispatcher.InvokeAsync(ResetScope);
+        else
+            ResetScope();
+    }
 
     private void CopySelectedIdentifier()
     {

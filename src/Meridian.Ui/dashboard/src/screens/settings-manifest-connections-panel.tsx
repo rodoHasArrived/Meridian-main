@@ -5,7 +5,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities, setManifestConnectionLink } from "@/lib/api/provider-ownership.api";
 import type { ProviderConnectionCapabilityReport } from "@/types/provider-ownership.types";
-import { capabilityLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel } from "@/lib/provider-capability-label";
 
 const columns: DenseDataTableColumn<ProviderConnectionCapabilityReport>[] = [
   { id: "connection", label: "Connection", rowHeader: true, render: row => row.displayName },

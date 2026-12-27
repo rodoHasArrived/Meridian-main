@@ -50,7 +50,62 @@ public static class PrivateCapitalPostingAuthority
            && !source.IsVoided && source.Amount == authority.Amount && source.Amount > 0m
            && source.TransactionType == "CapitalCallFunding"
            && source.Currency == authority.Scope.Currency && source.EffectiveDate == authority.EffectiveDate
-           && authority.BankTransactionHash == BankTransactionHash(source);
+           && authority.BankTransactionHash == BankTransactionHash(source)
+           // Statement evidence fixes the bank account the cash posts to. Neither side may leave it out.
+           && authority.CashFinancialAccountId == StatementAccount(source);
+
+    public const string DuplicateReceiptMessage =
+        "This cash may already be recorded: a posted capital-call funding has the same amount and date but was evidenced another way, by an uploaded bank observation instead of a bank line or the reverse. Check that funding first. If this is a separate deposit, record it the same way as the first.";
+
+    /// <summary>
+    /// True when two bank records can describe one receipt. An uploaded observation and a statement line
+    /// share no bank identity, so only entity, currency, amount and date can connect them. Records of the
+    /// same kind keep their own identities and are never compared here.
+    /// </summary>
+    public static bool MayBeSameReceipt(BankTransactionDto first, BankTransactionDto second)
+        => first.BankTransactionId != second.BankTransactionId && first.EntityId == second.EntityId
+           && string.Equals(first.Currency, second.Currency, StringComparison.OrdinalIgnoreCase) && first.Amount == second.Amount
+           && (StatementAccount(first) is null) != (StatementAccount(second) is null)
+           && ReceiptDates(first).Intersect(ReceiptDates(second)).Any();
+
+    // An observation can be dated earlier than it settles, and a bank may report either day.
+    private static DateOnly[] ReceiptDates(BankTransactionDto source) => [source.TransactionDate, source.EffectiveDate, source.SettlementDate];
+
+    /// <summary>True when posted funding already rests on other evidence of what may be the same cash.</summary>
+    public static bool HasPossibleDuplicateReceipt(BankTransactionDto source, IEnumerable<PrivateCapitalPostingReceiptDto> receipts,
+        IEnumerable<BankTransactionDto> bankTransactions)
+    {
+        var funded = receipts.Where(receipt => receipt.Kind == "Funding").Select(receipt => receipt.BankLineId).ToHashSet(StringComparer.Ordinal);
+        return bankTransactions.Any(row => funded.Contains(row.BankTransactionId.ToString("D")) && MayBeSameReceipt(source, row));
+    }
+
+    /// <summary>The cash account a funding journal must debit: the evidenced bank account, or the fund's own cash.</summary>
+    public static string CashAccountId(PrivateCapitalPostingAuthorityDto authority)
+        => authority.CashFinancialAccountId?.ToString("D") ?? authority.Scope.FundProfileId;
+
+    /// <summary>Identifies bank evidence taken from a statement line that an independent bank feed confirms.</summary>
+    public const string StatementEvidenceKind = "bank-statement-movement-v1";
+
+    /// <summary>The bank account named by statement evidence, or null for every other kind of evidence.</summary>
+    public static Guid? StatementAccount(BankTransactionDto source)
+    {
+        if (source.ExternalRef is not { } text || !text.StartsWith('{'))
+            return null;
+        try
+        {
+            using var binding = JsonDocument.Parse(text);
+            return binding.RootElement.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String
+                && kind.GetString() == StatementEvidenceKind
+                // An unreadable account can never equal a retained one, so the evidence fails closed.
+                ? binding.RootElement.TryGetProperty("financialAccountId", out var account) && account.ValueKind == JsonValueKind.String
+                    && account.TryGetGuid(out var id) ? id : Guid.Empty
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public static PrivateCapitalPostingAuthorityDto Deserialize(string json)
     {

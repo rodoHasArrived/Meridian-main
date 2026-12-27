@@ -12,10 +12,9 @@ review and external-GL integrity. Each one takes retained inputs and returns fin
 journals. None of them posts to a ledger, moves a watermark on its own, or changes a period. Any
 draft they produce goes through the manual journal workbench and its approval rules.
 
-**Current boundary.** The engines and their tests are in place. They are not yet connected to
-workstation endpoints, the browser or WPF surfaces, the close-readiness projection, or scheduled
-runners. Until that wiring lands, use them from services and tests only. Each section below lists
-the wiring that remains.
+See the individual sections for workstation availability. The
+[statement accounting workflow](statement-accounting.md) connects classification rules to
+retained activity, journal review and the period close check.
 
 | Engine | Source | Tests |
 | --- | --- | --- |
@@ -136,8 +135,10 @@ requires at least 20 matches and a 95% Wilson lower bound on precision of at lea
 floors: a stricter limit can be set, a looser one is refused. A raw hit count is never enough on
 its own. `StatementRulePromotionGate.Promote` returns the promoted rule with its evidence attached.
 
-**Remaining wiring:** a durable rule store, the hand-off from proposals to the journal workbench,
-and the promotion surface. That surface is best shared with W10-RECON-004.
+In the browser, [statement accounting](statement-accounting.md) retains scoped rule revisions,
+replays explicit reviews and sends balanced proposals to the journal workbench. All proposals
+in this workflow require independent approval. The period check verifies the posted journal
+or an independently approved exclusion for each covered event.
 
 ## Accrual reversal and true-up
 

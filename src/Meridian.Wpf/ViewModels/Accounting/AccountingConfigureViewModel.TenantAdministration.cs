@@ -544,13 +544,7 @@ public sealed partial class AccountingConfigureViewModel
     }
 
     private static IReadOnlyList<string> NormalizeTenantAdministrationEvidence(string? value)
-        => string.IsNullOrWhiteSpace(value)
-            ? []
-            : value
-                .Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(static item => !string.IsNullOrWhiteSpace(item))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+        => AccountingWorkbenchPresentation.ParseEvidenceLinks(value);
 
     private void ApplyExternalGlMappingProfileDraft(ExternalGlMappingProfileDto profile)
     {

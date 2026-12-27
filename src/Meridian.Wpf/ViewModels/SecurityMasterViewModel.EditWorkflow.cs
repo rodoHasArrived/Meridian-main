@@ -231,6 +231,7 @@ public sealed partial class SecurityMasterViewModel
     public void Stop()
     {
         CancelSelectedSecurityLoad();
+        _conflictSection.CancelPending();
         IsLoading = false;
         IsTrustSnapshotLoading = false;
 

@@ -28,16 +28,6 @@ internal sealed class SecurityMasterSearchSectionViewModel
     public bool HasSearchAttempted { get; set; }
 }
 
-internal sealed class SecurityMasterConflictSectionViewModel
-{
-    public ObservableCollection<SecurityMasterConflict> OpenConflicts { get; } = new();
-    public ObservableCollection<SecurityConflictLaneGroup> ConflictGroups { get; } = new();
-    public ObservableCollection<SecurityMasterSourceCandidateDto> ProvenanceCandidates { get; } = new();
-    public ObservableCollection<SecurityMasterConflict> FilteredConflicts { get; } = new();
-    public ObservableCollection<SecurityMasterRecommendedActionDto> RecommendedActions { get; } = new();
-    public ObservableCollection<SecurityMasterImpactLinkDto> DownstreamImpactLinks { get; } = new();
-}
-
 internal sealed class SecurityMasterScheduleAndOpenLotSectionViewModel
 {
     public ObservableCollection<SecurityValidationIssueDto> ValidationIssues { get; } = new();

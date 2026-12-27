@@ -20,6 +20,8 @@ export interface ThreeWaySourceSnapshot {
   source: string; asOfUtc: string; evidenceReference: string; cash: number | string | null;
   positions: { securityId: string; symbol: string; quantity: number | string; costBasis: number | string | null }[];
   costBasisConvention: string; coverageFailures: string[];
+  /** Why the source does not exist for this account; it is then left out of the comparison. */
+  notApplicableReason?: string | null;
   dataProvenanceToken?: string;
 }
 export interface ThreeWayReconciliation {

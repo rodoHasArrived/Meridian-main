@@ -328,6 +328,8 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
         writer.Bars.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "first");
         writer.Bars.Single().PriceBasis.Should().Be(HistoricalPriceBasis.FullyAdjusted,
             "queued backfill canonicalization must preserve the serving provider's price basis");
+        writer.Downloads.Should().ContainSingle("the job fetches stored sessions again")
+            .Which.Should().Match<(string Id, DateOnly From, DateOnly To, int Bars)>(row => row.Id == scheduled.JobId && row.From == Date && row.Bars == 1);
         result.SymbolProgress["SPY"].ServedBy["first"].Should().Be(1L);
         result.SymbolProgress["SPY"].FilledDates.Should().ContainSingle().Which.Should().Be(Date);
         result.ProviderProvenance!.FallbackChain.Should().Equal(ProviderProvenanceLabels.ProviderId(provider.Name),
@@ -414,12 +416,20 @@ public sealed class BackfillRoutingRuntimeTests : IDisposable
     private sealed class CapturingWriter : IBackfillBarWriter
     {
         public List<HistoricalBar> Bars { get; } = [];
+        public List<(string Id, DateOnly From, DateOnly To, int Bars)> Downloads { get; } = [];
 
         public Task<string> WriteAsync(DataGranularity granularity, IReadOnlyList<HistoricalBar> bars, string fallbackSource,
             CancellationToken ct = default)
         {
             Bars.AddRange(bars);
             return Task.FromResult("captured");
+        }
+
+        public Task RecordDownloadAsync(string downloadId, DateOnly from, DateOnly to, IReadOnlyList<HistoricalBar> bars,
+            string fallbackSource, CancellationToken ct = default)
+        {
+            Downloads.Add((downloadId, from, to, bars.Count));
+            return Task.CompletedTask;
         }
     }
 

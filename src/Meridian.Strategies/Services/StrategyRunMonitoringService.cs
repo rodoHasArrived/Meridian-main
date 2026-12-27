@@ -3,6 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Comparison = Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens;
+using Drafts = Meridian.Contracts.Workstation.StrategyDeploymentDraftTokens;
 using Tokens = Meridian.Contracts.Workstation.StrategyRunMonitoringTokens;
 
 namespace Meridian.Strategies.Services;
@@ -14,7 +15,8 @@ namespace Meridian.Strategies.Services;
 /// </summary>
 /// <remarks>
 /// Derived on each read from retained observations; it keeps no state. It pauses, stops, cancels
-/// and approves nothing, and no order check or promotion reads it.
+/// and approves nothing, and no order check or promotion reads it. The pause a deployment draft can
+/// ask for is made by <see cref="StrategyLossTolerancePauseWorker"/>, from this reading.
 /// </remarks>
 public sealed class StrategyRunMonitoringService(
     IStrategyRepository repository,
@@ -43,8 +45,8 @@ public sealed class StrategyRunMonitoringService(
         "order with no open position or order, and none is missing from the record. A return is shown only for a run with one activation. Readings do not identify a cause and are not a statistical test.";
 
     public const string AuthorityStatement =
-        "This reading describes the run. It pauses, stops and cancels nothing, changes no limit, and is not read by " +
-        "order checks or promotions. The figures are the trading engine's, not reconciled ledger balances.";
+        "Reading the run pauses, stops and cancels nothing, changes no limit, and is not read by order checks or " +
+        "promotions. Only a run whose cited draft asks for a pause is paused when its loss tolerance is passed. The figures are the trading engine's, not reconciled ledger balances.";
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly StrategyRunResearchComparisonService _comparisons = new(repository);
@@ -72,14 +74,29 @@ public sealed class StrategyRunMonitoringService(
         var load = await store.LoadAsync(run.RunId, ct).ConfigureAwait(false);
         var observations = load.Observations.Where(observation => observation.ObservedAt <= now).ToArray();
         var research = await _comparisons.FindResearchParentAsync(run, readScope, ct).ConfigureAwait(false);
-        var cited = drafts is null
-            ? null
-            : (await drafts.GetForRunAsync(run.RunId, readScope, ct).ConfigureAwait(false))?.ApprovedUnder;
+        var deployment = drafts is null ? null : await drafts.GetForRunAsync(run.RunId, readScope, ct).ConfigureAwait(false);
+        var cited = deployment?.ApprovedUnder;
+        // Only the reading for now may use what the run has accepted since.
+        var acceptedFall = asOf is null || run.LifecycleEventAtUtc <= now ? AcceptedFall(run) : null;
 
-        var reading = Evaluate(observations, research, cited);
+        var reading = Evaluate(observations, research, cited, acceptedFall);
         var activityReading = ReadActivity(run, readNow: asOf is null, now);
         var findings = new List<StrategyRunMonitoringFindingDto>();
-        findings.AddRange(DateFindings(reading.Findings, observations, research, cited));
+        // The run record holds only its latest state, so for an earlier moment what was done is not known.
+        var handling = DescribeHandling(run, reading.Tolerance, activityReading, asOf is null || run.LifecycleEventAtUtc <= now);
+        findings.AddRange(DateFindings(reading.Findings, observations, research, cited, acceptedFall)
+            .Select(finding => finding.Code == Tokens.FindingLossToleranceExceeded
+                ? finding with { Detail = $"{finding.Detail} {handling}" }
+                : finding));
+        if (deployment is { ApprovalUnreadable: true } && activityReading.Status != Tokens.ActivityEnded)
+        {
+            findings.Add(new StrategyRunMonitoringFindingDto(
+                Tokens.FindingApprovalUnreadable,
+                Tokens.SeverityReview,
+                "What the run was approved under cannot be read, so no loss tolerance is applied to it.",
+                $"{string.Join(" ", deployment.Notes)} If its draft asked for a pause, the run would not be paused."));
+        }
+
         findings.AddRange(OperationalFindings(run, observations, load.UnreadableLines, activityReading, asOf is null, now));
         findings.AddRange(Notes(reading, observations, research, cited));
 
@@ -123,7 +140,8 @@ public sealed class StrategyRunMonitoringService(
     private static Reading Evaluate(
         IReadOnlyList<StrategyRunObservationDto> observations,
         StrategyRunEntry? research,
-        StrategyRunApprovedDeploymentDto? cited)
+        StrategyRunApprovedDeploymentDto? cited,
+        decimal? acceptedFall)
     {
         var findings = new List<StrategyRunMonitoringFindingDto>();
         // Observations are cumulative within an activation, so the last of each carries its totals.
@@ -182,7 +200,18 @@ public sealed class StrategyRunMonitoringService(
                 Tokens.SeverityAct,
                 "The run has fallen further than the loss tolerance it was approved under.",
                 string.Create(CultureInfo.InvariantCulture,
-                    $"The largest fall between day closes is {tolerance.MaxDrawdown:0.00} and draft {tolerance.DraftId} revision {tolerance.DraftRevision} states {tolerance.LossTolerance:0.00}{(tolerance.Currency is null ? "" : " " + tolerance.Currency)}. Nothing was stopped: the tolerance is not an order limit.")));
+                    $"The largest fall between day closes is {tolerance.MaxDrawdown:0.00} and draft {tolerance.DraftId} revision {tolerance.DraftRevision} states {tolerance.LossTolerance:0.00}{(tolerance.Currency is null ? "" : " " + tolerance.Currency)}.")));
+        }
+
+        // A fall already accepted hides behind it any later one that cannot be measured.
+        if (tolerance.OnExceeded == Drafts.LossToleranceActionPause && activations.Length > 0 && fall is not { Complete: true } &&
+            (tolerance.Exceeded is null || acceptedFall >= tolerance.MaxDrawdown))
+        {
+            findings.Add(new StrategyRunMonitoringFindingDto(
+                Tokens.FindingPauseCannotAct,
+                Tokens.SeverityReview,
+                "The run would not be paused for a further loss, because its fall cannot be measured.",
+                WhyUnmeasured(wholeAccount)));
         }
 
         if (activations.Length > 0 && activations[^1] is { OrdersPlaced: > 0, FillCount: 0 } latest &&
@@ -284,8 +313,52 @@ public sealed class StrategyRunMonitoringService(
             wording?.PlannedCapital,
             activations.Count == 0 ? null : activations[0].StartingCapital,
             fall is null || (!fall.Complete && exceeded != true) ? null : fall.Amount,
-            exceeded);
+            exceeded,
+            limit is null ? null : wording!.LossToleranceAction ?? Drafts.LossToleranceActionWarn);
     }
+
+    /// <summary>
+    /// Whether the run is to be paused now: its draft asks for it, the tolerance is passed, and the
+    /// fall is larger than the one it was last paused for. Whoever resumed it accepted that one.
+    /// </summary>
+    internal static bool AsksForPause(StrategyRunToleranceReadingDto tolerance, StrategyRunEntry run) =>
+        tolerance is { OnExceeded: Drafts.LossToleranceActionPause, Exceeded: true, MaxDrawdown: { } fall } &&
+        !(AcceptedFall(run) >= fall);
+
+    /// <summary>The fall the run was last paused for. One that was only requested has not been accepted.</summary>
+    private static decimal? AcceptedFall(StrategyRunEntry run) =>
+        run.LastLifecycleEvent == StrategyRunLifecycleEventType.PauseRequested ? null : run.LossTolerancePausedAtFall;
+
+    /// <summary>What was done about a passed tolerance.</summary>
+    private static string DescribeHandling(
+        StrategyRunEntry run, StrategyRunToleranceReadingDto tolerance, StrategyRunActivityDto running, bool stateKnown)
+    {
+        if (tolerance.OnExceeded != Drafts.LossToleranceActionPause)
+            return "Nothing was stopped: the draft asks for a warning only, and the tolerance is not an order limit.";
+        if (!stateKnown)
+            return "The draft asks for the run to be paused. Whether it was paused at that moment is not retained.";
+        if (running.Status == Tokens.ActivityEnded)
+            return "The draft asks for the run to be paused. The run has ended.";
+        if (run.TerminalStatus == StrategyRunStatus.Paused || running.Status == Tokens.ActivityPaused)
+        {
+            return (run.ActorId == StrategyLifecycleManager.LossTolerancePauseActorId
+                ? "The run was paused, as the draft asks."
+                : "The run is paused.") + " Its open orders and positions stay as they are, and it starts again only when someone resumes it.";
+        }
+
+        if (running.Status == Tokens.ActivityNotLoaded)
+            return "The draft asks for the run to be paused. The run is not running now.";
+        if (AsksForPause(tolerance, run) && running.Status == Tokens.ActivityUnknown)
+            return "The draft asks for the run to be paused, and no pause is recorded. Whether it is running cannot be read here.";
+        if (AsksForPause(tolerance, run))
+            return "The draft asks for the run to be paused, and it is not paused. If this does not change within a few minutes, pause it yourself.";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"The run was paused at a fall of {run.LossTolerancePausedAtFall:0.00} and resumed since. A larger measured fall pauses it again.");
+    }
+
+    private static string WhyUnmeasured(bool wholeAccount) => wholeAccount
+        ? "The run's equity is its whole financial account's, so a fall in it is not this run's own."
+        : "The run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so the engine's later figures can leave holdings or losses out.";
 
     /// <summary>
     /// Dates each finding by the observation that first showed it without a break until now, so a
@@ -295,7 +368,8 @@ public sealed class StrategyRunMonitoringService(
         IReadOnlyList<StrategyRunMonitoringFindingDto> findings,
         IReadOnlyList<StrategyRunObservationDto> observations,
         StrategyRunEntry? research,
-        StrategyRunApprovedDeploymentDto? cited)
+        StrategyRunApprovedDeploymentDto? cited,
+        decimal? acceptedFall)
     {
         if (findings.Count == 0)
             return [];
@@ -304,7 +378,7 @@ public sealed class StrategyRunMonitoringService(
         var unbroken = findings.Select(DatingKey).ToHashSet(StringComparer.Ordinal);
         for (var count = observations.Count - 1; count > 0 && unbroken.Count > 0; count--)
         {
-            var earlier = Evaluate([.. observations.Take(count)], research, cited).Findings
+            var earlier = Evaluate([.. observations.Take(count)], research, cited, acceptedFall).Findings
                 .Select(DatingKey).ToHashSet(StringComparer.Ordinal);
             unbroken.IntersectWith(earlier);
             foreach (var code in unbroken)
@@ -341,7 +415,8 @@ public sealed class StrategyRunMonitoringService(
         return new StrategyRunActivityDto(
             running.IsPaused ? Tokens.ActivityPaused : Tokens.ActivityActive,
             running.IsPaused
-                ? "The run is paused and evaluates nothing until it is resumed. Its open orders and positions stay as they are."
+                ? "The run is paused and evaluates nothing until it is resumed. Its open orders and positions stay as they are." +
+                    (run.ActorId == StrategyLifecycleManager.LossTolerancePauseActorId ? $" {run.Reason}" : string.Empty)
                 : running.LastMarketEventAt is { } last
                     ? string.Create(CultureInfo.InvariantCulture, $"The run is active. Its last market event was at {last.UtcDateTime:yyyy-MM-dd HH:mm} UTC.")
                     : "The run is active and has processed no market event since it was activated.",
@@ -449,12 +524,10 @@ public sealed class StrategyRunMonitoringService(
                     _ => $"The cited draft {cited.DraftId} states none."
                 });
         }
-        else if (reading.Tolerance.Exceeded is null && observations.Count > 0)
+        else if (reading.Tolerance is { Exceeded: null, OnExceeded: not Drafts.LossToleranceActionPause } && observations.Count > 0)
         {
             yield return Note(Tokens.FindingToleranceUnmeasured, "The loss tolerance cannot be read against this run.",
-                reading.WholeAccount
-                    ? "The run's equity is its whole financial account's, so a fall in it is not this run's own."
-                    : "The run was restarted with open positions or orders, did not end in order, or has an activation with no observation, so the engine's later figures can leave holdings or losses out.");
+                WhyUnmeasured(reading.WholeAccount));
         }
 
         if (reading.Tolerance is { PlannedCapital: { } planned, RunCapital: { } capital } && planned != capital)

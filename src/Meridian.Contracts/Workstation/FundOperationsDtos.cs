@@ -315,6 +315,10 @@ public sealed record ReconciliationSummary(
     LedgerImpactPreviewDto? LedgerImpactPreview = null,
     bool HasCriticalBreakOpen = false)
 {
+    /// <summary>Missing optional casework must not be displayed as an empty queue.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BreakQueueUnavailableReason { get; init; }
+
     public decimal? ComparableBreakAmountTotal { get; init; }
     public string? BreakAmountCurrency { get; init; }
     public string? BreakAmountUnavailableReason { get; init; }

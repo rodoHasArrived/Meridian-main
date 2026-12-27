@@ -84,6 +84,7 @@ public static class BankingEndpoints
         .RequirePermission(UserPermission.ManageDirectLending)
         .Produces<PendingPaymentDto>(StatusCodes.Status201Created)
         .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status403Forbidden);
 
         group.MapGet("/payments/pending", async (HttpContext context) =>
