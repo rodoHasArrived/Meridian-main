@@ -260,6 +260,9 @@ the security is only assumed to be the owner because no other was ever recorded 
 `Meridian.Contracts.SecurityMaster.SecurityReplayTerms` is the one rule; the engine, action
 source, preflight, session schedule and Strategy Builder all call it. `RequireTermsRecordedByEnd` refuses
 later-recorded terms instead.
+A benchmark outside the universe follows the same rule without ending the run: its metrics are `Unavailable` when
+a traded symbol would be refused, and also when its ticker is recorded only after the run. Later-recorded terms of
+a certain owner are disclosed as `benchmark-terms-recorded-later`.
 Discovery refuses a figure whose bars span a change of the ticker's owner; a shorter window after the change
 is still calculated. Lot snapshots require explicit units and positive multipliers.
 

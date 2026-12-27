@@ -336,6 +336,113 @@ public sealed partial class ReplayTermsRecordedLaterTests
             .Which.Detail.Should().Contain("META").And.Contain("2020-08-29");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BenchmarkRenameBeforeTheLoad_IsUnavailable_NotAssumed(bool explicitPopulation)
+    {
+        WriteBars("OWNS", 100m);
+        WriteBars("META", 100m);
+        var master = new FakeSecurityMaster();
+        master.Add("OWNS");
+        var id = master.Add("META");
+        master.WithAction(id, CorporateActionEventTypes.SymbolChange, new DateOnly(2020, 8, 29))
+            .TickerDated(id, Loaded).RecordedOn(id, Loaded, (Loaded, "Equity", new { }, null));
+
+        var result = await RunHostAsync(master, "OWNS", 10, explicitPopulation: explicitPopulation, benchmark: "META");
+
+        result.Metrics.BenchmarkRelative!.Status.Should().Be(BenchmarkMetricsStatuses.Unavailable);
+        result.Metrics.BenchmarkRelative.UnavailableReason.Should().Contain("Cannot verify the historical ticker for benchmark META");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task BenchmarkTickerHeldByTwoSecurities_IsUnavailable_NotOneSeries(bool explicitPopulation, bool applyStored)
+    {
+        WriteBars("OWNS", 100m);
+        WriteBars("SHARED", 100m);
+        var master = new FakeSecurityMaster();
+        master.Add("OWNS");
+        var first = master.Add("SHARED");
+        master.TickerDated(first, Issued, to: From.AddDays(2));
+        var second = master.AddClaimant("SHARED");
+        master.TickerDated(second, From.AddDays(2));
+
+        var result = await RunHostAsync(master, "OWNS", 10, explicitPopulation: explicitPopulation, benchmark: "SHARED", applyStored: applyStored);
+
+        var benchmark = result.Metrics.BenchmarkRelative!;
+        benchmark.Status.Should().Be(BenchmarkMetricsStatuses.Unavailable);
+        benchmark.UnavailableReason.Should().Contain(first.ToString()).And.Contain(second.ToString());
+        benchmark.BenchmarkTotalReturn.Should().BeNull();
+        result.Snapshots[^1].Positions["OWNS"].Quantity.Should().Be(10, "the benchmark never fails the run");
+    }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, true, true)]
+    public async Task BenchmarkTermsRecordedLater_AreDisclosed_AndAnUnverifiedTickerOrAStrictRunLeavesItUnmeasured(
+        bool explicitPopulation, bool strict, bool canonical, bool tickerRecordedLater)
+    {
+        var to = From.AddDays(40);
+        WriteBars("OWNS", 100m, to: to);
+        WriteBars("INDEX", 100m, to: to);
+        var master = new FakeSecurityMaster();
+        master.Add("OWNS");
+        var id = master.Add("INDEX");
+        master.WithAction(id, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m)
+            .TickerDated(id, tickerRecordedLater ? Loaded : Issued).RecordedOn(id, Loaded, (Issued, "Equity", new { }, null));
+
+        // A strict run refuses the traded symbol first when its own terms were recorded late; OWNS was recorded in time.
+        var result = await RunHostAsync(master, "OWNS", 10, explicitPopulation: explicitPopulation, benchmark: "INDEX", strict: strict, to: to,
+            mode: canonical ? BacktestCorporateActionMode.RawPricesWithCanonicalEvents : BacktestCorporateActionMode.Legacy);
+
+        var benchmark = result.Metrics.BenchmarkRelative!;
+        var disclosed = result.BiasDisclosure!.Items.Where(item => item.Code == "benchmark-terms-recorded-later").ToArray();
+        if (strict || tickerRecordedLater)
+        {
+            benchmark.Status.Should().Be(BenchmarkMetricsStatuses.Unavailable);
+            benchmark.UnavailableReason.Should().Contain("INDEX");
+            benchmark.BenchmarkTotalReturn.Should().BeNull();
+            disclosed.Should().BeEmpty("no number was reported");
+        }
+        else
+        {
+            benchmark.Status.Should().Be(BenchmarkMetricsStatuses.Available, benchmark.UnavailableReason);
+            benchmark.BenchmarkTotalReturn.Should().BeApproximately(0.05, 1e-9, "the dividend is reinvested");
+            disclosed.Should().ContainSingle().Which.Detail.Should().Contain("INDEX");
+        }
+
+        result.EngineMetadata!.InputCoverage!.SecurityInputs!.Should().ContainSingle("the benchmark is not one of the run's inputs");
+        result.Snapshots[^1].Positions["OWNS"].Quantity.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task CanonicalBenchmark_NeverTakesAnotherCompanysActions()
+    {
+        // The first holder gave the ticker up mid-run; the lookup on the last day answers with a later holder.
+        WriteBars("OWNS", 100m);
+        WriteBars("REUSED", 100m);
+        var master = new FakeSecurityMaster();
+        master.Add("OWNS");
+        var first = master.Add("REUSED", status: SecurityStatusDto.Inactive, endedAt: new DateOnly(2020, 12, 1));
+        master.TickerDated(first, Issued, to: From.AddDays(2));
+        var later = master.AddClaimant("REUSED");
+        master.TickerDated(later, new DateOnly(2020, 10, 30));
+        master.WithAction(later, CorporateActionEventTypes.Dividend, SplitDay, cashPerShare: 5m);
+
+        var result = await RunHostAsync(master, "OWNS", 10, benchmark: "REUSED", mode: BacktestCorporateActionMode.RawPricesWithCanonicalEvents);
+
+        result.Metrics.BenchmarkRelative!.Status.Should().Be(BenchmarkMetricsStatuses.Unavailable);
+        result.Metrics.BenchmarkRelative.BenchmarkTotalReturn.Should().BeNull();
+    }
+
     [Fact]
     public async Task RenameToTheSameTicker_IsStillRefused_WhenTheTickerIsRecordedForThatDay()
     {
@@ -373,16 +480,19 @@ public sealed partial class ReplayTermsRecordedLaterTests
 
     /// <summary>Runs through the registered engine, which chooses the action source for each population mode.</summary>
     private async Task<BacktestResult> RunHostAsync(FakeSecurityMaster master, string symbol, long quantity, bool explicitPopulation = false,
-        BacktestCorporateActionMode mode = BacktestCorporateActionMode.Legacy)
+        BacktestCorporateActionMode mode = BacktestCorporateActionMode.Legacy, string? benchmark = null, bool applyStored = true, bool strict = false, DateOnly? to = null)
     {
         await using var services = new ServiceCollection().AddLogging()
             .AddSingleton<ISecurityMasterQueryService>(master)
             .AddSingleton<ISecurityResolver>(new OwnersResolver(master))
             .AddMeridianBacktesting().BuildServiceProvider();
-        var request = new BacktestRequest(From, To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)
+        var request = new BacktestRequest(From, to ?? To, [symbol], InitialCash: 2_000_000m, DataRoot: _root, CommissionKind: BacktestCommissionKind.Free)
         {
             CorporateActionMode = mode,
             PopulateAssetEventsFromSecurityMaster = explicitPopulation,
+            ApplyStoredCorporateActions = applyStored,
+            BenchmarkSymbol = benchmark,
+            RequireTermsRecordedByEnd = strict,
             AdjustForCorporateActions = false
         };
         return await services.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()(request).RunAsync(request, new BuyOnce(symbol, quantity));

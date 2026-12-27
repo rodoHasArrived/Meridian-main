@@ -570,7 +570,8 @@ public sealed partial class BacktestEngine(
         stageTimer.Transition(BacktestStage.ComputingMetrics);
         var metrics = BacktestMetricsEngine.Compute(allSnapshots, allCashFlows, allFills, request);
         var benchmarkBasis = new BenchmarkActionBasis(rawCanonical, portfolioActionAccounting, resolvedAssetEvents,
-            canonicalActions, universe, storedActionSource, canonicalQueries);
+            canonicalActions, universe, storedActionSource, canonicalQueries,
+            replayIdentityAsOf, new KnownOn(startedUtc));
         if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
@@ -612,6 +613,7 @@ public sealed partial class BacktestEngine(
             tickersWithoutOwner: tickersWithoutOwner,
             symbolChangesNotReplayed: symbolChangesNotReplayed,
             slippage: effectiveSlippage);
+        biasDisclosure = WithBenchmarkTermsDisclosure(biasDisclosure, metrics.BenchmarkRelative, benchmarkBasis);
         var ledgerIntegrityBreaks = portfolio.LedgerIntegrityBreaks;
         if (ledgerIntegrityBreaks.Count > 0)
         {

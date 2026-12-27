@@ -22,6 +22,8 @@ public sealed partial class BacktestEngine
     /// <param name="Universe">The replayed universe.</param>
     /// <param name="StoredActionSource">The stored-action source the run used, when any.</param>
     /// <param name="CanonicalQueries">The corporate-action queries canonical mode used, when any.</param>
+    /// <param name="IdentityAsOf">The instant the run resolves its own symbols at.</param>
+    /// <param name="KnownOn">When the run started reading the Security Master.</param>
     private sealed record BenchmarkActionBasis(
         bool RawCanonical,
         bool PortfolioActionAccounting,
@@ -29,8 +31,13 @@ public sealed partial class BacktestEngine
         CanonicalBacktestActions? CanonicalActions,
         IReadOnlySet<string> Universe,
         IBacktestAssetEventSource? StoredActionSource,
-        ISecurityCorporateActionsQueryService? CanonicalQueries)
+        ISecurityCorporateActionsQueryService? CanonicalQueries,
+        DateTimeOffset IdentityAsOf,
+        KnownOn KnownOn)
     {
+        /// <summary>Set when an untraded benchmark was measured on terms recorded after the run's last day.</summary>
+        public ReplayTermsRecordedLater? TermsRecordedLater { get; set; }
+
         public bool AccountsActionsThroughPositions => RawCanonical || PortfolioActionAccounting;
     }
 
@@ -79,10 +86,19 @@ public sealed partial class BacktestEngine
         var bars = new List<(DateOnly Date, HistoricalBar Bar)>();
         HistoricalPriceBasis? priceBasis = null;
         IReadOnlyList<AssetEvent> actions = [];
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities = null;
         try
         {
+            var usesMasterActions = adjustedByService || basis.RawCanonical || basis.StoredActionSource is not null
+                || (request.AssetEvents is null && request.PopulateAssetEventsFromSecurityMaster);
+            var (refusal, security) = await ResolveBenchmarkOwnerAsync(symbol, request, basis, usesMasterActions, ct).ConfigureAwait(false);
+            if (refusal is not null)
+                return Unavailable(refusal);
+            if (security is not null)
+                identities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase) { [symbol] = security };
+
             if (throughPositions)
-                actions = await ResolveBenchmarkActionsAsync(symbol, request, basis, ct).ConfigureAwait(false);
+                actions = await ResolveBenchmarkActionsAsync(symbol, request, basis, identities, ct).ConfigureAwait(false);
 
             IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
             if (request.ResearchWorkingSetId is { } workingSetId)
@@ -101,7 +117,7 @@ public sealed partial class BacktestEngine
                 CorporateActionMode = BacktestCorporateActionMode.Legacy,
                 AdjustForCorporateActions = adjustedByService
             };
-            var streams = await BuildSymbolStreamsAsync([symbol], benchmarkRequest, ct, verifiedPartitions: verifiedPartitions)
+            var streams = await BuildSymbolStreamsAsync([symbol], benchmarkRequest, ct, verifiedPartitions: verifiedPartitions, identities: identities)
                 .ConfigureAwait(false);
             foreach (var stream in streams)
             {
@@ -166,6 +182,53 @@ public sealed partial class BacktestEngine
     }
 
     /// <summary>
+    /// Settles whose ticker a benchmark outside the universe was, by the rule every traded symbol follows
+    /// (<see cref="SecurityReplayTerms"/>). Traded symbols are refused before the replay; a benchmark is
+    /// only reported as unavailable, also when its owner could only be assumed. Without a windowed
+    /// identity reader there is nothing to settle.
+    /// </summary>
+    private async Task<(string? Refusal, SecurityDetailDto? Security)> ResolveBenchmarkOwnerAsync(
+        string symbol, BacktestRequest request, BenchmarkActionBasis basis, bool usesMasterActions, CancellationToken ct)
+    {
+        var identities = _securityIdentity ?? (basis.RawCanonical ? basis.CanonicalQueries as ISecurityIdentityQueryService : null);
+        if (identities is null || basis.Universe.Contains(symbol))
+            return (null, null);
+
+        var from = new DateTimeOffset(request.From.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+        var owners = await identities.FindTickerOwnersAsync(symbol, from, through, ct).ConfigureAwait(false);
+        if (owners is { Count: > 1 })
+        {
+            return ($"Ticker {symbol} has multiple Security Master owners during {Format(request.From)} to {Format(request.To)} " +
+                $"({string.Join(", ", owners.Select(static owner => owner.SecurityId))}), so its bars are not one security's.", null);
+        }
+
+        // Price-only bars use no recorded terms, so there is nothing further to refuse or disclose.
+        if (owners is null || (!usesMasterActions && !request.RequireTermsRecordedByEnd))
+            return (null, null);
+
+        var found = await identities.GetByIdentifierAsync(
+            SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc: basis.IdentityAsOf).ConfigureAwait(false);
+        var resolution = await SecurityReplayTerms.ResolveAsync(identities, securityMasterQueryService as ISecurityMasterQueryService,
+            symbol, new(from), new(through), new(basis.IdentityAsOf), basis.KnownOn, owners, found,
+            request.RequireTermsRecordedByEnd, ct).ConfigureAwait(false);
+        if (resolution.Refusal is { } refusal)
+            return (refusal, null);
+        // A traded symbol falls back to plain shares here; a benchmark return would silently miss its actions.
+        if (usesMasterActions && resolution.OwnerUnknown is not null)
+            return ($"No security is recorded with ticker {symbol} for certain during the run, so its corporate actions are unknown.", null);
+        if (usesMasterActions && resolution.TickerRecordedFrom is { } recordedFrom)
+        {
+            return (FormattableString.Invariant(
+                $"Cannot verify the historical ticker for benchmark {symbol}: it is recorded only from {recordedFrom.UtcDateTime:yyyy-MM-dd}, after the run."), null);
+        }
+
+        if (usesMasterActions)
+            basis.TermsRecordedLater = resolution.Evidence;
+        return (null, resolution.Security);
+    }
+
+    /// <summary>
     /// The benchmark's corporate actions on the basis the run uses for its own positions: canonical
     /// events in canonical mode, otherwise the run's stored, populated or explicit asset events.
     /// A benchmark outside the universe is looked up from the same source the run used.
@@ -174,6 +237,7 @@ public sealed partial class BacktestEngine
         string symbol,
         BacktestRequest request,
         BenchmarkActionBasis basis,
+        IReadOnlyDictionary<string, SecurityDetailDto?>? identities,
         CancellationToken ct)
     {
         bool ForBenchmark(AssetEvent action) => string.Equals(action.Symbol, symbol, StringComparison.OrdinalIgnoreCase);
@@ -185,8 +249,11 @@ public sealed partial class BacktestEngine
 
             var prepared = await CanonicalBacktestActions.PrepareAsync(
                 request, new HashSet<string>([symbol], StringComparer.OrdinalIgnoreCase),
-                _securityIdentity ?? basis.CanonicalQueries as ISecurityIdentityQueryService, basis.CanonicalQueries, ct)
+                _securityIdentity ?? basis.CanonicalQueries as ISecurityIdentityQueryService, basis.CanonicalQueries, ct, identities)
                 .ConfigureAwait(false);
+            // The canonical lookup reads one day, on which another company may hold the ticker.
+            if (identities?[symbol] is { } owner && prepared.Identities[symbol].SecurityId != owner.SecurityId)
+                throw new InvalidOperationException($"Canonical and recorded owners differ for benchmark '{symbol}'.");
             return prepared.PriceEffects().Where(ForBenchmark).ToArray();
         }
 

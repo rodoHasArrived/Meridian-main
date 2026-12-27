@@ -174,23 +174,43 @@ public sealed partial class BacktestEngine
         return (start, tickers);
     }
 
-    private static BiasDisclosureItem? BuildRecordedLaterDisclosure(IReadOnlyList<ReplaySecurityInput> inputs)
+    private static BiasDisclosureItem? BuildRecordedLaterDisclosure(IReadOnlyList<ReplaySecurityInput> inputs) =>
+        inputs.Where(static row => row.TermsRecordedLater is not null).ToArray() is { Length: > 0 } rows
+            ? new BiasDisclosureItem("security-terms-recorded-later", BiasSeverity.Caution,
+                $"{rows.Length} symbol(s) use terms recorded after the replay ended",
+                DescribeRecordedLater([.. rows.Select(static row => (row.Symbol, row.TermsRecordedLater!))], rows[0].IdentityAsOf))
+            : null;
+
+    /// <summary>The same disclosure for a benchmark the run did not trade, which is not part of its inputs.</summary>
+    private static BiasDisclosureReport WithBenchmarkTermsDisclosure(
+        BiasDisclosureReport disclosure, BenchmarkRelativeMetrics? benchmark, BenchmarkActionBasis basis)
     {
-        var rows = inputs.Where(static row => row.TermsRecordedLater is not null).ToArray();
-        if (rows.Length == 0)
-            return null;
-        static string List(IReadOnlyCollection<ReplaySecurityInput> items, Func<ReplayTermsRecordedLater, string?> note) =>
-            string.Join(", ", items.Take(10).Select(row => note(row.TermsRecordedLater!) is { } text ? $"{row.Symbol} ({text})" : row.Symbol))
+        if (benchmark is not { Status: BenchmarkMetricsStatuses.Available } || basis.TermsRecordedLater is not { } later)
+            return disclosure;
+
+        var item = new BiasDisclosureItem("benchmark-terms-recorded-later", BiasSeverity.Caution,
+            $"Benchmark {benchmark.BenchmarkSymbol} uses terms recorded after the replay ended",
+            DescribeRecordedLater([(benchmark.BenchmarkSymbol, later)], basis.IdentityAsOf));
+        return disclosure with
+        {
+            Items = disclosure.Items.Append(item).OrderByDescending(static entry => entry.Severity).ToList()
+        };
+    }
+
+    private static string DescribeRecordedLater(IReadOnlyList<(string Symbol, ReplayTermsRecordedLater Later)> rows, DateTimeOffset identityAsOf)
+    {
+        static string List(IReadOnlyCollection<(string Symbol, ReplayTermsRecordedLater Later)> items, Func<ReplayTermsRecordedLater, string?> note) =>
+            string.Join(", ", items.Take(10).Select(row => note(row.Later) is { } text ? $"{row.Symbol} ({text})" : row.Symbol))
             + (items.Count > 10 ? ", …" : string.Empty);
         static string Day(DateTimeOffset at) => FormattableString.Invariant($"{at.UtcDateTime:yyyy-MM-dd}");
-        ReplaySecurityInput[] On(SecurityAppliedTermsBasis basis) => [.. rows.Where(row => row.TermsRecordedLater!.Basis == basis)];
+        (string Symbol, ReplayTermsRecordedLater Later)[] On(SecurityAppliedTermsBasis basis) => [.. rows.Where(row => row.Later.Basis == basis)];
 
-        var lastDay = Day(rows[0].IdentityAsOf);
+        var lastDay = Day(identityAsOf);
         var dated = On(SecurityAppliedTermsBasis.EarliestRecorded);
-        var assumed = rows.Where(static row => row.TermsRecordedLater!.TickerRecordedFrom is not null).ToArray();
+        var assumed = rows.Where(static row => row.Later.TickerRecordedFrom is not null).ToArray();
         var current = On(SecurityAppliedTermsBasis.CurrentDefinition);
         var text = $"The Security Master had recorded nothing about these by {lastDay}: {List(rows, static later => later.RecordedAt is { } at ? $"recorded {Day(at)}" : null)}. ";
-        if (dated.Length < rows.Length)
+        if (dated.Length < rows.Count)
             text += "The run used the terms that applied on that date as known when it ran, so later corrections are included. ";
         if (dated.Length > 0)
             text += $"No recorded terms reach back that far for {List(dated, static later => $"terms from {Day(later.AppliesFrom)}")}, so the earliest recorded definition was used; a term that changed before then would not show. ";
@@ -198,8 +218,7 @@ public sealed partial class BacktestEngine
             text += $"Nobody is recorded as the holder of {List(assumed, static later => $"ticker from {Day(later.TickerRecordedFrom!.Value)}")} during the run; the only security recorded with the ticker was assumed. If another one held it then, the terms and corporate actions are wrong. ";
         if (current.Length > 0)
             text += $"No dated history could be read for {List(current, static _ => null)}, so today's definition was used; a term changed since then would not show. ";
-        return new BiasDisclosureItem("security-terms-recorded-later", BiasSeverity.Caution,
-            $"{rows.Length} symbol(s) use terms recorded after the replay ended", text + "Set RequireTermsRecordedByEnd to refuse instead.");
+        return text + "Set RequireTermsRecordedByEnd to refuse instead.";
     }
 
     private async Task<ReplayTickHistory> ResolveTickSizesAsync(

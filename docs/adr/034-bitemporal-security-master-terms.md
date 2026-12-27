@@ -175,6 +175,8 @@ window names those terms in `otherTermsRestated`; it does not correct them.
    - A symbol is replayed as plain shares only when no security recorded with the ticker is anything but a
      share or fund. Otherwise the run is refused.
    - `BacktestRequest.RequireTermsRecordedByEnd` refuses instead. It is off by default.
+   - A benchmark the run does not trade follows the same rule, but it never ends the run. Its metrics are
+     `Unavailable` when a traded symbol would be refused, and also when its owner could only be assumed.
    - A correction recorded after the run's last day is not used when the security had already been recorded by
      then. Only the case with no recorded terms changed.
 2. **Past-dated bond pages and screens.** Each bond on the page shows the terms valid on the date, as known
