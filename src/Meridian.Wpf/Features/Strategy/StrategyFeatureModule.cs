@@ -195,7 +195,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 Path.Combine(resolvedDataRoot, "workstation"),
                 sp.GetRequiredService<ILogger<FileReconciliationRunRepository>>());
         });
-        services.AddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.AddSingleton<CashFlowProjectionService>();
         services.AddSingleton<StrategyRunContinuityService>();
@@ -238,6 +238,9 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IStrategyDeploymentDraftStore>(),
             sp.GetService<IPromotionRecordStore>()));
         services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
+        // The desktop promotion gate refuses the strategy versions the host has retired.
+        services.AddSingleton<IInvestmentThesisStore>(sp =>
+            new JsonlInvestmentThesisStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
         services.AddSingleton<PromotionService>();
         services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
         services.AddTransient<StrategyPromotionReviewViewModel>();

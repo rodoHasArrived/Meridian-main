@@ -1,6 +1,6 @@
 import { OrderLedgerPostings } from "@/components/meridian/order-ledger-postings";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getJournal, getJournalOrder, getJournalSummary, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
+import { getJournal, getJournalOrder, getJournalSummary, type JournalDecisionAgreement, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import { formatCurrencyAmount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -41,10 +41,20 @@ function JournalAmounts({ summary }: { summary: JournalSummary }) {
   </>;
 }
 
+function describeAgreement(agreement?: JournalDecisionAgreement | null) {
+  if (!agreement) return "";
+  if (agreement.status === "within-tolerance") return " · within tolerance of the other providers compared";
+  if (agreement.status !== "disputed") return " · not compared with another provider";
+  const dispute = agreement.dispute;
+  if (!dispute) return " · price disputed by another provider";
+  const difference = dispute.differencePercent == null ? "" : `, ${dispute.differencePercent}% apart${dispute.tolerancePercent == null ? "" : ` against a ${dispute.tolerancePercent}% tolerance`}`;
+  return ` · price disputed: ${dispute.sourceValue}, but ${dispute.otherProvider} reported ${dispute.otherValue}${difference}`;
+}
+
 function describeDecision({ strategyDecision: decision }: JournalOrder) {
   if (!decision) return "Unattributed";
   const data = decision.data
-    ? ` · data from ${decision.data.source ?? "an unnamed provider"}, content ${decision.data.contentSha256.slice(0, 12)}` : "";
+    ? ` · data from ${decision.data.source ?? "an unnamed provider"}, content ${decision.data.contentSha256.slice(0, 12)}${describeAgreement(decision.data.agreement)}` : "";
   return `${decision.trigger}${decision.triggerSymbol ? ` in ${decision.triggerSymbol}` : ""} at ${formatTimestamp(new Date(decision.triggeredAt))}${data} · ${decision.decisionId}`;
 }
 

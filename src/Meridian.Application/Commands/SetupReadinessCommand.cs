@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Setup;
 using Meridian.Application.UI;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Sdk;
 using Meridian.Platform.Results;
 using Microsoft.Extensions.Configuration;
 
@@ -146,7 +147,7 @@ internal sealed class SetupReadinessCommand : ICliCommand
 
     /// <summary>
     /// Reads the brokerage posture from the same section the host binds
-    /// (<c>Execution:Brokerage</c>). Only the gateway name and the live-routing flag are read.
+    /// (<c>Execution:Brokerage</c>) and asks the host's order gate about it. No credentials are read.
     /// </summary>
     internal static SetupBrokerageEvidence? ReadBrokerage(string configPath)
     {
@@ -157,11 +158,11 @@ internal sealed class SetupReadinessCommand : ICliCommand
                 .AddEnvironmentVariables()
                 .Build();
             var section = configuration.GetSection(BrokerageSection);
-            var gateway = section["Gateway"];
-            var live = bool.TryParse(section["LiveExecutionEnabled"], out var enabled) && enabled;
-            return new SetupBrokerageEvidence(string.IsNullOrWhiteSpace(gateway) ? "paper" : gateway.Trim(), live);
+            var brokerage = new BrokerageConfiguration();
+            section.Bind(brokerage);
+            return SetupBrokerageEvidence.FromConfiguration(brokerage);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or InvalidOperationException or JsonException)
         {
             // An unreadable file cannot establish a brokerage posture; the planner shows it as unverified.
             return null;

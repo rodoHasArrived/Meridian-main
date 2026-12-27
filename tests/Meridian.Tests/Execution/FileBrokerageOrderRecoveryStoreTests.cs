@@ -131,7 +131,7 @@ public sealed class FileBrokerageOrderRecoveryStoreTests
         store.RequireRecovery("ord-1");
 
         var upgraded = JsonNode.Parse(File.ReadAllText(directory.Path))!;
-        upgraded["version"]!.GetValue<int>().Should().Be(2);
+        upgraded["version"]!.GetValue<int>().Should().Be(3, "older hosts must refuse a snapshot continued by a journal");
         upgraded["tombstones"]!.AsArray().Should().BeEmpty();
         directory.CreateStore().Load().Should().ContainSingle(order => order.RequiresRecovery);
     }
@@ -155,7 +155,7 @@ public sealed class FileBrokerageOrderRecoveryStoreTests
         var store = directory.CreateStore();
         store.Save(Order(OrderStatus.Filled, 10, "broker-1"));
         var fullOrder = JsonNode.Parse(File.ReadAllText(directory.Path))!["orders"]![0]!.DeepClone();
-        store.TryCompact("ord-1").Should().BeTrue();
+        directory.CreateStore().TryCompact("ord-1").Should().BeTrue("the first write of a new host is a snapshot");
         var snapshot = JsonNode.Parse(File.ReadAllText(directory.Path))!.AsObject();
         var tombstones = snapshot["tombstones"]!.AsArray();
         var tombstone = tombstones[0]!.AsObject();
@@ -213,7 +213,7 @@ public sealed class FileBrokerageOrderRecoveryStoreTests
         using var directory = new StoreDirectory();
         var store = directory.CreateStore();
         store.Save(Order(OrderStatus.Filled, 10, "broker-1"));
-        store.TryCompact("ord-1").Should().BeTrue();
+        directory.CreateStore().TryCompact("ord-1").Should().BeTrue("the first write of a new host is a snapshot");
         var snapshot = JsonNode.Parse(File.ReadAllText(directory.Path))!.AsObject();
         snapshot.Remove("scopeIdentity");
         File.WriteAllText(directory.Path, snapshot.ToJsonString());

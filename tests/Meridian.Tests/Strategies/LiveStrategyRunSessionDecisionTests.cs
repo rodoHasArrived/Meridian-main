@@ -143,6 +143,31 @@ public sealed class LiveStrategyRunSessionDecisionTests
     }
 
     [Fact]
+    public async Task Decision_KeepsTheProviderAgreementKnownWhenItWasMade_AndAFailedCheckNeverStopsTheOrder()
+    {
+        var disputed = new ExecutionSdk.StrategyDecisionAgreement(ExecutionSdk.StrategyDecisionAgreementStatuses.Disputed, EventTime)
+        {
+            Dispute = new("Price", "100", "POLYGON", "102", 1.960784m, 0.5)
+        };
+        var agreement = Substitute.For<IStrategyDecisionAgreementSource>();
+        agreement.Read("AAPL", "synthetic", EventTime, Arg.Is<Trade>(static trade => trade.Price == 100m)).Returns(disputed);
+        agreement.Read("AAPL", "synthetic", EventTime.AddSeconds(1), Arg.Any<MarketEventPayload>())
+            .Returns(_ => throw new InvalidOperationException("comparison unavailable"));
+        using var fixture = new Fixture(static ctx => ctx.PlaceMarketOrder("AAPL", 10), agreement,
+            TradeAt(0, 100m, 1), TradeAt(1, 100m, 2), TradeAt(2, 100m, 3) with { Source = null });
+
+        await fixture.RunAsync();
+
+        fixture.Submitted.Should().HaveCount(3);
+        var first = fixture.Submitted[0].StrategyDecision!;
+        first.Data!.Agreement.Should().Be(disputed);
+        JsonSerializer.Deserialize<ExecutionSdk.StrategyDecision>(JsonSerializer.Serialize(first)).Should().Be(first);
+        fixture.Submitted[1].StrategyDecision!.Data!.Agreement.Should().BeNull();
+        fixture.Submitted[2].StrategyDecision!.Data!.Agreement!.Status
+            .Should().Be(ExecutionSdk.StrategyDecisionAgreementStatuses.NotCompared, "an unnamed provider cannot be compared");
+    }
+
+    [Fact]
     public void ObservationHash_IgnoresConditionsStorageAdds_ButNotTheProvidersOwn()
     {
         var seen = new Trade(EventTime, "AAPL", 100.25m, 5, AggressorSide.Buy, 41) { RawConditions = ["@"] };
@@ -185,14 +210,23 @@ public sealed class LiveStrategyRunSessionDecisionTests
         public Fixture(Action<IBacktestContext> onTrade, params LiveMarketEvent[] events)
             : this(onTrade, StrategyRunEntry.Start("deciding-strategy", "Deciding strategy", RunType.Paper), events) { }
 
+        public Fixture(Action<IBacktestContext> onTrade, IStrategyDecisionAgreementSource agreement, params LiveMarketEvent[] events)
+            : this(onTrade, StrategyRunEntry.Start("deciding-strategy", "Deciding strategy", RunType.Paper), agreement, events) { }
+
         public Fixture(Action<IBacktestContext> onTrade, StrategyRunEntry run, params LiveMarketEvent[] events)
+            : this(onTrade, run, null, events) { }
+
+        private Fixture(Action<IBacktestContext> onTrade, StrategyRunEntry run, IStrategyDecisionAgreementSource? agreement, LiveMarketEvent[] events)
         {
             RunId = run.RunId;
             _strategy = new DecidingStrategy(onTrade);
             var gateway = Substitute.For<IOrderGateway>();
             gateway.BrokerName.Returns("Paper");
             var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
-                new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL", "MSFT" });
+                new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL", "MSFT" })
+            {
+                DecisionAgreement = agreement
+            };
             var orders = Substitute.For<ExecutionSdk.IOrderManager>();
             orders.PlaceOrderAsync(Arg.Any<ExecutionSdk.OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
             {

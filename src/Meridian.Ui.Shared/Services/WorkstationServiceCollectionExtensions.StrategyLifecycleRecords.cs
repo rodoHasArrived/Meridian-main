@@ -1,3 +1,6 @@
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -12,13 +15,19 @@ public static partial class WorkstationServiceCollectionExtensions
     {
         AddGovernanceRecords(services);
 
-        // Retained investment theses. A research record only: promotion, live authorization and
-        // order admission do not read it.
+        // Retained investment theses. Promotion reads only which versions were retired; live
+        // authorization and order admission do not read them.
         services.TryAddSingleton<IInvestmentThesisStore>(sp => new JsonlInvestmentThesisStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new InvestmentThesisService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IInvestmentThesisStore>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>(),
+            new StrategyRetirementChecks(
+                sp.GetService<IOrderManager>(),
+                sp.GetService<RiskEscalationQueueService>() is { } queue ? queue.GetUnresolved : null,
+                sp.GetService<StrategyLiveAuthorizationService>(),
+                sp.GetService<ILedgerJournalLogFactory>(),
+                sp.GetService<IStrategyIdleRunCloser>())));
 
         // Retained deployment drafts. A draft approves, starts and reserves nothing; the promotion
         // service reads a cited draft through IDeploymentDraftPromotionEvidence. The gate is

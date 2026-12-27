@@ -34,15 +34,17 @@ DOCGEN_PROJECT := build/dotnet/DocGenerator/DocGenerator.csproj
 DOCKER_IMAGE := meridian:latest
 HTTP_PORT ?= 8080
 BUILDCTL := python3 build/python/cli/buildctl.py
-BUILD_VERBOSITY ?= normal
+# Unset: buildctl shows errors, failed tests and progress, and keeps the full log.
+# V=0|2|3 streams dotnet output at that level instead.
+BUILD_VERBOSITY ?=
 ifeq ($(V),0)
 BUILD_VERBOSITY := quiet
 endif
 ifeq ($(V),2)
-BUILD_VERBOSITY := verbose
+BUILD_VERBOSITY := detailed
 endif
 ifeq ($(V),3)
-BUILD_VERBOSITY := debug
+BUILD_VERBOSITY := diagnostic
 endif
 
 # Colors

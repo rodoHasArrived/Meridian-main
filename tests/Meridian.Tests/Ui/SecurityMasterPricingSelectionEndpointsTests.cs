@@ -175,6 +175,9 @@ public sealed class SecurityMasterPricingSelectionEndpointsTests
     /// <summary>Retains hierarchy versions, observations and receipts with the same write rules as PostgreSQL.</summary>
     private sealed class InMemoryPricingStore : ISecurityMasterPricingStore
     {
+        public Task<IReadOnlyList<SecurityPricingSourceUse>> ListHierarchySourcesAsync(string sourceIdSuffix, DateTimeOffset asOf, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<SecurityPricingSourceUse>>([]);
+
         private readonly List<SecurityPricingHierarchyDto> _hierarchies = [];
         private readonly List<(SecurityRawPriceDto Price, Guid SecurityId, string RecordedBy, DateTimeOffset RecordedAt)> _prices = [];
         private readonly ConcurrentDictionary<(Guid, string, Guid), SecurityPriceGoldenCopyDto> _selections = new();

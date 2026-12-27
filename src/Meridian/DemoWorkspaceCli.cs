@@ -275,6 +275,7 @@ internal static class DemoWorkspaceCli
                 ValidationProfiles: backfill.ValidationProfiles, ValidationProfileAudit: backfill.ValidationProfileAudit), AppConfigJsonOptions.Write);
         }
 
+        NewInstallationDefaults.AddTo(config);
         File.WriteAllText(configPath, config.ToJsonString());
         return configPath;
     }

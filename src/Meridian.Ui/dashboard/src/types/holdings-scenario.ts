@@ -1,7 +1,7 @@
 /**
  * Holdings scenario (`POST /api/portfolio/scenario`). Mirrors `HoldingsScenarioDtos` in
  * `Meridian.Contracts.Workstation`. Changes are signed amounts in the book's currency; a loss is
- * negative. Everything is hypothetical: nothing is stored and no order is created.
+ * negative. Everything is hypothetical and no order is created. Evaluating stores nothing.
  */
 
 export interface HoldingsScenarioRequest {
@@ -90,4 +90,85 @@ export interface HoldingsScenario {
   methodology: string[];
   limitations: string[];
   inputDigest: string | null;
+}
+
+/**
+ * Kept scenarios (`/api/portfolio/scenario/records`). Mirrors `HoldingsScenarioRecordDtos`. A record
+ * is never rewritten, so `result` is what was shown when it was kept.
+ */
+export type HoldingsScenarioSource = "broker" | "paper";
+
+export interface HoldingsScenarioRecord {
+  recordId: string;
+  name: string;
+  note: string | null;
+  keptAt: string;
+  keptBy: string;
+  source: HoldingsScenarioSource;
+  result: HoldingsScenario;
+  contentDigest: string;
+}
+
+export interface HoldingsScenarioRecordSummary {
+  recordId: string;
+  name: string;
+  note: string | null;
+  keptAt: string;
+  keptBy: string;
+  source: HoldingsScenarioSource;
+  assumptions: HoldingsScenarioRequest;
+  currency: string | null;
+  change: number | null;
+  ofPortfolio: number | null;
+  leftOut: number;
+}
+
+export interface HoldingsScenarioRecordList {
+  records: HoldingsScenarioRecordSummary[];
+  unreadable: number;
+  notShown: number;
+}
+
+/** The four parts add up to `total`. */
+export interface HoldingsScenarioDifference {
+  total: number;
+  fromHoldings: number;
+  fromMarket: number;
+  fromBoth: number;
+  fromCoverage: number;
+}
+
+export interface HoldingsScenarioSinceRow {
+  symbol: string;
+  status: "held" | "opened" | "closed" | "coverage";
+  quantityThen: number;
+  quantityNow: number;
+  changeThen: number | null;
+  changeNow: number | null;
+  difference: HoldingsScenarioDifference | null;
+  reason: string | null;
+}
+
+export interface HoldingsScenarioSince {
+  recordId: string;
+  name: string;
+  keptAt: string;
+  asOf: string;
+  summary: string;
+  modelVersion: string;
+  keptModelVersion: string;
+  reproduced: boolean;
+  reproductionNote: string | null;
+  currencyThen: string | null;
+  currency: string | null;
+  assumptions: HoldingsScenarioRequest;
+  then: HoldingsScenarioMeasure | null;
+  now: HoldingsScenarioMeasure | null;
+  difference: HoldingsScenarioDifference | null;
+  lossPercent: number | null;
+  fallThen: HoldingsScenarioBreach | null;
+  fallNow: HoldingsScenarioBreach | null;
+  rows: HoldingsScenarioSinceRow[];
+  checks: string[];
+  methodology: string[];
 }

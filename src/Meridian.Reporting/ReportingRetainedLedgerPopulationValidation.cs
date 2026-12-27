@@ -19,6 +19,7 @@ internal interface IRetainedLedgerPopulation
     LedgerReportPackRequest Request { get; }
     ImmutableArray<IReadOnlyDictionary<string, string>> DatasetRows { get; }
     int JournalCount { get; }
+    bool PlacesFillsByTradeDate { get; }
     (JournalEntry Entry, Guid PeriodId, long GlobalSequence, AccountingBasisKindDto AccountingBasis) GetJournal(int index);
 }
 
@@ -39,6 +40,7 @@ public static class ReportingRetainedLedgerPopulationValidation
         ImmutableArray<IReadOnlyDictionary<string, string>> DatasetRows,
         ImmutableArray<Journal> Journals) : IRetainedLedgerPopulation
     {
+        public bool PlacesFillsByTradeDate { get; init; }
         public int JournalCount => Journals.Length;
         public (JournalEntry, Guid, long, AccountingBasisKindDto) GetJournal(int index)
         {
@@ -46,6 +48,15 @@ public static class ReportingRetainedLedgerPopulationValidation
             return (journal.Entry, journal.PeriodId, journal.GlobalSequence, journal.AccountingBasis);
         }
     }
+
+    /// <summary>
+    /// Whether a journal belongs to a population certified through <paramref name="cutoffUtc"/>. Populations that
+    /// place fills by trade date are cut off by accounting date; earlier ones by the time a journal occurred.
+    /// </summary>
+    internal static bool IsWithinCutoff(JournalEntry entry, DateTimeOffset cutoffUtc, bool placesFillsByTradeDate)
+        => placesFillsByTradeDate
+            ? JournalAccountingDate.For(entry) <= DateOnly.FromDateTime(cutoffUtc.UtcDateTime)
+            : entry.Timestamp <= cutoffUtc;
 
     public static string BuildCheckpointId(string hash) => $"{RetainedCheckpointPrefix}{hash[..32]}";
 
@@ -125,7 +136,7 @@ public static class ReportingRetainedLedgerPopulationValidation
                     throw Invalid("A retained journal is missing its entry.");
                 if (sequence <= 0 || !sequences.Add(sequence) || periodId == Guid.Empty
                     || basis.ToString() != source.AccountingBasis || !journalIds.Add(entry.JournalEntryId)
-                    || entry.JournalEntryId == Guid.Empty || entry.Timestamp > source.CutoffUtc || !entry.IsBalanced)
+                    || entry.JournalEntryId == Guid.Empty || !IsWithinCutoff(entry, source.CutoffUtc, snapshot.PlacesFillsByTradeDate) || !entry.IsBalanced)
                     throw Invalid("A retained journal has invalid accounting scope, sequence, identity, or balance.");
                 foreach (var line in entry.Lines)
                 {

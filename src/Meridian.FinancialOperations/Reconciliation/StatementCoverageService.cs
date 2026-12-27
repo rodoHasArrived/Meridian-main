@@ -23,7 +23,8 @@ public sealed class StatementCoverageService(
     IStatementRunMatchArtifactStore matches,
     IStatementRunRecoveryRepository recovery,
     StatementCanonicalEvidenceReader evidence,
-    IStatementFetchScheduleStore schedules) : ISourceCoverageReader
+    IStatementFetchScheduleStore schedules,
+    FinancialImportReader? batchReader = null) : ISourceCoverageReader
 {
     public async Task DeclareAsync(CoveragePeriod period, ExpectedSource source, string actor, CancellationToken ct)
     {
@@ -48,12 +49,31 @@ public sealed class StatementCoverageService(
     private Task<StatementAccountingScope?> AuthorizeAsync(CoveragePeriod period, ExpectedSource source, bool retained, CancellationToken ct)
         => authorizeScope(period, source, retained, ct);
 
+    // A rolling schedule leaves each period once it has settled, so it still stands for the periods
+    // before the one it now holds, whether or not it still rolls. It is returned as it was for the coverage period, which makes a
+    // backfill fetch that period.
     private async Task<StatementFetchSchedule?> ScheduleAsync(CoveragePeriod period, ExpectedSource source, CancellationToken ct)
-        => source.ScheduleId == null ? null : (await schedules.ListAsync(ct)).SingleOrDefault(s =>
+    {
+        if (source.ScheduleId == null)
+            return null;
+        var schedule = (await schedules.ListAsync(ct)).SingleOrDefault(s =>
             s.ScheduleId == source.ScheduleId && s.TenantId == period.TenantId && s.CompanyId == period.CompanyId
-            && s.AccountingScope == period.Scope && Guid.TryParse(s.FundAccountId, out var id) && id == source.AccountId
+            && Guid.TryParse(s.FundAccountId, out var id) && id == source.AccountId
             && Same(s.ExternalAccountId, source.ExternalAccountId) && Same(s.SourceInstitution, source.Institution)
-            && s.PeriodStart == period.PeriodStart && s.PeriodEnd == period.Scope.AsOfDate);
+            && ((s.AccountingScope == period.Scope && s.PeriodStart == period.PeriodStart && s.PeriodEnd == period.Scope.AsOfDate)
+                || HasRolledPast(s, period)));
+        return schedule is null ? null : schedule with
+        {
+            PeriodStart = period.PeriodStart,
+            PeriodEnd = period.Scope.AsOfDate,
+            AccountingScope = period.Scope
+        };
+    }
+
+    private static bool HasRolledPast(StatementFetchSchedule schedule, CoveragePeriod period)
+        => schedule.RolledFrom <= period.PeriodStart && schedule.PeriodStart > period.Scope.AsOfDate
+            && schedule.AccountingScope is { } scope && scope.FundProfileId == period.Scope.FundProfileId
+            && scope.LedgerBookId == period.Scope.LedgerBookId;
 
     public async Task<CoverageSnapshot?> ReadAsync(CloseReadinessScopeDto scope, string? tenant, string? company, CancellationToken ct)
     {
@@ -99,13 +119,24 @@ public sealed class StatementCoverageService(
         var artifact = await evidence.ReadImportAsync(import, ct);
         if (artifact == null || (item.ConnectorId != null && artifact.ConnectorId != item.ConnectorId))
             return null;
+        FinancialImportBatch? batch = null;
+        if (artifact.ConnectorId == FinancialImportBatchService.ConnectorId)
+        {
+            if (batchReader == null)
+                return null;
+            batch = await batchReader.ActiveRunAsync(item, import.ImportId, ct).ConfigureAwait(false);
+            if (batch == null)
+                return null;
+        }
         var records = artifact.Records.Where(r => r.Kind switch
         {
             StatementRecordKind.Position => item.Source.Dataset == "Positions",
             StatementRecordKind.CashBalance => item.Source.Dataset == "Cash",
             _ => item.Source.Dataset == "Activity"
         }).ToArray();
-        if (records.Length == 0)
+        var noActivity = item.Source.Dataset == "Activity" && batch?.Assessment is { Totals.Length: > 0 } controls
+            && controls.Totals.All(t => t.Count == 0 && t.ReportedClosing.HasValue);
+        if (records.Length == 0 && !noActivity)
             return null;
         var retained = await canonical.GetImportAsync(import.ImportId, ct);
         var match = await matches.GetAsync(import.ImportId, ct);

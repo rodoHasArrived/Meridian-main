@@ -49,10 +49,17 @@ public static partial class SecurityMasterEndpoints
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             if (await context.RequestServices.GetRequiredService<ISecurityMasterQueryService>().GetByIdAsync(securityId, ct).ConfigureAwait(false) is null)
                 return Results.NotFound();
-            return Results.Json(await store.ListAsync(securityId, ct).ConfigureAwait(false), jsonOptions);
+            try
+            { return Results.Json(await store.ListAsync(securityId, ct).ConfigureAwait(false), jsonOptions); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            {
+                // A partial list could hide the notice that decides an exercise, so the read is refused whole.
+                return Results.Problem("A retained exercise notice for this security could not be read. Repair or restore the notice records before relying on this list.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         })
         .WithName("ListBondExerciseNotices")
-        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
+        .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<IReadOnlyList<BondExerciseNoticeDto>>().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status503ServiceUnavailable);
 
         group.MapPost(UiApiRoutes.SecurityMasterExerciseNotices, async (Guid securityId, RecordBondExerciseNoticeRequest? request, HttpContext context, CancellationToken ct) =>
         {

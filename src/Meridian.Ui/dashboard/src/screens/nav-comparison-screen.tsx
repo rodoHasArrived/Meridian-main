@@ -17,6 +17,7 @@ import { usePeriodComparison } from "@/lib/use-period-comparison";
 import { Button } from "@/components/ui/button";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { DatePicker } from "@/components/ui/date-picker";
+import { FundNavMovement } from "./nav-comparison-screen.movement";
 
 type NavComparisonService = (query: { fundProfileId: string; baselineAsOf?: string | null }, options?: ApiRequestOptions) => Promise<PeriodComparison>;
 
@@ -40,7 +41,8 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
   const [search, setSearch] = useSearchParams();
   const fundProfileId = search.get("fundProfileId")?.trim() || defaultFundProfileId?.trim() || "";
   const baselineDate = search.get("baselineAsOf") ?? "";
-  const profileOptions = useFundProfileOptions(booksService, fundProfileId);
+  const books = useLedgerBooks(booksService);
+  const profileOptions = fundProfileOptionsFromBooks(books ?? [], fundProfileId);
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(search);
     if (value.trim()) next.set(key, value.trim()); else next.delete(key);
@@ -83,6 +85,8 @@ export function NavComparisonScreen({ defaultFundProfileId = null, service = get
             {invalidDate ? <p role="alert">Invalid prior date. Choose a calendar date or use the previous month-end.</p>
               : <PeriodComparisonPanel title="NAV comparison" workbenchId="portfolio-nav-comparison" state={comparison}
                   onRetry={comparison.retry} policy={NAV_MATERIALITY} currentLabel="Now" />}
+            <FundNavMovement books={books} fundProfileId={fundProfileId}
+              from={comparison.result?.baseline?.end} to={comparison.result?.current.end} />
             <AccountHeadline key={fundProfileId} fundProfileId={fundProfileId} load={headlineService} />
             <NavTrendChart fundProfileId={fundProfileId} service={trendService}
               baselineDate={baselineDate || comparison.result?.baseline?.end}
@@ -132,22 +136,23 @@ function AccountHeadline({ fundProfileId, load }: { fundProfileId: string; load:
             </TechnicalDetails>
           </>
           : <p role="status">{headline?.unavailableReason ?? "Account headline evidence is unavailable."}</p>}
+      {headline?.notes?.map((note) => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
     </section>
   );
 }
 
 /**
- * Fund profiles from the ledger books (the only list of them), labelled with their book names.
- * Empty while loading or when books cannot be read; the screen then keeps typed entry.
+ * The ledger books, the only list of fund profiles. Undefined while loading and null when they
+ * cannot be read; the profile picker then keeps typed entry.
  */
-function useFundProfileOptions(load: () => Promise<LedgerBook[]>, current: string): ComboboxOption[] {
-  const [books, setBooks] = useState<LedgerBook[] | null>(null);
+function useLedgerBooks(load: () => Promise<LedgerBook[]>): LedgerBook[] | null | undefined {
+  const [books, setBooks] = useState<LedgerBook[] | null | undefined>();
   useEffect(() => {
     let cancelled = false;
-    load().then((rows) => { if (!cancelled) setBooks(Array.isArray(rows) ? rows : []); }).catch(() => { if (!cancelled) setBooks([]); });
+    load().then((rows) => { if (!cancelled) setBooks(Array.isArray(rows) ? rows : null); }).catch(() => { if (!cancelled) setBooks(null); });
     return () => { cancelled = true; };
   }, [load]);
-  return fundProfileOptionsFromBooks(books ?? [], current);
+  return books;
 }
 
 export function fundProfileOptionsFromBooks(books: readonly LedgerBook[], current: string): ComboboxOption[] {

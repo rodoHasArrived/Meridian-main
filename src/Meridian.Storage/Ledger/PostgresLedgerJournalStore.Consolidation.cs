@@ -185,7 +185,7 @@ public static class ConsolidationPostingEvidenceGuard
             throw new LedgerValidationException("Consolidation reviewed evidence must match the posting book, period and effective date.");
 
         if (!string.Equals(write.RuleId, "consolidation.receivable-payable", StringComparison.Ordinal)
-            || evidence.RuleVersion is not ("w10-v1" or "w10-v2" or "w10-v3" or "w10-v4")
+            || !ConsolidationRuleVersions.IsKnown(evidence.RuleVersion)
             || !string.Equals(write.RuleVersion, evidence.RuleVersion, StringComparison.Ordinal)
             || (command.RulePackReference?.SelectedRuleId is { } selectedRuleId
                 && !string.Equals(selectedRuleId, write.RuleId, StringComparison.Ordinal))
@@ -238,7 +238,7 @@ public static class ConsolidationPostingEvidenceGuard
 
         if (evidence.RuleVersion != "w10-v1")
         {
-            var expectedRules = evidence.RuleVersion == "w10-v4"
+            var expectedRules = ConsolidationRuleVersions.EliminatesIncome(evidence.RuleVersion)
                 ? new[] { "consolidation.receivable-payable", "consolidation.revenue-expense" }
                 : new[] { "consolidation.receivable-payable" };
             if (evidence.RulePackReference is null || command.RulePackReference != evidence.RulePackReference ||
@@ -249,7 +249,7 @@ public static class ConsolidationPostingEvidenceGuard
                 !expectedRules.Order(StringComparer.Ordinal).SequenceEqual(evidence.ParticipatingRules.Select(x => x.RuleId).Order(StringComparer.Ordinal)) ||
                 evidence.AccountBindings is not { Count: > 0 })
                 throw new LedgerValidationException("Governed consolidation requires exact participating policy rules and stable account binding evidence.");
-            if (evidence.RuleVersion is "w10-v3" or "w10-v4" &&
+            if (ConsolidationRuleVersions.Translates(evidence.RuleVersion) &&
                 (string.IsNullOrWhiteSpace(evidence.TranslationFingerprint) || string.IsNullOrWhiteSpace(evidence.TranslationEvidenceJson)))
                 throw new LedgerValidationException("Translated consolidation requires retained governed FX evidence.");
         }
@@ -301,9 +301,9 @@ public static class ConsolidationPostingEvidenceGuard
         {
             (IntercompanyAccountRoleDto.Receivable, LedgerAccountType.Asset) => true,
             (IntercompanyAccountRoleDto.Payable, LedgerAccountType.Liability) => true,
-            (IntercompanyAccountRoleDto.TranslationReserve, LedgerAccountType.Equity) => evidence.RuleVersion is "w10-v3" or "w10-v4",
-            (IntercompanyAccountRoleDto.Revenue, LedgerAccountType.Revenue) => evidence.RuleVersion == "w10-v4",
-            (IntercompanyAccountRoleDto.Expense, LedgerAccountType.Expense) => evidence.RuleVersion == "w10-v4",
+            (IntercompanyAccountRoleDto.TranslationReserve, LedgerAccountType.Equity) => ConsolidationRuleVersions.Translates(evidence.RuleVersion),
+            (IntercompanyAccountRoleDto.Revenue, LedgerAccountType.Revenue) => ConsolidationRuleVersions.EliminatesIncome(evidence.RuleVersion),
+            (IntercompanyAccountRoleDto.Expense, LedgerAccountType.Expense) => ConsolidationRuleVersions.EliminatesIncome(evidence.RuleVersion),
             _ => false
         };
     }

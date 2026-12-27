@@ -11,6 +11,20 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Contracts
 
+`RequiresProductionCapabilityAttribute` lets a service require a stronger contract
+in production. The [run history contract](../../docs/architecture/modularity-persistence.md)
+also describes when to retain `SourceFirstObservedAt` on a reconciliation break.
+
+[Bond calculation inputs and scoped decision evidence](../../docs/architecture/modularity-economics.md)
+are documented with their replay and compatibility rules.
+
+The pricing contract adds a read-only preview. An adapter without preview support returns no price. The reconciliation summary can now explain why optional queue data is unavailable. See the [workspace reader guide](../../docs/architecture/modularity-workspace.md).
+
+The extensibility catalog can include a `capabilities` list. Each record describes a
+host registration, its owning module, state, reason code and missing prerequisites.
+Older payloads read as an empty list. Discovery grants no permission or live readiness.
+See the [registration guide](../../docs/architecture/modularity-registration.md).
+
 `Workstation/MarginStressDtos.cs` optionally carries `SourceRunId` on run requests, retained runs
 and summaries; null is omitted so legacy JSON stays compatible. A source ID selects complete
 server-retained observations, never caller-supplied balances. `MarginStressComparisonDtos.cs`
@@ -688,7 +702,9 @@ certificate, the promotion decision and a hash-chained shadow audit entry. `IBoo
 answers whether a ledger book may act as the book of record; a shadow or withdrawn-trial book may
 not. `InitiatePaymentRequest.LedgerBookId` binds a payment intent to a book (the server-bound tenant and
 company are JSON-ignored), and `PendingPaymentDto` carries `TenantId`, `CompanyId` and `LedgerBookId` so
-approval can consult the guard. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
+approval can consult the guard. `InitiatePaymentRequest.Direction` and `ExternalBankAccountId` are
+supplied together or not at all and are retained unchanged on `PendingPaymentDto`; a bank transfer
+is refused for an approved payment that lacks them or differs from them. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
 `OnboardingComparisonDto.OpeningKinds` scopes an opening import to the kinds it supplies, and the opening
 report carries per-source summaries (`OnboardingOpeningSourceSummaryDto`), each line's source, and the
 required kinds still uncovered.
@@ -796,7 +812,9 @@ return figure (W10-PERF-001): convention, status (`Reported`, `ProForma`, `Revie
 period, currency, source and reasons, with a null `Value` whenever no single number may be shown.
 `BrokeragePortfolioPerformanceDto` carries `ReturnFigures` alongside cash-adjusted change. Both
 require comparable amounts within one currency. `BrokerageCashFlowSummaryDto.CurrencyTotals`
-carries signed components and decimal-string amounts by currency. Read the nullable legacy
+carries signed components and decimal-string amounts by currency. `BrokerageValueBridgeDto` explains
+the change between two recorded balances; its opening value plus its lines equals its closing value,
+and no amount is given when an input is missing. Read the nullable legacy
 totals only when present. `FundAccountBrokerageBalanceSnapshotDto` distinguishes absent cash,
 equity and buying power from zero. See [brokerage sync](../../docs/operators/brokerage-account-sync.md)
 for link, discovery and activity coverage semantics.
@@ -2837,7 +2855,11 @@ canonical content hash), the `ISecurityCurveStore` contract (including `GetVersi
 pinned version), and `SecurityCurveRules`, the pure
 rules and arithmetic every store and model shares (normalization, `ContentSha256`, `ValueAt`,
 `DiscountFactorAt`, and `ToForwardCurve`, which adapts a Forward version to `SecurityForwardCurve`
-with the key, version and hash prefix in its source). `SecurityValuation.cs` is the valuation seam:
+with the key, version and hash prefix in its source). `ValueAt` finds the same interpolation
+neighbours in one scan of stable array/list inputs, without sorting or allocating per payment.
+It preserves decimal operation order and raw duplicate-date behavior; it does not cache or mutate
+curve versions. See the [valuation measurements and regression evidence](../../docs/engineering/runtime-curve-performance-2026-12-25.md).
+`SecurityValuation.cs` is the valuation seam:
 `SecurityValuationRequest` (security, economic as-of, knowledge cutoff, account, quantity, pinned
 curves, model override), `SecurityValuationResult` (price with unit, present value, market value,
 observed as-of as the oldest market input, observability, inputs, diagnostics, blockers; blocked

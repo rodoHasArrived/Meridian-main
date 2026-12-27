@@ -54,8 +54,16 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
             "    if args[args.index('--dbname') + 1] == 'failed_restore':\n"
             "        sys.exit(17)\n"
             "    assert pathlib.Path(args[-1]).read_bytes() == b'controlled-database-state'\n"
+            "elif '--command' in args:\n"
+            "    print('1')\n"
             "else:\n"
-            "    print('1')\n",
+            "    # The fingerprint session: hand out a snapshot, then describe one table.\n"
+            "    for line in sys.stdin:\n"
+            "        if 'pg_export_snapshot' in line:\n"
+            "            print(json.dumps(['snapshot', 'controlled-snapshot']), flush=True)\n"
+            "    print(json.dumps(['server', 'version', '160016']))\n"
+            "    print(json.dumps(['table', 'public.probe', '1', '42']))\n"
+            "    print(json.dumps(['complete', '']))\n",
             encoding="utf-8",
         )
         self.pg_tool.chmod(0o755)
@@ -462,6 +470,36 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
         self.assertIsNotNone(receipt["restoreDurationSeconds"])
         self.assert_archive_durations(receipt)
 
+    def test_receipt_summary_is_opt_in_and_carries_no_paths_or_error_text(self):
+        result, _, _ = self.invoke("Backup", "plain.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        folder = self.source / "_recovery-receipts"
+        self.assertFalse(folder.exists(), "the default run must not change the data root")
+
+        result, receipt, _ = self.invoke("Backup", "passed.json", "-PublishReceiptSummary")
+        self.assertEqual(0, result.returncode, result.stderr)
+        result, failed, _ = self.invoke("Backup", "failed.json", "-PublishReceiptSummary", "-EncryptionKeyBase64", "invalid")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Base64", failed["error"])
+
+        files = sorted(folder.iterdir())
+        self.assertEqual([".json", ".json"], [path.suffix for path in files])
+        summaries = {item["status"]: item for item in (json.loads(path.read_text(encoding="utf-8")) for path in files)}
+        self.assertEqual({"passed", "failed"}, set(summaries))
+        self.assertEqual(receipt["backupCompletedAtUtc"], summaries["passed"]["backupCompletedAtUtc"])
+        self.assertEqual("unproven", summaries["passed"]["rpoStatus"])
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for private in (str(self.root), "Base64", "Host=localhost", "error", "backupPath"):
+                self.assertNotIn(private, text)
+
+    def test_unwritable_receipt_summary_does_not_fail_a_good_backup(self):
+        (self.source / "_recovery-receipts").write_text("in the way", encoding="utf-8")
+        result, receipt, _ = self.invoke("Backup", "receipt.json", "-PublishReceiptSummary")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("passed", receipt["status"])
+        self.assertIn("summary could not be written", result.stdout + result.stderr)
+
     def test_bad_encryption_key_still_leaves_failed_receipt(self):
         result, receipt, _ = self.invoke("Backup", "bad-key.json", "-EncryptionKeyBase64", "invalid")
         self.assertNotEqual(0, result.returncode)
@@ -674,7 +712,8 @@ class ProductionRecoveryReceiptTests(unittest.TestCase):
             release.touch()
             stdout, stderr = process.communicate(timeout=25)
         self.assertEqual(0, process.returncode, stdout + stderr)
-        self.assertEqual(1, len(self.calls.read_text().splitlines()))
+        # One backup is one fingerprint session and one dump; the rejected writer adds neither.
+        self.assertEqual([False, True], ["--file" in call for call in self.postgres_calls()])
         self.assertEqual("passed", json.loads((self.root / "receipt.json").read_bytes())["status"])
 
     def test_operator_completion_can_validate_the_actual_produced_receipt(self):

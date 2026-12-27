@@ -19,7 +19,11 @@ public enum OperatorWorkItemKindDto
     /// <summary>A monitored discovery screen's shortlist changed, or its rerun failed, and awaits review.</summary>
     DiscoveryMembershipChange = 11,
     /// <summary>A paper or live run needs a reviewer: a review concludes against it, its review no longer describes it, or it ended unreviewed.</summary>
-    StrategyRunReview = 12
+    StrategyRunReview = 12,
+    /// <summary>An order the risk checks parked. It routes only after an operator other than its submitter approves it.</summary>
+    RiskEscalationApproval = 13,
+    /// <summary>The nightly restore check failed or stopped running, so backups may not be restorable.</summary>
+    BackupRecovery = 14
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]
@@ -95,6 +99,20 @@ public sealed record OperatorWorkItemDto(
     /// Human-readable breakdown of the priority score factors for triage explainability.
     /// </summary>
     public string? PriorityExplanation { get; init; }
+
+    /// <summary>
+    /// The money the item is about, with its currency. Null means the amount is not known; it never
+    /// means zero, and amounts in different currencies are not comparable.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperatorWorkItemAmountDto? Amount { get; init; }
+}
+
+/// <summary>A signed amount in one declared currency.</summary>
+public sealed record OperatorWorkItemAmountDto(decimal Value, string Currency)
+{
+    /// <summary>Invariant decimal text, so a browser keeps every digit.</summary>
+    public string ValueExact => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 public sealed record OperatorInboxDto(

@@ -44,7 +44,12 @@ public sealed record IntercompanyStructuredTermsDto(
     // Floating loans only: the index fixing is observed this many business days (schedule calendar) before each
     // schedule period's accrual start and holds for the whole period (set in advance). Null-omitted, so retained
     // revisions without it keep their exact review hashes; without it no fixing date is inferred.
-    int? FixingLagBusinessDays = null);
+    int? FixingLagBusinessDays = null,
+    // Floating loans only (rule intercompany-accrual-v4): the approved index fixing is held at or above IndexFloor
+    // and at or below IndexCap, as annual decimal fractions, before the declared spread is added. Null-omitted, so
+    // retained revisions keep their exact review hashes; without them the fixing is used as published.
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? IndexFloor = null,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? IndexCap = null);
 
 public sealed record IntercompanyStructuredTermsPreviewRequestDto(Guid AgreementId, int? AgreementVersion = null, Guid? ProposalId = null);
 public sealed record IntercompanyDatePeriodDto(int Sequence, DateOnly AccrualStart, DateOnly AccrualEnd, DateOnly PaymentDate);

@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Contracts.Banking;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
@@ -6,6 +7,10 @@ using Meridian.Contracts.Reconciliation;
 using Meridian.Contracts.Workstation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
+using Meridian.Storage.Banking;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using NSubstitute;
@@ -164,7 +169,10 @@ internal sealed class BankProposalHarness
     public AccountingConfigurationWorkspaceDto Chart { get; set; }
     public StatementRunWorkflowResult Run { get; set; }
     public IStatementReconciliationIntakeAuthority Intake { get; } = Substitute.For<IStatementReconciliationIntakeAuthority>();
-    public BankJournalReviewAdapter Service { get; }
+    public BankJournalReviewAdapter Service { get; private set; }
+    public Dictionary<string, StatementRunWorkflowResult> OtherRuns { get; } = [];
+    public Dictionary<Guid, Guid?> Entities { get; } = [];
+    private readonly IStatementRunWorkflowService _runs = Substitute.For<IStatementRunWorkflowService>();
     public IAccountingConfigurationService Configuration { get; } = Substitute.For<IAccountingConfigurationService>();
 
     public Task<BankJournalReview> Review() => Service.ReviewAsync(Item, default);
@@ -174,19 +182,102 @@ internal sealed class BankProposalHarness
         Run = Run with { CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { ["source"] = match } };
     }
 
+    /// <summary>The capital-call records and bank evidence store a deposit review reads.</summary>
+    public List<PrivateCapitalCallDto> Calls { get; } = [];
+    public List<BankTransactionDto> RetainedCash { get; } = [];
+    public List<PrivateCapitalPostingReceiptDto> Receipts { get; } = [];
+    public IPrivateCapitalStore Capital { get; } = Substitute.For<IPrivateCapitalStore>();
+    public IBankingStore Banking { get; } = Substitute.For<IBankingStore>();
+    public IBankTransactionSource BankSource { get; } = Substitute.For<IBankTransactionSource>();
+
+    /// <summary>Puts the account in a legal-entity book with one posted, unfunded call on two investors.</summary>
+    public void UseCapitalCall()
+    {
+        var entity = Guid.NewGuid();
+        Entities[Bank.AccountId] = entity;
+        Chart = Chart with
+        {
+            LedgerBooks = [Chart.LedgerBooks[0] with { FundStructureNodeId = entity, FundStructureNodeKind = FundStructureNodeKindDto.Entity }],
+            ChartOfAccounts = [.. Chart.ChartOfAccounts, new("calls", "Assets:Capital calls", "Capital Call Receivable", "Asset")]
+        };
+        var scope = new PrivateCapitalScopeDto("tenant", "company", entity.ToString("D"), "fund", Item.LedgerBookId!.Value, "USD");
+        PrivateCapitalCallLineDto Line(string id, decimal amount) => new($"call-1:{id}", id, 1, $"investor-{id}", $"capital-{id}",
+            amount, amount, 0m, IssuedAmount: amount);
+        var call = new PrivateCapitalCallDto("call-1", scope, Item.AccountingPeriodId!, Booking.AddDays(-5), Booking.AddDays(5),
+            160m, "Investments", "", [Line("a", 100m), Line("b", 60m)], "preparer", DateTimeOffset.UnixEpoch);
+        Calls.Add(call with { PlanHash = PrivateCapitalCallPlanHash.Compute(call) });
+    }
+
+    /// <summary>Lets a transfer review find the other account's case, as the host does.</summary>
+    public void UseQueue(IReconciliationBreakQueueRepository queue, ILedgerJournalStore? journals = null)
+    {
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call => new AccountSummaryDto(call.Arg<Guid>(),
+            AccountTypeDto.Bank, Entities.GetValueOrDefault(call.Arg<Guid>()), null, null, null, "bank", "Account " + call.Arg<Guid>().ToString("D")[..4],
+            "USD", null, true, DateTimeOffset.UnixEpoch, null, null, null, null, null));
+        Capital.ListCallsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns(_ => Calls.ToArray());
+        Capital.GetCallAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Calls.SingleOrDefault(row => row.CallId == call.Arg<string>()));
+        Capital.ListPostingReceiptsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns(_ => Receipts.ToArray());
+        Banking.GetBankTransactionsAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(_ => RetainedCash.ToArray());
+        BankSource.GetBankTransactionsAsync(Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(_ => RetainedCash.ToArray());
+        Banking.InsertBankTransactionAsync(Arg.Any<BankTransactionDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => { RetainedCash.Add(call.Arg<BankTransactionDto>()); return Task.CompletedTask; });
+        Service = new(_runs, Intake, Configuration, queue, accounts, Capital, Banking, journals: journals);
+    }
+
+    /// <summary>A case from another account's own statement run in the same fund, book and period.</summary>
+    public ReconciliationBreakQueueItem OtherCase(string breakId, string amount, string category = "Transfer", DateOnly? booking = null,
+        Guid? account = null, string? transactionId = null)
+    {
+        var date = booking ?? Booking;
+        var (run, id, receipt, line) = ("run-" + breakId, account ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var bank = Bank with
+        {
+            AccountId = id,
+            StatementReceiptId = receipt,
+            StatementLineIds = [line],
+            StatementTotal = amount,
+            FeedTotal = amount,
+            Feed = [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, date, amount)],
+            Classifications = [new(line, date, date.AddDays(1), amount, category, "bank-class-transfer-v1", "Test classification", true)]
+        };
+        var match = Match with
+        {
+            SourceAllocations = [Match.SourceAllocations[0] with { RecordDate = date, SettlementDate = date.AddDays(1), Amount = amount,
+                TransactionType = "xfer", ExternalTransactionId = transactionId ?? "movement-" + breakId }],
+            BankActivity = bank
+        };
+        OtherRuns[run] = Run with
+        {
+            Import = Run.Import with { ImportId = run, FundAccountId = id.ToString("D"), ExternalAccountId = "statement-" + breakId, ExpectedBankStatementReceiptId = receipt },
+            Breaks = [Run.Breaks[0] with { ImportId = run }],
+            BankReview = Run.BankReview! with { ReceiptId = receipt },
+            CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { ["source"] = match }
+        };
+        return Item with
+        {
+            BreakId = breakId,
+            RunId = run,
+            SourceImportId = run,
+            FundAccountId = id.ToString("D"),
+            StatementEvidence = Item.StatementEvidence! with { RunId = run, Match = match }
+        };
+    }
+
     public BankProposalHarness(string category = "Bank fee", string amount = "-20")
     {
         var account = Guid.NewGuid();
         var scope = new StatementAccountingScope("fund", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 5, 31));
         var receipt = Guid.NewGuid();
         var line = Guid.NewGuid();
-        var rule = category == "Bank fee" ? "bank-class-fee-v1" : "bank-class-interest-v1";
+        var rule = category switch { "Bank fee" => "bank-class-fee-v1", "Transfer" => "bank-class-transfer-v1", "Deposit" or "Payment" => "bank-class-settlement-v1", _ => "bank-class-interest-v1" };
         var at = DateTimeOffset.UnixEpoch;
         Bank = new("bank-transaction-id-v1", "Confirmed", 1, account, "USD", receipt, Guid.NewGuid(), 2, [line],
             [new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, Booking, amount)], [], amount, amount, "0",
             Sha256Digest.ComputeUtf8("bank"))
         {
-            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", false)]
+            Classifications = [new(line, Booking, Booking, amount, category, rule, "Test classification", category is "Transfer" or "Deposit" or "Payment")]
         };
         Match = new("Unmatched", "No posted entry", null, "Net amount", [Bank.Rule],
             [new("source", "line", null, Booking, Booking, "0", amount, "USD", "0", category, "movement-1")],
@@ -225,10 +316,10 @@ internal sealed class BankProposalHarness
             [new("cash", "Assets:Cash", "Cash", "Asset"), new("fee", "Expenses:Bank fees", "Bank fees", "Expense"),
              new("income", "Income:Interest", "Interest", "Revenue")], [], [], [], [], TenantId: "tenant", CompanyId: "company");
         Configuration.GetWorkspaceAsync("fund", scope.LedgerBookId, Arg.Any<CancellationToken>(), "tenant", "company").Returns(_ => Chart);
-        var runs = Substitute.For<IStatementRunWorkflowService>();
-        runs.GetAsync("run", Arg.Any<CancellationToken>()).Returns(_ => Run);
+        _runs.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.Arg<string>() == "run" ? Run : OtherRuns.GetValueOrDefault(call.Arg<string>()));
         Intake.ResolveAccountingScopeAsync(Arg.Is<StatementReconciliationIntakeScopeRequest>(q =>
             q.TenantId == "tenant" && q.CompanyId == "company" && q.RequestedScope == scope), Arg.Any<CancellationToken>()).Returns(scope);
-        Service = new(runs, Intake, Configuration);
+        Service = new(_runs, Intake, Configuration);
     }
 }

@@ -72,6 +72,5 @@ public sealed partial class ConsolidationService
 
     internal static bool IsDedicatedConsolidationBook(LedgerBookRecord book)
         => book.FundStructureNodeKind == FundStructureNodeKindDto.Fund && book.AccountingBasis == AccountingBasisKindDto.Primary &&
-            (book.AccountingPolicyId, book.AccountingPolicyVersion) is ("consolidation-v1", "w10-v1") or
-                ("consolidation-v2", "w10-v2") or ("consolidation-v3", "w10-v3") or ("consolidation-v4", "w10-v4");
+            ConsolidationRuleVersions.IsDedicatedPolicy(book.AccountingPolicyId, book.AccountingPolicyVersion);
 }

@@ -162,8 +162,8 @@ worktrees: ## Linked worktrees: changes, base position, locks, dev-db; SIZES=1 a
 worktree-add: ## New task worktree beside this checkout: make worktree-add TOPIC=ledger-fix [PREFIX=codex]
 	@$(BUILDCTL) worktrees add $(TOPIC) $(if $(PREFIX),--prefix $(PREFIX),)
 
-ci-failures: ## Failing tests of the latest Meridian CI run for HEAD (or PR=N / RUN=ID) with focused rerun commands; LOCAL=1 reruns them
-	@$(BUILDCTL) ci-failures $(if $(PR),--pr $(PR),) $(if $(RUN),--run $(RUN),) $(if $(LOCAL),--run-local,) $(if $(FIND_PRS),--find-prs,)
+ci-failures: ## Failing tests of the latest Meridian CI run for HEAD (or PR=N / RUN=ID) with focused rerun commands; LOCAL=1 reruns them, COMPARE=1 looks for them on main and other branches
+	@$(BUILDCTL) ci-failures $(if $(PR),--pr $(PR),) $(if $(RUN),--run $(RUN),) $(if $(LOCAL),--run-local,) $(if $(FIND_PRS),--find-prs,) $(if $(COMPARE),--compare,)
 
 clean-generated: ## Preview regenerable build output; EXECUTE=1 removes it (refused during a build/test run)
 	@$(BUILDCTL) clean $(if $(EXECUTE),--execute,)

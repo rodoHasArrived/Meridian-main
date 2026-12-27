@@ -10,12 +10,18 @@ public static class StorageConfigExtensions
     /// <summary>
     /// Converts shared storage configuration to storage runtime options.
     /// </summary>
-    public static StorageOptions ToStorageOptions(this StorageConfig config, string rootPath, bool compress)
+    /// <param name="config">The storage section.</param>
+    /// <param name="rootPath">Resolved data root.</param>
+    /// <param name="compress">
+    /// The configured <c>Compress</c> value. <see langword="false"/> turns compression off whatever the
+    /// profile says; <see langword="null"/> leaves the choice to the profile.
+    /// </param>
+    public static StorageOptions ToStorageOptions(this StorageConfig config, string rootPath, bool? compress)
     {
         var options = new StorageOptions
         {
             RootPath = rootPath,
-            Compress = compress,
+            Compress = compress ?? false,
             NamingConvention = StorageConfigRules.ParseNamingConvention(config.NamingConvention),
             DatePartition = StorageConfigRules.ParseDatePartition(config.DatePartition),
             IncludeProvider = config.IncludeProvider,
@@ -28,7 +34,8 @@ public static class StorageConfigExtensions
             WalArchiveMaxBytes = config.WalArchiveMaxMegabytes * 1024L * 1024L ?? 0
         };
 
-        return StorageProfilePresets.ApplyProfile(config.Profile, options);
+        return StorageProfilePresets.ApplyCompressionChoice(
+            StorageProfilePresets.ApplyProfile(config.Profile, options), compress);
     }
 }
 

@@ -26,9 +26,13 @@ internal static class UniverseDiscovery
         IReadOnlyList<string>? requestedSymbols,
         DateOnly from,
         DateOnly to,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        StudyReplayInputs? studyInputs = null)
     {
-        var available = await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct);
+        var available = studyInputs is null
+            ? await DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, ct)
+            : await studyInputs.AvailableSymbolsAsync(
+                dataRoot, token => DiscoverAvailableSymbolsAsync(catalogService, dataRoot, from, to, token), ct);
 
         if (requestedSymbols is null or { Count: 0 })
             return available;
@@ -47,14 +51,9 @@ internal static class UniverseDiscovery
         // Try catalog first
         try
         {
-            var catalog = catalogService.GetCatalog();
-            if (catalog?.Symbols is { Count: > 0 } symbolDict)
-            {
-                // Catalog keys ARE the symbol names
-                var symbols = symbolDict.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (symbols.Count > 0)
-                    return symbols;
-            }
+            var symbols = catalogService.GetCatalogSymbols();
+            if (symbols.Count > 0)
+                return symbols;
         }
         catch
         {

@@ -13,6 +13,10 @@ namespace Meridian.Ledger;
 /// </summary>
 public static class LedgerReportPackBuilder
 {
+    /// <param name="occurrenceTimes">
+    /// When each journal really occurred, for those placed in the ledger on another accounting date (see
+    /// <see cref="JournalAccountingDate.PlaceOnAccountingDate"/>). The ledger detail shows this time.
+    /// </param>
     public static LedgerFinancialReportPack Build(
         IReadOnlyLedger ledger,
         LedgerReportPackRequest request,
@@ -20,7 +24,8 @@ public static class LedgerReportPackBuilder
         string? financialAccountId = null,
         IReadOnlyList<LedgerTaxLotReliefProjection>? taxLotReliefProjections = null,
         IReadOnlyList<CanonicalCorporateActionLotReport>? corporateActionLotReports = null,
-        LedgerStatementControlPack? priorStatementControl = null)
+        LedgerStatementControlPack? priorStatementControl = null,
+        IReadOnlyDictionary<Guid, DateTimeOffset>? occurrenceTimes = null)
     {
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(request);
@@ -37,9 +42,7 @@ public static class LedgerReportPackBuilder
         var statementControl = request.StatementControl is null ? null
             : LedgerStatementControlPackBuilder.Build(asOfEntries, request, statements, financialAccountId, priorStatementControl);
         var preparerAttestations = asOfEntries
-            .Where(entry => entry.Lines.Any(line => (string.IsNullOrWhiteSpace(financialAccountId)
-                || string.Equals(line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
-                && MatchesLineDimensions(line.Dimensions, request.LineDimensions)))
+            .Where(entry => entry.Lines.Any(line => LedgerDimensionScope.MatchesLine(line, financialAccountId, request.LineDimensions)))
             .Select(entry => LedgerReportPreparerAttestation.Read(entry, request)).Where(item => item is not null)
             .Select(item => item!).OrderBy(item => item.JournalEntryId).ToArray();
 
@@ -73,7 +76,7 @@ public static class LedgerReportPackBuilder
             var content = JsonSerializer.Serialize(preparerAttestations, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             artifacts.Add(new("accounting-preparer-attestations.json", "application/json", content, Sha256Digest.ComputeUtf8(content)));
         }
-        artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines));
+        artifacts.Add(CreateGeneralLedgerDetailArtifact(generalLedgerLines, occurrenceTimes));
         artifacts.Add(CreateProfitAndLossAttributionArtifact(activityLines));
 
         var canonicalEvidence = (taxLotReliefProjections ?? [])
@@ -489,16 +492,15 @@ public static class LedgerReportPackBuilder
     {
         return periodEntries
             .SelectMany(static entry => entry.Lines.Select(line => new GeneralLedgerLine(entry, line)))
-            .Where(item => string.IsNullOrWhiteSpace(financialAccountId)
-                || string.Equals(item.Line.Account.FinancialAccountId, financialAccountId.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Where(item => MatchesLineDimensions(item.Line.Dimensions, request.LineDimensions))
+            .Where(item => LedgerDimensionScope.MatchesLine(item.Line, financialAccountId, request.LineDimensions))
             .OrderBy(static item => item.Entry.Timestamp)
             .ThenBy(static item => item.Entry.JournalEntryId)
             .ThenBy(static item => item.Line.EntryId)
             .ToArray();
     }
 
-    private static LedgerReportPackArtifact CreateGeneralLedgerDetailArtifact(IReadOnlyList<GeneralLedgerLine> lines)
+    private static LedgerReportPackArtifact CreateGeneralLedgerDetailArtifact(IReadOnlyList<GeneralLedgerLine> lines,
+        IReadOnlyDictionary<Guid, DateTimeOffset>? occurrenceTimes)
     {
         var builder = new StringBuilder();
         builder.AppendLine(
@@ -506,7 +508,9 @@ public static class LedgerReportPackBuilder
             "AccountName,AccountType,Symbol,FinancialAccountId,Debit,Credit");
         foreach (var (entry, line) in lines)
         {
-            builder.Append(entry.Timestamp.ToString("O", CultureInfo.InvariantCulture)).Append(',');
+            var occurred = occurrenceTimes is not null && occurrenceTimes.TryGetValue(entry.JournalEntryId, out var at)
+                ? at : entry.Timestamp;
+            builder.Append(occurred.ToString("O", CultureInfo.InvariantCulture)).Append(',');
             builder.Append(entry.JournalEntryId.ToString("D")).Append(',');
             builder.Append(line.EntryId.ToString("D")).Append(',');
             builder.Append(EscapeCsv(entry.Description)).Append(',');
@@ -749,9 +753,7 @@ public static class LedgerReportPackBuilder
             else
             {
                 lines = _ledger.GetEntries(account, null, _asOf)
-                    .Where(entry => _financialAccountId is null
-                        || string.Equals(entry.Account.FinancialAccountId, _financialAccountId, StringComparison.OrdinalIgnoreCase))
-                    .Where(entry => MatchesLineDimensions(entry.Dimensions, _lineDimensions))
+                    .Where(entry => LedgerDimensionScope.MatchesLine(entry, _financialAccountId, _lineDimensions))
                     .ToArray();
                 Array.Sort(lines, TimestampThenEntryId);
             }
@@ -925,9 +927,6 @@ public static class LedgerReportPackBuilder
     private static IEnumerable<(string Name, string Value)> BuildDimensionFields(LedgerLineDimensionSet dimensions)
         => LedgerLineDimensionSetFields.Enumerate(dimensions)
             .Select(static field => (field.Name, field.Value));
-
-    private static bool MatchesLineDimensions(LedgerLineDimensionSet? actual, LedgerLineDimensionSet? expected)
-        => LedgerLineDimensionSetNormalizer.Matches(actual, expected);
 
     private static string FormatDecimal(decimal value)
         => value.ToString("0.############################", CultureInfo.InvariantCulture);

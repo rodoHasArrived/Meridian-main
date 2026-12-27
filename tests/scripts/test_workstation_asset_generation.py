@@ -1,5 +1,6 @@
 """Exercise CI-built bundles and standalone preparation without external tools."""
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -64,7 +65,7 @@ class WorkstationAssetTests(unittest.TestCase):
         self.assertEqual(preparer.ensure(self.root, run), 0)
         self.assertEqual(len(commands), 5)
         self.assertIn("ci", commands[0])
-        self.assertIn("build", commands[-2])
+        self.assertEqual(commands[-2][-2:], ["run", "build:bundle"])
         self.bundle()
         commands.clear()
         self.assertEqual(preparer.ensure(self.root, run), 0)
@@ -79,6 +80,18 @@ class WorkstationAssetTests(unittest.TestCase):
 
         self.assertEqual(preparer.ensure(self.root, fail), 19)
         self.assertEqual(len(commands), 1)
+
+    def test_bundle_only_build_differs_from_the_full_build_by_its_checks_alone(self):
+        scripts = json.loads((ROOT / "src/Meridian.Ui/dashboard/package.json").read_text(encoding="utf-8"))["scripts"]
+        # Same preparation and same bundler command, so .NET embeds what the browser lane builds.
+        self.assertEqual(scripts["prebuild:bundle"], scripts["prebuild"])
+        *checks, bundle = scripts["build"].split(" && ")
+        self.assertEqual(bundle, scripts["build:bundle"])
+        # The checks left out here stay in the full build, which the unconditional browser lane runs.
+        self.assertTrue(any(check.startswith("tsc --noEmit") for check in checks))
+        self.assertIn("node scripts/workstation-governance.mjs", checks)
+        browser = (ROOT / "scripts/ci.sh").read_text(encoding="utf-8").split("verify_browser() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("npm --prefix src/Meridian.Ui/dashboard run build 2>&1", browser)
 
     def test_demo_prepares_assets_before_dotnet_restore(self):
         workflow = yaml.load((ROOT / ".github/workflows/demo-smoke.yml").read_text(), Loader=yaml.BaseLoader)

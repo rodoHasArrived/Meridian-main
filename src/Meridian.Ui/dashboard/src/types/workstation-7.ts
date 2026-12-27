@@ -1,3 +1,4 @@
+import type { BackfillStorageCheck } from "./operations-visibility";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
 import type { SecurityMasterTrustPosture, SecurityMasterTrustSnapshotEconomicDefinition } from "./security-master-trust";
 import type { ProviderConnectionAccount } from "./provider-ownership.types";
@@ -109,8 +110,28 @@ export interface SecurityMasterOpenLotReadModel {
  * has more fields; the dashboard surfaces only the passport version (the governed-write concurrency
  * token) and the asset class / currency the editor header needs.
  */
+export interface BulkResolveSecurityMasterConflictsRequest {
+  conflictIds: string[];
+  resolvedBy: string;
+  reason?: string | null;
+  fundProfileId?: string | null;
+}
+
+export interface BulkResolveSecurityMasterConflictsResult {
+  requested: number;
+  eligible: number;
+  resolved: number;
+  skipped: number;
+  resolvedConflictIds: string[];
+  skippedReasons: Record<string, string>;
+}
+
 export interface SecurityMasterTrustSnapshot {
   securityId: string;
+  security?: { securityId: string };
+  identity?: { securityId: string };
+  instrumentPassport?: import("./workstation-8").InstrumentPassport | null;
+  downstreamImpact?: { isScoped: boolean; fundProfileId?: string | null; summary?: string } | null;
   retrievedAtUtc: string;
   economicDefinition?: SecurityMasterTrustSnapshotEconomicDefinition | null;
   trustPosture?: SecurityMasterTrustPosture | null;
@@ -265,6 +286,7 @@ export interface PlaidAccountLinkRequest {
 // userId is the session operator identity when the shell supplies one; omitted otherwise so the
 // server resolves the session actor.
 export interface PlaidLinkTokenRequest {
+  connectionId?: string;
   userId?: string | null;
   meridianAccountId?: string | null;
   products?: string[] | null;
@@ -274,6 +296,8 @@ export interface PlaidLinkTokenRequest {
   countryCodes?: string[] | null;
   institutionId?: string | null;
   institutionName?: string | null;
+  /** Renews this linked bank instead of linking a new one. */
+  updateItemId?: string | null;
 }
 
 export interface PlaidLinkTokenResponse {
@@ -289,6 +313,7 @@ export interface PlaidLinkTokenResponse {
 // requestedBy is the session operator identity when the shell supplies one; omitted otherwise so
 // the server resolves the session actor.
 export interface PlaidPublicTokenExchangeRequest {
+  connectionId?: string;
   publicToken: string;
   institutionId?: string | null;
   institutionName?: string | null;
@@ -296,21 +321,26 @@ export interface PlaidPublicTokenExchangeRequest {
   requestedBy?: string | null;
 }
 
+interface PlaidExchangedItem {
+  itemId: string;
+  institutionId: string;
+  institutionName: string;
+  status: string | number;
+  statusName?: string;
+  linkedAt: string;
+}
+
+interface PlaidExchangedAccount {
+  plaidAccountId: string;
+  name: string;
+  mask?: string | null;
+  type: string;
+  subtype?: string | null;
+}
+
 export interface PlaidPublicTokenExchangeResult {
-  item: {
-    itemId: string;
-    institutionId: string;
-    institutionName: string;
-    status: string;
-    linkedAt: string;
-  };
-  accounts: Array<{
-    plaidAccountId: string;
-    name: string;
-    mask?: string | null;
-    type: string;
-    subtype?: string | null;
-  }>;
+  item: PlaidExchangedItem;
+  accounts: PlaidExchangedAccount[];
   requestId?: string | null;
 }
 
@@ -353,6 +383,8 @@ export interface ProviderRoutingBinding {
   failoverConnectionIds: string[];
   safetyModeOverride: string | null;
   notes: string | null;
+  /** The one external account of the connection this binding is for. Absent or null means the whole connection. */
+  externalAccountId?: string | null;
 }
 
 export interface ProviderRoutingTrustSnapshot {
@@ -1085,65 +1117,6 @@ export interface ProviderIntegrationActivationResult {
   manifestReference?: ProviderIntegrationManifestReference | null;
 }
 
-export interface ProviderRoutingProposedConfig {
-  bindings?: { bindingId: string; priority?: number; enabled?: boolean }[];
-  backfillProviders?: { providerId: string; priority?: number; enabled?: boolean }[];
-}
-
-export interface ProviderRoutePreviewRequest {
-  capability: string;
-  workspace?: string | null;
-  fundProfileId?: string | null;
-  entityId?: string | null;
-  sleeveId?: string | null;
-  vehicleId?: string | null;
-  accountId?: string | null;
-  securityId?: string | null;
-  symbol?: string | null;
-  market?: string | null;
-  assetClass?: string | null;
-  requireProductionReady?: boolean;
-  proposedConfig?: ProviderRoutingProposedConfig | null;
-  previewBackfill?: boolean;
-  granularity?: string;
-  from?: string | null;
-  to?: string | null;
-}
-
-export interface ProviderRoutePreviewCandidate {
-  connectionId: string;
-  providerFamilyId: string;
-  isHealthy: boolean;
-  scopeRank: number;
-  priority: number;
-  reasonCodes: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  compositeScore: number;
-  healthScore: number;
-  latencyScore: number;
-  dataQualityScore: number;
-  coverageScore: number;
-  policyGateScore: number;
-}
-
-export interface ProviderRoutePreviewResponse {
-  capability: string;
-  isRoutable: boolean;
-  selectedConnectionId: string | null;
-  selectedProviderFamilyId: string | null;
-  safetyMode: string;
-  requiresManualApproval: boolean;
-  reasonCodes: string[];
-  skippedCandidates: string[];
-  fallbackConnectionIds: string[];
-  policyGate: string | null;
-  candidates: ProviderRoutePreviewCandidate[];
-  rankedAlternatives?: ProviderRoutePreviewCandidate[] | null;
-  warnings?: string[] | null;
-  isProposed?: boolean;
-}
-
 // --- Backfill mutation types ---
 
 export interface BackfillTriggerRequest {
@@ -1340,6 +1313,7 @@ export interface BackfillPreviewResult {
   notes: string[];
   quota?: BackfillQuotaEstimate;
   approvedAlternatives?: BackfillProviderAlternative[];
+  storage?: BackfillStorageCheck | null;
 }
 
 export interface BackfillProgressEntry {
@@ -1420,46 +1394,6 @@ export interface BackfillRemediationSla {
   provider: string;
   triggerSource: string | null;
   isCompatibilityDerived: boolean;
-}
-
-export interface BackfillExecutionHistoryRow {
-  executionId: string;
-  scheduleName: string;
-  trigger: string;
-  scheduleId: string;
-  status: string;
-  startedAt: string;
-  completedAt: string | null;
-  symbolsProcessed: number;
-  barsDownloaded: number;
-  errorMessage: string | null;
-  fromDate: string;
-  toDate: string;
-  symbols: string[];
-  autoRemediationTriggerReason: string | null;
-  autoRemediationAttemptCount: number;
-  autoRemediationLastOutcome: string | null;
-  autoRemediationIdempotencyKey: string | null;
-  autoRemediationSla: BackfillRemediationSla | null;
-  requestedProvider?: string | null;
-  scheduledAt?: string | null;
-  throttledUntil?: string | null;
-  submissionEstimate?: BackfillQuotaEstimate | null;
-  quotaReceipt?: BackfillQuotaReceipt | null;
-  batchReceipts?: BackfillBatchReceiptSummary[] | null;
-  routingAttempts?: BackfillRoutingAttempt[] | null;
-}
-
-export interface BackfillExecutionHistoryResponse {
-  executions: BackfillExecutionHistoryRow[];
-  total: number;
-  autoRemediation: {
-    total: number;
-    withReason: number;
-    lastOutcome: string | null;
-    defaultProvider: string;
-  };
-  timestamp: string;
 }
 
 // --- System Overview types ---
@@ -1842,6 +1776,10 @@ export interface ReconciliationCalibrationSummary {
   missingCalibrationMetadataCount: number;
   breakCountTrend?: number | null;
   autoMatchRate?: number | null;
+  /** False when no retained statement run carried match evidence, so `autoMatchRate` was not measured. */
+  autoMatchRateMeasured?: boolean;
+  /** The statement runs and items `autoMatchRate` was measured over. */
+  autoMatch?: { runCount: number; statementItemCount: number; autoMatchedItemCount: number; rate?: number | null; unavailableRunCount?: number } | null;
   t0ClosureRate?: number | null;
   breakCountAlertThreshold?: number | null;
   autoMatchRateAlertThreshold?: number | null;
@@ -1926,6 +1864,8 @@ export interface InstrumentPassportIdentifierSummary {
 }
 
 export interface InstrumentPassportUsage {
+  isScoped?: boolean;
+  fundProfileId?: string | null;
   summary: string;
 }
 

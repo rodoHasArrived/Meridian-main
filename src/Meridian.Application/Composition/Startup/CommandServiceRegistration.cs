@@ -38,7 +38,7 @@ internal static class CommandServiceRegistration
 
         var configStore = new ConfigStore(cfgPath);
         var dataRoot = configStore.GetDataRoot(cfg);
-        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress ?? false)
+        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress)
             ?? new StorageOptions { RootPath = dataRoot };
 
         services.TryAddSingleton(cfg);

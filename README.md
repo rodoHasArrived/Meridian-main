@@ -27,7 +27,7 @@
   <a href="#project-status-and-roadmap">Roadmap</a>
 </p>
 
-**Documentation snapshot:** 2026-12-23. Current status is registry-owned; the generated roadmap
+**Documentation snapshot:** 2026-12-25. Current status is registry-owned; the generated roadmap
 snapshot below remains authoritative at its rendered date.
 
 <p align="center">
@@ -159,14 +159,14 @@ The table follows the design charter's
 | Area | Status | What is there | Main code |
 | --- | --- | --- | --- |
 | **Market data** | Implemented | Streaming and historical adapters behind shared contracts, provider trust gates, quota-aware backfill, WAL-backed JSONL and Parquet storage | `Meridian.Infrastructure`, `Meridian.Storage` |
-| **Cross-provider validation** | Limited | Backfill can validate bars across providers through a composite provider. For streamed trades and quotes, an instrument's **Source agreement** tab shows each provider's exact values and event times ([how to read a disagreement](docs/start/common-workflows.md#11-find-out-why-two-data-providers-disagree)). It ranks no provider, and its history is lost when the host restarts | `Adapters/Core/CrossProviderValidator.cs`, `Meridian.DataIntegration` |
-| **Security Master** | Implemented | Identifiers, provider mappings, asset profiles, bond terms and corporate actions, with PostgreSQL-backed persistence when configured | `Meridian.Instruments`, `Meridian.ReferenceData` |
+| **Cross-provider validation** | Limited | Backfill can validate bars across providers through a composite provider. For streamed trades and quotes, an instrument's **Source agreement** tab shows each provider's exact values and event times ([how to read a disagreement](docs/start/common-workflows.md#11-find-out-why-two-data-providers-disagree)). It ranks no provider, and only a per-minute summary of the differences survives a restart | `Adapters/Core/CrossProviderValidator.cs`, `Meridian.DataIntegration` |
+| **Security Master** | Implemented | Identifiers, provider mappings, asset profiles, bond terms and corporate actions, with PostgreSQL-backed persistence when configured. [Bond screening](docs/operators/bond-workflows.md) uses terms, ratings and retained quotes | `Meridian.Instruments`, `Meridian.ReferenceData` |
 | **Research and backtesting** | Implemented | QuantScript scripting, a backtest engine with costs, sealed research working sets, strategy builder, and [candidate discovery](docs/start/common-workflows.md#12-find-investments-to-research) on stored prices and reported fundamentals (browser only) | `Meridian.QuantScript`, `Meridian.Backtesting` |
 | **Strategy promotion** | Limited | Research to paper promotion with evidence is proven for a bounded loop; expanded formulation is in progress (`W13-STRAT-001`) | `Meridian.Strategies` |
-| **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
+| **Orders and execution** | Limited | Paper trading with limit and stop matching and costs; pre-trade fat-finger, notional and collar rules; kill switch with cancel-all; Alpaca fill streaming. An [order timeline](docs/operators/execution-evidence-review.md#1a-read-the-order-timeline) follows each order from intent to fills and shows an unknown broker outcome as unknown. IBKR and expanded OMS are not complete (`W13-OMS-001`) | `Meridian.Execution`, `Meridian.Risk` |
 | **Portfolio** | Implemented | Positions, brokerage sync and ledger-backed NAV. Read-only studies show [what current holdings could lose](docs/start/common-workflows.md#13-see-what-your-holdings-could-lose), and target weights can be turned into whole quantities. Portfolio and investor return measurement is in progress (`W10-PERF-001`) | `Meridian.PortfolioRecords` |
-| **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, and close. Intercompany agreements, pairing, income and balance confirmation are accepted; governed accruals, fees, compounding and schedules await operator acceptance; intercompany elimination (`W10-CONSOL-001`) and amendments (`W12-ICAMEND-001`) are in progress. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
-| **Reconciliation** | Implemented | camt.053, BAI2 and CSV statement import, sided matching, break casework. Bank statements add reviewed CSV mappings, recoverable publication history, comparison with posted ledger activity, category suggestions and preview-only fee and interest journals ([bank statement lifecycle](docs/operators/statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance)). QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
+| **Accounting** | Implemented | Double-entry ledger, lots, unitized NAV, fee and waterfall economics, and close. Browser workflows cover [fund fee schedules](docs/operators/fund-fees.md), a [fixed-asset register](docs/operators/fixed-assets.md) and [journal file import](docs/operators/journal-file-import.md) from CSV or Excel. Intercompany agreements, pairing, income and balance confirmation are accepted; governed accruals, fees, compounding and schedules await operator acceptance; intercompany elimination (`W10-CONSOL-001`) and amendments (`W12-ICAMEND-001`) are in progress. See the bounded browser workflow to [explain posted balance changes](docs/operators/posted-balance-explanations.md). | `Meridian.Ledger`, `Meridian.FSharp.Ledger`, `Meridian.FinancialOperations` |
+| **Reconciliation** | Implemented | camt.053, BAI2, OFX/QFX, IB Flex XML and CSV statement import, sided matching, break casework. Bank statements add reviewed CSV mappings, recoverable publication history, comparison with posted ledger activity, category suggestions, and suggested fee, interest and transfer journals that can be saved as linked drafts but never post on their own ([bank statement lifecycle](docs/operators/statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance)). QuickBooks Online posting is in progress | `Meridian.FinancialOperations` |
 | **Reporting** | Implemented | Governed report packs with line provenance and PDF/XLSX export | `Meridian.Reporting`, `Meridian.Documents` |
 | **Lending and margin** | Foundation | Direct-lending F# kernels and margin models with tests. The [loan book](docs/operators/reconciliation-operations.md#loan-servicing-from-the-loan-book) records loan setup, drawdowns, accruals, payments and reconciliation, and sends no money. Durable servicing needs PostgreSQL; other operator workflows are partial | `Meridian.FSharp.DirectLending.Aggregates`, `Execution/Margin` |
 | **Treasury and payments** | Foundation | Cash-flow views and account seams; no live payment execution | — |
@@ -345,15 +345,14 @@ The counts below are generated from the [roadmap registry](docs/roadmap/README.m
 <!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 <!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
 
-Registry snapshot 2026-12-23: 87 roadmap items.
+Registry snapshot 2026-12-23: 90 roadmap items.
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#7A6B52","pie4":"#986717","pie5":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#986717","pie4":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
 pie showData title Roadmap items by status
     "Done" : 17
-    "Accepted" : 15
-    "Ready for acceptance" : 5
-    "In progress" : 38
+    "Accepted" : 20
+    "In progress" : 41
     "Planned" : 12
 ```
 
@@ -371,7 +370,7 @@ pie showData title Roadmap items by status
 | W9 | 12 | 11 | 1 | 0 | `W9-TRUTH-001`, `W9-DEMO-002`, `W9-PAPER-003`, … |
 | W10 | 19 | 0 | 15 | 4 | `W10-ALM-001`, `W10-ARRANGE-001`, `W10-BOND-001`, … |
 | W11 | 7 | 1 | 1 | 5 | `W11-PASSPORT-001`, `W11-COVER-001`, `W11-STAKE-001`, … |
-| W12 | 19 | 5 | 13 | 1 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
+| W12 | 22 | 10 | 11 | 1 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
 | W13 | 4 | 0 | 4 | 0 | `W13-CONNECT-001`, `W13-INTEROP-001`, `W13-OMS-001`, … |
 | W14 | 1 | 0 | 1 | 0 | `W14-ATTEST-001` |
 

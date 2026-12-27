@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-23
+**Reviewed:** 2026-12-26
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -152,7 +152,7 @@ registration, no reflection or XAML use, and no use on an open pull request bran
 | `StrategyRunStoreOptions` | No configuration binding or constructor use. | Removed. |
 | `AccountOversightJsonContext`, `BondPerformanceJsonContext` | No `.Default` or resolver use. | Retain under the serialization-context rule; owner decision. |
 | Unreferenced public `Meridian.Contracts` DTOs (options, provider-routing, quality, export, reconciliation rollout, direct-lending replay, report-pack request and OAuth start/callback records, about 45 types) | No C#, F#, XAML or TypeScript consumer; listed only in the generated contract manifest. | Candidates only. Public contracts need a separate reviewed change and a manifest regeneration. |
-| Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `StatementRunMatchingService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
+| Types referenced only by their own test file (`CredentialValidator`, `PositionLotSelector`, `MiddleOfficeOperationsService`, `ReconciliationCaseService`, `PreferredReturnCalculator`, `CarriedInterestClawbackCalculator`, `BrokerCustodianMatchingPipeline`, `OperationalScheduler`, `DurableAutomatedJournalPoster`, and several `Meridian.Ui.Services` services) | Tested but not wired into any host. Several are documented as planned seams or calculation engines. | Owner decision: wire or retire. Not cleanup. |
 | WPF types with no code or XAML reference (`WorkspaceCompositionDefinition`, `WorkspaceCompositionSlot`, `WorkstationFilterModel`, `DataQualitySummaryModel`, `SearchFilterBarControl`, `KeyboardShortcut`, `TickerUpdateMessage`) | Candidates. | Removed 2026-12-14 (fourth pass). |
 | `FileShadowProjectionWriter`, `IShadowProjectionWriter`; `IReconciliationFeedAdapter`, `IBrokerCustodianReconciliationFeedAdapter`; `DocumentedContractAttribute`; unused enums `BrokerType`, `HistoricalBarSessionDisposition`, `ConflictStrategy` | Unregistered seam, interfaces with no implementation, an attribute never applied, and enums no member is typed as. | Candidates. Confirm no persisted data or planned lane depends on them before removal. The two reconciliation feed interfaces and the `BrokerType` and `HistoricalBarSessionDisposition` enums were confirmed and removed in the dead-event pass below. |
 
@@ -592,7 +592,7 @@ Candidates found, not acted on:
 | --- | --- |
 | `QuotaEnforcementService` | Tests only. Decided 2026-12-24: not connected, because it can refuse new market data or call for deleting stored data. `storage-design.md` now says quotas are not active. Removing the service and `StorageOptions.Quotas` is a later candidate. |
 | `CatalogSyncSink`, `ExportVerifier` | Tests only; `Meridian.Storage` README describes the sink's behaviour as current. |
-| `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. |
+| `DataSamplingService`, `OrderBookVisualizationService`, `SymbolGroupService`, `ErrorMessages`, `ReportingStatusProjectionService` in `Meridian.Ui.Services`; WPF `TooltipService` with `TooltipContent`, `FormValidationService`, `ModelRoutingPolicyValidator` | No screen uses them. About 2,400 lines; needs a Windows build. The `Meridian.Ui.Services` types were decided in the 2026-12-25 pass; the WPF ones are still open. |
 | `Microsoft.Extensions.Logging.Abstractions` in `Meridian.Domain` | No source there uses it once `CompositePublisher` is gone. Dropping it rewrites about 190 lock files, so it belongs in a dependency change. |
 
 ### 2026-12-23 second pass: shadow types beside a live implementation
@@ -642,6 +642,7 @@ Only the generated contract manifest and the tests listed here used them.
 | `OAuthTokenRefreshService` (`Meridian.Application`) | Registered, but never resolved or started, and `RegisterProvider` had no caller, so it could not refresh anything. It was provider-wide, which production ownership rules refuse, and ADR-023 needs a refresh-propagation contract first. The WPF, QuickBooks and brokerage paths refresh their own tokens. | Removed, not wired, with its registration, the `oauth-token-refresh` HTTP client, `OAuthProviderConfig` and `OAuthRefreshResult` in `Meridian.DataIntegration`, and the two `CredentialExpirationConfig.AutoRefresh*` members only it read. |
 | Tests of that service | Many proved vault durability, ownership isolation and recovery through the service. | Those now test `FileProviderCredentialStore` directly. Tests of the refresh loop, its HTTP handling and its cache are removed with it. |
 | `ProviderConnectionsConfigDto` and its six member types, `RunCertificationRequest`, `ApplyProviderPresetRequest`, `Meridian.Contracts.Credentials.OAuthProviderConfig` | No route accepted or returned them. One test deserialized the first; it now reads the retained configuration. Hosts use `ProviderConnectionsConfig`. | Removed. See the 2026-12-23 note in `docs/reference/contract-compatibility-matrix.md`. |
+| `StatementRunMatchingService`, `StatementRunMatchingResult`, `InternalReconciliationBook`, `IInternalReconciliationBookSource`, `EmptyInternalReconciliationBookSource` (`Meridian.FinancialOperations`) | The service's own summary called it the live statement-run matcher, but only its test file called it; the workflow uses `StatementRunMatcher`. Its `ToleranceBreached` compared the largest variance with the largest tolerance, mixing share and currency units. The book source was registered but never resolved. | Removed with its tests (reconciliation-012). `StatementRunMatcher` tests cover the live projection. |
 
 Checked and kept:
 
@@ -649,6 +650,85 @@ Checked and kept:
 | --- | --- | --- |
 | `OAuthRefreshService` (`Meridian.Ui.Services`), `OAuthTokenResponse` | The WPF host starts the first and deserializes the second. | Live. |
 | `IOAuthTokenVault`, `IScopedOAuthTokenVault` | No production caller now, but the vault format, ownership transfer and rollback retain the token records. | Retain; ADR-023 owns them. |
+
+### 2026-12-25 pass: desktop services that only their own tests used
+
+Baseline `9f501e3d`. The 2026-12-23 walk worked file by file, so a service stayed "reached" when a data
+type declared beside it shared a name with a live type elsewhere (`ExportProfile`, `ValidationResult`,
+`IntegrityEvent`). This pass repeated it type by type for `Meridian.Ui.Services`. Evidence for each
+removal: no whole-word use in C#, F#, XAML, project files or scripts outside the file and its test; no
+reflection scan or registration covers the library; none of the open pull requests adds a use. No
+route, payload, saved setting, ledger amount or screen changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `ProviderHealthService` | Scored provider health in the client, beside `ProviderDegradationScorer` on the host. The WPF provider health page reads `StatusService` and `ConnectionService`. | Removed. |
+| `AnalysisExportWizardService` | A second export writer that built CSV and SQL files in the client. The wizard page says export is unavailable until it is connected to `AnalysisExportService` in `Meridian.Storage`. | Removed. |
+| `ScheduledMaintenanceService` | An in-memory schedule beside the host's `ScheduledArchiveMaintenanceService`. `W1-DATA-DEDUP-001` cited it; the item now cites the server model. | Removed. |
+| `DiagnosticsService` | Repeated the four calls `AdminMaintenanceServiceBase` makes, and `DiagnosticBundleApiClient`. | Removed. The quick-check, self-test, error-code and configuration models the admin page uses moved unchanged to `AdminMaintenanceModels.cs`, with their tests. |
+| `IntegrityEventsService` | Nothing recorded an event in it. | Removed. The `IntegritySeverity` enum that `ColorPalette` and the WPF `BrushRegistry` use moved to its own file. |
+| `OrderBookVisualizationService`, `ArchiveBrowserService`, `SmartRecommendationsService`, `ErrorHandlingService`, `ErrorMessages`, `ReportingStatusProjectionService` | No screen, registration or caller. The order book page has its own view model. | Removed. |
+| `SymbolGroupService` | No screen or caller. | Removed. `SymbolGroupsConfigDto` stays, so groups saved in a configuration file are kept when settings are saved. |
+| `CircularBuffer`, `CircularBufferExtensions` | Tests only. | Removed. |
+| Eight result envelopes in `ProviderOperationsResults.cs`; `FileSearchApiResponse` and `FileSearchResult` in `RetentionAssuranceModels.cs` | No use anywhere, tests included. | Removed. |
+
+`UnreferencedServiceRatchetTests` in `Meridian.Ui.Tests` fails when a service in the library is named by
+no other source file. Its short list holds the three exceptions and their reasons.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `DataSamplingService`, `EventReplayService` | Tests only, but each is the only desktop client for a live route family, and a WPF page for it exists and is not connected yet. | Retain for WPF parity (`W8-WPF-PARITY-001`); listed in the ratchet. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| `Meridian.Reporting` reference in `Meridian.Ui.Services` | Its last direct user was `ReportingStatusProjectionService`. The project still arrives through `Meridian.Ui.Shared`. Dropping it rewrites lock files, so it belongs in a dependency change. |
+| `MaintenanceScheduler`, `IMaintenanceScheduler` in `Meridian.Storage` (1,704-line file) | Tests only; the host runs `ScheduledArchiveMaintenanceService`. ADR-002 (historical) names both. Compare their task coverage before choosing. |
+| `MetadataTagService` in `Meridian.Storage` | Tests only; `storage-design.md` and the module README describe it as current. |
+| `StatementValidationService`, `FundAdministrationControlService`, `FxTranslationService` in `Meridian.FinancialOperations` | Tests only. Accounting owner decision, with `MiddleOfficeOperationsService`. |
+| WPF `InfoBarService` | Tests only. Take with the other WPF candidates of 2026-12-23. |
+
+### 2026-12-26 pass: one owner for four ledger facts
+
+Baseline `14c4318a`. An architectural-subtraction review of strategy, portfolio, order, execution and
+accounting code. Candidates came from a rerun of the identical-method-body scan, an unreferenced-type
+scan and a search for inline spellings. Of the 32 open pull requests only #4733 changes a source file below (two, on other lines). No
+booked amount, posting decision, serialized contract or persisted value changes.
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| "Is this ledger account cash?" (an asset whose name starts with `Cash`) | Written nine times: the cash-flow statement, loan cash settlement, two checks in `AccountingPostingCommandValidator`, the posting-candidate cash flow, two three-way reconciliation readers, revaluation sources in the statement controls and the unit-register preview, with one forwarder. Three more sites tested only the name (`BookFxSettlementProjection`, `LoanAccountingProjector`, `ThreeWayAdjustmentDraftService`). A draft could pass one copy and fail the copy at posting. | `LedgerCashAccounts.IsCash` and `HasCashName` in `Meridian.Ledger`. `LoanCashSettlements.IsCash` (public) and the other copies are removed. |
+| Posting-chart cash (`Cash` or `Cash (EUR)`, exact case) | The same private `IsCashLine` in `LedgerJournalInternalTransactionSource` and `BookReceiptEvidenceSource`. | `LedgerCashAccounts.IsPostingChartCash`. Kept apart from `IsCash`: they differ for `Cash Clearing`. |
+| Book net assets, `TotalAssets - TotalLiabilities` | Seven sites; four of them also rebuilt the statements first. `PortfolioValuation.NetAssets` in `Meridian.FSharp.Ledger` already owned the rule and only `ShadowNavValidator` called it. | `LedgerFinancialStatements.NetAssets` (not serialized) calls the F# owner; `LedgerFinancialStatementBuilder.NetAssetsAsOf` replaces the four rebuilds. |
+| Financial-account scope of a report line | Two private `MatchesFinancialAccount` copies and three inline ones, beside two private forwarders for dimensions. The copy in `LedgerStatementControlPack` read a blank account id as "no account" where the statements in the same pack read it as "every account". | `LedgerDimensionScope.MatchesFinancialAccount` and `MatchesLine`. A blank id now means every account in the control pack too. No production caller passes an account id to the pack. |
+| Eastern time zone of the US equity session | The same `ResolveExchangeZone` in `ExchangeTradeDate` and `DesignerSessionClock`, although `Meridian.Strategies` already references `Meridian.Execution`. | `DesignerSessionClock.SessionDate` calls `ExchangeTradeDate.CalendarDate`, now public. The trade-date rule with its 20:00 cutoff stays separate. |
+
+`SharedRuleOwnershipRatchetTests` has an entry for each. `LedgerSharedFactRulesTests` holds the
+hand-written expectations.
+
+Checked and kept:
+
+| Area | Finding | Decision |
+| --- | --- | --- |
+| `PortfolioLedgerCashBalanceProvider.IsCashAccount`, `CanonicalDisposalHistoryProjector` cash test | Like posting-chart cash, but the first accepts `Cash (EUR) reserve` and the second also ignores the account type. | Retain; merging changes a displayed balance or which retained disposals are certified. |
+| `PrivateCapitalUnitRegisterPreview.IsSettlementCash`, `BankJournalProposalPolicy` cash nodes | Cash in one named currency. | Retain; a narrower question. |
+| `AmountReconciliationCheckContributor`, `InternalCashReconciliationCheckContributor` | Compare only the account named `Cash`, so a per-currency balance is not in the check. | Retain; needs a reviewed behaviour change. |
+| `PostedLedgerAccountReconciliationSource`, `AnalysisExportServiceLedgerExtensions` | Match the exact name `Cash`, so per-currency cash is not in the figure. | Retain; the first compares with a broker balance in the book currency, so widening it changes a reconciliation result. |
+| `ReportGenerationService.CalculateNetAssets` | Net assets summed from a trial balance, without statements. | Retain; no statements exist at that point. |
+| `AggregatePortfolioService` and `WorkstationEndpoints.PortfolioAggregation` average cost (2026-12-22 candidate) | Not equivalent to the last digit. The service adds each position's own profit and cost; the endpoint adds per-fund shares that were divided first. | Retain. A shared function would change displayed totals. |
+| `IAggregatePortfolioService.GetCrossStrategyExposure`, `GetNetPositionForSymbol` | Test callers only, and the first multiplies by a netted average cost that can be negative. Deprecated 2026-12-04. | Retain. The window in `contract-compatibility-matrix.md` is two minor releases or 60 days, whichever is longer, so not before 2027-02-02. |
+
+Candidates found, not acted on:
+
+| Area | Finding |
+| --- | --- |
+| End of a UTC day, `new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero)` | About 60 sites, eight of them private `EndOfDay` helpers. |
+| `MapSecurityValidationSeverity` | Identical in `ReconciliationRunService` and `ProviderLedgerReconciliationService`. |
+| `IsUnresolvedStatus` | Identical in `ReconciliationRunService` and `ReconciliationRunContinuity`. |
+| `StoredSymbolsAsync` | Identical in the Strategy Builder discovery and scan services. Open pull requests change that folder. |
 
 ## Removal Rules
 

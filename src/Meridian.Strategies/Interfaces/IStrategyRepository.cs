@@ -68,6 +68,17 @@ public interface IStrategyRepository
         return null;
     }
 
+    /// <summary>
+    /// Says whether <paramref name="run"/> was ever active. The default reads only the snapshot,
+    /// which a deferral can leave inconclusive; <see cref="Storage.StrategyRunStore"/> reads every
+    /// lifecycle event it retained for the run.
+    /// </summary>
+    Task<StrategyRunActivationHistory> GetActivationHistoryAsync(StrategyRunEntry run, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        return Task.FromResult(run.ReadActivationHistory());
+    }
+
     /// <summary>Returns the runs matching the supplied run IDs.</summary>
     async Task<IReadOnlyList<StrategyRunEntry>> GetRunsByIdsAsync(IReadOnlyCollection<string> runIds, CancellationToken ct = default)
     {

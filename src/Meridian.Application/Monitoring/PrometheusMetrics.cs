@@ -134,11 +134,11 @@ public static partial class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
+        "Time from an event's acceptance into the live pipeline channel until its batch is on disk in the WAL and handed to storage, in microseconds",
         new HistogramConfiguration
         {
-            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
-            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            // 1µs to 60s: the measurement includes queue wait, so the SLO-ING-001 target (1ms) and
+            // critical (5ms) sit mid-range and a backlog of several seconds still lands in a bucket.
             Buckets = ProcessingLatencyBuckets.Bounds
         });
 
@@ -468,6 +468,10 @@ public static partial class PrometheusMetrics
         "mdc_pipeline_seconds_since_last_flush", "Seconds since the pipeline last flushed its storage sink",
         new GaugeConfiguration { LabelNames = PipelineLabel });
 
+    private static readonly Gauge PipelineOldestInFlightSeconds = Prometheus.Metrics.CreateGauge(
+        "mdc_pipeline_oldest_inflight_seconds", "Age of the oldest active batch or checkpoint in seconds, zero when idle",
+        new GaugeConfiguration { LabelNames = PipelineLabel });
+
     private static readonly Gauge PipelineConsumersActive = Prometheus.Metrics.CreateGauge(
         "mdc_pipeline_consumers_active", "Pipeline consumer tasks currently running",
         new GaugeConfiguration { LabelNames = PipelineLabel });
@@ -478,6 +482,10 @@ public static partial class PrometheusMetrics
 
     private static readonly Counter PipelineConsumerFailures = Prometheus.Metrics.CreateCounter(
         "mdc_pipeline_consumer_failures_total", "Pipeline consumer loop iterations that failed and were retried",
+        new CounterConfiguration { LabelNames = PipelineLabel });
+
+    private static readonly Counter PipelineEventsConsumed = Prometheus.Metrics.CreateCounter(
+        "mdc_pipeline_events_consumed_total", "Events the pipeline finished processing: handed to storage, or rejected",
         new CounterConfiguration { LabelNames = PipelineLabel });
 
     /// <summary>The <c>pipeline</c> label value for the host's live market-data pipeline.</summary>
@@ -723,6 +731,8 @@ public static partial class PrometheusMetrics
         MigrationStreamingFactoryHits.IncTo(migrationSnapshot.StreamingFactoryHits);
         MigrationBackfillFactoryHits.IncTo(migrationSnapshot.BackfillFactoryHits);
         MigrationReconnectAttempts.IncTo(migrationSnapshot.ReconnectAttempts);
+        foreach (var (provider, succeeded, count) in MigrationDiagnostics.GetReconnectOutcomes())
+            ProviderReconnectionAttemptsTotal.WithLabels(provider, succeeded ? "success" : "failure").IncTo(count);
         MigrationReconnectSuccesses.IncTo(migrationSnapshot.ReconnectSuccesses);
         MigrationReconnectFailures.IncTo(migrationSnapshot.ReconnectFailures);
         MigrationProvidersRegistered.Set(migrationSnapshot.ProvidersRegistered);
@@ -760,6 +770,7 @@ public static partial class PrometheusMetrics
             statistics.QueueCapacity > 0 ? statistics.QueueUtilization / 100d : 0d);
         PipelinePeakQueueDepth.WithLabels(pipeline).Set(statistics.PeakQueueSize);
         PipelineSecondsSinceLastFlush.WithLabels(pipeline).Set(Math.Max(0d, statistics.TimeSinceLastFlush.TotalSeconds));
+        PipelineOldestInFlightSeconds.WithLabels(pipeline).Set(statistics.OldestInFlightAge.TotalSeconds);
         PipelineConsumersActive.WithLabels(pipeline).Set(statistics.ActiveConsumers);
         PipelineConsumersFaulted.WithLabels(pipeline).Set(statistics.FaultedConsumers);
 
@@ -767,6 +778,8 @@ public static partial class PrometheusMetrics
         {
             PipelineConsumerFailures.WithLabels(pipeline).IncTo(
                 MirrorResettableTotal("consumer_failures:" + pipeline, statistics.ConsumerIterationFailures));
+            PipelineEventsConsumed.WithLabels(pipeline).IncTo(
+                MirrorResettableTotal("events_consumed:" + pipeline, statistics.ConsumedCount));
         }
     }
 
@@ -902,17 +915,6 @@ public static partial class PrometheusMetrics
                 SlaFreshnessMs.WithLabels(safeSymbol).Observe(status.FreshnessMs);
             }
         }
-    }
-
-    /// <summary>
-    /// Records a provider reconnection attempt with outcome.
-    /// </summary>
-    /// <param name="provider">Provider name (e.g., "Alpaca", "Polygon").</param>
-    /// <param name="success">Whether the reconnection attempt succeeded.</param>
-    public static void RecordReconnectionAttempt(string provider, bool success)
-    {
-        var outcome = success ? "success" : "failure";
-        ProviderReconnectionAttemptsTotal.WithLabels(provider, outcome).Inc();
     }
 
     /// <summary>
@@ -1052,17 +1054,6 @@ public static partial class PrometheusMetrics
     /// Use this with Prometheus.MetricServer or ASP.NET Core middleware.
     /// </summary>
     public static CollectorRegistry Registry => Prometheus.Metrics.DefaultRegistry;
-}
-
-/// <summary>
-/// <see cref="IReconnectionMetrics"/> implementation that delegates to
-/// <see cref="PrometheusMetrics.RecordReconnectionAttempt"/>.
-/// Registered as a singleton in DI by the composition root.
-/// </summary>
-public sealed class PrometheusReconnectionMetrics : IReconnectionMetrics
-{
-    public void RecordAttempt(string provider, bool success)
-        => PrometheusMetrics.RecordReconnectionAttempt(provider, success);
 }
 
 /// <summary>

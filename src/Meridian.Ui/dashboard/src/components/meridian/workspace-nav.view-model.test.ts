@@ -163,6 +163,7 @@ describe("workspace nav view model", () => {
       "/accounting/reconciliation/external-gl",
       "/accounting/reconciliation/trial-balance-file",
       "/accounting/exceptions",
+      "/accounting/price-changes",
       "/accounting/approvals",
       "/accounting/entity-setup",
       "/accounting/configure"
@@ -174,7 +175,7 @@ describe("workspace nav view model", () => {
       ["Close", ["Close cockpit", "Close", "Close calendar"]],
       ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
       ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file"]],
-      ["Review", ["Exceptions", "Approvals"]],
+      ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
     expect(accounting?.subItems[0]).toMatchObject({

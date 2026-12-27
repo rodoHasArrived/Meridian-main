@@ -24,6 +24,55 @@ export interface ProviderConnectionAccount {
   enabled: boolean;
 }
 
+export type ProviderConnectionAccountDiscoveryStatus =
+  | "NotReadable"
+  | "Found"
+  | "NoAccounts"
+  | "DifferentLogin"
+  | "InvalidResponse"
+  | "Unavailable";
+
+/** An account the connection lists, its login reaches, or both. */
+export interface ProviderConnectionDiscoveredAccount extends ProviderConnectionAccount {
+  /** The account the connection was created for. It cannot leave the list. */
+  isConnectionAccount: boolean;
+  listed: boolean;
+  /** Whether the login reported it just now; null when nothing was read. */
+  reported: boolean | null;
+  reportedStatus: string | null;
+  currency: string | null;
+}
+
+/** The accounts one connection's login reaches, beside those it lists. Unlisted accounts appear only when status is Found. */
+export interface ProviderConnectionAccountDiscovery {
+  connectionId: string;
+  status: ProviderConnectionAccountDiscoveryStatus;
+  detail: string;
+  checkedAt: string;
+  accounts: ProviderConnectionDiscoveredAccount[];
+}
+
+export interface SetProviderConnectionAccountsRequest {
+  accounts: ProviderConnectionAccount[];
+  /** The list the operator was shown; the save is refused when it has changed since. */
+  expectedAccounts: ProviderConnectionAccount[];
+}
+
+/** Credentials for one read-only request. The server neither saves nor logs them. */
+export interface ProviderAccountLookupRequest {
+  providerId: string;
+  credentials: Record<string, string>;
+  environment: string;
+}
+
+export interface ProviderAccountLookupResult {
+  providerId: string;
+  status: "Verified" | "Rejected" | "Unavailable";
+  message: string;
+  environment: string | null;
+  externalAccountId: string | null;
+}
+
 export interface BindProviderRuntimeCredentialRequest {
   providerId: string;
 }
@@ -125,6 +174,8 @@ export type ProviderCapabilityConfigurationState =
   | "NotProductionReady"
   | "ConnectionDisabled"
   | "BoundButNotSupported"
+  /** Every binding names an account the connection does not list, has turned off or cannot use for orders. */
+  | "BoundToUnavailableAccount"
   | "NotRouted"
   /** Read with the account and only reported: nothing is routed by it. */
   | "ReportedOnly"
@@ -147,6 +198,10 @@ export interface ProviderConnectionCapabilityRow {
   policyIsDefault: boolean;
   /** The adapter type and contract behind a declared account capability; absent or null otherwise. */
   declaredBy?: string | null;
+  /** True when connection setup may add the missing binding. Absent from older hosts. */
+  canBind?: boolean;
+  /** For a capability with no binding, what adding one would do, or why setup does not offer it. */
+  bindNote?: string | null;
 }
 
 /**
@@ -162,6 +217,9 @@ export type ProviderCapabilityEntitlement =
   | "ReportedMixed"
   | "Reported"
   | "ReportedForSome"
+  | "VendorAnswered"
+  | "VendorRefused"
+  | "VendorRefusedSome"
   | "NotOffered";
 
 export interface ProviderConnectionCapabilityEntitlement {
@@ -252,6 +310,27 @@ export interface ProviderConnectionCertificationSummary {
   expired: boolean;
 }
 
+/** One binding retained for a connection. */
+export interface ProviderConnectionBinding {
+  bindingId: string;
+  capability: string;
+  enabled: boolean;
+  priority: number;
+  /** What requests it is limited to, in words. Null when it has no limit. */
+  limit: string | null;
+  notes: string | null;
+  /** False for order bindings. */
+  canRemove: boolean;
+  /** What removing it would do, or why it is not removed here. */
+  removeNote: string;
+}
+
+/** Whether the router can select a saved connection. Saving one adds no binding. */
+export interface ProviderConnectionRouting {
+  state: "Bound" | "BackupOnly" | "Blocked" | "NotRouted" | "NothingToRoute" | "Disabled";
+  summary: string;
+}
+
 /**
  * What one owned connection is configured to do. Configuration only: it is not evidence of what the
  * institution permits on the account and says nothing about whether the connection is reachable.
@@ -271,6 +350,10 @@ export interface ProviderConnectionCapabilityReport {
   certification: ProviderConnectionCertificationSummary | null;
   capabilities: ProviderConnectionCapabilityRow[];
   notes: string[];
+  /** Whether anything is routed to the connection. Absent from older hosts; null for a manifest connection. */
+  routing?: ProviderConnectionRouting | null;
+  /** The bindings retained for the connection, on or off. Absent from older hosts. */
+  bindings?: ProviderConnectionBinding[];
   /** Which paths of the running host use the connection. Absent or null when the host does not report it. */
   runtime?: ProviderConnectionRuntimePath[] | null;
   /** "IntegrationManifest" when set up through a manifest, which the router never selects. Absent or null when routed. */
@@ -297,7 +380,9 @@ export type ProviderInstitutionBackupOutcome =
   | "PrimaryDoesNotOfferCapability"
   | "BackupDisabled"
   | "BackupDoesNotOfferCapability"
-  | "BackupNotProductionReady";
+  | "BackupNotProductionReady"
+  | "PrimaryAccountUnavailable"
+  | "BackupAccountUnavailable";
 
 export interface ProviderInstitutionConnection {
   connectionId: string;

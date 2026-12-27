@@ -140,6 +140,10 @@ public sealed record StrategyPromotionRecord(
 
     public string? StrategyArtifactId { get; init; }
     public StrategyLiveAuthorization? LiveAuthorization { get; init; }
+
+    /// <summary>The budget approved for the target run; null when none was set.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Execution.Sdk.StrategyRunBudget? RunBudget { get; init; }
     public StrategyLiveAuthorizationStatus? LiveAuthorizationStatus { get; init; }
 
     /// <summary>What the reviewer confirmed item by item; null when the approval gave only the checklist.</summary>

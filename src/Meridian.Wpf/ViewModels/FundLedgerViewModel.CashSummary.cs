@@ -32,6 +32,10 @@ public sealed partial class FundLedgerViewModel
         {
             AccountHeadlineEvidence = headline?.UnavailableReason ?? "Account headline evidence is unavailable.";
         }
+        if (headline?.Notes is { Count: > 0 } notes)
+        {
+            AccountHeadlineEvidence = $"{AccountHeadlineEvidence} {string.Join(" ", notes)}";
+        }
         FinancingCostText = summary.FinancingCost?.ToString("C2") ?? "Unavailable";
         PendingSettlementText = summary.PendingSettlement.ToString("C2");
         CashFlowEntryCountText = summary.CashFlowEntryCount.ToString("N0");

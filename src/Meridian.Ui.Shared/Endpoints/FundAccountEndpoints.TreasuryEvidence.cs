@@ -76,7 +76,8 @@ public static partial class FundAccountEndpoints
                         statusCode: StatusCodes.Status422UnprocessableEntity);
                 }
 
-                var result = await FundOperationsWorkspaceReadService.ReadTreasuryEvidenceAsync(query, profile, accounts, ct).ConfigureAwait(false);
+                var result = await FundOperationsWorkspaceReadService.ReadTreasuryEvidenceAsync(query, profile, accounts,
+                    context.RequestServices.GetService<BrokeragePortfolioSyncService>(), ct).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

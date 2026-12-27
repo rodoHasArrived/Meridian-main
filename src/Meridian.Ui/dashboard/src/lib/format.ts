@@ -64,6 +64,20 @@ function isRenderable(value: NullableNumber): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+const numberFormatters = new Map<string, Intl.NumberFormat>();
+
+// `toLocaleString` with options builds a formatter on every call, which dominates a screen that
+// formats hundreds of prices a second. The option sets in use are few, so each is built once.
+function numberFormatter(options: Pick<Intl.NumberFormatOptions, "minimumFractionDigits" | "maximumFractionDigits" | "notation" | "useGrouping">): Intl.NumberFormat {
+  const key = `${options.minimumFractionDigits}|${options.maximumFractionDigits}|${options.notation}|${options.useGrouping}`;
+  let formatter = numberFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(FORMAT_LOCALE, options);
+    numberFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** Grouped plain number, e.g. "1,234.56"; `signed` gives "+1,234.56" / "-1,234.56". */
 export function formatNumber(value: NullableNumber, options: SignableNumberFormatOptions = {}): string {
   const { minimumFractionDigits, maximumFractionDigits = 2, notation, useGrouping, signed = false, fallback = DEFAULT_FALLBACK } = options;
@@ -71,11 +85,11 @@ export function formatNumber(value: NullableNumber, options: SignableNumberForma
     return fallback;
   }
 
-  const localeOptions = { minimumFractionDigits, maximumFractionDigits, notation, useGrouping };
+  const formatter = numberFormatter({ minimumFractionDigits, maximumFractionDigits, notation, useGrouping });
   if (signed) {
-    return `${signPrefix(value)}${Math.abs(value).toLocaleString(FORMAT_LOCALE, localeOptions)}`;
+    return `${signPrefix(value)}${formatter.format(Math.abs(value))}`;
   }
-  return value.toLocaleString(FORMAT_LOCALE, localeOptions);
+  return formatter.format(value);
 }
 
 /**

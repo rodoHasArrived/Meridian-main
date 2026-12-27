@@ -190,7 +190,7 @@ strategy pause or stop command yet, so the first row applies when one is added.
 | --- | --- | --- |
 | Intervention preview: `GET /api/strategies/{strategyId}/intervention-preview?action=pause\|stop` (`StrategyInterventionPreviewDto`, `StrategyInterventionPreviewService`). What the command acts on and leaves in place: lifecycle state, the current run's open orders and positions, the live authorization. Read-only. | Trading screen pause and stop confirmation (`trading-screen.intervention-preview.view.tsx`) | Ported read-only (2026-12-16): `Views/WorkingOrdersPage.xaml` (Trading → Execution → Working orders, `WorkingOrdersViewModel` over `TradingOversightWorkspace` in `Meridian.Ui.Services/Services/Trading`) lists registered strategies from `GET /api/strategies/status` and shows the server's pause or stop preview as given: whether the command would be accepted or the refusal, each effect, working orders, the approval queue, positions (unknown is never shown as none), the live authorization and warnings. A preview for another strategy or action is discarded. The desktop does not send pause or stop; those commands stay in the browser confirmation. |
 | Research comparison: `GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=…]` (`StrategyRunResearchComparisonDto`, `StrategyRunResearchComparisonService`). A paper or live run beside its parent backtest, per weekday. Read-only. | `strategy-screen.research-comparison.tsx` beside the parity panel | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a selected paper or live run; render the server's readings and details. |
-| Portfolio study: `POST /api/workstation/runs/portfolio-study` (`StrategyRunPortfolioStudyDto`, `StrategyRunPortfolioStudyService`). Two to eight retained runs added over their shared dates: combined fall, pair correlation, cash drawn together, shared symbols. Read-only. | `strategy-screen.portfolio-study.tsx` under the equity-path chart | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a multi-run selection; render the server's summary, readings and notes. |
+| Portfolio study: `POST /api/workstation/runs/portfolio-study` (`StrategyRunPortfolioStudyDto`, `StrategyRunPortfolioStudyService`). Two to eight retained runs added over their shared dates: combined fall, the result without each run, pair correlation, cash drawn together, shared symbols. Read-only. | `strategy-screen.portfolio-study.tsx` under the equity-path chart | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a multi-run selection; render the server's summary, readings and notes. |
 
 ## Strategy revision assessment and held-order preview delta — 2026-12-07
 
@@ -212,6 +212,7 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 | --- | --- | --- |
 | `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
 | `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
+| `GET`/`POST …/research/evidence/{evidenceId}/strategy-run` (`StrategyBuilderPublication`) | "Strategy history" on a recorded backtest (`strategy-builder-history.tsx`) | Not ported. The run it adds appears in the desktop run browser like any other. Show the server's facts, refusal and promotion note as given. |
 
 ## Market-data lifecycle delta — 2026-12-14
 
@@ -280,6 +281,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 | accounting-screen posted-ledger panel (`/accounting/ledger`) | `Views/PostedLedgerPage.xaml` | Aligned — desktop reads the governed book over the shared API seam; no desktop-local ledger state |
 | accounting-screen audit chain integrity panel (Configuration; `GET /api/ledger/audit-integrity`) | `Views/AccountingConfigurePage.xaml` Audit Chain Integrity card (`AuditChainIntegrityViewModel`) | Aligned — both lanes call the same `AdminMaintenance`-gated endpoint on demand and present each chain's server verdict without recomputing it; 403/409/429 read as distinct refusals, not failures, and leaving the page cancels a running check |
 | fund-fees-screen (`/accounting/fund-fees`; `/api/ledger/fund-fees/*`) | None | Gap (2026-12-24) — browser-only. A desktop page would consume the shared routes and `FundFeeScheduleDtos` |
+| posted-price-changes-screen (`/accounting/price-changes`; `/api/ledger/posted-price-changes`, `/reviews`, `/api/workstation/strategy/research-using-price`) | None | Gap (2026-12-24) — browser-only. A desktop page would consume the shared routes |
 | fixed-assets-screen (`/accounting/fixed-assets`; `/api/ledger/fixed-assets`, `/api/ledger/fixed-assets/depreciation/*`) | None | Gap (2026-12-22) — browser-only. A desktop page would consume the shared routes and `FixedAssetDepreciationDtos` |
 | accounting-trial-balance-file-screen (`/accounting/reconciliation/trial-balance-file`; `/api/accounting-system/trial-balance-files/*`, `/reconciliation/latest`, `/mapping-profiles`) | None | Gap (2026-12-22) — browser-only. The desktop registers the same service and file provider, so a page would consume the shared routes and contracts |
 | trial-balance ledger-book comparison (`accounting-basis-reconciliation.tsx`; `GET /api/ledger/books/{ledgerBookId}/basis-reconciliation`) | None | Gap (2026-12-23) — a desktop operator cannot compare two books of one entity. A desktop panel would read the shared route and `LedgerBasisReconciliationDtos`, and show the server's result without recomputing it |
@@ -290,6 +292,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 | accounting-screen onboarding shadow-mode panel (External GL; `/api/accounting/onboarding/workspaces/{id}/shadow-designation`, `/opening-balances`, `/opening-balances/report`, `/differences/{key}/explanation`, `/certificates`, `/promotion`) | `Views/AccountingConfigurePage.xaml` Onboarding parallel run tab (`Views/OnboardingShadowControl.xaml`) over `OnboardingShadowWorkspace` + `WorkstationOnboardingApiClient` in `Meridian.Ui.Services` | Partial (2026-11-14) — the shadow panel is aligned: same routes and contracts, the same explainable set (opening breaks plus period differences, never missing lines), uncovered-kind and source summaries, certificate and promotion gating, every mutation carrying the workspace version, a 409 that reloads the server copy and keeps the operator's inputs. Remaining: creating workspaces, editing criteria, capturing comparisons, reviews and packet export are browser-only |
 | journal-entry-detail-screen | `Views/FundLedgerPage.xaml` (journal entries) | Partial — no standalone JE detail page |
 | statement-import-screen | `ViewModels/FundLedgerViewModel.StatementReconciliation.cs` + `Views/PortfolioImportPage.xaml` | Partial — recon exists, no guided import screen |
+| settings statement tolerance profiles (`settings-statement-tolerance-profiles.tsx`; `GET /api/reconciliation/tolerance-profiles`, `StatementToleranceProfileCatalogDto`; reconciliation-011) | `Views/StatementToleranceProfilesPage.xaml` (Settings → Operations, tag `StatementToleranceProfiles`; `ViewModels/StatementToleranceProfilesViewModel` over `Services/StatementToleranceProfilesApiClient`) | Partial (2026-12-24) — read-only: profiles, current thresholds (candidate window and absorbed-variance limit with their defaults), version history with approvals and effective dates, the pending loosening and its changes, and compatibility notes. A failed read shows unavailable, never a default profile. Create, revise, preview, approve and withdraw stay browser-only |
 | daily-control-tower-screen | `Views/DashboardPage.xaml` + `Views/WorkspaceDecisionQueueControl.xaml` | Partial — dashboard/decision-queue overlap, not a triage tower |
 | report-library-screen | `Views/WorkflowLibraryPage.xaml` + Reporting shell | Partial |
 | report-run-parameters-screen | `Views/AnalysisExportWizardPage.xaml` + Reporting shell | Partial |
@@ -451,6 +454,13 @@ python3 build/scripts/docs/validate-roadmap-registry.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --summary
 ```
 
+### Market data live detail parity
+
+The browser Market data screen takes the selected symbol's quote, trades and order book from one
+`/api/workstation/stream` frame (`?detail=`, `MarketDetailSnapshot`), so the three panels change
+together. `LiveDataViewerPage` still polls the separate quote, trade and order book routes. Those routes
+are unchanged. A desktop change would read the same stream and contract.
+
 ### Data workspace alignment parity
 
 WPF Time Series Alignment uses the shared `/api/alignment/preview` and `/api/alignment/create`
@@ -461,9 +471,17 @@ routes. Browser adoption is sequenced under this plan and will consume the same 
 Aggregate portfolio hosts the loss study over the shared `POST /api/portfolio/loss-study` route.
 Wording, input parsing and formatting live in `HoldingsLossStudyPresentation` (Meridian.Ui.Services),
 which mirrors the browser's `portfolio-loss-study.form.ts`. Not on desktop: opening a study from an
-order ticket and keeping its inputs. The period replay (`POST /api/portfolio/period-replay`) and the
-scenario (`POST /api/portfolio/scenario`) are browser only so far. The risk limit board (`GET /api/risk/headroom`) has no desktop
-page yet.
+order ticket and keeping its inputs.
+
+The scenario (`POST /api/portfolio/scenario`) and the period replay (`POST /api/portfolio/period-replay`), each
+with its kept `records`, are tabs beside it. `HoldingsStudyClient` and the presentations in
+`Meridian.Ui.Services/Services/HoldingsStudies` own the routes, input parsing and wording, and mirror
+`portfolio-scenario.form.ts`, `portfolio-period-replay.form.ts` and `portfolio-kept-studies.tsx`.
+`HoldingsStudyViewModel` and `KeptHoldingsStudiesViewModel` hold screen state only. Still browser only: comparing
+sets of trades (`choices`), opening a scenario from an order ticket or a replay, replaying a bad day from the loss
+study, and the bar charts and heatmap, whose figures are tables on the desktop. The risk limit board (`GET /api/risk/headroom`) has no desktop
+page yet. Exercise notices (`/api/security-master/{id}/exercise-notices`) are recorded and decided in the
+browser only; the desktop inbox shows an undecided notice and opens Security Master.
 
 ## Definition of Done for W8-WPF-PARITY-001
 

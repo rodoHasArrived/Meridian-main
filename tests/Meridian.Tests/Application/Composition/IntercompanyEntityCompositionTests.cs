@@ -57,6 +57,8 @@ public sealed class IntercompanyEntityCompositionTests
         Assert.IsType<PostgresIntercompanyAccountingArrangementStore>(provider.GetRequiredService<IIntercompanyAccountingArrangementStore>());
         Assert.NotNull(provider.GetRequiredService<Func<IConsolidationPostingAuthority?>>()());
         Assert.NotNull(provider.GetRequiredService<IntercompanyBalanceScheduleService>());
+        // ADR-033 stage 2: the durable composition keeps entity-master links in the fund-structure database.
+        Assert.IsType<PostgresEntityMasterLinkStore>(provider.GetRequiredService<Meridian.Contracts.FundStructure.IEntityMasterLinkStore>());
     }
 
     [Fact]
@@ -97,6 +99,7 @@ public sealed class IntercompanyEntityCompositionTests
         var directory = Path.Combine(Path.GetTempPath(), "meridian-ic-composition-" + Guid.NewGuid().ToString("N"));
         var services = Basics();
         services.AddSingleton(new StorageOptions { RootPath = directory });
+        services.AddSingleton<Meridian.Contracts.EntityMaster.IEntityMasterStore>(new Meridian.Storage.EntityMaster.InMemoryEntityMasterStore());
         services.AddIntercompanyEntityServices(new CompositionConfiguration(new ConfigurationBuilder().Build()));
         using var provider = services.BuildServiceProvider();
         try
@@ -104,6 +107,9 @@ public sealed class IntercompanyEntityCompositionTests
             Assert.IsType<FileEntityLifecycleStore>(provider.GetRequiredService<IEntityLifecycleStore>());
             Assert.IsType<FileIntercompanyAccountingArrangementStore>(provider.GetRequiredService<IIntercompanyAccountingArrangementStore>());
             Assert.IsType<ConsolidationFxFileStore>(provider.GetRequiredService<IConsolidationFxStore>());
+            Assert.IsType<FileEntityMasterLinkStore>(provider.GetRequiredService<Meridian.Contracts.FundStructure.IEntityMasterLinkStore>());
+            // Durable links to master entities a restart would lose are withheld; the routes answer 503.
+            Assert.Null(provider.GetService<Meridian.Application.FundStructure.EntityMasterLinkService>());
             Assert.Empty(await provider.GetRequiredService<IntercompanyAccountingArrangementService>().ListAsync("synthetic-tenant"));
             Assert.Null(provider.GetService<IIntercompanyProposalStore>());
             Assert.Null(provider.GetService<ILedgerJournalStore>());

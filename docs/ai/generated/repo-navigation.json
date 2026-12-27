@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T04:45:44Z",
+  "generatedAt": "2026-12-24T23:51:35Z",
   "generatorVersion": "1.3",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -11,6 +11,7 @@
         "Meridian",
         "Meridian.Application",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Core",
         "Meridian.Launcher",
         "Meridian.LifecycleSupervisor",
@@ -21,6 +22,7 @@
         "src/Meridian",
         "src/Meridian.Application",
         "src/Meridian.Contracts",
+        "src/Meridian.Contracts.Workflows",
         "src/Meridian.Core",
         "src/Meridian.Launcher",
         "src/Meridian.LifecycleSupervisor",
@@ -65,13 +67,15 @@
         "startup",
         "startup receipt",
         "supervisor",
-        "worker process"
+        "worker process",
+        "workflow contracts"
       ],
       "keyContracts": [
         "src/Meridian.Application/Pipeline/EventPipeline.cs",
         "src/Meridian.Contracts",
         "src/Meridian.Contracts/Lifecycle",
         "src/Meridian.Contracts/Operations",
+        "src/Meridian.Contracts/WorkflowContractSources.props",
         "src/Meridian.Core/Serialization/MarketDataJsonContext.cs",
         "src/Meridian.Launcher/StartupOutcomeReceiptMonitor.cs",
         "src/Meridian.ProcessIsolation/ContainedProcess.cs",
@@ -83,6 +87,7 @@
         "src/Meridian.Application/Composition",
         "src/Meridian.Application/Pipeline",
         "src/Meridian.Contracts",
+        "src/Meridian.Contracts.Workflows/README.md",
         "src/Meridian.Core/Serialization",
         "src/Meridian.Launcher/LauncherCommandPolicy.cs",
         "src/Meridian.Launcher/Program.cs",
@@ -969,6 +974,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Core",
         "Meridian.DataIntegration",
         "Meridian.Domain",
@@ -1111,6 +1117,31 @@
         "src/Meridian.Contracts"
       ],
       "projectReferences": [],
+      "relatedDocs": []
+    },
+    {
+      "name": "Meridian.Contracts.Workflows",
+      "path": "src/Meridian.Contracts.Workflows",
+      "kind": "contracts",
+      "subsystem": "host-shell",
+      "summary": "Contract files that only accounting, reporting, application, and UI projects use, linked from src/Meridian.Contracts.",
+      "commonTasks": [
+        "workflow DTO changes",
+        "contract assembly ownership"
+      ],
+      "keywords": [
+        "contracts",
+        "workflow contracts"
+      ],
+      "entrypoints": [
+        "src/Meridian.Contracts.Workflows/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.Contracts/WorkflowContractSources.props"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts"
+      ],
       "relatedDocs": []
     },
     {
@@ -1518,6 +1549,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Domain",
         "Meridian.Optimization",
         "Meridian.ProcessIsolation",
@@ -1715,6 +1747,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Infrastructure",
         "Meridian.Platform",
         "Meridian.Reporting",
@@ -1751,6 +1784,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.DataIntegration",
         "Meridian.Documents",
         "Meridian.Entities",
@@ -1835,6 +1869,7 @@
       "projectReferences": [
         "Meridian.Backtesting",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Identity",
         "Meridian.Infrastructure",
         "Meridian.Platform",
@@ -2027,6 +2062,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.DataIntegration",
         "Meridian.Domain",
         "Meridian.Entities",
@@ -2069,6 +2105,7 @@
         "src/Meridian.Storage.Accounting"
       ],
       "projectReferences": [
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger",
         "Meridian.Reporting",
         "Meridian.Storage"
@@ -2171,6 +2208,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger"
       ],
       "relatedDocs": [
@@ -2202,6 +2240,7 @@
       ],
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger",
         "Meridian.Reporting",
         "Meridian.Storage.Accounting"
@@ -2308,7 +2347,8 @@
         "src/Meridian.Entities"
       ],
       "projectReferences": [
-        "Meridian.Contracts"
+        "Meridian.Contracts",
+        "Meridian.Contracts.Workflows"
       ],
       "relatedDocs": [
         "src/Meridian.Entities/README.md"
@@ -2582,6 +2622,7 @@
       "subsystem": "host-shell",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Core",
         "Meridian.DataIntegration",
         "Meridian.Domain",
@@ -2665,6 +2706,16 @@
       "projectReferences": []
     },
     {
+      "name": "Meridian.Contracts.Workflows",
+      "path": "src/Meridian.Contracts.Workflows",
+      "area": "source",
+      "catalogued": true,
+      "subsystem": "host-shell",
+      "projectReferences": [
+        "Meridian.Contracts"
+      ]
+    },
+    {
       "name": "Meridian.Core",
       "path": "src/Meridian.Core",
       "area": "source",
@@ -2722,7 +2773,8 @@
       "catalogued": true,
       "subsystem": "entities-identity",
       "projectReferences": [
-        "Meridian.Contracts"
+        "Meridian.Contracts",
+        "Meridian.Contracts.Workflows"
       ]
     },
     {
@@ -2814,6 +2866,7 @@
       "subsystem": "accounting-operations",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.DataIntegration",
         "Meridian.Domain",
         "Meridian.Entities",
@@ -2980,6 +3033,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Domain",
         "Meridian.Optimization",
         "Meridian.ProcessIsolation",
@@ -3015,6 +3069,7 @@
       "subsystem": "governed-reporting",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger"
       ]
     },
@@ -3026,6 +3081,7 @@
       "subsystem": "governed-reporting",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger",
         "Meridian.Reporting",
         "Meridian.Storage.Accounting"
@@ -3072,6 +3128,7 @@
       "catalogued": true,
       "subsystem": "accounting-operations",
       "projectReferences": [
+        "Meridian.Contracts.Workflows",
         "Meridian.Ledger",
         "Meridian.Reporting",
         "Meridian.Storage"
@@ -3104,6 +3161,7 @@
       "subsystem": "workstation-ui",
       "projectReferences": [
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Infrastructure",
         "Meridian.Platform",
         "Meridian.Reporting",
@@ -3123,6 +3181,7 @@
         "Meridian.Backtesting",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.DataIntegration",
         "Meridian.Documents",
         "Meridian.Entities",
@@ -3179,6 +3238,7 @@
       "projectReferences": [
         "Meridian.Backtesting",
         "Meridian.Contracts",
+        "Meridian.Contracts.Workflows",
         "Meridian.Identity",
         "Meridian.Infrastructure",
         "Meridian.Platform",
@@ -3233,10 +3293,12 @@
       "path": "tests/Meridian.Contracts.UnitTests",
       "area": "test",
       "projectReferences": [
-        "Meridian.Contracts"
+        "Meridian.Contracts",
+        "Meridian.Contracts.Workflows"
       ],
       "covers": [
-        "Meridian.Contracts"
+        "Meridian.Contracts",
+        "Meridian.Contracts.Workflows"
       ]
     },
     {
@@ -3355,6 +3417,7 @@
       "path": "tests/Meridian.FSharp.Tests",
       "area": "test",
       "projectReferences": [
+        "Meridian.Application",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
@@ -3366,6 +3429,7 @@
         "Meridian.Ledger"
       ],
       "covers": [
+        "Meridian.Application",
         "Meridian.Backtesting.Sdk",
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
@@ -4982,6 +5046,11 @@
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Application references Meridian.Contracts.Workflows directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.Core",
       "reason": "Meridian.Application references Meridian.Core directly via project reference."
     },
@@ -5161,6 +5230,11 @@
       "reason": "Meridian.Connectivity.Fix references Meridian.Execution.Sdk directly via project reference."
     },
     {
+      "from": "Meridian.Contracts.Workflows",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Contracts.Workflows references Meridian.Contracts directly via project reference."
+    },
+    {
       "from": "Meridian.Core",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Core references Meridian.Contracts directly via project reference."
@@ -5239,6 +5313,11 @@
       "from": "Meridian.Entities",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Entities references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Entities",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Entities references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.Execution",
@@ -5339,6 +5418,11 @@
       "from": "Meridian.FinancialOperations",
       "to": "Meridian.Contracts",
       "reason": "Meridian.FinancialOperations references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.FinancialOperations references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.FinancialOperations",
@@ -5552,6 +5636,11 @@
     },
     {
       "from": "Meridian.QuantScript",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.QuantScript references Meridian.Contracts.Workflows directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript",
       "to": "Meridian.Domain",
       "reason": "Meridian.QuantScript references Meridian.Domain directly via project reference."
     },
@@ -5592,6 +5681,11 @@
     },
     {
       "from": "Meridian.Reporting",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Reporting references Meridian.Contracts.Workflows directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting",
       "to": "Meridian.Ledger",
       "reason": "Meridian.Reporting references Meridian.Ledger directly via project reference."
     },
@@ -5599,6 +5693,11 @@
       "from": "Meridian.Reporting.ReadModels",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Reporting.ReadModels references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting.ReadModels",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Reporting.ReadModels references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.Reporting.ReadModels",
@@ -5654,6 +5753,11 @@
       "from": "Meridian.Storage",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Storage references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.Storage.Accounting",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Storage.Accounting references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.Storage.Accounting",
@@ -5727,6 +5831,11 @@
     },
     {
       "from": "Meridian.Ui.Services",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Ui.Services references Meridian.Contracts.Workflows directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Services",
       "to": "Meridian.Infrastructure",
       "reason": "Meridian.Ui.Services references Meridian.Infrastructure directly via project reference."
     },
@@ -5774,6 +5883,11 @@
       "from": "Meridian.Ui.Shared",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Ui.Shared references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Ui.Shared references Meridian.Contracts.Workflows directly via project reference."
     },
     {
       "from": "Meridian.Ui.Shared",
@@ -5922,6 +6036,11 @@
     },
     {
       "from": "Meridian.Wpf",
+      "to": "Meridian.Contracts.Workflows",
+      "reason": "Meridian.Wpf references Meridian.Contracts.Workflows directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
       "to": "Meridian.Identity",
       "reason": "Meridian.Wpf references Meridian.Identity directly via project reference."
     },
@@ -5988,324 +6107,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Application/ProviderRouting/ProviderConnectionEntitlementReportBuilder.cs",
+      "path": "src/Meridian.Contracts.Workflows/README.md",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-24T03:56:43+00:00",
-      "lastCommit": "b04ac901",
-      "lastSummary": "fix(providers): say in the entitlement report when manifest connections cannot be read",
-      "touches": 10
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T03:04:03+00:00",
-      "lastCommit": "a6317cab",
-      "lastSummary": "Move the Security Master trust types into their own module",
-      "touches": 61
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T03:04:03+00:00",
-      "lastCommit": "a6317cab",
-      "lastSummary": "Move the Security Master trust types into their own module",
-      "touches": 50
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/security-record-header.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T03:04:03+00:00",
-      "lastCommit": "a6317cab",
-      "lastSummary": "Move the Security Master trust types into their own module",
+      "lastModified": "2026-12-24T23:21:48+00:00",
+      "lastCommit": "91e0f3cec",
+      "lastSummary": "Refresh navigation and reviewed docs for Meridian.Contracts.Workflows",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/security-master-trust.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T03:04:03+00:00",
-      "lastCommit": "a6317cab",
-      "lastSummary": "Move the Security Master trust types into their own module",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.FSharp.Ledger/Meridian.FSharp.Ledger.fsproj",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-24T02:43:51+00:00",
-      "lastCommit": "9d5a9d04",
-      "lastSummary": "Decide cross-source reconciliation matching in F#",
-      "touches": 50
-    },
-    {
-      "path": "src/Meridian.FSharp.Ledger/README.md",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-24T02:43:51+00:00",
-      "lastCommit": "9d5a9d04",
-      "lastSummary": "Decide cross-source reconciliation matching in F#",
-      "touches": 48
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/ReconciliationMatchingEngine.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-24T02:43:51+00:00",
-      "lastCommit": "9d5a9d04",
-      "lastSummary": "Decide cross-source reconciliation matching in F#",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfiles.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-24T02:43:51+00:00",
-      "lastCommit": "9d5a9d04",
-      "lastSummary": "Decide cross-source reconciliation matching in F#",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.FSharp.Ledger/SnapshotMatching.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-12-24T02:43:51+00:00",
-      "lastCommit": "9d5a9d04",
-      "lastSummary": "Decide cross-source reconciliation matching in F#",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/AccountingWorkspaceShellPage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T01:16:35+00:00",
-      "lastCommit": "ef1a9676",
-      "lastSummary": "Wrap the last labels cut off in the smallest desktop window",
-      "touches": 45
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/SettingsPage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T01:16:35+00:00",
-      "lastCommit": "ef1a9676",
-      "lastSummary": "Wrap the last labels cut off in the smallest desktop window",
-      "touches": 44
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/WorkspaceInspectorHostControl.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T01:16:35+00:00",
-      "lastCommit": "ef1a9676",
-      "lastSummary": "Wrap the last labels cut off in the smallest desktop window",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.Wpf/Features/Trading/Shell/TradingWorkspaceShellPage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:40:30+00:00",
-      "lastCommit": "ade22056",
-      "lastSummary": "Let desktop workspace pages scroll and use the light control theme",
-      "touches": 46
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/ShellRailControl.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:40:30+00:00",
-      "lastCommit": "ade22056",
-      "lastSummary": "Let desktop workspace pages scroll and use the light control theme",
-      "touches": 45
-    },
-    {
-      "path": "src/Meridian.Wpf/App.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:40:30+00:00",
-      "lastCommit": "ade22056",
-      "lastSummary": "Let desktop workspace pages scroll and use the light control theme",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/HomeWorkspacePage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:40:30+00:00",
-      "lastCommit": "ade22056",
-      "lastSummary": "Let desktop workspace pages scroll and use the light control theme",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.Wpf/Controls/WorkspacePageScroll.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:40:30+00:00",
-      "lastCommit": "ade22056",
-      "lastSummary": "Let desktop workspace pages scroll and use the light control theme",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/WorkspaceCommandSurfaceControl.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-24T00:15:45+00:00",
-      "lastCommit": "1da9ab25",
-      "lastSummary": "Stop desktop shell text and buttons being cut off",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.Backtesting/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T23:19:14+00:00",
-      "lastCommit": "c2b8be97",
-      "lastSummary": "Refuse a backtest whose instrument has no daily bars, only other granularities",
-      "touches": 66
-    },
-    {
-      "path": "src/Meridian.Backtesting/Engine/BacktestInputEvidence.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T23:19:14+00:00",
-      "lastCommit": "c2b8be97",
-      "lastSummary": "Refuse a backtest whose instrument has no daily bars, only other granularities",
-      "touches": 45
-    },
-    {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestInputCoverage.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T23:19:14+00:00",
-      "lastCommit": "c2b8be97",
-      "lastSummary": "Refuse a backtest whose instrument has no daily bars, only other granularities",
-      "touches": 43
-    },
-    {
-      "path": "src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderBacktestService.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T23:19:14+00:00",
-      "lastCommit": "c2b8be97",
-      "lastSummary": "Refuse a backtest whose instrument has no daily bars, only other granularities",
-      "touches": 42
-    },
-    {
-      "path": "src/Meridian.Backtesting/BacktestInstrumentSupportService.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T23:13:34+00:00",
-      "lastCommit": "7b9d34af",
-      "lastSummary": "Sanitize the symbol logged when a backtest support lookup fails",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Application/Setup/SetupAssistantPlanner.cs",
+      "path": "src/Meridian.Application/Meridian.Application.csproj",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-23T22:57:34+00:00",
-      "lastCommit": "a8940365",
-      "lastSummary": "Count scheduled-backfill bars in setup's price history check",
-      "touches": 45
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 27
     },
     {
-      "path": "src/Meridian.Application/Setup/SetupPriceHistoryInspector.cs",
+      "path": "src/Meridian.Contracts/Meridian.Contracts.csproj",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-12-23T22:57:34+00:00",
-      "lastCommit": "a8940365",
-      "lastSummary": "Count scheduled-backfill bars in setup's price history check",
-      "touches": 2
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 26
     },
     {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T21:56:17+00:00",
-      "lastCommit": "ca91cc61",
-      "lastSummary": "Price backtest positions from order-book snapshots",
-      "touches": 60
+      "path": "src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 26
     },
     {
-      "path": "src/Meridian.Strategies/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-23T21:56:17+00:00",
-      "lastCommit": "be62e142",
-      "lastSummary": "Disclose ledger differences in promotion reviews",
-      "touches": 52
+      "path": "src/Meridian.Wpf/Meridian.Wpf.csproj",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 26
     },
     {
-      "path": "src/Meridian.Strategies/Services/PromotionService.Disclosures.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-23T21:56:17+00:00",
-      "lastCommit": "be62e142",
-      "lastSummary": "Disclose ledger differences in promotion reviews",
-      "touches": 11
+      "path": "src/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 26
     },
     {
-      "path": "src/Meridian.Strategies/Services/PromotionReviewContracts.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-23T21:56:17+00:00",
-      "lastCommit": "be62e142",
-      "lastSummary": "Disclose ledger differences in promotion reviews",
-      "touches": 2
+      "path": "src/Meridian.Entities/Meridian.Entities.csproj",
+      "subsystem": "Fund structure, legal entities, and scoped access",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.Backtesting/Engine/BacktestEngine.Streaming.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-23T21:56:17+00:00",
-      "lastCommit": "ca91cc61",
-      "lastSummary": "Price backtest positions from order-book snapshots",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Ledger/AccountingJournalDraftService.cs",
+      "path": "src/Meridian.FinancialOperations/Meridian.FinancialOperations.csproj",
       "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 44
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Governed.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 42
+      "path": "src/Meridian.Reporting.ReadModels/Meridian.Reporting.ReadModels.csproj",
+      "subsystem": "Governed reporting, retained populations, and shared read models",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Matching.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 42
+      "path": "src/Meridian.Reporting/Meridian.Reporting.csproj",
+      "subsystem": "Governed reporting, retained populations, and shared read models",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.FinancialOperations/Consolidation/ConsolidationService.Translation.cs",
+      "path": "src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj",
       "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 42
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 42
+      "path": "src/Meridian.Ui.Services/Meridian.Ui.Services.csproj",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceScheduleService.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
-      "touches": 42
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Intercompany/ApprovedArrangementReads.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:44:08+00:00",
-      "lastCommit": "71849453",
-      "lastSummary": "perf(close): build elimination drafts in linear time and read each arrangement once",
+      "path": "src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
       "touches": 1
     },
     {
-      "path": "src/Meridian.FinancialOperations/Reconciliation/Connectors/Bai2/Bai2StatementConnector.cs",
-      "subsystem": "Accounting preparation, reconciliation, and close",
-      "lastModified": "2026-12-23T21:42:53+00:00",
-      "lastCommit": "7503ee82",
-      "lastSummary": "Read BYR amounts in BAI2 statements as whole rubles",
-      "touches": 44
+      "path": "src/Meridian.Contracts/WorkflowContractSources.props",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T22:29:07+00:00",
+      "lastCommit": "ac3ba4fae",
+      "lastSummary": "Compile workflow contracts in their own assembly",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/host-unreachable-gate.test.tsx",
+      "path": "src/Meridian/UiServer.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 33
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/execution-workflows.api.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-23T21:36:53+00:00",
-      "lastCommit": "88c4e96f",
-      "lastSummary": "Load the strategy builder before timing the offline drafts test",
-      "touches": 2
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 29
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/InteractiveBrokers/IBBrokerageGateway.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/ExecutionWorkflows.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/IBrokerageGateway.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.BrokerOrderTerms.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpointDtos.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/EquityOrderSessionPolicy.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.broker-order-terms.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/TradingHoursPage.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 26
+    },
+    {
+      "path": "src/Meridian/ExchangeCalendarCli.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-24T19:49:48+00:00",
+      "lastCommit": "2f9d4175b",
+      "lastSummary": "Block Alpaca's early-close late session and finish the review follow-ups",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 33
+    },
+    {
+      "path": "src/Meridian.Ledger/PerformanceFeeBasis.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/FundAdministration/PerformanceFeeScheduleHistory.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/FundAdministration/RecurringJournalSettlement.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-24T18:58:44+00:00",
+      "lastCommit": "5bd33440b",
+      "lastSummary": "Decide a corrected year end by whether it is still in effect",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T18:01:21+00:00",
+      "lastCommit": "d80450607",
+      "lastSummary": "perf(fund-accounts): find a statement's lines by index and store them together",
+      "touches": 28
+    },
+    {
+      "path": "src/Meridian.Storage/FundAccounts/Migrations/022_bank_statement_line_batch_index.sql",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T18:01:21+00:00",
+      "lastCommit": "d80450607",
+      "lastSummary": "perf(fund-accounts): find a statement's lines by index and store them together",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.StatementLines.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-12-24T18:01:21+00:00",
+      "lastCommit": "d80450607",
+      "lastSummary": "perf(fund-accounts): find a statement's lines by index and store them together",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 30
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/FundAdministration/FundFeeScheduleService.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 9
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/fund-fees-schedule-form.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/fund-fees.view-model.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-24T17:53:39+00:00",
+      "lastCommit": "236243a6a",
+      "lastSummary": "Keep performance fees from being charged twice or hidden by a new version",
+      "touches": 6
     }
   ],
   "recentChangesWindowDays": 14,

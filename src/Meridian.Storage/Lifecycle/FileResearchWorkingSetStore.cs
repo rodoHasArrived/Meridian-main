@@ -744,9 +744,11 @@ public sealed partial class FileResearchWorkingSetStore : IResearchWorkingSetSto
 
     internal static async Task<(long Size, string Hash)> HashAsync(string path, CancellationToken ct)
     {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        // The live sink keeps the current day's file open for appending, and Windows would refuse a
+        // reader that does not allow that. Position, not Length: it is what the digest covers.
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
         var hash = await Sha256Digest.ComputeAsync(stream, ct).ConfigureAwait(false);
-        return (stream.Length, hash);
+        return (stream.Position, hash);
     }
 
     /// <summary>The full path of a manifest-relative path, or null when it would leave the root.</summary>

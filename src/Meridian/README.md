@@ -104,6 +104,12 @@ serialized lifecycle operations, and retry after a pre-host migration failure. D
 `HostStartup` graphs do not repeat the parent's database migrations. The shared plan validates
 module prerequisites before running the established sequential initialization order.
 
+While that work runs, `EndpointWarmup` builds the mapped endpoints in the background. ASP.NET Core
+otherwise builds all of them inside the first request, which took about 3 seconds. It uses at most half
+the processors, is skipped on a single processor, and is stopped before the service graph is disposed. A
+failure is logged and leaves the first request to build the endpoints as before. Map every route before
+`StartAsync`: conventions cannot be added once an endpoint has been built.
+
 Use this module when changing host startup, CLI routing, runtime hosting, configuration bootstrap,
 local workstation API process behavior, or production API binding policy.
 

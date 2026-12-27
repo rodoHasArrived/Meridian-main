@@ -1,6 +1,6 @@
 # Bottleneck Analysis Report
 
-**Date:** 2026-03-04 | **Updated:** 2026-12-24
+**Date:** 2026-03-04 | **Updated:** 2026-12-25
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
 backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07);
 three-way fill pairing and report-amount contributing journals (2026-12-08);
@@ -13,7 +13,8 @@ ledger summary benchmark fixture ids (2026-12-20);
 Security Master universe and validation reads (2026-12-22);
 backtest retained input history (2026-12-23);
 fund unit register views and statements, and symbol profit-and-loss in the ledger export (2026-12-23);
-ledger posting audit check (2026-12-24)
+ledger posting audit check (2026-12-24);
+stored-data reads, dedup ledger memory and compaction (2026-12-24)
 
 ---
 
@@ -48,6 +49,70 @@ path before promoting it to the production `MemoryMappedJsonlReader`.
 | `NewlineScan_Avx2` _(SIMD — CI excluded)_ | 0 | 20 |
 
 ---
+
+---
+
+## Durable Live Pipeline (2026-12-24)
+
+**Scope:** queue → WAL → data files → dedup commit, as the live host composes it. The benchmarks above stop
+at memory; `EndToEndPipelineBenchmarks` implies about 557,000 events/s where the host sustained 5,300.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Ingest slowed as the day went on: 231 events/s for a symbol with a 150 MB day file | The default profile forced gzip, and a compressed append replaces the whole file | Files are written plain while their period is open and gzipped after it closes. `"Compress": false` now wins over the profile |
+| 15,719 data-file flushes for 50,000 events | Every batch flushed each file it touched, although its WAL records were already on disk | Batches share a checkpoint each second or 20,000 events: data, identities, then WAL commit. Recovery asks the sink which replayed events it already holds |
+| Each paper fill replayed the whole session | The book was rebuilt from every fill to add one | A fill that sorts last is applied to a copy one fill behind. Others, and fills 256, 512, 1,024 and so on, still replay everything |
+| Order admission read the whole execution journal | Linear scans under the journal gate | Indexed by scope, account and order |
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Default configuration, 50 symbols | 5,250–5,480/s | 34,400–36,000/s |
+| One symbol, 150 MB day file | 231–234/s | 13,600/s |
+| Publish to on-disk log at 3,000/s, p99 | 242.7 ms | 0.94 ms |
+| 50,000/s burst of 150,000 events, dropped | 52% | 0% |
+| Paper fill 501–600 of a session, p50 | 35.1 ms | 4.6 ms |
+
+`DurablePipelineProbe` (`--durable-pipeline`) runs in the `Pipeline Budget Benchmark` workflow and fails on
+more than 0.02 data-file flushes per event, on a 150 MB day file running at under half the speed of an
+empty one, or below 2,000 events/s. Method, crash check and limits:
+[results/durable-pipeline-2026-12-24](results/durable-pipeline-2026-12-24/README.md).
+
+**Still open, not changed here.**
+- A composite sink, for example with Parquet enabled, still flushes every batch: Parquet cannot yet say
+  which events it holds after a crash.
+- Paper fill, acknowledgement and settlement logs are still copied on every append, because they refuse a
+  damaged line and an in-place append can leave one after a crash.
+- An accepted order still makes about six journal and audit flushes, one inside the pre-trade gate.
+- Stored-data queries still find files by listing directories and parse each file from its start.
+
+---
+
+## Stored-Data Reads and the Dedup Ledger (2026-12-24)
+
+| Finding | Cause | Fix |
+|---|---|---|
+| A chart of one busy day took 4.6 s and allocated 1.7 GB | Every request parsed whole day files into strings and JSON documents, including quote and depth files | Trades are read as bytes into minutes. Files named as another event type are skipped. Minutes of closed days are kept in memory |
+| The data-quality dashboard read the whole archive again every five minutes, or without pause once a scan took longer | Every file was scored on every refresh, and the result expired five minutes after the scan *started* | Scores are kept while a file is unchanged, and the refresh runs behind the previous report |
+| Compressed files scored 0.77 where the same data scored 0.97 plain | They were read as text | They are decompressed first |
+| A dedup commit paused 1.8 s at 2 million entries | Compaction rewrote every entry under the commit lock | It runs beside commits and holds the lock only for the last lines and the rename |
+| 269 bytes of memory per event for 24 hours | The readable key was the dictionary key | 128 bits of its hash are; the file keeps the key |
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Day of 1.6M trades (676 MB), first read | 4,556 ms, 1,741 MB | 1,719 ms, under 1 MB |
+| Day of 400,000 trades, first read | 1,299 ms, 432 MB | 524 ms, under 1 MB |
+| 20 gzip days × 100,000 trades, first read | 4,954 ms, 2,107 MB | 2,249 ms, 8 MB |
+| Any closed day again | as above | 1–2 ms |
+| Quality report, 200 gzip files: first / unchanged | 5,301 / 5,301 ms | 1,796 / 1 ms |
+| Dedup ledger, bytes per entry | 269 | 77 |
+| Worst dedup commit at 2M entries | 1,816 ms | 210–357 ms, the same with compaction off |
+
+The commit pause that remains is the in-memory table growing. Live ingest speed is unchanged within
+noise. Method, kill test and limits:
+[results/stored-data-reads-2026-12-24](results/stored-data-reads-2026-12-24/README.md).
+
+**Still open, not changed here.** The first chart of a long range after a start still parses every day in
+it, because minutes are not kept on disk. A composite sink with Parquet still flushes every batch.
 
 ---
 
@@ -924,7 +989,11 @@ _currentWalFile.Flush(flushToDisk: true);  // synchronous fsync!
 for milliseconds to hundreds of milliseconds. Called while holding `_writeLock`, so all
 concurrent WAL writers are blocked. In `EveryWrite` sync mode, this fires on every event.
 
-**Fix:** Use `await _currentWalFile.FlushAsync(ct)` or batch fsync more aggressively.
+**Status (2026-12-24): withdrawn.** `FlushAsync` does not force data to disk, so it is not a
+substitute in `EveryWrite` mode, whose callers acknowledge orders and postings on the strength of the
+flush. The live pipeline uses `BatchedSync`, which opens the segment write-through and therefore needs no
+fsync. Dropping write-through from `EveryWrite` segments, which also fsync, was tried and reverted: it
+made no measurable difference (0.133 ms against 0.152 ms per append at p50).
 
 ---
 
@@ -989,20 +1058,20 @@ flush shown in the historical snippet above.
 
 | Priority | Fix | Est. Effort | Impact | Status |
 |----------|-----|-------------|--------|--------|
-| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | 🔴 Open |
+| P0 | Cache dedup key prefix; use `Span<byte>` SHA256 | Medium | -5 allocs/event | ✅ Applied for events without a provider `Origin`; Alpaca and Polygon trades and quotes still build a string |
 | P0 | WAL: `IncrementalHash` + cache file creation time | Medium | -5 allocs/event + remove syscall | ✅ Applied |
-| P0 | WAL: Replace sync `fsync` with async flush | Low | Eliminates ms-level blocks | 🔴 Open |
+| P0 | WAL: Replace sync `fsync` with async flush | Low | – | Withdrawn 2026-12-24: `FlushAsync` does not reach the disk |
 | P0 | Fix `GetOrAdd` file handle leak in JsonlStorageSink | Low | Prevents resource leak | ✅ Applied |
-| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | 🔴 Open |
-| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | 🔴 Open |
+| P1 | Combine TradeDataCollector lock acquisitions | Low | -1 lock/trade | ✅ Applied |
+| P1 | Move depth snapshot ToArray outside write lock | Low | Reduces lock hold time ~50% | ✅ Applied |
 | P1 | Cache `Enum.ToString()` for MarketEventType | Trivial | -1 alloc/event | ✅ Applied (partial) |
 | P1 | Parallelize CompositeSink fan-out | Low | -50% append latency | ✅ Applied |
 | P2 | Use `TryGetValue` before `GetOrAdd` in hot paths | Low | -2-3 closure allocs/event | 🔴 Open |
-| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | 🔴 Open |
+| P2 | Serialize JSON to pooled buffer, not string | Medium | -1 alloc/event | ✅ Applied in `JsonlStorageSink`; the WAL still serializes to a string |
 | P2 | Sample Reader.Count instead of per-publish | Trivial | Reduces per-publish overhead | ✅ Applied |
 | P2 | Remove redundant stream flush in WriteBatchAsync | Trivial | -1 syscall/batch | ✅ Applied |
 | P2 | Offset dual flush timer intervals | Trivial | Eliminates periodic stalls | ✅ Applied |
-| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | 🔴 Open |
+| P3 | Move dedup EvictExpired to background timer | Low | Prevents latency spikes | ✅ Applied |
 | P3 | Batch CanonicalizingPublisher Interlocked counters | Low | Reduces cache-line bouncing | 🔴 Open |
 
 ---
@@ -1291,6 +1360,26 @@ lines. Each event is still deserialized, re-serialized into its run and deserial
 
 ---
 
+## Historical Replay Spool as Ordered Segments (`JsonlReplayer`, 2026-12-24)
+
+Sorted runs are now ordered segments of one spool file, merged while pages are read. A source already in
+order produces about one segment and needs no sort or merge pass. This replaces the separate run files
+described above; larger segment counts still go through the 16-way merge first.
+
+`JsonlReplayerBenchmarks`, four alternating pairs on a busy 4-vCPU host, mean and range:
+
+| Events | Before | After |
+|---|---|---|
+| 100,000 | 1.04 s (0.88–1.18) | 0.83 s (0.76–0.91) |
+| 400,000 | 4.10 s (3.62–4.38) | 3.30 s (3.12–3.46) |
+
+Allocation is unchanged. `JsonlReplayerSpoolEquivalenceTests` holds the result to an independent oracle.
+
+**Rejected:** replaying ordered sources without a spool. A replay must finish with the original data when a
+source file is replaced midway, and the JSON round trip normalizes some events, such as `"source":null`.
+
+---
+
 ## Backtest Retained Input History (2026-12-23)
 
 **Scope:** memory held by a finished `BacktestEngine.RunAsync` result, and fill-journal tagging.
@@ -1357,3 +1446,100 @@ Every post still verifies every retained fact. Evidence, limits and the ranked o
 
 **Still open, not changed here.** The cost still grows with the journals retained, by about 0.12 s per
 1,000. Removing that growth means a post no longer checks old journals, which is a control decision.
+
+---
+
+## Stored Bars Shared by a Backtest Study (2026-12-24)
+
+**Scope:** sweeps, walk-forward, cost and source studies, and a Strategy Builder run with its baseline.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| A walk-forward study of one instrument took 17 s and allocated 49 GB | Every run read, validated and sorted the whole stored history again | Daily bars are read once per study and shared as an immutable list |
+| Runs listed the whole data root | Symbol discovery ran per run | One listing per study |
+
+| Workload, 12 combinations, ten years | Before | After |
+|---|---:|---:|
+| Walk-forward, one file per session | 15.9–18.0 s, 48.8 GB | 2.5–2.6 s, 1.9 GB |
+| Sweep, one file per session | 3.0–3.1 s, 5.7 GB | 1.6–2.4 s, 1.0 GB |
+
+Result digests were identical. Evidence, limits and the ranked opportunity list:
+[results/backtest-study-shared-bars-2026-12-24](results/backtest-study-shared-bars-2026-12-24/README.md).
+
+**Still open, not changed here.** Folders that also hold ticks are read by every run, and hosted
+preflight still lists the data root for every run.
+
+---
+
+## Bank and Custodian Statement Storage (2026-12-24)
+
+**Scope:** `PostgresFundAccountStore`: storing statement lines, and the closes read behind bank reconciliation
+and balance reassessment.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Reading bank activity took 3.5 s at 600 statements and grew with the square of the history | No usable index finds a statement's lines | Plain index on `batch_id` |
+| Storing 5,000 lines took 3 s | One command per line | One command per 1,000 lines, same transaction and conflict rules |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Read bank activity, 600 statements of 100 lines | 3,465 ms | 62 ms |
+| Store a 5,000-line bank statement | 3,302 ms, 65.9 MB | 227 ms, 1.4 MB |
+| Store a 5,000-line custodian statement | 3,033 ms, 56.8 MB | 228 ms, 29.4 MB |
+
+Stored rows were identical. Evidence, limits and the ranked opportunity list:
+[results/bank-statement-storage-2026-12-24](results/bank-statement-storage-2026-12-24/README.md).
+
+**Still open, not changed here.** An account reconciliation run still loads every bank line of the account.
+
+---
+
+## Reads That Loaded a Whole History for One Answer (2026-12-25)
+
+**Scope:** the cash check before every automated fill, the account reconciliation run that follows every broker
+sync, and the Security Master classification drift report.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Each fill allocated 77 MB at 9,001 journals to check one balance | Every journal with a cash line was loaded and totalled in memory | PostgreSQL totals the account, and counts lines without proven currency |
+| Each reconciliation loaded every bank line of the account | Lines were filtered by statement date after the read | The query filters by the same statement date |
+| The drift report sent one query per security | The batch reader the rebuild uses was not used | One query per 256 securities |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Fill cash check, 9,001 journals | 260–267 ms, 77.0 MB | 33–41 ms, 0.01 MB |
+| Account reconciliation, 600 statements of 100 lines | 145–165 ms, 22.7 MB | 5.6–5.8 ms, 0.1 MB |
+| Drift report, 5,000 securities | 2.0–2.3 s | 0.5 s |
+| Drift report, 1,000 securities, database 2 ms away | 3.7 s | 0.2 s |
+
+Result digests were identical. Evidence, limits and the ranked opportunity list:
+[results/bounded-reads-2026-12-25](results/bounded-reads-2026-12-25/README.md).
+
+**Still open, not changed here.** The fund bank view, the bank balance review and the cash-transfer trace still loaded
+every bank line, and period-end open positions every journal of the book. The next section changes those.
+
+---
+
+## Bank Views and Position Coverage (2026-12-25)
+
+**Scope:** the fund bank view, bank balance review, cash-transfer trace and fund cash-flow view, and the open positions
+retained with a general-ledger export.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Four bank views allocated 23–27 MB each at 600 statements | Every bank line of the account was loaded to use a few | The store reads the statements and feed lines that can decide the answer; the same rules choose |
+| Open positions loaded every journal of the book | Lot accounts were totalled in memory | PostgreSQL totals them; only journals whose evidence decides an account's role are read |
+
+| Workload | Before | After |
+|---|---:|---:|
+| Fund bank view, 600 statements of 100 lines | 142–146 ms, 24 MB | 10–13 ms, 0.1 MB |
+| Balance review | 140–160 ms, 23 MB | 12–21 ms, 0.1 MB |
+| Transfer trace lines, 35 days | 140–145 ms, 27 MB | 15–21 ms, 1.8 MB |
+| Cash-flow lines, 30 days | 131–136 ms, 27 MB | 17–21 ms, 1.5 MB |
+| Open-position export, 9,001 journals | 685–789 ms, 238 MB | 475–563 ms, 157 MB |
+
+Result digests were identical. The two window reads gain nothing when the window covers most of the history. Evidence,
+limits and the ranked opportunity list:
+[results/bank-evidence-reads-2026-12-25](results/bank-evidence-reads-2026-12-25/README.md).
+
+**Still open, not changed here.** The export still reads and compares every retained version of every lot.

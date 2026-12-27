@@ -19,7 +19,7 @@ build: ## Build the project (Release)
 build-quick: build-web-workstation ## Fast incremental build for the active browser workstation lane
 
 build-web-workstation: ## Fast isolated browser workstation host build (Debug, no apphost)
-	@python3 build/python/cli/buildctl.py build --project Meridian.WebWorkstation.slnf --configuration Debug --verbosity quiet --isolation-key web-workstation-dev --property UseAppHost=false
+	@python3 build/python/cli/buildctl.py build --project Meridian.WebWorkstation.slnf --configuration Debug --isolation-key web-workstation-dev --property UseAppHost=false
 
 bootstrap: setup-dev ## Canonical lane: bootstrap local development prerequisites and quick validation
 
@@ -79,8 +79,8 @@ hooks-status: ## Report whether the tracked hooks are active (read-only)
 uninstall-hooks: ## Remove Meridian's core.hooksPath and restore any previous value
 	@./scripts/dev/install-git-hooks.sh --uninstall
 
-push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main)
-	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main)
+push-readiness: ## Predict pre-push hook results and publication readiness (read-only; BASE=origin/main; MERGE=1 also checks the merge with BASE)
+	@$(BUILDCTL) push-readiness --base $(or $(BASE),origin/main) $(if $(MERGE),--merge-preview,)
 
 pr-overlap: ## List open PRs touching the same src/<Project>/ dirs and new uses of removed names (read-only; BASE=origin/main)
 	@$(BUILDCTL) pr-overlap --base $(or $(BASE),origin/main)
@@ -96,11 +96,11 @@ setup-dev: ## Check prerequisites, then configure, build, and run focused tests
 	@$(MAKE) setup-config
 	@echo ""
 	@echo "$(BLUE)[3/4] Restoring packages and building sequentially...$(NC)"
-	@$(BUILDCTL) build --project Meridian.sln --configuration Debug --verbosity quiet
+	@$(BUILDCTL) build --project Meridian.sln --configuration Debug
 	@echo "  $(GREEN)Restore + build succeeded$(NC)"
 	@echo ""
 	@echo "$(BLUE)[4/4] Running quick test...$(NC)"
-	@$(BUILDCTL) test --project $(TEST_PROJECT) --configuration Debug --verbosity quiet --filter "Category!=Integration" --queue
+	@$(BUILDCTL) test --project $(TEST_PROJECT) --configuration Debug --filter "Category!=Integration" --queue
 	@echo ""
 	@echo "$(GREEN)Development environment ready!$(NC)"
 	@echo "  Run 'make watch' to start test-on-save mode"

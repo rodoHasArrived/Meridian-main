@@ -112,7 +112,7 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
                 : context.StatementPeriodEnd;
 
             var cash = await ReadCashAsync(accountQueries, accountId, accountLabel, asOfCeiling, ct).ConfigureAwait(false);
-            var (owner, canReadPositions) = await ResolveBookOwnerAsync(context, account, ct).ConfigureAwait(false);
+            var (owner, canReadPositions, bookBaseCurrency) = await ResolveBookOwnerAsync(context, account, ct).ConfigureAwait(false);
             var positions = !canReadPositions
                 ? []
                 : await ReadPositionsAsync(positionSnapshots, account, context.FundAccountId, accountLabel, asOfCeiling, owner, ct).ConfigureAwait(false);
@@ -136,7 +136,11 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
                     throw new InvalidDataException("The published statement requires its bank evidence store.");
                 }
             }
-            return new InternalReconciliationPopulations(positions, cash, ledgerTransactions) { BankActivity = bank };
+            return new InternalReconciliationPopulations(positions, cash, ledgerTransactions)
+            {
+                BankActivity = bank,
+                BookBaseCurrency = bank is null ? null : bookBaseCurrency
+            };
         }
         catch (Exception ex) when (readingBankEvidence && ex is not OperationCanceledException)
         {
@@ -177,11 +181,11 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
         return account.FundId.HasValue && Guid.TryParse(scope.FundProfileId, out var fundId) && account.FundId.Value == fundId;
     }
 
-    private async Task<(PositionSnapshotOwnerScope? Owner, bool CanReadPositions)> ResolveBookOwnerAsync(
+    private async Task<(PositionSnapshotOwnerScope? Owner, bool CanReadPositions, string? BookBaseCurrency)> ResolveBookOwnerAsync(
         InternalReconciliationPopulationContext context, AccountSummaryDto account, CancellationToken ct)
     {
         if (context.AccountingScope is not { } scope || ledgerStore is null || tenancy is null || account.EntityId is null)
-            return (null, context.AccountingScope is null);
+            return (null, context.AccountingScope is null, null);
         var book = await ledgerStore.GetLedgerBookAsync(scope.LedgerBookId, ct).ConfigureAwait(false);
         var period = await ledgerStore.GetPeriodAsync(scope.AccountingPeriodId, ct).ConfigureAwait(false);
         if (book is null || period?.LedgerBookId != book.LedgerBookId ||
@@ -189,15 +193,15 @@ public sealed class RetainedInternalReconciliationPopulationProvider(
             !((book.FundStructureNodeKind == FundStructureNodeKindDto.Fund && book.FundStructureNodeId == account.FundId)
                 || (book.FundStructureNodeKind == FundStructureNodeKindDto.Account && book.FundStructureNodeId == account.AccountId)
                 || (book.FundStructureNodeKind == FundStructureNodeKindDto.Entity && book.FundStructureNodeId == account.EntityId)))
-            return (null, false);
+            return (null, false, null);
         var ownership = await tenancy.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false);
         if (ownership is null || string.IsNullOrWhiteSpace(ownership.TenantId) || string.IsNullOrWhiteSpace(ownership.CompanyId))
-            return (null, false);
+            return (null, false, null);
         // Bank accounts can settle in a currency different from their reporting book.
         // Keep the stricter denomination requirement for the position snapshot lane.
         return (new PositionSnapshotOwnerScope(ownership.TenantId.Trim(), ownership.CompanyId.Trim(),
             book.FundProfileId, book.LedgerBookId, account.EntityId.Value.ToString("D")),
-            string.Equals(book.BaseCurrency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase));
+            string.Equals(book.BaseCurrency, account.BaseCurrency, StringComparison.OrdinalIgnoreCase), book.BaseCurrency);
     }
 
     private static async Task<IReadOnlyList<InternalCashBalance>> ReadCashAsync(

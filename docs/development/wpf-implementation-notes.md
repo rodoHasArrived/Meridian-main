@@ -141,6 +141,8 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Trading Hours session briefing** — `TradingHoursPage` now turns the current market calendar state into a compact desk handoff beside the exchange status card. `TradingHoursViewModel` projects live-risk, pre-market staging, after-hours review, and closed-planning copy from the existing calendar status response or local fallback calculation, and the holiday card shows explicit missing-calendar or unavailable-calendar guidance instead of a blank table, without adding a service call, timer, or persistence write.
 
+**Live view polling** — `OrderBookViewModel` and `LiveDataViewerViewModel` poll through `SingleFlightRefresh` (`Meridian.Ui.Services`). A timer tick is skipped while a refresh is in flight; only a symbol change, deactivation, or the 10-second limit cancels one, so a server slower than the tick still delivers.
+
 **Order Book order-flow posture** — `OrderBookPage` now places a compact posture strip between the page hero and depth ladder. `OrderBookViewModel` owns the selected symbol, selected depth level, depth-level options, and posture projection so the header selectors bind directly to VM state while the already-loaded ladder and recent-trade window continue to drive spread, cumulative-delta, tape-readiness, and bid/ask pressure copy without adding another polling path or changing the allocation-sensitive heatmap render loop.
 
 **Position Blotter empty-state reset** — `PositionBlotterPage` now replaces a blank grid with a focused empty-state card when no rows are displayed. Filter/search misses explain that hidden rows can be restored with `Reset Filters`, while truly empty snapshots keep reset disabled and leave `Refresh` as the recovery action.

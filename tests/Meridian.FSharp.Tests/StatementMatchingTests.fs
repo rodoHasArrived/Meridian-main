@@ -74,14 +74,14 @@ let ``an implied price keeps positions apart only when rules are configured`` ()
     let internals = [| position "b" 10m (Nullable 100m) |]
     let stage rules = (StatementMatching.Positions(statement, internals, 0m, 0m, rules).Pairs |> Array.exactlyOne).Stage
     stage null |> should equal StatementMatchStage.Exact
-    stage [| { Quantity = 0m; MarketValue = 0m; Price = 0.5m } |] |> should equal StatementMatchStage.Candidate
-    stage [| { Quantity = 0m; MarketValue = 0m; Price = 1m } |] |> should equal StatementMatchStage.Tolerance
+    stage [| { Quantity = 0m; MarketValue = 0m; Price = 0.5m; MarketValueBasisPoints = Nullable() } |] |> should equal StatementMatchStage.Candidate
+    stage [| { Quantity = 0m; MarketValue = 0m; Price = 1m; MarketValueBasisPoints = Nullable() } |] |> should equal StatementMatchStage.Tolerance
 
 [<Fact>]
 let ``a position whose value cannot be compared is only a candidate`` () =
     let statement quantity = [| { position "a" quantity (Nullable()) with ValueNotComparable = true } |]
     let internals = [| position "b" 10m (Nullable 100m) |]
-    let rules = [| { Quantity = 1m; MarketValue = 1000m; Price = 1000m } |]
+    let rules = [| { Quantity = 1m; MarketValue = 1000m; Price = 1000m; MarketValueBasisPoints = Nullable() } |]
 
     let candidate quantity rules =
         let pair = StatementMatching.Positions(statement quantity, internals, 1m, 0m, rules).Pairs |> Array.exactlyOne
@@ -96,7 +96,7 @@ let ``a position whose value cannot be compared is only a candidate`` () =
 let ``a value that cannot be compared does not matter when the book states none`` () =
     let statement = [| { position "a" 10m (Nullable()) with ValueNotComparable = true } |]
     let blank = position "b" 10m (Nullable())
-    let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m } |]
+    let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m; MarketValueBasisPoints = Nullable() } |]
     let pair book rules = StatementMatching.Positions(statement, [| book |], 1m, 0m, rules).Pairs |> Array.exactlyOne
 
     (pair blank null).Stage |> should equal StatementMatchStage.Exact
@@ -109,7 +109,7 @@ let ``a value that cannot be compared does not matter when the book states none`
 
 [<Fact>]
 let ``earlier rules claim positions first and leftovers become candidates`` () =
-    let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m }; { Quantity = 5m; MarketValue = 0m; Price = 0m } |]
+    let rules = [| { Quantity = 1m; MarketValue = 0m; Price = 0m; MarketValueBasisPoints = Nullable() }; { Quantity = 5m; MarketValue = 0m; Price = 0m; MarketValueBasisPoints = Nullable() } |]
     let statements = [| position "a" 100m (Nullable()); position "b" 104m (Nullable()) |]
     let result = StatementMatching.Positions(statements, [| position "x" 103m (Nullable()); position "y" 109m (Nullable()) |], 5m, 0m, rules)
     result.Pairs |> Array.map (fun pair -> struct (pair.Statement, pair.Internal, pair.Rule)) |> should equal [| struct (1, 0, 0); struct (0, 1, -1) |]
@@ -214,3 +214,70 @@ let ``an earlier rule finishes its splits before a later rule pairs`` () =
     decision.Rule |> should equal 0
     decision.Internals |> should equal [| 0; 1 |]
     result.UnmatchedInternals |> should equal [| 2 |]
+
+/// The larger of 1.00 and 10 basis points, with no price tolerance of its own.
+let private oneOrTenBasisPoints =
+    [| { Quantity = 0m; MarketValue = 1m; Price = 0m; MarketValueBasisPoints = Nullable 10m } |]
+
+[<Theory>]
+[<InlineData(100000.0, 100100.0, true)>] // 10 bp of 100,000 is 100
+[<InlineData(100000.0, 100100.01, false)>]
+[<InlineData(100000.0, 99900.0, true)>]
+[<InlineData(100.0, 101.0, true)>] // 10 bp is 0.10, so the fixed 1.00 applies
+[<InlineData(100.0, 101.01, false)>]
+[<InlineData(-100000.0, -100100.0, true)>] // short position
+let ``a position value may differ by the larger of the fixed and basis point allowance`` (book: float, stated: float, accepted: bool) =
+    let quantity = if book < 0.0 then -10m else 10m
+    let statement = [| position "a" quantity (Nullable(decimal stated)) |]
+    let internals = [| position "b" quantity (Nullable(decimal book)) |]
+    let pair = StatementMatching.Positions(statement, internals, 0m, 1m, oneOrTenBasisPoints).Pairs |> Array.exactlyOne
+    pair.Stage |> should equal (if accepted then StatementMatchStage.Tolerance else StatementMatchStage.Candidate)
+    pair.AllowedAmount |> should equal (Math.Max(1m, abs (decimal book) / 1000m))
+
+[<Fact>]
+let ``a stated price outside the basis point allowance still keeps positions apart`` () =
+    let internals = [| { position "b" 10m (Nullable 100000m) with Price = Nullable 10000m } |]
+
+    let stage price =
+        let statement = [| { position "a" 10m (Nullable 100050m) with Price = Nullable price } |]
+        (StatementMatching.Positions(statement, internals, 0m, 1m, oneOrTenBasisPoints).Pairs |> Array.exactlyOne).Stage
+
+    stage 10005m |> should equal StatementMatchStage.Tolerance
+    stage 10011m |> should equal StatementMatchStage.Candidate
+
+[<Fact>]
+let ``the basis point price allowance needs a value on both sides`` () =
+    let statement = [| { position "a" 10m (Nullable()) with Price = Nullable 10005m } |]
+    let internals = [| position "b" 10m (Nullable 100000m) |]
+    let pair = StatementMatching.Positions(statement, internals, 0m, 1m, oneOrTenBasisPoints).Pairs |> Array.exactlyOne
+    pair.Stage |> should equal StatementMatchStage.Candidate
+
+[<Fact>]
+let ``without basis points a zero price tolerance still blocks a value difference`` () =
+    let statement = [| position "a" 10m (Nullable 100.50m) |]
+    let internals = [| position "b" 10m (Nullable 100m) |]
+
+    for basisPoints in [ Nullable(); Nullable 0m ] do
+        let rules = [| { Quantity = 0m; MarketValue = 1m; Price = 0m; MarketValueBasisPoints = basisPoints } |]
+        let pair = StatementMatching.Positions(statement, internals, 0m, 1m, rules).Pairs |> Array.exactlyOne
+        pair.Stage |> should equal StatementMatchStage.Candidate
+
+[<Fact>]
+let ``a large fixed value allowance does not hide a stated price break`` () =
+    let rules = [| { Quantity = 0m; MarketValue = 1000m; Price = 0m; MarketValueBasisPoints = Nullable 1m } |]
+
+    let stage (statementPrice: Nullable<decimal>) (internalPrice: Nullable<decimal>) =
+        let statement = [| { position "a" 10m (Nullable 1500m) with Price = statementPrice } |]
+        let internals = [| { position "b" 10m (Nullable 500m) with Price = internalPrice } |]
+        (StatementMatching.Positions(statement, internals, 0m, 1000m, rules).Pairs |> Array.exactlyOne).Stage
+
+    stage (Nullable 150m) (Nullable 50m) |> should equal StatementMatchStage.Candidate
+    stage (Nullable 150m) (Nullable()) |> should equal StatementMatchStage.Candidate
+    stage (Nullable()) (Nullable()) |> should equal StatementMatchStage.Tolerance
+
+[<Fact>]
+let ``a value difference exactly at the limit matches despite price rounding`` () =
+    let statement = [| position "a" 3m (Nullable 1001m) |]
+    let internals = [| position "b" 3m (Nullable 1000m) |]
+    let pair = StatementMatching.Positions(statement, internals, 0m, 1m, oneOrTenBasisPoints).Pairs |> Array.exactlyOne
+    pair.Stage |> should equal StatementMatchStage.Tolerance

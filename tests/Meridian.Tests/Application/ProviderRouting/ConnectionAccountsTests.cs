@@ -257,7 +257,111 @@ public sealed class ConnectionAccountsTests : IDisposable
         ProviderInstitutionIdentity.EvaluateSameInstitutionFailover(backup, primary).Outcome.Should().Be(expected);
     }
 
+    [Fact]
+    public async Task FindingAccounts_ShowsEveryAccountTheLoginReaches_BesideTheRetainedList()
+    {
+        await using var host = await HostAsync(Ib("DU-1") with { Accounts = [new("DU-1", "Main"), new("DU-3", Enabled: false), new("DU-9")] });
+
+        var found = (await Sync(host).DiscoverConnectionAccountsAsync("ib", Tenant))!;
+
+        found.Status.Should().Be(ProviderConnectionAccountDiscoveryStatus.Found);
+        found.Accounts.Select(account => (account.ExternalAccountId, account.IsConnectionAccount, account.Listed, account.Enabled, account.Reported))
+            .Should().Equal(("DU-1", true, true, true, true), ("DU-3", false, true, false, true), ("DU-9", false, true, true, false),
+                ("DU-2", false, false, false, true), ("DU-4", false, false, false, true));
+        found.Accounts[0].DisplayName.Should().Be("Main", "the retained label is the operator's");
+        _session.Reads.Should().BeEmpty("no account is synced");
+        Retained(host).Accounts.Should().HaveCount(3, "finding accounts saves none");
+        (await HealthAsync(host)).Status.Should().Be("healthy: last discovery succeeded");
+    }
+
+    [Theory]
+    [InlineData("disabled", ProviderConnectionAccountDiscoveryStatus.NotReadable)]
+    [InlineData("not-selected", ProviderConnectionAccountDiscoveryStatus.NotReadable)]
+    [InlineData("changed-during-read", ProviderConnectionAccountDiscoveryStatus.NotReadable)]
+    [InlineData("outage", ProviderConnectionAccountDiscoveryStatus.Unavailable)]
+    [InlineData("no-accounts", ProviderConnectionAccountDiscoveryStatus.NoAccounts)]
+    [InlineData("other-login", ProviderConnectionAccountDiscoveryStatus.DifferentLogin)]
+    [InlineData("other-environment", ProviderConnectionAccountDiscoveryStatus.InvalidResponse)]
+    [InlineData("duplicate", ProviderConnectionAccountDiscoveryStatus.InvalidResponse)]
+    public async Task FindingAccounts_WhenTheReadCannotBeTrusted_OffersNoNewAccount(string problem, ProviderConnectionAccountDiscoveryStatus expected)
+    {
+        await using var host = await HostAsync(Ib("DU-1") with { Accounts = null });
+        _session.CatalogFails = problem == "outage";
+        _session.Rewrite = rows => problem switch
+        {
+            "no-accounts" => [],
+            "other-login" => rows.Where(row => row.AccountId != "DU-1").ToArray(),
+            "other-environment" => rows.Select(row => row.AccountId == "DU-2"
+                ? row with { Metadata = new Dictionary<string, string> { ["environment"] = "live" } } : row).ToArray(),
+            "duplicate" => [.. rows, rows[1]],
+            _ => rows
+        };
+        if (problem == "changed-during-read")
+            _session.OnCatalog = () => ChangeAsync(host, connection => connection with { Enabled = false });
+        if (problem == "disabled")
+            await ChangeAsync(host, connection => connection with { Enabled = false });
+        if (problem == "not-selected")
+            await host.GetRequiredService<ConfigStore>().UpdateRequiredAsync(config => (config with
+            {
+                ProviderConnections = config.ProviderConnections! with { RuntimeCredentials = [] }
+            }, true));
+
+        var found = (await Sync(host).DiscoverConnectionAccountsAsync("ib", Tenant))!;
+
+        found.Status.Should().Be(expected);
+        found.Detail.Should().NotBeNullOrWhiteSpace();
+        found.Accounts.Should().ContainSingle().Which.Should().Match<ProviderConnectionDiscoveredAccountDto>(account =>
+            account.ExternalAccountId == "DU-1" && account.Reported == null);
+        (await OutcomesAsync(host, "DU-1")).Should().HaveCount(expected is ProviderConnectionAccountDiscoveryStatus.NotReadable ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task FindingAccounts_OnAnotherTenantsConnection_IsReportedAsMissing_WithoutAskingTheBroker()
+    {
+        await using var host = await HostAsync(Ib(Managed));
+        _session.OnCatalog = () => throw new InvalidOperationException("The broker must not be asked.");
+
+        (await Sync(host).DiscoverConnectionAccountsAsync("ib", "tenant-b")).Should().BeNull();
+        (await Sync(host).DiscoverConnectionAccountsAsync("missing", Tenant)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChosenAccount_IsSavedAndThenSyncs_AndNothingElseOnTheConnectionChanges()
+    {
+        await using var host = await HostAsync(Ib("DU-1") with { Accounts = null, InstitutionId = "Broker" });
+        var links = await LinkAllAsync(host, "DU-1", "DU-2");
+        (await SyncAsync(host, links["DU-2"])).LastError.Should().NotBeNull("the account is not listed yet");
+        var before = Retained(host);
+
+        var saved = await Connections(host).SetAccountsForTenantAsync("IB", Tenant, [new("DU-1"), new("DU-2", "Second")], [new("DU-1")]);
+
+        saved!.Accounts.Should().Equal(new ProviderConnectionAccountDto("DU-1"), new ProviderConnectionAccountDto("DU-2", "Second"));
+        (Retained(host) with { Accounts = null }).Should().BeEquivalentTo(before, options => options.ComparingRecordsByMembers());
+        (await SyncAsync(host, links["DU-2"])).LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SavingAccounts_FromAnOlderScreen_DoesNotTurnAnAccountBackOn()
+    {
+        await using var host = await HostAsync(Ib("DU-1", "DU-2"));
+        ProviderConnectionAccountDto[] shown = [new("DU-1"), new("DU-2")];
+        await Connections(host).SetAccountsForTenantAsync("ib", Tenant, Off(shown, "DU-2"), shown);
+
+        var stale = () => Connections(host).SetAccountsForTenantAsync("ib", Tenant, [.. shown, new("DU-3")], shown);
+
+        await stale.Should().ThrowAsync<InvalidOperationException>().WithMessage("*changed since it was shown*");
+        Retained(host).Accounts.Should().Equal(Off(shown, "DU-2"));
+        (await Connections(host).SetAccountsForTenantAsync("ib", Tenant, Off(shown, "DU-2"), shown))
+            .Should().NotBeNull("repeating a save that already took effect is not a conflict");
+        (await Connections(host).SetAccountsForTenantAsync("ib", "tenant-b", shown, shown)).Should().BeNull();
+    }
+
     // ---- Helpers ----
+
+    private static ProviderConnectionService Connections(IServiceProvider host) => new(host.GetRequiredService<ConfigStore>());
+
+    private static ProviderConnectionConfig Retained(IServiceProvider host)
+        => host.GetRequiredService<ConfigStore>().LoadRequired().ProviderConnections!.Connections!.Single();
 
     private static decimal Equity(string account) => 100m * (account[^1] - '0');
 
@@ -342,11 +446,17 @@ public sealed class ConnectionAccountsTests : IDisposable
         public string? Refused { get; set; }
         public bool CatalogFails { get; set; }
         public Func<Task>? OnPortfolio { get; set; }
+        public Func<Task>? OnCatalog { get; set; }
+        public Func<BrokerageExternalAccountDto[], BrokerageExternalAccountDto[]> Rewrite { get; set; } = static rows => rows;
 
-        public Task<IReadOnlyList<BrokerageExternalAccountDto>> GetAccountsAsync(CancellationToken ct = default)
-            => CatalogFails
+        public async Task<IReadOnlyList<BrokerageExternalAccountDto>> GetAccountsAsync(CancellationToken ct = default)
+        {
+            if (OnCatalog is { } before)
+                await before();
+            return CatalogFails
                 ? throw new HttpRequestException("Synthetic outage.", null, HttpStatusCode.ServiceUnavailable)
-                : Task.FromResult<IReadOnlyList<BrokerageExternalAccountDto>>(Managed.Select(Account).ToArray());
+                : Rewrite(Managed.Select(Account).ToArray());
+        }
 
         public async Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
         {

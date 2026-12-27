@@ -217,8 +217,8 @@ public sealed partial class FundUnitRegisterService(
 
     /// <summary>
     /// Keeps a statement as evidence. It is not published, and a later correction never changes it.
-    /// With a configured ledger, a dealing in the period whose valuation no longer agrees with the
-    /// ledger blocks it, so a statement is never retained on a price the books have since moved away from.
+    /// With a configured ledger, a dealing on or before the period end whose valuation no longer agrees
+    /// with the ledger blocks it, because its units carry into every later statement. So a statement is never retained on a price the books have since moved away from.
     /// </summary>
     public async Task<FundUnitRegisterView> RetainStatementAsync(PrivateCapitalScopeDto scope, string shareClassId,
         RetainFundUnitStatementRequest request, string actor, CancellationToken ct = default)

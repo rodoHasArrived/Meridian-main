@@ -301,3 +301,35 @@ public sealed record SetupDataRootApplyResultDto(
     string Message,
     SetupDataRootPreviewDto Preview,
     Meridian.Contracts.Configuration.ConfigurationChangeStatus? ChangeStatus);
+
+/// <summary>
+/// Whether Meridian may generate demonstration prices for historical loads. The saved switch and
+/// what the running host uses are separate facts.
+/// </summary>
+/// <param name="SavedEnabled">The saved switch, or <see langword="null"/> when the configuration could not be read.</param>
+/// <param name="RunningEnabled">What the running host's next load can use, or <see langword="null"/> when the host does not report it.</param>
+/// <param name="SetOutsideFile">True when an environment variable or overlay file turns them on, so the saved switch cannot change them.</param>
+/// <param name="RealSources">Sources of real prices the running host can also use.</param>
+/// <param name="EnableConsequences">What turning generated prices on does. Must be acknowledged.</param>
+public sealed record SetupGeneratedPricesDto(
+    bool? SavedEnabled,
+    bool? RunningEnabled,
+    bool SetOutsideFile,
+    string Summary,
+    IReadOnlyList<string> RealSources,
+    IReadOnlyList<string> EnableConsequences);
+
+/// <summary>
+/// Explicit request to turn generated prices on or off. <paramref name="ExpectedCurrent"/> is the
+/// saved value the operator saw; the change is refused when it has since changed.
+/// </summary>
+public sealed record UpdateSetupGeneratedPricesRequestDto(
+    bool Enabled,
+    bool ExpectedCurrent,
+    bool AcknowledgeConsequences);
+
+/// <summary>Outcome of a generated-prices change, with the state read back afterwards.</summary>
+public sealed record SetupGeneratedPricesResultDto(
+    bool Applied,
+    string Message,
+    SetupGeneratedPricesDto State);

@@ -130,6 +130,7 @@ export interface ReconciliationAdjustmentReview {
   projectedCashResidual?: string | null;
   currency: string;
   blockedReason?: string | null;
+  transferBreakId?: string | null;
 }
 
 export interface ReconciliationBreakQueueItem {
@@ -139,6 +140,8 @@ export interface ReconciliationBreakQueueItem {
     fingerprint: string; category: string; rule: string; statementLineId: string; bankLineId: string;
     accountingDate: string; amount: string; currency: string; cashSide: "Debit" | "Credit";
     cashAccountPath: string; offsetAccountPaths: string[]; chartVersion: string;
+    counterpart?: { breakId: string; financialAccountId: string; accountName: string; externalTransactionId: string } | null;
+    settlements?: { id: string; kind: string; reference: string; party: string; dueDate: string; openAmount: string; offsetAccountPath: string }[] | null;
   } | null;
   lineage?: ReconciliationBreakLineage | null;
   statementEvidence?: RetainedStatementCaseEvidence | null;
@@ -716,7 +719,7 @@ export type AccountingEconomicComponentId =
   | "component.fee"
   | "component.withholdingTax";
 export type AllocationRuleBasis = "FixedPercent" | "InvestorCommitment" | "CapitalAccountBalance" | "StrategyWeight" | "CustomFormula";
-export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose";
+export type JournalEntryLifecycleAction = "Validate" | "Submit" | "Approve" | "Reject" | "Post" | "Reverse" | "Rebook" | "LockAfterClose" | "Relink";
 export type PrivateCapitalFundEventLedgerReadiness =
   | "Blocked"
   | "EvidenceMissing"
@@ -1572,6 +1575,8 @@ export interface AccountingRulesStudio {
 }
 
 export interface AccountingConfigurationWorkspace {
+  tenantId?: string | null;
+  companyId?: string | null;
   fundProfileId: string;
   ledgerBookId?: string | null;
   status: AccountingConfigurationStatus;
@@ -1915,6 +1920,8 @@ export interface TreasuryLedgerContext {
 
 export interface ManualJournalEntryDraft {
   reconciliationBreakId?: string | null;
+  /** Server-retained bank evidence. A transfer names the receiving case as its counterpart. */
+  bankMovement?: { counterpart?: { reconciliationBreakId?: string | null } | null } | null;
   intercompanyFx?: { amount: string | number; currency: string; rate: string | number; rateId: string | null;
     rateSetId: string; rateSetRevision: number; policyId: string; policyRevision: string; configurationHash: string } | null;
   /** Opaque server-retained asset candidate authority; the browser never authors it. */

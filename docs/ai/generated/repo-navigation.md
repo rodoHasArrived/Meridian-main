@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-12-24T04:45:44Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-24T23:51:35Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -41,8 +41,8 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 
 Runtime startup, application composition, shared contracts, and cross-cutting infrastructure.
 
-- Projects: `Meridian`, `Meridian.Application`, `Meridian.Contracts`, `Meridian.Core`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor`, `Meridian.ProcessIsolation`, `Meridian.Setup`
-- Entrypoints: `src/Meridian.Application/Composition`, `src/Meridian.Application/Pipeline`, `src/Meridian.Contracts`, `src/Meridian.Core/Serialization`
+- Projects: `Meridian`, `Meridian.Application`, `Meridian.Contracts`, `Meridian.Contracts.Workflows`, `Meridian.Core`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor`, `Meridian.ProcessIsolation`, `Meridian.Setup`
+- Entrypoints: `src/Meridian.Application/Composition`, `src/Meridian.Application/Pipeline`, `src/Meridian.Contracts`, `src/Meridian.Contracts.Workflows/README.md`
 - Key contracts: `src/Meridian.Application/Pipeline/EventPipeline.cs`, `src/Meridian.Contracts`, `src/Meridian.Contracts/Lifecycle`, `src/Meridian.Contracts/Operations`
 - Common tasks: startup debugging, service composition, configuration, shared contracts
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `docs/reference/verified-operation-outcomes.md`
@@ -209,7 +209,7 @@ Use for runtime mode resolution, operational scheduling and trading-calendar pol
 
 ## Project Index
 
-Every project under `src/` (49) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
+Every project under `src/` (50) and `tests/` (22). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
 ### Source projects
 
@@ -222,6 +222,7 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 | `Meridian.Backtesting.Sdk` | `src/Meridian.Backtesting.Sdk` | `backtesting-research` |
 | `Meridian.Connectivity.Fix` | `src/Meridian.Connectivity.Fix` | `execution-risk` |
 | `Meridian.Contracts` | `src/Meridian.Contracts` | `host-shell` |
+| `Meridian.Contracts.Workflows` | `src/Meridian.Contracts.Workflows` | `host-shell` |
 | `Meridian.Core` | `src/Meridian.Core` | `host-shell` |
 | `Meridian.DataIntegration` | `src/Meridian.DataIntegration` | `data-integration` |
 | `Meridian.Documents` | `src/Meridian.Documents` | `governed-reporting` |
@@ -271,13 +272,13 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 |---|---|---|
 | `Meridian.Backtesting.Tests` | `tests/Meridian.Backtesting.Tests` | `Meridian.Backtesting`, `Meridian.Backtesting.Sdk`, `Meridian.Infrastructure` |
 | `Meridian.Connectivity.Fix.Tests` | `tests/Meridian.Connectivity.Fix.Tests` | `Meridian.Connectivity.Fix` |
-| `Meridian.Contracts.UnitTests` | `tests/Meridian.Contracts.UnitTests` | `Meridian.Contracts` |
+| `Meridian.Contracts.UnitTests` | `tests/Meridian.Contracts.UnitTests` | `Meridian.Contracts`, `Meridian.Contracts.Workflows` |
 | `Meridian.Core.UnitTests` | `tests/Meridian.Core.UnitTests` | `Meridian.Core` |
 | `Meridian.Demo.Tests` | `tests/Meridian.Demo.Tests` | `Meridian` |
 | `Meridian.DesignModules.Tests` | `tests/Meridian.DesignModules.Tests` | `Meridian.Audit`, `Meridian.DataIntegration`, `Meridian.Documents`, `Meridian.Entities`, `Meridian.FinancialOperations`, `Meridian.Identity`, `Meridian.Instruments`, `Meridian.Platform`, `Meridian.PortfolioRecords`, `Meridian.ReferenceData`, `Meridian.Reporting`, `Meridian.Workflow` |
 | `Meridian.DirectLending.Tests` | `tests/Meridian.DirectLending.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage`, `Meridian.Storage.Accounting` |
 | `Meridian.Execution.Tests` | `tests/Meridian.Execution.Tests` | `Meridian.Application`, `Meridian.Backtesting`, `Meridian.Core`, `Meridian.Domain`, `Meridian.Execution`, `Meridian.Execution.Sdk`, `Meridian.FinancialOperations`, `Meridian.Identity`, `Meridian.Infrastructure`, `Meridian.Ledger`, `Meridian.Reporting`, `Meridian.Risk`, `Meridian.Storage`, `Meridian.Storage.Accounting` |
-| `Meridian.FSharp.Tests` | `tests/Meridian.FSharp.Tests` | `Meridian.Backtesting.Sdk`, `Meridian.Contracts`, `Meridian.Execution.Sdk`, `Meridian.FSharp`, `Meridian.FSharp.DirectLending.Aggregates`, `Meridian.FSharp.Ledger`, `Meridian.FSharp.Trading`, `Meridian.Identity`, `Meridian.Ledger` |
+| `Meridian.FSharp.Tests` | `tests/Meridian.FSharp.Tests` | `Meridian.Application`, `Meridian.Backtesting.Sdk`, `Meridian.Contracts`, `Meridian.Execution.Sdk`, `Meridian.FSharp`, `Meridian.FSharp.DirectLending.Aggregates`, `Meridian.FSharp.Ledger`, `Meridian.FSharp.Trading`, `Meridian.Identity`, `Meridian.Ledger` |
 | `Meridian.FundStructure.Tests` | `tests/Meridian.FundStructure.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.DataIntegration`, `Meridian.Entities`, `Meridian.Ui.Shared`, `Meridian.Workflow` |
 | `Meridian.Lifecycle.Tests` | `tests/Meridian.Lifecycle.Tests` | `Meridian.Application`, `Meridian.Contracts`, `Meridian.Storage` |
 | `Meridian.LifecycleSupervisor.Tests` | `tests/Meridian.LifecycleSupervisor.Tests` | `Meridian.Contracts`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor` |
@@ -330,9 +331,9 @@ Every project under `src/` (49) and `tests/` (22). Subsystem routing above cover
 | `Meridian` | `Meridian.Ui.Services` | Meridian references Meridian.Ui.Services directly via project reference. |
 | `Meridian` | `Meridian.Ui.Shared` | Meridian references Meridian.Ui.Shared directly via project reference. |
 | `Meridian.Application` | `Meridian.Contracts` | Meridian.Application references Meridian.Contracts directly via project reference. |
+| `Meridian.Application` | `Meridian.Contracts.Workflows` | Meridian.Application references Meridian.Contracts.Workflows directly via project reference. |
 | `Meridian.Application` | `Meridian.Core` | Meridian.Application references Meridian.Core directly via project reference. |
 | `Meridian.Application` | `Meridian.DataIntegration` | Meridian.Application references Meridian.DataIntegration directly via project reference. |
-| `Meridian.Application` | `Meridian.Domain` | Meridian.Application references Meridian.Domain directly via project reference. |
 
 ## What Changed Recently
 
@@ -340,19 +341,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Application/ProviderRouting/ProviderConnectionEntitlementReportBuilder.cs` | Host and Composition | `b04ac901` (2026-12-24T03:56:43+00:00) | 10 |
-| `src/Meridian.Ui/dashboard/src/types.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 61 |
-| `src/Meridian.Ui/dashboard/src/types/workstation-7.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 50 |
-| `src/Meridian.Ui/dashboard/src/components/meridian/security-record-header.tsx` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/src/types/security-master-trust.ts` | Desktop and UI Workflows | `a6317cab` (2026-12-24T03:04:03+00:00) | 1 |
-| `src/Meridian.FSharp.Ledger/Meridian.FSharp.Ledger.fsproj` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 50 |
-| `src/Meridian.FSharp.Ledger/README.md` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 48 |
-| `src/Meridian.FinancialOperations/Reconciliation/ReconciliationMatchingEngine.cs` | Accounting preparation, reconciliation, and close | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 43 |
-| `src/Meridian.FinancialOperations/Reconciliation/StatementToleranceProfiles.cs` | Accounting preparation, reconciliation, and close | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 43 |
-| `src/Meridian.FSharp.Ledger/SnapshotMatching.fs` | Domain, Ledger, and F# | `9d5a9d04` (2026-12-24T02:43:51+00:00) | 1 |
-| `src/Meridian.Wpf/Views/AccountingWorkspaceShellPage.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 45 |
-| `src/Meridian.Wpf/Views/SettingsPage.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 44 |
-| `src/Meridian.Wpf/Views/WorkspaceInspectorHostControl.xaml` | Desktop and UI Workflows | `ef1a9676` (2026-12-24T01:16:35+00:00) | 43 |
-| `src/Meridian.Wpf/Features/Trading/Shell/TradingWorkspaceShellPage.xaml` | Desktop and UI Workflows | `ade22056` (2026-12-24T00:40:30+00:00) | 46 |
-| `src/Meridian.Wpf/Views/ShellRailControl.xaml` | Desktop and UI Workflows | `ade22056` (2026-12-24T00:40:30+00:00) | 45 |
+| `src/Meridian.Contracts.Workflows/README.md` | Host and Composition | `91e0f3cec` (2026-12-24T23:21:48+00:00) | 2 |
+| `src/Meridian.Application/Meridian.Application.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 27 |
+| `src/Meridian.Contracts/Meridian.Contracts.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
+| `src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj` | Desktop and UI Workflows | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
+| `src/Meridian.Wpf/Meridian.Wpf.csproj` | Desktop and UI Workflows | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
+| `src/README.md` | Unmapped | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 26 |
+| `src/Meridian.Entities/Meridian.Entities.csproj` | Fund structure, legal entities, and scoped access | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.FinancialOperations/Meridian.FinancialOperations.csproj` | Accounting preparation, reconciliation, and close | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.Reporting.ReadModels/Meridian.Reporting.ReadModels.csproj` | Governed reporting, retained populations, and shared read models | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.Reporting/Meridian.Reporting.csproj` | Governed reporting, retained populations, and shared read models | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj` | Accounting preparation, reconciliation, and close | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.Ui.Services/Meridian.Ui.Services.csproj` | Desktop and UI Workflows | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 25 |
+| `src/Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 1 |
+| `src/Meridian.Contracts/WorkflowContractSources.props` | Host and Composition | `ac3ba4fae` (2026-12-24T22:29:07+00:00) | 1 |
+| `src/Meridian/UiServer.cs` | Host and Composition | `2f9d4175b` (2026-12-24T19:49:48+00:00) | 33 |
 

@@ -8,7 +8,21 @@ open System.Collections.Generic
 type PositionTolerance =
     { Quantity: decimal
       MarketValue: decimal
-      Price: decimal }
+      Price: decimal
+      MarketValueBasisPoints: Nullable<decimal> }
+
+    /// The larger of the fixed value tolerance and the basis points of the expected value.
+    member this.AllowedMarketValue(expectedMarketValue: decimal) =
+        Math.Max(
+            abs this.MarketValue,
+            abs expectedMarketValue * abs (this.MarketValueBasisPoints.GetValueOrDefault()) / 10_000m
+        )
+
+    /// The larger of the fixed price tolerance and the value basis points of the expected price. A price
+    /// tolerance of zero would otherwise cancel the value tolerance. The fixed value amount never widens
+    /// a stated price: on a small position it could hide a large price error.
+    member this.AllowedPrice(expectedPrice: decimal) =
+        Math.Max(abs this.Price, abs expectedPrice * abs (this.MarketValueBasisPoints.GetValueOrDefault()) / 10_000m)
 
     member this.Allows
         (
@@ -20,8 +34,8 @@ type PositionTolerance =
             actualPrice: decimal
         ) =
         abs (actualQuantity - expectedQuantity) <= abs this.Quantity
-        && abs (actualMarketValue - expectedMarketValue) <= abs this.MarketValue
-        && abs (actualPrice - expectedPrice) <= abs this.Price
+        && abs (actualMarketValue - expectedMarketValue) <= this.AllowedMarketValue expectedMarketValue
+        && abs (actualPrice - expectedPrice) <= this.AllowedPrice expectedPrice
 
 /// How far two cash amounts and their posting times may differ and still match. Signs are ignored.
 [<Struct>]
@@ -335,8 +349,8 @@ type SnapshotMatching private () =
                               Rule = rule
                               Score =
                                 (0.5m * share quantityDelta tolerance.Quantity)
-                                + (0.3m * share marketValueDelta tolerance.MarketValue)
-                                + (0.2m * share priceDelta tolerance.Price)
+                                + (0.3m * share marketValueDelta (tolerance.AllowedMarketValue left.MarketValue))
+                                + (0.2m * share priceDelta (tolerance.AllowedPrice left.Price))
                               QuantityDelta = quantityDelta
                               PriceDelta = priceDelta
                               MarketValueDelta = marketValueDelta }
@@ -367,9 +381,11 @@ type SnapshotMatching private () =
                 let quantity = legs |> Array.fold (fun sum leg -> sum + lines[leg].Quantity) 0m
                 let marketValue = legs |> Array.fold (fun sum leg -> sum + lines[leg].MarketValue) 0m
 
-                abs (lines[anchor].MarketValue - marketValue) <= abs tolerances[rule].MarketValue
+                abs (lines[anchor].MarketValue - marketValue)
+                <= tolerances[rule].AllowedMarketValue lines[anchor].MarketValue
                 && (quantity = 0m
-                    || abs ((marketValue / quantity) - lines[anchor].Price) <= abs tolerances[rule].Price))
+                    || abs ((marketValue / quantity) - lines[anchor].Price)
+                       <= tolerances[rule].AllowedPrice lines[anchor].Price))
 
         splits
             lines.Length

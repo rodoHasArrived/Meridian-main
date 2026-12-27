@@ -2,7 +2,7 @@
 title: Bond workflows
 status: active
 owner: core-team
-reviewed: 2026-12-22
+reviewed: 2026-12-24
 audience: operators
 ---
 
@@ -48,7 +48,7 @@ Reference routes under `/api/reference-data/bonds` include `POST /screen`,
 `GET`/`POST /opportunities/studies`, `GET /opportunities/studies/{studyId}`,
 `POST /opportunities/studies/{studyId}/recheck`, `GET`/`POST /opportunities/studies/{studyId}/monitor`,
 `POST /opportunities/studies/{studyId}/monitor/review`, `GET /connection-readiness` and
-`GET`/`POST /market-observations`. `POST /identifier-discovery` preserves competing bond FIGIs;
+`GET`/`POST /market-observations` and `POST /market-observations/csv`. `POST /identifier-discovery` preserves competing bond FIGIs;
 `POST /fred-observations/import` performs the reviewed typed intake below, and
 `GET /provider-responses/{contentSha256}` reopens the exact retained provider JSON within its original
 tenant/company scope. Use account routes for account-specific pricing or retained results.
@@ -165,6 +165,57 @@ missing and conflicting evidence in its coverage gaps.
   The stored request preserves the selected membership even if an individual calculation becomes
   unavailable. The criteria describe the researcher's selection and the reference screen cannot
   verify when its terms were recorded.
+
+### Import market inputs from a CSV file
+
+Use this for a source Meridian has no connector for: a pricing vendor's evaluated prices, a
+custodian's factor file, an agency's ratings. Open **Retained quotes, fixings and market inputs**,
+then **Import market inputs from a CSV file**. State the source once for the file: an identifier
+(lower-case letters, digits and hyphens, the same for every file from that source), its name, and a
+delivery reference (the file name when left blank). The panel offers a template.
+
+| Column | Rule |
+|---|---|
+| `kind` | Required: `Quote`, `Fixing`, `InflationIndex`, `PrincipalFactor` or `CreditRating` |
+| `seriesKey` | Required. A reference index uses its contractual series name, such as `SOFR` |
+| `economicDate` | Required, `YYYY-MM-DD` only |
+| `unit` | Required: `PercentOfPar` or `CurrencyPerUnit` for a quote, `Percent` or `AnnualFraction` for a fixing, `IndexLevel`, `PrincipalFactor`, `Rating`. Never inferred from the size of a number |
+| `value` | A plain number such as `99.875` or `-0.25`. Blank only for a rating. A blank is never read as zero |
+| `securityId` | The Security Master identifier. Required for a quote, factor or rating |
+| `currency` | ISO code. Required for a quote |
+| `rating`, `ratingAgency` | Required for a rating, blank otherwise |
+| `quoteCategory`, `priceBasis`, `settlementDate` | Required for a quote: `EvaluatedValuation`, `ReportedTrade`, `IndicativeQuote` or `ExecutableQuote`; `Clean` or `Dirty`; the settlement date the price is for. A price is never assumed to be clean |
+| `availableFace`, `providerYield`, `providerYieldConvention`, `pricingSourceId`, `observedAtUtc`, `expiresAtUtc`, `settlementBasis` | Optional quote details. A yield must name its convention. Times are UTC, written `2026-11-30T16:00:00Z` |
+| `observationKey`, `revision` | Optional. Without a key, an observation is identified by its kind, series, security and date (and, for a quote, its category and basis). `revision` defaults to 1 |
+| `publishedAtUtc`, `sourceVintageDate` | Optional |
+
+The file must be UTF-8, comma-separated, at most 10,000 observations and 4 MB. A longer file is
+refused whole, never read as its first part. Thousands separators,
+decimal commas, exponents, other date formats and unknown columns are refused.
+
+**Check file** reads the file and stores nothing. It lists each row as **New**, **Correction** or
+**Already stored**. **Store N observations** is offered only after a check with no refusal, and any
+edit to the file or the source discards the check. The store step names the checked file by its
+SHA-256, and the server refuses any other text. The source fields are locked while a request is in
+flight. Any refused row refuses the whole file and lists
+the rows, so a partly read price file is never stored as if complete.
+
+- A row whose observation, revision and facts are already stored is **Already stored**, even when a
+  later file delivers it again. Nothing is written for it and the first delivery stays its evidence.
+  `4.31` and `4.310` are the same fact. When a stored row has since been corrected, a warning names
+  the row and the correction, which stays in force.
+- A row that changes a stored observation at the same revision is refused, with the stored value and
+  the revision to use. Give the next `revision` to correct it; the earlier revision stays readable at
+  its knowledge time.
+- A correction keeps its kind, series, security and date. Use another `observationKey` for a
+  different observation.
+- Each stored row carries the SHA-256 of the file's text, the delivery reference, the operator and
+  the time. A file from another source is a separate set of observations: two sources that disagree
+  on a fixing are both kept, and the workflow still asks for a source selection.
+- A fixing, index level or factor dated after today is refused as a forecast.
+
+Storing a file selects no valuation price, changes no bond terms and posts nothing to the ledger. It
+needs the permission to change Security Master.
 
 ### Price and order matching bonds
 
@@ -409,6 +460,30 @@ history can reopen or a new capture can be created. Native forecast requests sel
 Captured exceptions enter existing reconciliation casework. Later source-clearing evidence does not
 automatically resolve, sign off or reopen a governed case; use the existing casework commands.
 
+## Record and use an exercise notice
+
+Use this when an issuer calls a bond, or a holder puts it, and you hold the notice. An approved notice
+lets a cash-flow scenario treat the exercise as noticed instead of hypothetical. Recording and approving
+post nothing and redeem nothing.
+
+You need **Modify Security Master** to record or decide. Two operators are required.
+
+1. Open **Portfolio → Asset detail**, select the security, then **Cash-flow scenarios**.
+2. Select **Preview scenario**. This loads the call and put dates from the retained terms.
+3. Under **Exercise notices**, select **Record a notice**. Enter the dates, the price per 100 and, if
+   stated, the amount. Choose the source document to fill in its SHA-256. The file is not uploaded, so keep it.
+4. A different operator opens the item from the operator inbox, checks their copy of the document, and
+   selects **Approve notice** or **Reject notice**. A rejection needs a reason. A decision is final.
+5. Preview again. When **Retained terms** says **Matches**, select **Use in scenario**, then **Preview scenario**.
+   The exercise result names the approved notice.
+
+| What you see | What to do |
+| --- | --- |
+| **Differs** under Retained terms | Compare the document with the retained terms. Correct whichever is wrong; a wrong notice is rejected and recorded again. |
+| The knowledge cutoff moved | The scenario's cutoff was before the approval, so it moved to the approval time. To see what was known earlier, set it back and clear the exercise. |
+| `NoticeEvidenceUnverified` | Read the reason shown. Your selection is kept, so you can correct it and preview again. |
+| **Exercise notices unavailable** | A retained record could not be read. Repair or restore `exercise-notices` under the data root before relying on the list. |
+
 ## Explain risk and performance
 
 Risk uses actual face/factors with security, issuer, currency and maturity coverage. Parallel rates,
@@ -627,6 +702,13 @@ accepted bond holdings with a liability profile you supply. The current methodol
   recovery and signed cash flows. For example, with zero opening cash and reserve, a 40 USD coupon
   on January 1 funds a 40 USD claim on January 5. A ten-day delay leaves a 40 USD gap until January 11
   even though both paths close at zero. The receipt is marked missing at the first breach.
+  Select **Compare cash through** to inspect each breach, worst known gap or recovery date.
+  Each row subtracts the base signed cash through that day from the stressed signed cash through
+  that day, including same-day movements. The delayed coupon changes cash by −40 USD on January 5
+  and zero on January 11. An accelerated payment reduces cash until its original due date, when
+  only any amount increase remains. The total requires complete base and stress ladders.
+  Retained amounts keep their precision, so the change can differ from subtracting rounded closes.
+  This change excludes opening cash and does not measure the reserve deficit.
   Asset references use the original zero-based position and flow indices within the run plus security ID.
   Removed receipts have no stressed date. A dated payment with an unavailable amount remains unknown.
   Changed payments outside the horizon explain counts only. Older summaries without movements cannot

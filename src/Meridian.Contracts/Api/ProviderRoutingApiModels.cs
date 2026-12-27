@@ -10,14 +10,16 @@ namespace Meridian.Contracts.Api;
 public sealed record ProviderConnectionAccountDto(string ExternalAccountId, string? DisplayName = null, bool Enabled = true);
 
 /// <summary>
-/// Request to create or update a provider connection.
+/// Request to create or update a provider connection. Leaving out <paramref name="ConnectionType"/> or
+/// <paramref name="ConnectionMode"/> keeps the retained value on an update. A new connection is then
+/// DataVendor and ReadOnly.
 /// </summary>
 public sealed record CreateProviderConnectionRequest(
     string? ConnectionId,
     string ProviderFamilyId,
     string DisplayName,
-    string ConnectionType = "DataVendor",
-    string ConnectionMode = "ReadOnly",
+    string? ConnectionType = null,
+    string? ConnectionMode = null,
     bool Enabled = true,
     string? CredentialReference = null,
     string? InstitutionId = null,
@@ -46,7 +48,14 @@ public sealed record UpdateProviderBindingRequest(
     bool Enabled = true,
     string[]? FailoverConnectionIds = null,
     string? SafetyModeOverride = null,
-    string? Notes = null);
+    string? Notes = null)
+{
+    /// <summary>
+    /// The one external account of the connection to send the capability to. On an update, leaving it out
+    /// keeps the retained account while the connection stays the same; a blank value clears it.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Request for a route preview.
@@ -119,7 +128,11 @@ public sealed record ProviderBindingDto(
     bool Enabled,
     string[] FailoverConnectionIds,
     string? SafetyModeOverride,
-    string? Notes);
+    string? Notes)
+{
+    /// <summary>The one external account of the connection this binding is for. Null means the whole connection.</summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Policy DTO exposed to clients.
@@ -192,7 +205,11 @@ public sealed record RoutePreviewCandidateDto(
     double LatencyScore = 0,
     double DataQualityScore = 0,
     double CoverageScore = 0,
-    double PolicyGateScore = 0);
+    double PolicyGateScore = 0)
+{
+    /// <summary>The one external account the binding names. Null when the binding is for the whole connection.</summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Route preview response.
@@ -211,7 +228,11 @@ public sealed record RoutePreviewResponse(
     RoutePreviewCandidateDto[] Candidates,
     RoutePreviewCandidateDto[]? RankedAlternatives = null,
     string[]? Warnings = null,
-    bool IsProposed = false);
+    bool IsProposed = false)
+{
+    /// <summary>The one external account the selected binding names. Null when it is for the whole connection.</summary>
+    public string? SelectedExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Shared scope DTO used by provider routing APIs.
@@ -268,6 +289,12 @@ public sealed record ProviderConnectionCapabilityReportDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
 
+    /// <summary>Whether anything is routed to the connection. Null for a manifest connection, which the router never selects.</summary>
+    public ProviderConnectionRoutingDto? Routing { get; init; }
+
+    /// <summary>The bindings retained for the connection, turned on or off. Empty for a manifest connection, which has none.</summary>
+    public IReadOnlyList<ProviderConnectionBindingDto> Bindings { get; init; } = [];
+
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
 
@@ -312,7 +339,8 @@ public sealed record ProviderConnectionCertificationSummaryDto(
 /// </param>
 /// <param name="State">
 /// <c>Configured</c> (the router would consider it), <c>NotBound</c>, <c>BlockedByConnectionMode</c>, <c>NeedsAccountScopedBinding</c>,
-/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c>, <c>BoundButNotSupported</c> or <c>NotRouted</c>
+/// <c>NotProductionReady</c>, <c>ConnectionDisabled</c>, <c>BoundButNotSupported</c>,
+/// <c>BoundToUnavailableAccount</c> (every binding names an account the connection cannot serve) or <c>NotRouted</c>
 /// (a manifest connection, which the router never selects). For settlement, margin and
 /// stock borrow without a binding: <c>ReportedOnly</c> (read with the account; nothing is routed by it) or
 /// <c>NotOffered</c> (the provider's adapters do not read it).
@@ -335,7 +363,39 @@ public sealed record ProviderConnectionCapabilityRowDto(
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
     bool PolicyIsDefault,
-    string? DeclaredBy = null);
+    string? DeclaredBy = null)
+{
+    /// <summary>True when connection setup may add the missing binding for this capability.</summary>
+    public bool CanBind { get; init; }
+
+    /// <summary>For a capability with no binding, what adding one would do, or why setup does not offer it. Null otherwise.</summary>
+    public string? BindNote { get; init; }
+}
+
+/// <summary>
+/// Whether the router can select a saved connection. A connection is saved without a binding, so it can
+/// be tested and complete while nothing is ever routed to it.
+/// </summary>
+/// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
+public sealed record ProviderConnectionRoutingDto(string State, string Summary);
+
+/// <summary>One binding retained for a connection.</summary>
+/// <param name="Limit">What requests it is limited to, in words. Null when it has no limit.</param>
+/// <param name="Notes">The note retained with it, which names who added it when connection setup did.</param>
+/// <param name="CanRemove">False for order bindings, which connection setup neither adds nor removes.</param>
+/// <param name="RemoveNote">What removing it would do, or why it is not removed here.</param>
+public sealed record ProviderConnectionBindingDto(
+    string BindingId,
+    string Capability,
+    bool Enabled,
+    int Priority,
+    string? Limit,
+    string? Notes,
+    bool CanRemove,
+    string RemoveNote);
+
+/// <summary>Adds a binding for each named capability of one connection.</summary>
+public sealed record BindProviderConnectionCapabilitiesRequest(IReadOnlyList<string> Capabilities);
 
 /// <summary>
 /// One connection's configuration set beside what the institution last reported about the accounts
@@ -426,15 +486,17 @@ public sealed record ProviderConnectionUnmatchedAccountDto(
 /// <c>ReportedAllowed</c>, <c>ReportedBlocked</c> or <c>ReportedMixed</c> (accounts disagree).
 /// For settlement, margin and stock borrow: <c>Reported</c> or <c>ReportedForSome</c> (the last read of every or some
 /// linked accounts carried figures) or <c>NotOffered</c> (the connection does not read it).
+/// For historical bars, quotes and trades: <c>VendorAnswered</c>, <c>VendorRefused</c> or <c>VendorRefusedSome</c>
+/// (the vendor's last word on each kind of request made with this connection's key since the host started).
 /// </param>
 /// <param name="EntitlementReason">The evidence behind <paramref name="Entitlement"/>, naming accounts and times.</param>
 /// <param name="LastAnsweredAt">
 /// For a read capability, the latest time an institution answered an account read through this
-/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. Null when none is retained. An answer in the past does not show the read works now.
+/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. For historical data, the latest answered request. Null when none is retained. An answer in the past does not show the read works now.
 /// </param>
 /// <param name="Conflict">
 /// True when configuration would route the capability to this connection while the institution
-/// reports it blocked on at least one account.
+/// reports it blocked on at least one account, or the vendor last refused a historical request for it.
 /// </param>
 public sealed record ProviderConnectionCapabilityEntitlementDto(
     string Capability,
@@ -449,7 +511,7 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 {
     /// <summary>
     /// True when <see cref="Entitlement"/> rests on at least one account report older than the
-    /// sync's staleness limit, or dated in the future. The verdict is still what the institution
+    /// sync's staleness limit (24 hours for historical data), or dated in the future. The verdict is still what the institution
     /// last said; it may say otherwise now.
     /// </summary>
     public bool StaleEvidence { get; init; }
@@ -458,6 +520,55 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 /// <summary>Request to state, correct or clear the institution label on one owned connection.</summary>
 /// <param name="InstitutionId">The institution as the operator names it. Null or blank clears the label.</param>
 public sealed record SetProviderConnectionInstitutionRequest(string? InstitutionId);
+
+/// <summary>Request to save which of a login's accounts one owned connection lists.</summary>
+/// <param name="Accounts">The whole list to keep, including the connection's own account.</param>
+/// <param name="ExpectedAccounts">The list the operator was shown. The save is refused when it has changed since.</param>
+public sealed record SetProviderConnectionAccountsRequest(
+    ProviderConnectionAccountDto[]? Accounts, ProviderConnectionAccountDto[]? ExpectedAccounts);
+
+/// <summary>What asking one connection's own login for its accounts established.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ProviderConnectionAccountDiscoveryStatus>))]
+public enum ProviderConnectionAccountDiscoveryStatus
+{
+    /// <summary>The institution was not asked, because this host may not or cannot read this connection.</summary>
+    NotReadable = 0,
+    Found,
+    NoAccounts,
+
+    /// <summary>The login does not reach the connection's own account, so none of its accounts are shown.</summary>
+    DifferentLogin,
+    InvalidResponse,
+    Unavailable
+}
+
+/// <summary>The accounts one connection's login reaches, beside those the connection lists. Read-only.</summary>
+/// <param name="Detail">One sentence for the operator: what was read, or why nothing was.</param>
+/// <param name="Accounts">
+/// Every listed account and, when the read succeeded, every other account the login reaches.
+/// </param>
+public sealed record ProviderConnectionAccountDiscoveryDto(
+    string ConnectionId,
+    ProviderConnectionAccountDiscoveryStatus Status,
+    string Detail,
+    DateTimeOffset CheckedAt,
+    IReadOnlyList<ProviderConnectionDiscoveredAccountDto> Accounts);
+
+/// <param name="DisplayName">The retained label, or the institution's own name for an account not listed yet.</param>
+/// <param name="IsConnectionAccount">The account the connection was created for. It cannot leave the list.</param>
+/// <param name="Listed">Whether the connection lists the account.</param>
+/// <param name="Enabled">Whether account sync is on for it. False for an account that is not listed.</param>
+/// <param name="Reported">Whether the login reported it just now. Null when nothing was read.</param>
+/// <param name="ReportedStatus">The account status in the institution's own words. Null when not reported.</param>
+public sealed record ProviderConnectionDiscoveredAccountDto(
+    string ExternalAccountId,
+    string? DisplayName,
+    bool IsConnectionAccount,
+    bool Listed,
+    bool Enabled,
+    bool? Reported,
+    string? ReportedStatus,
+    string? Currency);
 
 /// <summary>Request to link a manifest connection to a routed connection, or to remove the link.</summary>
 /// <param name="RoutingConnectionId">The routed connection. Null or blank removes the link.</param>
@@ -558,7 +669,8 @@ public sealed record ProviderInstitutionCapabilitySourceDto(
 /// <c>BackupInstitutionNotStated</c>, <c>DifferentInstitution</c>, <c>DifferentExternalAccount</c>,
 /// <c>DifferentEnvironment</c>, <c>DifferentOwner</c>, <c>PrimaryDisabled</c>,
 /// <c>PrimaryDoesNotOfferCapability</c>, <c>BackupDisabled</c>, <c>BackupDoesNotOfferCapability</c> or
-/// <c>BackupNotProductionReady</c>.
+/// <c>BackupNotProductionReady</c>. For a binding that names one account: <c>PrimaryAccountUnavailable</c> or
+/// <c>BackupAccountUnavailable</c>.
 /// </param>
 /// <param name="WouldBeUsed">True only when the backup could be selected for an unhealthy primary.</param>
 public sealed record ProviderInstitutionBackupDto(

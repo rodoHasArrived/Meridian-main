@@ -3,7 +3,8 @@
 // research, discovery screens and research populations, and imported dividend histories. Sibling of the Strategy Designer; state lives in
 // `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`, `useStrategyBuilderEvidence` and
 // `useStrategyBuilderDividends` beside it), decisions in the view-models.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,18 @@ import { useStrategyBuilderStudies } from "@/screens/strategy-builder-studies.st
 import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
 import { pluralizeCount } from "@/lib/format";
 
+/** Opens the saved definition a link names, once per link. */
+function useLinkedDefinition(open: (definitionId: string) => void) {
+  const linked = useSearchParams()[0].get("definitionId")?.trim() ?? "";
+  const latestOpen = useRef(open);
+  useEffect(() => { latestOpen.current = open; }, [open]);
+  useEffect(() => {
+    if (!linked) return undefined;
+    const timer = window.setTimeout(() => latestOpen.current(linked), 0);
+    return () => window.clearTimeout(timer);
+  }, [linked]);
+}
+
 function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorContextValue {
   return useMemo<BuilderEditorContextValue>(() => ({
     definition: builder.definition,
@@ -62,8 +75,12 @@ function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorCont
   ]);
 }
 
-export function StrategyBuilderScreen() {
+export function StrategyBuilderScreen({ onRunAdded }: {
+  /** Called when a backtest enters strategy history, so the strategy pages read their runs again. */
+  onRunAdded?: () => unknown;
+} = {}) {
   const builder = useStrategyBuilder();
+  useLinkedDefinition(builder.openSaved);
   const studies = useStrategyBuilderStudies(builder);
   const scans = useStrategyBuilderScans(builder);
   const { updateUniverse } = scans;
@@ -156,7 +173,7 @@ export function StrategyBuilderScreen() {
       <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
       <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
-      <StrategyBuilderEvidencePanel evidence={evidence} />
+      <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>
@@ -291,6 +308,19 @@ function ValidationSummaryPanel({ builder, counts, listAll }: {
             ))}
           </ul>
         </div>
+      ) : null}
+      {builder.expandedSeries ? (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">{pluralizeCount(builder.expandedSeries.length, "series", { plural: "series" })} calculated each day</summary>
+          <dl className="mt-2 max-h-64 space-y-1 overflow-y-auto text-xs">
+            {builder.expandedSeries.map((series) => (
+              <div key={series.name} className="min-w-0">
+                <dt className="font-mono font-semibold">{series.name}</dt>
+                <dd className="break-all font-mono text-muted-foreground">{series.expression}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       ) : null}
     </section>
   );

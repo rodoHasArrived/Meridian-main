@@ -16,6 +16,10 @@ namespace Meridian.Ui.Shared.Services;
 /// in the era it was posted in is part of the carrying value, so a holding renamed ABC → XYZ still
 /// carries its ABC-era balance (Security Master review Priority 2 step 3). Without a resolver only the
 /// account under the position's current ticker is merged, as before.</para>
+///
+/// <para>Fill journals without a recorded ledger scope carry no entity while valuation journals do. Lines without an entity
+/// are therefore part of the requested entity's carrying value, unless another entity also posts to
+/// the same account; then they cannot be attributed and stay out, as before.</para>
 /// </summary>
 public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore store, ISecurityResolver? resolver = null)
     : IMarkToMarketCarryingValueSource
@@ -36,7 +40,15 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
         var trialBalance = await store
             .ReadTrialBalanceAsOfAsync(request.LedgerBookId.Value, asOfUtc, lineDimensions: dimensions, ct: ct)
             .ConfigureAwait(false);
-        var legacyOwners = await ResolveLegacyOwnersAsync(request.LedgerBookId.Value, trialBalance, asOfUtc, dimensions, ct)
+        IReadOnlySet<LedgerAccount> unscopedAccounts = new HashSet<LedgerAccount>();
+        if (entityId is not null)
+        {
+            (trialBalance, unscopedAccounts) = await IncludeUnscopedLinesAsync(
+                request, trialBalance, entityId, asOfUtc, ct).ConfigureAwait(false);
+        }
+
+        var legacyOwners = await ResolveLegacyOwnersAsync(
+                request.LedgerBookId.Value, trialBalance, asOfUtc, dimensions, unscopedAccounts, ct)
             .ConfigureAwait(false);
         var results = new Dictionary<MarkToMarketCarryingValueKey, MarkToMarketCarryingValue>();
         foreach (var position in request.Positions)
@@ -47,17 +59,21 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
             // the same holding on ticker-keyed accounts, so those buckets are one carrying value.
             var account = LedgerAccounts.Securities(LedgerSecurityKey.From(key.SecurityId, key.Symbol), key.FinancialAccountId);
             var accountExists = trialBalance.TryGetValue(account, out var balance);
+            var includesUnscoped = unscopedAccounts.Contains(account);
             if (key.SecurityId is { } securityId)
             {
                 foreach (var legacy in LegacyAccountsFor(securityId, key, trialBalance, legacyOwners))
                 {
                     balance += trialBalance[legacy];
                     accountExists = true;
+                    includesUnscoped |= unscopedAccounts.Contains(legacy);
                 }
             }
             var evidence = $"ledger://books/{request.LedgerBookId.Value:D}/accounts/{Uri.EscapeDataString(account.ToString())}/as-of/{Uri.EscapeDataString(asOfUtc.ToString("O", CultureInfo.InvariantCulture))}";
             if (entityId is not null)
                 evidence += $"?entityId={Uri.EscapeDataString(entityId)}";
+            if (includesUnscoped)
+                evidence += "&includesUnscopedLines=true";
             results.Add(key, new MarkToMarketCarryingValue(
                 accountExists ? balance : null,
                 "durable-ledger-trial-balance",
@@ -66,6 +82,50 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Adds the lines that name no entity to <paramref name="entityBalance"/> for each requested
+    /// financial account's securities accounts that no other entity posts to.
+    /// </summary>
+    private async Task<(IReadOnlyDictionary<LedgerAccount, decimal> Balance, IReadOnlySet<LedgerAccount> Unscoped)> IncludeUnscopedLinesAsync(
+        MarkToMarketCarryingValueRequest request,
+        IReadOnlyDictionary<LedgerAccount, decimal> entityBalance,
+        string entityId,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct)
+    {
+        var bookId = request.LedgerBookId!.Value;
+        var financialAccounts = request.Positions
+            .Select(static position => MarkToMarketCarryingValueKey.FromPosition(position).FinancialAccountId ?? string.Empty)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var bookBalance = await store.ReadTrialBalanceAsOfAsync(bookId, asOfUtc, ct: ct).ConfigureAwait(false);
+        var differing = bookBalance
+            .Where(pair => pair.Key.Name == LedgerAccounts.SecuritiesAccountName
+                && financialAccounts.Contains(pair.Key.FinancialAccountId ?? string.Empty)
+                && pair.Value != entityBalance.GetValueOrDefault(pair.Key))
+            .ToArray();
+        var included = new HashSet<LedgerAccount>();
+        if (differing.Length == 0)
+            return (entityBalance, included);
+
+        var lines = await EntitySecuritiesLines.ReadAsync(store, bookId, entityId, asOfUtc, ct).ConfigureAwait(false);
+        var merged = new Dictionary<LedgerAccount, decimal>(entityBalance);
+        foreach (var (account, balance) in differing)
+        {
+            if (!lines.TryGetValue(account, out var accountLines))
+            {
+                throw new InvalidOperationException(
+                    $"Ledger account '{account}' has a balance outside entity '{entityId}' but no journal line explains it; the holding cannot be valued.");
+            }
+
+            if (accountLines.HasOtherEntities)
+                continue;
+            merged[account] = balance;
+            included.Add(account);
+        }
+
+        return (merged, included);
     }
 
     /// <summary>
@@ -119,6 +179,7 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
         IReadOnlyDictionary<LedgerAccount, decimal> trialBalance,
         DateTimeOffset asOfUtc,
         LedgerLineDimensionSet? dimensions,
+        IReadOnlySet<LedgerAccount> unscopedAccounts,
         CancellationToken ct)
     {
         if (resolver is null)
@@ -131,12 +192,19 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
         if (legacyAccounts.Length == 0)
             return owners;
 
-        var windows = await LedgerLegacyPostingWindows.ReadAsync(store, ledgerBookId, legacyAccounts, asOfUtc, dimensions, ct)
+        var windows = await LedgerLegacyPostingWindows.ReadAsync(
+                store, ledgerBookId, legacyAccounts.Where(account => !unscopedAccounts.Contains(account)).ToArray(), asOfUtc, dimensions, ct)
+            .ConfigureAwait(false);
+        var unscopedWindows = await LedgerLegacyPostingWindows.ReadAsync(
+                store, ledgerBookId, legacyAccounts.Where(unscopedAccounts.Contains).ToArray(), asOfUtc, lineDimensions: null, ct)
             .ConfigureAwait(false);
         foreach (var legacy in legacyAccounts)
         {
+            var window = unscopedAccounts.Contains(legacy)
+                ? unscopedWindows.GetValueOrDefault(legacy)
+                : windows.GetValueOrDefault(legacy);
             owners[legacy] = await LedgerSecurityKeyMigration.ResolveLegacyTickerAsync(
-                    resolver, legacy.Symbol!, windows.GetValueOrDefault(legacy), asOfUtc, ct)
+                    resolver, legacy.Symbol!, window, asOfUtc, ct)
                 .ConfigureAwait(false);
         }
 

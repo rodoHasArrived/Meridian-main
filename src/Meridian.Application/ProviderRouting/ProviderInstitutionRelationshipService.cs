@@ -328,6 +328,10 @@ public sealed class ProviderInstitutionRelationshipService
                 (outcome, reason, used) = ("PrimaryDisabled",
                     $"Connection '{primary.ConnectionId}' is disabled, so its binding and backups are not used.", false);
             }
+            else if (used && ProviderBindingAccounts.RefusalFor(binding, primary) is { } accountRefusal)
+            {
+                (outcome, reason, used) = ("PrimaryAccountUnavailable", accountRefusal, false);
+            }
             else if (used && !primarySupport.IsSupported)
             {
                 (outcome, reason, used) = ("PrimaryDoesNotOfferCapability",

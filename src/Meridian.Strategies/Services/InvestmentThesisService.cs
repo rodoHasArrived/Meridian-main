@@ -38,10 +38,11 @@ public sealed record InvestmentThesisResult(
 /// live authorization and order admission do not read it. Every figure comes from a run retained
 /// in the caller's tenant and company; a figure that is not retained is unavailable, never zero.
 /// </remarks>
-public sealed class InvestmentThesisService(
+public sealed partial class InvestmentThesisService(
     IStrategyRepository repository,
     IInvestmentThesisStore store,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    StrategyRetirementChecks? retirementChecks = null)
 {
     public const int MaxCriteria = 12;
     public const int MaxTitleLength = 200;
@@ -619,7 +620,10 @@ public sealed class InvestmentThesisService(
             state.Conclusions.Take(Math.Max(0, state.Conclusions.Count - 1)).Reverse().ToArray(),
             fingerprint,
             notesOnThesis,
-            Method);
+            Method)
+        {
+            Retirements = [.. state.Retirements.AsEnumerable().Reverse()]
+        };
     }
 
     private static string TrialStatement(int candidates, int withdrawn, int versionBacktests, int otherBacktests, bool statedAfterResults)
@@ -1045,6 +1049,9 @@ public sealed class InvestmentThesisService(
                 case Kinds.Concluded when stored.Conclusion is not null:
                     state.Conclusions.Add(stored.Conclusion);
                     break;
+                case Kinds.Retired when stored.Retirement is not null:
+                    state.Retirements.Add(stored.Retirement);
+                    break;
             }
         }
 
@@ -1057,6 +1064,7 @@ public sealed class InvestmentThesisService(
         public List<InvestmentThesisRevisionDto> Revisions { get; } = [];
         public List<InvestmentThesisCandidateDto> Candidates { get; } = [];
         public List<InvestmentThesisConclusionDto> Conclusions { get; } = [];
+        public List<StrategyRetirementDto> Retirements { get; } = [];
         public int EventCount { get; set; }
         public DateTimeOffset LastChangedAt { get; set; }
         public InvestmentThesisRevisionDto Current => Revisions[^1];

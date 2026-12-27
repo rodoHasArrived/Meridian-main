@@ -1,9 +1,10 @@
 /**
  * Holdings period replay (`POST /api/portfolio/period-replay`). Mirrors `HoldingsPeriodReplayDtos`
  * in `Meridian.Contracts.Workstation`. Changes are signed amounts in the book's currency; a loss is
- * negative. Everything is hypothetical: nothing is stored and no order is created.
+ * negative. Everything is hypothetical: no order is created, and replaying stores nothing.
  */
 import type { HoldingsLossPriceBasis } from "./holdings-loss-study";
+import type { HoldingsScenarioDifference, HoldingsScenarioSinceRow, HoldingsScenarioSource } from "./holdings-scenario";
 
 export interface HoldingsPeriodReplayRequest {
   /** Both dates, or `stretchSessions` in their place. */
@@ -100,4 +101,65 @@ export interface HoldingsPeriodReplay {
   methodology: string[];
   limitations: string[];
   inputDigest: string | null;
+}
+
+/**
+ * Kept replays (`/api/portfolio/period-replay/records`). Mirrors `HoldingsReplayRecordDtos`. A record is
+ * never rewritten, so `result` is what was shown when it was kept.
+ */
+export interface HoldingsReplayRecord {
+  recordId: string;
+  name: string;
+  note: string | null;
+  keptAt: string;
+  keptBy: string;
+  source: HoldingsScenarioSource;
+  result: HoldingsPeriodReplay;
+  contentDigest: string;
+}
+
+export interface HoldingsReplayRecordSummary {
+  recordId: string;
+  name: string;
+  note: string | null;
+  keptAt: string;
+  keptBy: string;
+  source: HoldingsScenarioSource;
+  assumptions: HoldingsPeriodReplayRequest;
+  from: string | null;
+  to: string | null;
+  currency: string | null;
+  endChange: number | null;
+  worstChange: number | null;
+  leftOut: number;
+}
+
+export interface HoldingsReplayRecordList {
+  records: HoldingsReplayRecordSummary[];
+  unreadable: number;
+  notShown: number;
+}
+
+/** The kept period on the kept holdings and on today's, over the kept closes. */
+export interface HoldingsReplaySince {
+  recordId: string;
+  name: string;
+  keptAt: string;
+  asOf: string;
+  summary: string;
+  modelVersion: string;
+  keptModelVersion: string;
+  reproduced: boolean;
+  reproductionNote: string | null;
+  currencyThen: string | null;
+  currency: string | null;
+  assumptions: HoldingsPeriodReplayRequest;
+  from: string;
+  to: string;
+  then: HoldingsReplayMeasure | null;
+  now: HoldingsReplayMeasure | null;
+  difference: HoldingsScenarioDifference | null;
+  rows: HoldingsScenarioSinceRow[];
+  checks: string[];
+  methodology: string[];
 }

@@ -28,12 +28,11 @@ Meridian CI's `integration-gate` job runs the PostgreSQL-backed suites itself on
 The one exception uses the .NET lane's change classification (the same steps, verbatim): a pull
 request that changes only recognized documentation skips the suites, and the gate passes only for
 that explicit, successfully classified skip.
-The Meridian suite runs as the three processes declared in
-`integration_evidence.MERIDIAN_PROCESSES`, which partition its tests: the serial
-`AtomicTaxLotJournalStoreTests` class against its own `meridian_tax_lot` database, the rest of
-`Meridian.Tests.Storage` against `meridian_storage`, and every other test against `meridian`.
-Direct Lending, Demo and the acceptance rehearsal run one after another in a fourth concurrent lane
-against `meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
+The Meridian suite runs as the two complementary processes declared in
+`integration_evidence.MERIDIAN_PROCESSES` (the serial `AtomicTaxLotJournalStoreTests` class
+against its own `meridian_tax_lot` database, every other test against `meridian`), and Direct
+Lending, Demo and the acceptance rehearsal run one after another in a third concurrent lane against
+`meridian_companion`. `run-service-backed-integrations.py` starts one lane per database from
 builds made beforehand, with isolated outputs. The four canonical `scripts/ci.sh` lanes and
 their `quality-gate` remain unchanged. Production Certification runs the same action through
 `service-backed-integrations.yml`.
@@ -169,7 +168,8 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 
 `verify-dotnet` sets `MERIDIAN_CI_DOTNET_SHARD=1/1` and runs the complete
 `bash scripts/ci.sh --lane verify-dotnet`, which builds and validates the workstation bundle from
-the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. The same job then
+the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. That script only
+bundles; `verify-browser` type-checks the same source. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
 run unless the lane reported for one commit, ran every default roster entry exactly once, and no
 entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
@@ -217,9 +217,13 @@ every merge against every parent (`-m`) did not finish inside the job's timeout
 (cicd-optimization-005); the commit-scanner events get 60 minutes.
 
 `verify-browser` sets `MERIDIAN_CI_BROWSER_SHARD=1/1`, runs install, UI contract generation,
-lint, the strict typecheck, the test files (`run-vitest-stable.mjs`), the production bundle and
-its validation, then `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
-every dashboard test file in the checkout ran exactly once with no failure. It publishes
+then the production bundle (`npm run build`, which includes the governance scan and a typecheck),
+lint and the strict typecheck together, then the test files (`run-vitest-stable.mjs`), the bundle
+validation and `merge-vitest-shards.mjs --expected-shards 1`, which rejects the run unless
+every dashboard test file in the checkout ran exactly once with no failure. If any of the three
+static checks fails, all three still report and the tests do not start.
+`MERIDIAN_CI_OVERLAP_STATIC=1` makes the three overlap; local runs do them one at a time, build
+first. It publishes
 `meridian-ci-browser-<run>-<attempt>`, with results once under `test-results/browser/` and only the
 lane's own summary under `browser-shards/`. `vitest-files.mjs` is the single definition of the
 test-file roster for both the runner and the verdict. No change classification may skip it.
@@ -341,6 +345,9 @@ installed-startup smoke, and the existing native upgrade/rollback certification.
 Start with the canonical [local validation loop](../../docs/engineering/README.md#contributor-validation-path):
 check prerequisites, run focused validation, inspect the failed-step reproduction
 commands in the lane summary, then run the full local gate before publishing.
+In GitHub Actions a `scripts/ci.sh` step that fails also leaves an annotation titled
+`<lane>: <step> failed (exit N)` with the step's own finding, and the lane summary repeats it
+under "What the failed step reported" (`build/scripts/ci/report-failed-step.py`).
 
 When local CPU, memory, disk, package restore, or MSBuild lock contention makes testing unreliable,
 push the branch and use `Targeted Test` from the GitHub Actions tab or dispatch it with `gh`.

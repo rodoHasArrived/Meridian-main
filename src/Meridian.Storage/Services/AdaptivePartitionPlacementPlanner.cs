@@ -20,6 +20,7 @@ public sealed class AdaptivePartitionPlacementPlanner
         {
             RootPath = baseOptions.RootPath,
             Compress = baseOptions.Compress,
+            CompressWhenClosed = baseOptions.CompressWhenClosed,
             CompressionCodec = baseOptions.CompressionCodec,
             NamingConvention = SelectNamingConvention(baseOptions, recommendation),
             DatePartition = recommendation.Strategy.DateGranularity,

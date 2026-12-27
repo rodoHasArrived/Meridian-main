@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The contracts that only accounting, reporting, application and UI projects use. Linked sources keep
+       their paths under src/Meridian.Contracts and their namespaces. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Meridian.Contracts</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Meridian.Contracts/Meridian.Contracts.csproj" />
+  </ItemGroup>
+  <Import Project="../Meridian.Contracts/WorkflowContractSources.props" />
+  <ItemGroup>
+    <Compile Include="@(WorkflowContractSource)" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

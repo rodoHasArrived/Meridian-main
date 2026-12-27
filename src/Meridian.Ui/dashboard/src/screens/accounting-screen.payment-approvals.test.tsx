@@ -122,6 +122,23 @@ describe("BankingPaymentApprovalsPanel", () => {
     expect(within(table).getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
+  it.each([
+    ["Debit", "acct-7", "Debit: pull from acct-7"],
+    ["Credit", "acct-7", "Credit: pay into acct-7"],
+    [null, null, "Not stated; no bank transfer allowed"]
+  ] as const)("shows the direction and account an approval covers: %s", async (direction, externalBankAccountId, label) => {
+    primeReads([{ ...pending, direction, externalBankAccountId }]);
+    api.approvePendingPayment.mockResolvedValue({ ...pending, direction, externalBankAccountId, status: 1 });
+    const user = userEvent.setup();
+    render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
+
+    expect(within(await screen.findByLabelText("Payment intents")).getByText(label)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.type(screen.getByLabelText("Approval notes"), "Checked");
+    await user.click(screen.getByRole("button", { name: "Confirm approve" }));
+    expect(within(await screen.findByTestId("payment-decision-receipt")).getByText(label)).toBeInTheDocument();
+  });
+
   it("says when a legacy intent has no recorded initiator", async () => {
     primeReads();
     render(<BankingPaymentApprovalsPanel entityId="entity-1" />);

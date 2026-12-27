@@ -98,6 +98,14 @@ public sealed record JournalEntry
     internal JournalEntry WithNormalizedTags(IReadOnlyDictionary<string, string> tags)
         => this with { Metadata = Metadata with { Tags = tags } };
 
+    /// <summary>Returns this entry and its lines at another time, keeping every other validated fact.</summary>
+    internal JournalEntry WithTimestamp(DateTimeOffset timestamp)
+        => this with
+        {
+            Timestamp = timestamp,
+            Lines = ReadOnlyCollectionHelpers.FreezeList(Lines.Select(line => line.WithTimestamp(timestamp)).ToArray())
+        };
+
     /// <summary>
     /// Tolerance used when comparing total debits to total credits.
     /// Prevents false negatives caused by separate rounding paths.

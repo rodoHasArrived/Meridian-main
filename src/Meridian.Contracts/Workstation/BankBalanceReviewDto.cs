@@ -19,7 +19,11 @@ public sealed record BankBalanceObservationDto(
     DateOnly Date,
     string Source,
     Guid SnapshotId,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    /// <summary>When the institution says the balance was last updated; null means it did not say.</summary>
+    DateTimeOffset? ProviderBalanceAt = null,
+    /// <summary>When Meridian read the balance from the provider; null when unknown.</summary>
+    DateTimeOffset? FetchedAt = null);
 
 /// <summary>Closing evidence selected from a complete retained statement batch.</summary>
 public sealed record BankStatementClosingEvidenceDto(

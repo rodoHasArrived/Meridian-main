@@ -173,11 +173,20 @@ Gateways whose providers keep client and broker order IDs in separate lookup nam
 `OrderCancellationIdentifier`; identifier shape is never used to guess whether a value is a broker
 ID, because a UUID-shaped client ID can otherwise target an unrelated broker order.
 `IExplicitOrderModificationGateway` applies the same namespace discipline to amendments.
+`IOrderConnectionAuthority` says whether the operator's connection settings still allow new orders
+through a broker gateway. It is optional; the OMS reads it at admission and again before dispatch, and
+never for cancellation, cancel-all or recovery.
 Each gateway's amendment path has one send boundary immediately before the call that can reach the
 venue. Any failure or cancellation before it (identity resolution, local validation, an operation
 conflict, a read-only lookup) raises `BrokerageRequestNotSentException` and discards local attempt
 state; the OMS releases reservations and rejects the amendment as never dispatched. Anything after
 the boundary stays dispatch-uncertain.
+New submissions follow the same contract. The OMS rejects an order whose gateway raises
+`BrokerageRequestNotSentException`: it releases reservations, restores approvals and requires no
+recovery. If broker evidence for the order already exists, the evidence wins and the order stays
+uncertain. A gateway must never raise it once a send may have begun, including for a refused
+connection. The Alpaca gateway raises it for submissions; other gateways' local submission failures
+remain uncertain.
 `ExecutionReportType.CancelRejected` and `ModificationRejected` describe refused operations;
 their `OrderStatus` describes the actual order and does not imply terminal rejection. Report
 consumers retain cumulative fills and original client identity across broker replacements.

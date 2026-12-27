@@ -4,6 +4,16 @@ using BenchmarkDotNet.Running;
 using Meridian.Benchmarks;
 
 const string VelocityJob = "velocity";
+
+#if !PIPELINE_ONLY
+if (args.Contains("--workflow"))
+    return await WorkflowProbe.RunAsync(args);
+#endif
+
+// End to end on a real disk; not a BenchmarkDotNet benchmark because one run is seconds of I/O.
+if (args.Contains("--durable-pipeline"))
+    return await DurablePipelineProbe.RunAsync(args);
+
 var benchmarkConfig = ResolveBenchmarkConfig(args);
 
 // Handle --export-budgets flag: serialize the budget registry to perf-budgets.json
@@ -65,6 +75,8 @@ else
         }
     }
 }
+
+return 0;
 
 static IConfig? ResolveBenchmarkConfig(string[] args)
 {

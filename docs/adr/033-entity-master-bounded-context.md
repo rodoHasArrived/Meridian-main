@@ -1,10 +1,10 @@
 # ADR-033: Entity Master as a Separate Bounded Context
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-11-25
 **Owner:** core-team
-**Reviewed:** 2026-11-25
-**Deciders:** repository owner (chose a separate entity master on 2026-11-25; acceptance of this ADR pending)
+**Reviewed:** 2026-12-24
+**Deciders:** repository owner (chose a separate entity master on 2026-11-25; accepted this ADR on 2026-12-24, DEC-ENTITY-MASTER-001)
 **Supersedes:** —
 **Superseded by:** —
 
@@ -53,6 +53,11 @@ entity master.
 | Issuer concentration | `src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs`, `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PortfolioAggregation.cs` | Gross exposure by issuer on `GET /api/portfolio/exposure` |
 | Consumer tests | `tests/Meridian.Tests/Application/SecurityMaster/EdgarIngestOrchestratorTests.cs`, `tests/Meridian.Tests/SecurityMaster/ValidTime/IssuerConcentrationServiceTests.cs` | Share-class safety, issuer linking, concentration grouping |
 | Adoption plan | `docs/engineering/plans/entity-master-adoption-plan.md` | Counterparty and fund-structure adoption against fund-structure entity lifecycles |
+| Counterparty identity (stage 1) | `src/Meridian.Application/EntityMaster/OtcCounterpartyEntityLinker.cs`, `src/Meridian.Storage/SecurityMaster/Migrations/080_otc_counterparty_entity_link.sql` | OTC master agreements record `CounterpartyEntityId`, found or registered by LEI on each write; never by name |
+| Counterparty concentration (stage 1) | `src/Meridian.Application/EntityMaster/CounterpartyConcentrationService.cs`, `GET /api/security-master/otc/counterparty-concentration` | OTC credit exposure by the counterparty's ultimate parent as of the date, with an unlinked bucket |
+| Fund-structure links (stage 2) | `src/Meridian.Contracts/FundStructure/EntityMasterLinkDtos.cs`, `src/Meridian.Storage/FundStructure/EntityMasterLinkStores.cs`, `src/Meridian.Storage/FundStructure/PostgresEntityMasterLinkStore.cs`, `src/Meridian.Storage/FundStructure/Migrations/010_entity_master_links.sql` | Audited, append-only `MasterEntityId` links and merger-derived link proposals |
+| Fund-structure reconciliation (stage 2) | `src/Meridian.Application/FundStructure/EntityMasterLinkService.cs`, `src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityMasterLinks.cs` | Link and unlink, merger proposals confirmed by a second operator, and the divergence report |
+| Stage 1 and 2 tests | `tests/Meridian.Tests/SecurityMaster/OtcCounterpartyEntityLinkTests.cs`, `tests/Meridian.Tests/SecurityMaster/OtcContractsPostgresTests.CounterpartyEntity.cs`, `tests/Meridian.Tests/Storage/FundStructure/EntityMasterLinkStoreTests.cs`, `tests/Meridian.FundStructure.Tests/EntityMasterLinkServiceTests.cs`, `tests/Meridian.Tests/Architecture/EntityMasterPostingIsolationTests.cs` | LEI-only linking, exposure grouping, store parity on all three stores, proposal governance, and that no posting path reads the entity master |
 
 **Implemented on 2026-11-25:** the context, the stores, the routes, and valid-dated hierarchy and issuer links.
 

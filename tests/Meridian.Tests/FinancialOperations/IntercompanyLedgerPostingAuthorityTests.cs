@@ -84,6 +84,78 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         Assert.All(fixture.Leases, x => Assert.True(x.Disposed));
     }
 
+    [Theory]
+    [InlineData(IntercompanySettlementStatusDto.Approved, true, LedgerBookControlModeDto.Enforced)]
+    [InlineData(IntercompanySettlementStatusDto.Cancelled, false, LedgerBookControlModeDto.Enforced)]
+    [InlineData(IntercompanySettlementStatusDto.Cancelled, false, LedgerBookControlModeDto.LegacyWarning)]
+    [InlineData(null, false, LedgerBookControlModeDto.LegacyWarning)]
+    public async Task ASettlementJournal_PostsOnlyWhileItsInstructionIsApproved_InEveryControlMode(IntercompanySettlementStatusDto? status, bool posts,
+        LedgerBookControlModeDto mode)
+    {
+        var fixture = await Fixture.CreateAsync();
+        var id = Guid.NewGuid();
+        var side = new IntercompanySettlementSideDto(Guid.NewGuid(), Guid.NewGuid(), IntercompanyAccountRoleDto.Receivable, 100m, "side", "cash");
+        var settlements = Substitute.For<IIntercompanySettlementStore>();
+        settlements.GetInstructionAsync(id, Fixture.Company, Arg.Any<CancellationToken>()).Returns(status is { } known
+            ? new IntercompanySettlementInstructionDto(id, Fixture.Tenant, Fixture.Company, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "digest",
+                Fixture.Date, Fixture.Date, "EUR", 100m, 100m, side, side, 2, known, []) : null);
+        var context = fixture.Context(fixture.Write(transactionId:
+            IntercompanySettlementDraftService.TransactionId(id, IntercompanyBalanceConfirmationPartyDto.PartyOne)), mode);
+
+        if (posts)
+        {
+            await using var lease = await fixture.Authority(settlements: settlements).AcquireAsync([context]);
+            return;
+        }
+        var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: settlements).AcquireAsync([context]));
+        Assert.Contains("cancelled settlement is never posted", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("intercompany-settlement:5b0f6c52-6d1e-4a53-9a8e-1f0c4a2f9d11:2")]
+    [InlineData("intercompany-settlement:5B0F6C526D1E4A539A8E1F0C4A2F9D11:2")]
+    [InlineData("intercompany-settlement:5b0f6c526d1e4a539a8e1f0c4a2f9d11:3")]
+    [InlineData("Intercompany-Settlement:5b0f6c526d1e4a539a8e1f0c4a2f9d11:2")]
+    public async Task AMistypedSettlementReference_IsRefusedInEveryControlMode(string reference)
+    {
+        var fixture = await Fixture.CreateAsync();
+        foreach (var mode in new[] { LedgerBookControlModeDto.Enforced, LedgerBookControlModeDto.LegacyWarning })
+        {
+            var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: Substitute.For<IIntercompanySettlementStore>())
+                .AcquireAsync([fixture.Context(fixture.Write(transactionId: reference), mode)]));
+            Assert.Contains("is not exact", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(LedgerBookControlModeDto.Enforced)]
+    [InlineData(LedgerBookControlModeDto.LegacyWarning)]
+    public async Task ACancelledSettlement_CanBeTakenBack_ButReversingItsReversalIsRefused(LedgerBookControlModeDto mode)
+    {
+        var fixture = await Fixture.CreateAsync();
+        var transaction = IntercompanySettlementDraftService.TransactionId(Guid.NewGuid(), IntercompanyBalanceConfirmationPartyDto.PartyOne);
+        var settlements = Substitute.For<IIntercompanySettlementStore>();
+        settlements.GetInstructionAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns((IntercompanySettlementInstructionDto?)null);
+        var settled = fixture.Write(transactionId: transaction);
+        var reversal = fixture.Reversal(settled, Fixture.Date);
+        fixture.RetainOriginal(settled);
+        fixture.RetainOriginal(reversal);
+        List<LedgerJournalEntryRecord> posted = [Record(settled)];
+        fixture.Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == fixture.BookId
+                && query.LineDimensions != null && query.LineDimensions.IntercompanyTransactionId == transaction), Arg.Any<CancellationToken>())
+            .Returns(_ => posted.ToArray());
+
+        await using (var lease = await fixture.Authority(settlements: settlements).AcquireAsync([fixture.Context(reversal, mode)]))
+            posted.Add(Record(reversal));
+        var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority(settlements: settlements)
+            .AcquireAsync([fixture.Context(fixture.Reversal(reversal, Fixture.Date), mode)]));
+
+        Assert.Contains("cancelled settlement is never posted", error.Message, StringComparison.OrdinalIgnoreCase);
+
+        LedgerJournalEntryRecord Record(LedgerJournalEntryWrite write)
+            => new(write.Entry, fixture.BookId, write.PeriodId, write.CommandId, null, 1, write.Entry.Timestamp);
+    }
+
     [Fact]
     public async Task ChartRoleWithoutRetainedBinding_RefusesInsteadOfTreatingLineAsOrdinary()
     {
@@ -270,7 +342,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         public IAccountingConfigurationStore Configuration { get; } = Substitute.For<IAccountingConfigurationStore>();
         public IConsolidationFxAuthority Fx { get; } = Substitute.For<IConsolidationFxAuthority>();
         private IFundProfileTenancyRegistry Owners { get; } = Substitute.For<IFundProfileTenancyRegistry>();
-        private ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
         public List<TrackingLease> Leases { get; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> CurrentBindings { get; set; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> RetainedBindings { get; private set; } = [];
@@ -357,8 +429,8 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             FxContext = new(config, rates);
         }
 
-        public IntercompanyLedgerPostingAuthority Authority(IIntercompanyAccountingArrangementStore? store = null)
-            => new(store ?? _store, _service, Bindings, Configuration, Journals, Owners, fxAuthority: Fx);
+        public IntercompanyLedgerPostingAuthority Authority(IIntercompanyAccountingArrangementStore? store = null, IIntercompanySettlementStore? settlements = null)
+            => new(store ?? _store, _service, Bindings, Configuration, Journals, Owners, fxAuthority: Fx, settlements: settlements);
 
         public void RetainOriginal(LedgerJournalEntryWrite original, bool foreignBook = false)
         {
@@ -436,7 +508,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                 new(BookId, mode, 1, "entity-intercompany-v1", Time), Tenant)
             { VerifiedCanonicalAgreementRevisions = [_agreement.LegalRevision] };
 
-        public LedgerJournalEntryWrite Write(bool includeAgreement = true, string functionalCurrency = "USD", string? symbol = null, string? financialAccount = null)
+        public LedgerJournalEntryWrite Write(bool includeAgreement = true, string functionalCurrency = "USD", string? symbol = null, string? financialAccount = null, string transactionId = "economic-occurrence-one")
         {
             var id = Guid.NewGuid();
             var period = Guid.NewGuid();
@@ -447,7 +519,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                 AccountingArrangementRevisionId = includeAgreement ? _agreement.RevisionId.ToString("D") : null,
                 IntercompanyAgreementId = includeAgreement ? _agreement.CanonicalAgreementId : null,
                 IntercompanyAgreementVersion = includeAgreement ? _agreement.CanonicalAgreementVersion : null,
-                IntercompanyTransactionId = includeAgreement ? "economic-occurrence-one" : null,
+                IntercompanyTransactionId = includeAgreement ? transactionId : null,
                 ChartAccountNodeId = "ar",
                 AccountBindingRevisionId = binding?.RevisionId.ToString("D")
             };

@@ -1,0 +1,12 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ConvertibleEquityTermsDto["ConvertibleEquityTermsDto"] {
+        +string? Classification
+        +DateOnly? ConversionEndDate
+        +decimal? ConversionPrice
+        +decimal? ConversionRatio
+        +DateOnly? ConversionStartDate
+        +Guid SecurityId
+        +Guid? UnderlyingSecurityId
+        +long Version
+    }

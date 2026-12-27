@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Integrity;
 using StatementMatchingPreviewDto = Meridian.Contracts.Workstation.StatementMatchingPreviewDto;
@@ -99,7 +100,8 @@ public sealed partial class StatementRunWorkflowService(
         // Resolve the selected tolerance profile before committing the import. An unknown profile must
         // fail the run before ImportAsync persists it; otherwise the stored import would be left with no
         // breaks or cases and the duplicate-source guard would reject a corrected retry of the same file.
-        var toleranceProfile = await ResolveToleranceProfileAsync(normalizedRequest.ToleranceProfileId, cancellationToken).ConfigureAwait(false);
+        var toleranceProfile = await ResolveToleranceProfileAsync(normalizedRequest.ToleranceProfileId,
+            PeriodEnd(normalizedRequest.StatementPeriodEnd, default), cancellationToken).ConfigureAwait(false);
         var requestFingerprint = ComputeRequestFingerprint(normalizedRequest);
         var inputFingerprint = ComputeInputFingerprint(normalizedRequest);
         var expectedImportId = normalizedRequest.DuplicateKey;
@@ -236,7 +238,7 @@ public sealed partial class StatementRunWorkflowService(
                 if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
                     imported.Import.ExpectedBankStatementReceiptId != pendingReceipt)
                     throw new InvalidDataException("The pending comparison belongs to another bank receipt.");
-                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct, pending).ConfigureAwait(false);
+                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, imported.Import, ct, pending).ConfigureAwait(false);
             }
             else
             {
@@ -273,6 +275,9 @@ public sealed partial class StatementRunWorkflowService(
                 // comparison. A checkpointed receipt must always reproduce its exact payload.
                 if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
                     comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
+                // Pre-policy artifacts have no aggregate receipt. Compare the same break, group and
+                // profile evidence they retained. Never retrofit a decision into a stored artifact.
+                comparableArtifact = StatementRunComparisonEvidence.ForDecisionReplay(comparableArtifact, retainedArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {
@@ -360,7 +365,7 @@ public sealed partial class StatementRunWorkflowService(
         }
         else
         {
-            matchArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct).ConfigureAwait(false);
+            matchArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, imported.Import, ct).ConfigureAwait(false);
         }
 
         var projectionAuthority = await ResolveProjectionAuthorityAsync(matchArtifact, ct)
@@ -451,6 +456,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = checkpoint.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(matchArtifact, imported.Import, ct).ConfigureAwait(false),
             AutoMatchedStatementCount = matchArtifact.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
+            ToleranceAbsorbed = matchArtifact.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups, matchArtifact.MatchGroupAllocations) : null,
             CaseMatchEvidence = matchArtifact.CaseMatchEvidence
         };
     }
@@ -474,7 +480,8 @@ public sealed partial class StatementRunWorkflowService(
             return null;
         VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
 
-        var tolerance = await ResolveToleranceProfileAsync(canonical.Import.ToleranceProfileId, ct).ConfigureAwait(false);
+        var tolerance = await ResolveToleranceProfileAsync(canonical.Import.ToleranceProfileId,
+            PeriodEnd(canonical.Import.StatementPeriodEnd, canonical.Import.StatementDate), ct).ConfigureAwait(false);
         var populations = await ReadPopulationsAsync(canonical.Import, ct).ConfigureAwait(false);
         // A provider outage also returns an empty book. Do not report an apparently fresh
         // comparison when there is no independent evidence of any kind to compare against.
@@ -491,7 +498,8 @@ public sealed partial class StatementRunWorkflowService(
             if (artifact is null || HashMatchArtifact(artifact) != retained.MatchArtifactSha256)
                 return false;
             if (artifact.SourceComparisonPolicyFingerprint == preview.SourceComparisonPolicyFingerprint)
-                return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(preview))
+                return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(
+                        StatementRunComparisonEvidence.ForDecisionReplay(preview, artifact)))
                     == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
@@ -554,11 +562,11 @@ public sealed partial class StatementRunWorkflowService(
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
             imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
-            matcher);
+            matcher, matchResult.Aggregate);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
-        StatementRunRecoveryCheckpoint checkpoint,
+        StatementRunRecoveryCheckpoint checkpoint, CanonicalStatementImport import,
         CancellationToken ct, StatementRunMatchArtifact? retained = null)
     {
         var artifact = retained ?? await _matchArtifactStore.GetAsync(checkpoint.RunId, ct).ConfigureAwait(false)
@@ -575,6 +583,17 @@ public sealed partial class StatementRunWorkflowService(
         {
             throw new InvalidDataException(
                 $"Statement run '{checkpoint.RunId}' match artifact identity or counts do not match its checkpoint.");
+        }
+
+        if (artifact.ExecutedTolerancePolicy is { Aggregate: { } aggregate } policy)
+        {
+            var scope = StatementVariancePolicy.ScopeOf(import);
+            if (scope.ImportId != artifact.ImportId
+                || StatementVariancePolicy.Replay(policy, scope).Outcome == Meridian.Contracts.Reconciliation.StatementVarianceOutcome.Blocked
+                || policy.ComparisonPolicyFingerprint != artifact.SourceComparisonPolicyFingerprint
+                || !artifact.Breaks.Where(row => StatementToleranceAbsorption.IsAggregateBreak(row.BreakCode))
+                    .Select(row => row.BreakCode).SequenceEqual(aggregate.BreakCode is { } code ? [code] : Array.Empty<string>()))
+                throw new InvalidDataException("The retained statement variance assessment does not reproduce its review breaks.");
         }
 
         return artifact;
@@ -986,7 +1005,7 @@ public sealed partial class StatementRunWorkflowService(
             var canonical = await importStore.GetImportAsync(import.ImportId, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidDataException($"Completed statement run '{import.ImportId}' is missing its canonical import.");
             VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
-            verifiedMatch = await LoadVerifiedMatchArtifactAsync(checkpoint, cancellationToken).ConfigureAwait(false);
+            verifiedMatch = await LoadVerifiedMatchArtifactAsync(checkpoint, canonical.Import, cancellationToken).ConfigureAwait(false);
         }
         return new StatementRunWorkflowResult(
             import,
@@ -1000,6 +1019,7 @@ public sealed partial class StatementRunWorkflowService(
             MatchArtifactSha256 = verifiedMatch is null ? null : checkpoint?.MatchArtifact?.Sha256,
             BankReview = await ReadBankReviewAsync(verifiedMatch, import, cancellationToken).ConfigureAwait(false),
             AutoMatchedStatementCount = verifiedMatch?.MatchGroupAllocations?.Values.Sum(group => group.SourceAllocations.Count),
+            ToleranceAbsorbed = verifiedMatch?.MatchGroups is { } groups ? StatementToleranceAbsorption.Summarize(groups, verifiedMatch.MatchGroupAllocations) : null,
             CaseMatchEvidence = verifiedMatch?.CaseMatchEvidence
         };
     }
@@ -1340,6 +1360,9 @@ public sealed partial class StatementRunWorkflowService(
     private static string BuildEvidenceLink(StatementRunBreak item)
     {
         var record = item.Record;
+        // A tolerance-aggregate break reviews the whole run, so it links to the run's match summary.
+        if (StatementToleranceAbsorption.IsAggregateBreak(record.BreakCode))
+            return $"/api/workstation/reconciliation/statement-runs/{Uri.EscapeDataString(record.ImportId)}#match-summary";
         // An internal-only break (no broker statement row) links to the retained internal record, not a
         // nonexistent statement row, so an operator investigating it gets true provenance.
         var anchor = item.EngineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 }
@@ -1361,14 +1384,21 @@ public sealed partial class StatementRunWorkflowService(
             var engineResult = item.EngineResult;
             var row = item.StatementRow;
             var feedOnly = engineResult.BankActivity is { StatementLineIds.Count: 0, Feed.Count: > 0 };
-            var isInternalOnly = row is null && !feedOnly;
-            var sourceRowHash = feedOnly ? engineResult.BankActivity!.EvidenceDigest : row?.RawChecksum ?? breakRecord.SourceReference;
+            // The run's total accepted inside tolerance: it cites rows and book records on both sides, all of
+            // them matched, so it is neither a statement-row break nor an internal-only one.
+            var isAggregate = StatementToleranceAbsorption.IsAggregateBreak(breakRecord.BreakCode);
+            var isInternalOnly = row is null && !feedOnly && !isAggregate;
+            var sourceRowHash = feedOnly ? engineResult.BankActivity!.EvidenceDigest
+                : isAggregate ? HashAggregateEvidence(breakRecord, engineResult)
+                : row?.RawChecksum ?? breakRecord.SourceReference;
             var evidenceLink = breakRecord.EvidenceLink ?? BuildEvidenceLink(item);
             // An internal-only break has no broker statement row; its source reference is the retained
             // internal evidence id. Record it as internal evidence so an operator gets true provenance
             // and a link to the internal record instead of a fabricated external statement row.
             var evidenceReferences = feedOnly
                 ? new[] { evidenceLink, breakRecord.SourceReference, $"bank-evidence:{sourceRowHash}" }
+                : isAggregate
+                ? new[] { evidenceLink, $"tolerance-aggregate:{breakRecord.ImportId}", $"tolerance-aggregate-hash:{sourceRowHash}" }
                 : isInternalOnly
                 ? new[] { evidenceLink, $"internal-record:{breakRecord.SourceReference}", $"internal-hash:{sourceRowHash}" }
                 : new[] { evidenceLink, $"statement-row:{breakRecord.SourceReference}", $"statement-hash:{sourceRowHash}" };
@@ -1384,6 +1414,15 @@ public sealed partial class StatementRunWorkflowService(
                     AttachmentId: $"bank-receipt:{breakRecord.ImportId}:{breakRecord.SourceReference}",
                     EvidenceKind: "BookedBankMovement",
                     SourceSystem: "bank-feed",
+                    SourceReference: breakRecord.SourceReference,
+                    ContentHash: sourceRowHash,
+                    Route: evidenceLink,
+                    AttachedAtUtc: now)
+                : isAggregate
+                ? new ReconciliationCaseAttachment(
+                    AttachmentId: $"tolerance-aggregate:{breakRecord.ImportId}",
+                    EvidenceKind: "ToleranceAggregate",
+                    SourceSystem: "meridian-statement-matcher",
                     SourceReference: breakRecord.SourceReference,
                     ContentHash: sourceRowHash,
                     Route: evidenceLink,
@@ -1417,6 +1456,7 @@ public sealed partial class StatementRunWorkflowService(
                 History:
                 [
                     new ReconciliationCaseHistoryEntry(now, "None", "Open", feedOnly ? "Case created from booked bank activity." :
+                        isAggregate ? "Case created from the run's total accepted inside tolerance." :
                         isInternalOnly ? "Case created from internal-only reconciliation break." : "Case created from external statement break.")
                     {
                         Actor = string.IsNullOrWhiteSpace(actor) ? "system" : actor.Trim(),
@@ -1437,8 +1477,8 @@ public sealed partial class StatementRunWorkflowService(
                 CommentThreads =
                 [
                     new ReconciliationCaseCommentThread(
-                        feedOnly ? "bank-intake" : isInternalOnly ? "internal-intake" : "statement-intake",
-                        feedOnly ? "Bank activity intake" : isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
+                        feedOnly ? "bank-intake" : isAggregate ? "tolerance-aggregate-intake" : isInternalOnly ? "internal-intake" : "statement-intake",
+                        feedOnly ? "Bank activity intake" : isAggregate ? "Tolerance total intake" : isInternalOnly ? "Internal reconciliation intake" : "External statement intake",
                         [
                             new ReconciliationCaseComment(
                                 BuildDeterministicId("statement-case-comment", breakRecord.BreakId),
@@ -1451,14 +1491,26 @@ public sealed partial class StatementRunWorkflowService(
                 [
                     new ReconciliationCaseAuditEvent(
                         BuildDeterministicId("statement-case-audit", breakRecord.BreakId),
-                        feedOnly ? "BankMovementCaseCreated" : isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
+                        feedOnly ? "BankMovementCaseCreated" : isAggregate ? "ToleranceAggregateCaseCreated" : isInternalOnly ? "InternalReconciliationCaseCreated" : "ExternalStatementCaseCreated",
                         now,
                         "system",
-                        $"Case created from {(feedOnly ? "bank movement" : isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
+                        $"Case created from {(feedOnly ? "bank movement" : isAggregate ? "tolerance total" : isInternalOnly ? "internal-only reconciliation" : "statement")} break {breakRecord.BreakId}.")
                 ]
             };
         }).ToArray();
     }
+
+    /// <summary>Fingerprints what an aggregate break cites: its amounts, its wording and both sides' records.</summary>
+    private static string HashAggregateEvidence(ReconciliationBreakRecord breakRecord, StatementMatchResult engineResult)
+        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            breakRecord.BreakCode,
+            breakRecord.Delta,
+            breakRecord.Tolerance,
+            engineResult.Explanation,
+            Statement = engineResult.AllBrokerEvidenceReferences,
+            Internal = engineResult.AllInternalEvidenceReferences
+        }));
 
     private static ReconciliationBreakExplanation BuildBreakExplanation(
         CanonicalStatementImport import,
@@ -1485,6 +1537,23 @@ public sealed partial class StatementRunWorkflowService(
                 RequiredSignoffRole: "Fund accounting", EvidenceLinks: evidenceReferences);
         }
 
+        if (StatementToleranceAbsorption.IsAggregateBreak(breakRecord.BreakCode))
+        {
+            var exceeded = breakRecord.BreakCode == StatementToleranceAbsorption.AggregateExceededBreakCode;
+            return new ReconciliationBreakExplanation(
+                Summary: exceeded
+                    ? $"Differences accepted inside tolerance on the {sourceSystem} statement total more than the profile's limit."
+                    : $"The limit on differences accepted inside tolerance could not be checked for the {sourceSystem} statement.",
+                SourceSystems: [sourceSystem, "Meridian ledger", "Meridian positions"],
+                ProbableCause: engineResult.Explanation,
+                LedgerImpact: $"The {engineResult.AllBrokerEvidenceReferences.Count} cited statement rows stay matched for {import.FundAccountId}; nothing is posted or adjusted.",
+                SuggestedNextAction: exceeded
+                    ? "Review the cited matches together for a repeated or one-sided difference, then attach support before disposition."
+                    : "Load the missing exchange rate or resolve the ledger book's base currency and rerun, or review the cited matches and attach support before disposition.",
+                RequiredSignoffRole: "Fund accounting",
+                EvidenceLinks: evidenceReferences);
+        }
+
         return new ReconciliationBreakExplanation(
             Summary: $"{activityType} {descriptor} from {sourceSystem} {rowLabel}.",
             SourceSystems: [sourceSystem, "Meridian ledger", "Meridian positions"],
@@ -1497,7 +1566,12 @@ public sealed partial class StatementRunWorkflowService(
             EvidenceLinks: evidenceReferences);
     }
 
-    private async Task<StatementToleranceProfile> ResolveToleranceProfileAsync(string? profileId, CancellationToken cancellationToken)
+    /// <param name="periodEnd">
+    /// The statement period end. A loosening approved for later periods (reconciliation-007) does not reach
+    /// this run; null resolves the version in force today.
+    /// </param>
+    private async Task<StatementToleranceProfile> ResolveToleranceProfileAsync(
+        string? profileId, DateOnly? periodEnd, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(profileId))
         {
@@ -1505,7 +1579,7 @@ public sealed partial class StatementRunWorkflowService(
             // of the default reaches these runs too. A provider without the default keeps the built-in.
             try
             {
-                return await _toleranceProfileProvider.GetProfileAsync(StatementToleranceProfile.DefaultProfileId, cancellationToken).ConfigureAwait(false);
+                return await ResolveAsync(StatementToleranceProfile.DefaultProfileId).ConfigureAwait(false);
             }
             catch (KeyNotFoundException)
             {
@@ -1515,7 +1589,7 @@ public sealed partial class StatementRunWorkflowService(
 
         try
         {
-            return await _toleranceProfileProvider.GetProfileAsync(profileId.Trim(), cancellationToken).ConfigureAwait(false);
+            return await ResolveAsync(profileId.Trim()).ConfigureAwait(false);
         }
         catch (KeyNotFoundException ex)
         {
@@ -1527,7 +1601,21 @@ public sealed partial class StatementRunWorkflowService(
                 $"Statement tolerance profile '{profileId.Trim()}' is not registered; register it (reconciliation/tolerance-profiles.json) or submit the run with a known profile id.",
                 ex);
         }
+
+        async ValueTask<StatementToleranceProfile> ResolveAsync(string id)
+        {
+            var profile = periodEnd is { } end
+                ? await _toleranceProfileProvider.GetProfileAsync(id, end, cancellationToken).ConfigureAwait(false)
+                : await _toleranceProfileProvider.GetProfileAsync(id, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(profile.ProfileId, id, StringComparison.OrdinalIgnoreCase)
+                || profile.Version < 1 || profile.AbsorbedVarianceCap < 0m)
+                throw new InvalidOperationException("The resolved tolerance profile does not match the requested policy or has an invalid version or cap.");
+            return profile;
+        }
     }
+
+    private static DateOnly? PeriodEnd(DateOnly periodEnd, DateOnly statementDate)
+        => periodEnd != default ? periodEnd : statementDate != default ? statementDate : null;
 
     private static string BuildDeterministicId(string prefix, string breakId)
     {

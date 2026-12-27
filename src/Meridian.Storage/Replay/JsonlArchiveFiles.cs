@@ -29,6 +29,8 @@ internal static class JsonlArchiveFiles
         path.EndsWith(".jsonl.lz4", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".jsonl.br", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsInternalDirectory(string name) => InternalDirectories.Contains(name);
+
     internal static IReadOnlyList<string> Enumerate(string root) =>
         Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .Where(file => IsCanonicalArchivePath(file) && !Path.GetRelativePath(root, file)
@@ -75,7 +77,7 @@ internal static class JsonlArchiveFiles
     internal static Task<FileStream> OpenReadAsync(string path, CancellationToken ct) =>
         OpenReadAsync(path, ct, FileShare.ReadWrite | FileShare.Delete);
 
-    // Replay's closed-capture lease uses None for both representations. Other readers retain
+    // JsonlCapture's closed-capture lease uses None for both representations. Other readers retain
     // their existing shared handle and publication-race behavior through the overload above.
     internal static async Task<FileStream> OpenReadAsync(string path, CancellationToken ct, FileShare share)
     {

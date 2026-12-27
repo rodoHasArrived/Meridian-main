@@ -346,7 +346,8 @@ public sealed class SetupPriceHistoryTests
 
         remediation.Route.Should().Be("/settings/providers");
         remediation.ConfigurationKeys.Should().Equal("Backfill:Providers:Synthetic:Enabled");
-        remediation.RequiresHostRestart.Should().BeTrue();
+        remediation.Summary.Should().Contain("turn on generated prices in the Setup Assistant");
+        remediation.RequiresHostRestart.Should().BeFalse("the switch applies to the next load");
     }
 
     // ── Saved and running market data source ─────────────────────────────────────────────

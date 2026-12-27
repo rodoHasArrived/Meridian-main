@@ -509,19 +509,19 @@ public static class BrokerReportedAccountState
             SpecialMemorandumAccount = Denominated(account.SpecialMemorandumAccount),
             LongMarketValue = Denominated(account.LongMarketValue),
             ShortMarketValue = Denominated(account.ShortMarketValue),
-            BorrowTermsReported = portfolio.BorrowPositions?.Any(borrow => StatesBorrowTerms(borrow, account.AccountId)) == true
+            BorrowTermsReported = AnyBorrow(static borrow => borrow.Status is not BrokerageBorrowStatus.Unknown
+                || borrow.BorrowRate is not null || borrow.DailyCost is not null || borrow.RecallDate is not null),
+            BorrowAvailabilityReported = AnyBorrow(static borrow => borrow.AvailableQuantity is not null),
+            CollateralReported = AnyBorrow(static borrow => borrow.Collateral is not null)
         };
 
         decimal? Denominated(decimal? amount) => account.ReportedCurrency is null ? null : amount;
-    }
 
-    /// <summary>
-    /// A gateway may restate a short position as a borrow row with nothing else in it. Only a row
-    /// that adds a term, and that does not name another account, is the broker's statement on borrow.
-    /// </summary>
-    private static bool StatesBorrowTerms(BrokerageBorrowPositionSnapshotDto? borrow, string accountId)
-        => borrow is not null
-            && (string.IsNullOrWhiteSpace(borrow.AccountId) || string.Equals(borrow.AccountId, accountId, StringComparison.Ordinal))
-            && (borrow.Status is not BrokerageBorrowStatus.Unknown || borrow.BorrowRate is not null || borrow.DailyCost is not null
-                || borrow.AvailableQuantity is not null || borrow.Collateral is not null || borrow.RecallDate is not null);
+        // A gateway may restate a short position as a borrow row with nothing else in it. Only a row
+        // that adds the fact, and that does not name another account, is the broker's statement on it.
+        bool AnyBorrow(Func<BrokerageBorrowPositionSnapshotDto, bool> states) => portfolio.BorrowPositions?.Any(borrow =>
+            borrow is not null
+            && (string.IsNullOrWhiteSpace(borrow.AccountId) || string.Equals(borrow.AccountId, account.AccountId, StringComparison.Ordinal))
+            && states(borrow)) == true;
+    }
 }

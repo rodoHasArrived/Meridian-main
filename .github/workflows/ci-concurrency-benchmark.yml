@@ -7,7 +7,7 @@ on:
         description: Compare five paired runs without changing CI defaults.
         type: choice
         default: both
-        options: [dotnet, browser, both]
+        options: [dotnet, browser, vitest-overlap, both]
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: "24"
       - name: Restore browser dependencies
-        if: matrix.subject == 'browser'
+        if: matrix.subject != 'dotnet'
         run: npm --prefix src/Meridian.Ui/dashboard ci
       - name: Build workstation assets before .NET evaluation and measurement
         if: matrix.subject == 'dotnet'

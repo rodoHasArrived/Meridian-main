@@ -41,6 +41,15 @@ Batch variants append `/batch/<zero-based index>`. Walk-forward windows append
 `/walk-forward-training/<window index>` for the training batch and
 `/walk-forward-test/<window index>` for the out-of-sample run. Each child writes its own journal.
 
+The runs of one study share one reading of the stored daily bars (`StudyReplayInputs`), so every run
+sees the bars as the study first read them, and the next study reads the files again. Folders that
+also hold ticks, and studies over 500,000 bars, are read by each run. Create one instance per study
+and never keep it longer. The built-in preflight retains the last archive coverage index within that
+study for the same absolute root, dates, normalized symbol sequence and parsing culture. Coverage
+warnings reflect that snapshot until a new study or incompatible request. Security Master and
+instrument validation still run each time. Order-book runs rescan live Level 2 coverage. Sealed runs
+bypass this index and still verify the stored files themselves.
+
 Canonical cash-dividend entitlement receipts retain versioned position evidence, the native unit
 and lot multiplier, and the ledger functional currency. Declaration and cash settlement leave
 position quantity and carrying basis unchanged; the entitlement remains fixed through later sales.
@@ -93,8 +102,16 @@ by name. It retains nothing, and no risk control reads it. See the
 volatility, rates and time for `POST /api/portfolio/scenario`. It decides what may be priced and names
 what may not; `HoldingScenarios` in `Meridian.FSharp` does the arithmetic. Each option starts from the
 volatility that returns its own mark, so the baseline is the value the portfolio page shows. A share's
-mark also prices the options on it. It retains nothing, and no risk control reads it. See the
+mark also prices the options on it. No risk control reads it. See the
 [operator guide](../../docs/operators/holdings-scenario.md).
+
+Every evaluation reads through `ScenarioInputs`, which remembers each mark and reference it returned.
+`HoldingsScenarioRecordService` keeps a result with that `HoldingsScenarioBaseline` in
+`risk/holdings-scenarios/<account or whole-book>/`, write once, through the store margin stress runs use
+(`WriteOnceJsonStore` in `Meridian.Storage`). `HoldingsScenarioService.Since.cs` reruns a kept baseline and
+explains the difference from today's book. `HoldingsScenarioService.Choices.cs` puts several sets of trades
+through the same conditions, on either. To change the arithmetic, raise `ModelVersion`: kept results are
+never recalculated in place, and the comparison reports when today's model disagrees with one.
 
 ## Holdings period replay
 
@@ -103,9 +120,20 @@ for `POST /api/portfolio/period-replay`, or finds the stretch that would have co
 `HoldingPricing` with the scenario (what may be repriced, and from which volatility) and `StoredCloses`
 with the loss study (sources, price bases and the shared calendar), so all three leave out the same
 holdings for the same reasons. Moves are always measured from the period's first close. An option that
-expires on the way keeps its exercise value. A stand-in is used only when the caller names one. It
-retains nothing, and no risk control reads it. See the
-[operator guide](../../docs/operators/holdings-period-replay.md).
+expires on the way keeps its exercise value. A stand-in is used only when the caller names one. No risk
+control reads it. See the [operator guide](../../docs/operators/holdings-period-replay.md).
+
+A replay reads holdings, identities and closes through `ReplayInputs`. `HoldingsReplayRecordService` keeps a
+result with a `HoldingsReplayBaseline`, which holds the closes on the dates replayed and not the history a
+search looked through. A comparison with today pins those dates and closes, and reports stored closes that
+were corrected since. Kept scenarios and replays share `KeptStudyFiles` (one file per study, by account) and
+`HoldingsAttribution` (how a difference is split).
+
+A replay may hold 250,000 closes, so a list never holds more than it must. `KeptStudyFiles.ListAsync` checks and
+parses one file, keeps its summary and lets the study go before the next. `KeptStudyListing` limits this host to
+two such files at a time, whatever the account or kind, so lists that run together wait for each other. A summary
+must not refer to the result, path, holdings or baseline. A file over 64 MiB is counted as unreadable. See the
+[measurements](../../benchmarks/results/kept-study-listing-2026-12-26/README.md).
 
 ## Source-sensitive research
 
@@ -149,6 +177,7 @@ replay. An unavailable Security Master remains visible in the run's bias disclos
 ## Key folders and files
 
 - `Meridian.Backtesting.csproj` - backtesting runtime project boundary.
+- [Contractual income research](../../docs/examples/contractual-income/README.md) ranks verified security and loan projections and stresses the selected portfolio through `ContractualIncome/IncomeStrategy.cs`.
 - `BacktestStudioContracts.cs` - Backtest Studio request, handle, status, and engine contracts.
 - `BacktestStudioRunOrchestrator.cs` - validates and records accepted, terminal, cancelled, and
   failed Studio runs when invoked directly; it is not registered in the workstation host and is
@@ -598,8 +627,9 @@ says how many. A run whose instrument has only such bars is refused.
 
 The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,provider-sensitivity,periods,combination,placebo,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
-running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
-trade.
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run on its own and grants no authority to
+trade. A recorded one can be added to strategy history (`StrategyBuilderRunPublisher`) as a research-only
+run that promotion refuses.
 - `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
   with its data-root resolver.
 - `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved
@@ -801,8 +831,17 @@ accepted partial fills rather than charging each execution as a new order.
   fills carry it. `TcaReport.DecisionShortfall` measures the fills from those prices in basis
   points, as the execution journal does for paper orders. Under next-bar timing that includes the
   move from the decision bar to the fill bar. The backtest-to-paper parity check compares a paper
-  run's decision cost with that figure when the parent backtest's fills carry decision prices, and
-  with the flat slippage otherwise (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+  run's decision cost with that figure when the parent backtest's fills or retained cost report
+  carry it, then with the average slippage charged, and with the stated slippage otherwise
+  (`StrategyRunCostComparison.Benchmark`, backtesting-005).
+- Bar-midpoint fills scale `SlippageBasisPoints` by `1 + (high - low) / price x
+  SlippageVolatilityMultiplier`. The multiplier defaults to 50, so 5 bp stated is 10 bp charged on a
+  bar with a 2% range; 0 charges exactly the stated figure (backtesting-012). It is part of the
+  realism fingerprint and serialized request only when it is not 50, so earlier hashes are
+  unchanged. `TcaReport.EffectiveSlippage` and the `slippage` bias-disclosure item report the
+  average charged to market fills. Sweeps accept it by name and QuantScript through
+  `WithSlippageVolatilityMultiplier`. Named cost presets do not carry it. Market-impact fills charge
+  the stated figure and add impact.
 - Every `BacktestResult` carries a `BiasDisclosureReport` (fill timing, limit/stop realism,
   universe provenance/survivorship, corporate-action handling, Security Master gaps, delisting
   liquidations, in-sample caveat). UI surfaces render it as a bias-disclosure panel next to the

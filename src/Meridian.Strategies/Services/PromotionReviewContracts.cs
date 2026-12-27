@@ -43,6 +43,7 @@ public static class PromotionApprovalBlockerCodes
 {
     public const string EvidenceReferenceMissing = "EVIDENCE_REFERENCE_MISSING";
     public const string SimulatedData = "SIMULATED_DATA";
+    public const string ResearchOnly = "RESEARCH_ONLY";
 }
 
 /// <summary>A reason, known at evaluation, that no reviewer input can overcome for this run.</summary>
@@ -169,6 +170,12 @@ public sealed record PromotionApprovalRequest(
     string? ManualOverrideId = null)
 {
     public StrategyLiveAuthorizationRequest? LiveAuthorization { get; init; }
+
+    /// <summary>
+    /// The share of the account the new paper or live run may use. Leave it out and only the
+    /// account-wide limits apply to the run.
+    /// </summary>
+    public Meridian.Execution.Sdk.StrategyRunBudget? RunBudget { get; init; }
 
     /// <summary>
     /// What was reviewed for each checklist item. When present it must cover every required item and

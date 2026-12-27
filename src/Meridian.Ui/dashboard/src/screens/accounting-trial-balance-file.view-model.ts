@@ -12,6 +12,7 @@ import type {
   TrialBalanceSignConvention
 } from "@/lib/api/trial-balance-file.api";
 import { subtractExactDecimals } from "@/lib/exact-financial-value";
+import { readFileBase64 } from "@/lib/file-base64";
 import { formatCurrencyAmount, pluralizeCount } from "@/lib/format";
 import type { AccountingSystemReconciliationRow, AccountingSystemReconciliationSummary, ExternalGlMappingProfile } from "@/types";
 
@@ -111,10 +112,10 @@ export function fiscalYearInputs(form: TrialBalanceForm) {
 }
 
 export function buildTrialBalanceRequest(
-  form: TrialBalanceForm, scope: TrialBalanceScope, file: { name: string; content: string }
+  form: TrialBalanceForm, scope: TrialBalanceScope, file: { name: string; content: string; workbookBase64?: string }
 ): TrialBalanceFileRequest {
   return {
-    fileName: file.name, content: file.content, fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId,
+    fileName: file.name, content: file.content, ...(file.workbookBase64 ? { workbookBase64: file.workbookBase64 } : {}), fundProfileId: scope.fundProfileId, ledgerBookId: scope.ledgerBookId,
     periodStart: form.periodStart, periodEnd: form.periodEnd, balanceScope: form.balanceScope || "PeriodActivity",
     signConvention: form.signConvention, ...fiscalYearInputs(form), columnMap: columnMapFor(form),
     sourceSystem: form.sourceSystem.trim() || null
@@ -145,10 +146,14 @@ export function formFromReceipt(receipt: TrialBalanceFileReceipt | undefined): T
   };
 }
 
-/** Reads the file as text, or explains why it cannot be. A wrong encoding would silently change account names. */
-export async function readTrialBalanceFile(file: File): Promise<{ content: string } | { error: string }> {
+/**
+ * Reads the file as text, or an Excel workbook as bytes for the server, or explains why it cannot be.
+ * A wrong encoding would silently change account names.
+ */
+export async function readTrialBalanceFile(file: File): Promise<{ content: string; workbookBase64?: string } | { error: string }> {
   if (file.size > MAX_TRIAL_BALANCE_BYTES) return { error: "The file is larger than the 5 MiB limit." };
-  if (/\.xlsx?$/i.test(file.name)) return { error: "This is a spreadsheet. Save it as CSV, then choose the CSV file." };
+  if (/\.xls$/i.test(file.name)) return { error: "This is an older Excel file. Save it as .xlsx or CSV, then choose it again." };
+  if (/\.xlsx$/i.test(file.name)) return { content: "", workbookBase64: await readFileBase64(file) };
   const content = await file.text();
   if (!content.trim()) return { error: "The file is empty." };
   if (content.includes("\uFFFD")) return { error: "The file is not UTF-8 text. Save it as CSV UTF-8, then choose it again." };

@@ -17,7 +17,14 @@ public sealed record AccountBalanceSnapshotDto(
     DateTimeOffset RecordedAt,
     string? ExternalReference,
     decimal? UnrealizedPnl = null,
-    decimal? RealizedPnl = null);
+    decimal? RealizedPnl = null,
+    /// <summary>
+    /// When the institution says the balance was last updated. Null means it did not say, so the
+    /// balance's age is unknown; it is not evidence that the balance was current when it was read.
+    /// </summary>
+    DateTimeOffset? ProviderBalanceAt = null,
+    /// <summary>When Meridian read the balance from the provider; null when it was not read from one.</summary>
+    DateTimeOffset? FetchedAt = null);
 
 /// <summary>A single position line from a custodian statement.</summary>
 public sealed record CustodianPositionLineDto(
@@ -78,7 +85,11 @@ public sealed record RecordAccountBalanceSnapshotRequest(
     decimal? PendingSettlement = null,
     string? ExternalReference = null,
     decimal? UnrealizedPnl = null,
-    decimal? RealizedPnl = null);
+    decimal? RealizedPnl = null,
+    /// <summary>The institution's own balance time. Set only by provider ingestion.</summary>
+    DateTimeOffset? ProviderBalanceAt = null,
+    /// <summary>When the provider was read. Set only by provider ingestion.</summary>
+    DateTimeOffset? FetchedAt = null);
 
 /// <summary>Request to ingest a custodian position statement.</summary>
 public sealed record IngestCustodianStatementRequest(

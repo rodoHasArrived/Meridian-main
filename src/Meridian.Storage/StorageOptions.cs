@@ -3,7 +3,7 @@ namespace Meridian.Storage;
 /// <summary>
 /// Storage configuration options for market data persistence.
 /// </summary>
-public sealed class StorageOptions
+public sealed record StorageOptions
 {
     /// <summary>
     /// Root directory path for all stored data files.
@@ -15,6 +15,14 @@ public sealed class StorageOptions
     /// Whether to compress output files using gzip.
     /// </summary>
     public bool Compress { get; init; } = false;
+
+    /// <summary>
+    /// When <see cref="Compress"/> is set, write each file as plain JSONL while its partition period
+    /// is open and gzip it once the period has closed. Appending to a compressed file replaces the
+    /// whole file, so its cost grows with the file; a plain append does not. Set by the configuration
+    /// mapping. When false, a compressed sink writes compressed files directly.
+    /// </summary>
+    public bool CompressWhenClosed { get; init; }
 
     /// <summary>
     /// Compression codec to use when Compress is true.

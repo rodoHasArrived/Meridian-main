@@ -185,10 +185,10 @@ public sealed class ThreeWayReconciliationScheduleRunner(
             // this passes the retained spelling the authorization returned, not the schedule's.
             var status = await brokerage.RunSyncAsync(accountId, new WorkstationBrokerageSyncRunRequestDto(
                 RequestedBy: "three-way-reconciliation-schedule"), ct, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
-            // A refused or failed read returns a status instead of throwing. Only the outcome is logged,
-            // without the account: its own sync status and blocked daily run name it.
+            // A refused or failed read returns a status instead of throwing. Its text can carry the
+            // broker account number, so only the outcome is logged, as for the failure below.
             if (status.Health is not WorkstationBrokerageSyncHealth.Healthy)
-                logger.LogWarning("A scheduled broker refresh ended {Health}; portfolio received: {PortfolioReceived}, activity received: {ActivityReceived}. Review the sync status of the scheduled accounts.",
+                logger.LogWarning("Scheduled broker refresh ended {Health}; portfolio received: {PortfolioReceived}, activity received: {ActivityReceived}. Review the linked accounts' sync status.",
                     status.Health, status.PortfolioReceived, status.ActivityReceived);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

@@ -157,6 +157,8 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="Bogus" Version="35.6.5" />
+    <!-- Architecture tests bind C# imports directly. Match the Roslyn version used by QuantScript. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" Condition="'$(MSBuildProjectName)' == 'Meridian.Tests'" />
     <!-- OSS-01: test-only HTTP simulation, Apache-2.0. -->
     <PackageVersion Include="WireMock.Net.Minimal" Version="2.36.0" />
     <!-- Patch the OSS-01 test-only IdentityModel cryptography dependency. -->

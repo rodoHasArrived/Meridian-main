@@ -38,4 +38,18 @@ describe("BankBalanceReviewPanel", () => {
     expect(screen.queryByText(/Snapshot snap-1/)).not.toBeInTheDocument();
     expect(load.mock.calls[0][1].signal.aborted).toBe(true);
   });
+
+  it.each([
+    ["2026-12-08T14:00:00Z", /Bank updated .*2026.* · Read/],
+    [null, /The bank did not say when this balance was last updated · Read/]
+  ])("says when the bank updated the balance, or that it did not say: %s", async (providerBalanceAt, expected) => {
+    const load = vi.fn().mockResolvedValue({
+      ...review,
+      observationStatus: providerBalanceAt ? "Current" : "Age unknown",
+      observation: { ...review.observation, providerBalanceAt, fetchedAt: "2026-12-08T15:00:00Z" }
+    });
+    render(<BankBalanceReviewPanel accountId="bank-1" load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: "Review bank balance" }));
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+  });
 });

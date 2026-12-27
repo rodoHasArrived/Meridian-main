@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -52,6 +53,10 @@ public sealed class StrategyRunComparisonService
             .Where(static row => row.Mode == StrategyRunMode.Backtest)
             .Select(static row => row.SecurityInputsHash).ToArray());
 
+        var basisWarnings = StrategyRunDataBasis.DescribeAll(comparison
+            .Where(static row => row.Mode == StrategyRunMode.Backtest)
+            .Select(static row => row.DataBasis).ToArray());
+
         return comparison
             .Select(row =>
             {
@@ -64,6 +69,7 @@ public sealed class StrategyRunComparisonService
 
                 if (row.Mode == StrategyRunMode.Backtest)
                 {
+                    warnings.AddRange(basisWarnings);
                     warnings.AddRange(sourceWarnings);
                     warnings.AddRange(securityWarnings);
                 }
@@ -179,6 +185,8 @@ public sealed class StrategyRunComparisonService
             compatibilityWarnings.Add("Position comparison requires a retained portfolio snapshot from each run.");
         if (positions.Unresolved.Count > 0)
             compatibilityWarnings.Add($"{positions.Unresolved.Count} position symbol(s) could not be compared. Review the retained observations.");
+        var basisIssues = StrategyRunDataBasis.Compare(baseDetail.DataBasis, targetDetail.DataBasis);
+        compatibilityWarnings.AddRange(StrategyRunDataBasis.Describe(basisIssues));
         var assumptionChanges = BuildAssumptionChanges(baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions);
         var assumptionWarning = DescribeAssumptionDifference(
             baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions, assumptionChanges);
@@ -212,8 +220,9 @@ public sealed class StrategyRunComparisonService
             BaseStrategyVersion: baseStrategyVersion,
             TargetStrategyVersion: targetStrategyVersion,
             LineageRelation: ResolveLineageRelation(baseDetail, targetDetail),
-            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness))
+            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness, basisIssues, assumptionChanges))
         {
+            BasisIssues = basisIssues,
             BaseStrategyArtifactId = baseDetail.StrategyArtifactId,
             TargetStrategyArtifactId = targetDetail.StrategyArtifactId,
             UnresolvedPositions = positions.Unresolved,
@@ -278,6 +287,8 @@ public sealed class StrategyRunComparisonService
             ("commissionScheduleId", "Broker fee schedule", a.CommissionScheduleId ?? "None"),
             ("commissionScheduleVersion", "Broker fee schedule version", a.CommissionScheduleVersion ?? "None"),
             ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
+            ("slippageVolatilityMultiplier", "Slippage volatility multiplier",
+                Number(a.SlippageVolatilityMultiplier ?? BacktestDefaults.SlippageVolatilityMultiplier)),
             ("fillTiming", "Fill timing", a.FillTiming),
             ("fillConservatism", "Limit and stop fills", a.FillConservatism),
             ("executionModel", "Fill model", a.ExecutionModel),
@@ -388,26 +399,47 @@ public sealed class StrategyRunComparisonService
         return "Unrelated";
     }
 
-    private static string ResolveCompatibilityLevel(
+    internal static string ResolveCompatibilityLevel(
         StrategyRunDetail baseRun,
         StrategyRunDetail targetRun,
         StrategyRunArtifactCompleteness baseCompleteness,
-        StrategyRunArtifactCompleteness targetCompleteness)
+        StrategyRunArtifactCompleteness targetCompleteness,
+        IReadOnlyList<StrategyRunBasisIssue> basisIssues,
+        IReadOnlyList<ExecutionAssumptionChange>? assumptionChanges)
     {
         if (!string.Equals(baseRun.Summary.StrategyId, targetRun.Summary.StrategyId, StringComparison.Ordinal))
-            return "CrossStrategy";
+            return StrategyRunCompatibilityLevels.CrossStrategy;
 
         if (baseRun.Summary.Engine != targetRun.Summary.Engine)
-            return "CrossEngine";
+            return StrategyRunCompatibilityLevels.CrossEngine;
+
+        // Each pair is both runs' value for something that moves the result. The warnings name them.
+        (string? Left, string? Right)[] inputs =
+        [
+            (baseRun.Portfolio?.LedgerCurrency?.Trim(), targetRun.Portfolio?.LedgerCurrency?.Trim()),
+            (baseRun.ReplayProvenance?.SourceMixHash, targetRun.ReplayProvenance?.SourceMixHash),
+            (baseRun.ReplayProvenance?.SecurityInputsHash, targetRun.ReplayProvenance?.SecurityInputsHash)
+        ];
+        if (basisIssues.Any(static issue => issue.Established) || assumptionChanges is { Count: > 0 } ||
+            inputs.Any(static pair => !string.IsNullOrEmpty(pair.Left) && !string.IsNullOrEmpty(pair.Right) &&
+                !string.Equals(pair.Left, pair.Right, StringComparison.OrdinalIgnoreCase)))
+        {
+            return StrategyRunCompatibilityLevels.DifferentBasis;
+        }
 
         if (baseRun.HasSummaryOnlyResult || targetRun.HasSummaryOnlyResult ||
             !baseCompleteness.HasPortfolio || !targetCompleteness.HasPortfolio ||
             !baseCompleteness.HasFills || !targetCompleteness.HasFills ||
             !baseCompleteness.HasLedger || !targetCompleteness.HasLedger)
         {
-            return "EvidenceLimited";
+            return StrategyRunCompatibilityLevels.EvidenceLimited;
         }
 
-        return "Compatible";
+        // Something not recorded is unknown, not the same.
+        return basisIssues.Count > 0 || assumptionChanges is null ||
+            inputs[..2].Any(static pair => string.IsNullOrEmpty(pair.Left) || string.IsNullOrEmpty(pair.Right)) ||
+            // Security evidence kept by neither run is ordinary; kept by only one, it cannot be compared.
+            string.IsNullOrEmpty(inputs[2].Left) != string.IsNullOrEmpty(inputs[2].Right)
+            ? StrategyRunCompatibilityLevels.NotEstablished : StrategyRunCompatibilityLevels.Compatible;
     }
 }

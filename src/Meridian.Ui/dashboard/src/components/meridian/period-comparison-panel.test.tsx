@@ -115,6 +115,33 @@ describe("prior-period surfaces", () => {
     await waitFor(() => expect(service).toHaveBeenCalledWith(expect.objectContaining({ fundProfileId: "alpha-income" }), expect.anything()));
   });
 
+  const book = (ledgerBookId: string, displayName: string, fundStructureNodeKind = "Entity") =>
+    ({ ledgerBookId, displayName, fundStructureNodeKind, fundProfileId: "fund-alpha", baseCurrency: "USD" }) as unknown as LedgerBook;
+  const renderMovement = (books: () => Promise<LedgerBook[]>) => renderWithRouter(
+    <NavComparisonScreen defaultFundProfileId="fund-alpha" service={async () => comparison()} booksService={books}
+      trendService={async () => trend([["2026-10-31", 1_250_000], ["2026-11-17", 1_450_000]])} />, { initialEntries: ["/portfolio/nav"] });
+
+  it("NAV explains the change in the fund's one entity book over the compared dates", async () => {
+    renderMovement(async () => [book("b1", "Alpha Book"), book("b2", "Alpha Account Book", "Account")]);
+    const section = await screen.findByRole("region", { name: "Why NAV changed" });
+    await waitFor(() => expect(within(section).getByLabelText("From the close of")).toHaveValue("2026-10-31"));
+    expect(within(section).getByLabelText("To the close of")).toHaveValue("2026-11-17");
+    expect(within(section).getByText(/the change in Alpha Book/)).toBeVisible();
+    expect(within(section).getByRole("button", { name: "Explain the movement" })).toBeEnabled();
+  });
+
+  it.each([
+    ["two books", async () => [book("b1", "Alpha Book"), book("b2", "Alpha Tax Book")], /2 ledger books: Alpha Book, Alpha Tax Book/],
+    ["no entity book", async () => [book("b1", "Alpha Book", "Account")], /No ledger book owned by a legal entity/],
+    ["unreadable books", () => Promise.reject(new Error("offline")), /could not be read/]
+  ])("NAV does not guess a book with %s and links to the register", async (_case, books, reason) => {
+    renderMovement(books);
+    const section = await screen.findByRole("region", { name: "Why NAV changed" });
+    expect(await within(section).findByText(reason)).toBeVisible();
+    expect(within(section).queryByRole("button", { name: "Explain the movement" })).toBeNull();
+    expect(within(section).getByRole("link")).toHaveAttribute("href", "/accounting/capital-accounts");
+  });
+
   it("NAV keeps typed entry when the ledger books cannot be read", async () => {
     renderWithRouter(<NavComparisonScreen service={vi.fn()} trendService={vi.fn()} booksService={() => Promise.reject(new Error("offline"))} />, { initialEntries: ["/portfolio/nav"] });
     expect(await screen.findByPlaceholderText("Fund profile ID")).toBeInTheDocument();
@@ -275,13 +302,15 @@ describe("NAV review", () => {
       booksService={async () => []} trendService={async () => history}
       headlineService={async () => ({ source: "AccountBalanceSnapshot", interpretationVersion: 1,
         fundProfileId: "fund-alpha", asOf: history.generatedAt, currency: "USD", amount: 0, unavailableReason: null,
-        observations: [{ asOfDate: "2026-11-16", accountId: "cash", snapshotId: "snapshot-45", source: "Custodian" }] })} />);
+        observations: [{ asOfDate: "2026-11-16", accountId: "cash", snapshotId: "snapshot-45", source: "Custodian" }],
+        notes: ["1 paper or test account(s) are left out of the totals: PAPER."] })} />);
     const panel = await screen.findByRole("region", { name: "NAV comparison" });
     const chart = screen.getByRole("region", { name: "NAV trend" });
     expect(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel).toHaveTextContent("retained strategy-run journals");
     expect(panel).toHaveTextContent("Current period partial");
     expect(screen.getByRole("region", { name: "Observed account cash and securities" })).toHaveTextContent("0.00 USD");
+    expect(screen.getByText("1 paper or test account(s) are left out of the totals: PAPER.")).toBeVisible();
     await user.click(screen.getByText("Account snapshot sources"));
     expect(screen.getByText(/Custodian · Account cash · Snapshot snapshot-45/)).toBeVisible();
     const select = await screen.findByRole("combobox", { name: "Baseline date from NAV history" });

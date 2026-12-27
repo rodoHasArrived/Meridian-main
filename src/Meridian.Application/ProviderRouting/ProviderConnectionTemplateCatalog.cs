@@ -79,7 +79,10 @@ internal static partial class ProviderConnectionTemplateCatalog
             new("Suggested binding", $"{CapabilityLabel(template.SuggestedBinding.Capability)} (priority {template.SuggestedBinding.Priority})"),
             new("Expected data semantics", Semantics[template.ExpectedDataSemantics])
         ],
-            template.VerificationChecklist.Select(check => Checks[check]).ToArray());
+            template.VerificationChecklist.Select(check => Checks[check]).ToArray())
+        {
+            CredentialFields = [.. ProviderCredentialCatalog.BuildCredentialFields(provider)]
+        };
     }
 
     internal static string Revision(ProviderConnectionTemplateDto template)

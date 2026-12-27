@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using FluentAssertions;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.OperationsContinuity;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,6 +54,53 @@ public sealed partial class WorkstationEndpointsTests
         var response = await app.GetTestClient().PostAsJsonAsync($"{UiApiRoutes.ReconciliationSourceCoverage}/{action}",
             new { snapshotId = "snapshot", exceptionId = "issue", rationale = "reviewed" });
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SourceCoverageBackfill_OfAClosedPeriod_AnswersWithThePlainReason()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var start = new DateOnly(2026, 6, 1);
+            var june = new StatementAccountingScope("fund-alpha", Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 6, 30));
+            var account = Guid.NewGuid();
+            CoverageSourceScopeAuthorization authorized = (period, _, _, _) => Task.FromResult<StatementAccountingScope?>(period.Scope);
+            var ingestion = Substitute.For<IStatementFetchIngestionAuthority>();
+            ingestion.IsPeriodClosedAsync(Arg.Any<StatementFetchAuthorizationCommand>(), Arg.Any<CancellationToken>()).Returns(true);
+            ingestion.AuthorizeAsync(Arg.Any<StatementFetchAuthorizationCommand>(), Arg.Any<CancellationToken>())
+                .Returns(_ => Task.FromException<StatementAccountingScope>(new InvalidOperationException("internal-detail")));
+            await using var app = await CreateAppAsync(services =>
+            {
+                services.AddStatementReconciliationServices(root.FullName);
+                services.AddSingleton(authorized);
+                services.AddSingleton<StatementCoverageService>();
+                services.AddSingleton(ingestion);
+            }, currentUserPermissions: UserPermission.ManageLedgerReports | UserPermission.AdminMaintenance);
+            var schedules = app.Services.GetRequiredService<IStatementFetchScheduleStore>();
+            await schedules.UpsertAsync(new StatementFetchSchedule("daily", "fetching", "external", account.ToString("D"), "bank",
+                null, "statement-default", 24, true, TenantId: "tenant-test", CompanyId: "tenant-test", PeriodStart: start,
+                PeriodEnd: june.AsOfDate, AccountingScope: june, RollForward: true));
+            var coverage = app.Services.GetRequiredService<StatementCoverageService>();
+            await coverage.DeclareAsync(new CoveragePeriod("tenant-test", "tenant-test", june, start),
+                new ExpectedSource(account, "bank", "external", "Activity", start, june.AsOfDate, DateTimeOffset.UtcNow.AddDays(1), ScheduleId: "daily"),
+                "controller", default);
+            await schedules.AdvancePeriodAsync("daily", june, new(new DateOnly(2026, 7, 1),
+                june with { AccountingPeriodId = Guid.NewGuid(), AsOfDate = new DateOnly(2026, 7, 31) }));
+            var snapshot = (await coverage.ReadAsync(new CloseReadinessScopeDto("fund-alpha", june.LedgerBookId, account, null,
+                june.AccountingPeriodId.ToString("D")), "tenant-test", "tenant-test", default))!;
+
+            var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.ReconciliationSourceCoverageBackfill,
+                new { snapshotId = snapshot.Id, exceptionId = snapshot.Rows.Single().Exceptions.Single(e => e.Kind == "Gap").Id });
+
+            response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("The period ending 2026-06-30 is closed")
+                .And.NotContain("internal-detail").And.NotContain("Exception");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
     }
 
     [Fact]

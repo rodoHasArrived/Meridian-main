@@ -15,6 +15,8 @@ export interface FundFeeTerms {
   highWaterMark: number | null;
   /** The close the mark was measured at. */
   highWaterMarkDate: string | null;
+  /** The day the opening balance is posted, when the mark was measured before the books start. */
+  openingBalanceDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
   annualAmount: number | null;
@@ -80,6 +82,8 @@ export interface FundFeeScheduleInput extends FundFeeBookScope {
   highWaterMark: number | null;
   /** The close the mark was measured at. */
   highWaterMarkDate: string | null;
+  /** The day the opening balance is posted, when the mark was measured before the books start. */
+  openingBalanceDate: string | null;
   hurdleAmount: number | null;
   crystallize: boolean;
   annualAmount: number | null;

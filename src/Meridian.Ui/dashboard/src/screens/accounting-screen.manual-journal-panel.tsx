@@ -903,11 +903,12 @@ export function ManualJournalEntryWorkbenchPanel({ view, search }: { view: Manua
               </label>
             </div>
 
-            {view.draft.reconciliationBreakId ? <Link className="text-sm underline underline-offset-4"
-              to={`/accounting/reconciliation?${new URLSearchParams({ reconciliationBreak: view.draft.reconciliationBreakId,
-                ledgerBookId: view.draft.ledgerBookId ?? "", fundProfileId: view.draft.fundProfileId })}`}>
-              Open reconciliation case {view.draft.reconciliationBreakId}
-            </Link> : null}
+            {[view.draft.reconciliationBreakId, view.draft.bankMovement?.counterpart?.reconciliationBreakId].map((breakId) =>
+              breakId ? <Link key={breakId} className="block text-sm underline underline-offset-4"
+                to={`/accounting/reconciliation?${new URLSearchParams({ reconciliationBreak: breakId,
+                  ledgerBookId: view.draft.ledgerBookId ?? "", fundProfileId: view.draft.fundProfileId })}`}>
+                Open reconciliation case {breakId}
+              </Link> : null)}
             <TechnicalDetails
               label="Journal system details"
               className="mt-3"

@@ -22,8 +22,12 @@ namespace Meridian.Backtesting.RunStudies;
 /// input to promotion or to any risk control. The Strategy Builder combination study re-runs
 /// builder definitions; this reads registered-strategy, paper and live runs as they were retained.
 /// </remarks>
-public sealed class StrategyRunPortfolioStudyService(IStrategyRepository repository, StrategyRunReadService readService)
+public sealed class StrategyRunPortfolioStudyService(StrategyRunReadService readService)
 {
+    /// <summary>Compatibility overload. The scoped reader owns the repository used for authorization.</summary>
+    public StrategyRunPortfolioStudyService(IStrategyRepository repository, StrategyRunReadService readService)
+        : this(readService) => ArgumentNullException.ThrowIfNull(repository);
+
     public const int MinimumRuns = 2;
     public const int MaximumRuns = 8;
 
@@ -43,7 +47,8 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         "on which both runs have their own value, and is shown as a small sample below 20 such returns. Risk " +
         "share is each run's share of the variance of the combined daily return. Cash drawn is a run's starting " +
         "capital less its retained cash balance; it rises with purchases, realised losses and borrowing. Symbol " +
-        "overlap compares retained day-end holdings by symbol text. Nothing here is simulated again, and no " +
+        "overlap compares retained day-end holdings by symbol text. The result without a run adds the other runs " +
+        "over the same dates, exactly as retained: they are not given its capital or its share of cash. Nothing here is simulated again, and no " +
         "figure is a forecast or a statistical test. The empirical fifth percentile uses unadjusted combined " +
         "value changes between adjacent grid dates only when every run has its own value and the common reporting " +
         "currency at both endpoints and the previous combined value is positive. Intervals can have different lengths; they are not daily or " +
@@ -87,9 +92,7 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         var runs = new List<StrategyRunEntry>(runIds.Length);
         foreach (var runId in runIds)
         {
-            if (!await readService.IsRunAccessibleAsync(runId, scope, ct).ConfigureAwait(false))
-                return null;
-            var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
+            var run = await readService.GetAuthorizedRunAsync(runId, scope, ct).ConfigureAwait(false);
             if (run is null)
                 return null;
             runs.Add(run);
@@ -187,7 +190,10 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
                 combined[0] > 0m ? series[0] / combined[0] : null,
                 riskShares is null || !double.IsFinite(riskShares[s]) ? null : riskShares[s],
                 peakIndex < 0 ? null : drawn[s][peakIndex],
-                peakIndex < 0 ? null : grid[peakIndex]);
+                peakIndex < 0 ? null : grid[peakIndex])
+            {
+                Without = Without(s, values, combined, drawn, cashReadable, sharedCash)
+            };
         }
 
         var (combinedDrawdown, combinedDrawdownFraction) = PortfolioStudyStatistics.MaxDrawdown(combined[0], combined);
@@ -242,6 +248,20 @@ public sealed class StrategyRunPortfolioStudyService(IStrategyRepository reposit
         {
             EmpiricalTail = EmpiricalTail(grid, combined, own, currencies, currency)
         };
+    }
+
+    private static StrategyRunPortfolioWithoutDto Without(
+        int left, decimal[][] values, decimal[] combined, decimal[][] drawn, bool cashReadable, decimal? sharedCash)
+    {
+        var rest = combined.Select((total, t) => total - values[left][t]).ToArray();
+        var cash = cashReadable
+            ? combined.Select((_, t) => drawn.Where((_, s) => s != left).Sum(series => series[t])).ToArray()
+            : null;
+        return new StrategyRunPortfolioWithoutDto(
+            rest[^1] - rest[0],
+            PortfolioStudyStatistics.MaxDrawdown(rest[0], rest).Amount,
+            cash?.Max(),
+            sharedCash is { } shared ? cash?.Count(value => value > shared) : null);
     }
 
     private static StrategyRunPortfolioTailDto EmpiricalTail(

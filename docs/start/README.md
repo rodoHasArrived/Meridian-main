@@ -123,9 +123,59 @@ dotnet run --project src/Meridian/Meridian.csproj -- --quickstart
 `config/appsettings.json.backup-<timestamp>` and replaces it with the newly detected configuration.
 It does not prove that persistence, operator authentication, or provider connectivity is ready;
 complete [operator preflight](../operators/preflight-checklist.md) before a non-demo launch.
+
 Use `config/appsettings.sample.json` as the template when configuring manually. Keep local
 configuration, configuration backups, secrets, provider credentials, logs, and generated data out
 of commits.
+
+#### Starting without a configuration file
+
+A configuration file is optional for a first start. When the selected path does not exist and nothing
+shows an earlier installation, the host logs a warning and runs on defaults, including the simulated
+`Synthetic` data source. Later starts without a file are allowed too.
+
+- Market-data and reference-data providers built from the provider catalog get no saved or environment
+  credentials until the file exists, because the file records which connection owns them. The hosted
+  Alpaca and Robinhood brokerage gateways still read their own credentials from the environment.
+- Saving provider credentials or connections is refused with a message. Create the file and restart first.
+- `/readyz` stays not ready, because its configuration check requires a file.
+- The [persistence requirement](#persistence-and-simulation-defaults) is unchanged.
+
+**When the file is missing from an existing installation, the workstation and desktop hosts refuse to
+start.** The lost file may have set production posture (`ApiHost:DeploymentMode`) or credential
+ownership, and the defaults are looser. Setting posture or a data root through environment variables
+does not bypass this. Any of these counts as an existing installation:
+
+- a saved provider credential vault;
+- a backup, last-known-good, set-aside or revision file beside the configuration path;
+- a record that a host started with a file: `appsettings.json.host-started` beside it, or
+  `.started-with-configuration` in the default data root or `MDC_DATA_ROOT`. The second one names each
+  file used with that data root. It is written when the data root is outside the file's directory, so
+  losing the whole directory is noticed, or when the directory is read-only. The seeded demo leaves none;
+- saved data under the default data root or `MDC_DATA_ROOT`, unless a host that was itself running
+  without a file saved it (`.started-without-configuration` in that data root). Host logs, the seeded
+  demo workspace and the lifecycle supervisor's own files are ignored;
+- any of these places that cannot be read.
+
+Without `--config` or `MDC_CONFIG_PATH`, Meridian looks for `config/appsettings.json` and then
+`appsettings.json` in the current directory and in every directory above it. All of those places are
+checked, so a file lost from `/opt/meridian/config` is noticed when the host starts in
+`/opt/meridian/bin`. In the directories above the current one, only what Meridian itself writes counts:
+the configuration copies and records above, and in `data` a credential vault, the
+`.started-with-configuration` record or the storage catalog (`_catalog/manifest.json`). Other files
+there, and a `data` directory that cannot be read, are ignored.
+
+An import or other one-shot command that saves data on a new installation, before any configuration
+file exists, leaves the `.started-without-configuration` record too, so the first host start after it is
+allowed. The record names the missing file. A later start with that file removes the record; a start with
+another configuration that shares the data root, such as the seeded demo, does not.
+
+To recover, restore the file at the path in the error message and start again. To start fresh on
+purpose, create a new file there from the sample, or run `--quickstart`. State the deployment mode
+again on a production host, because the new file replaces what the lost one said. One-shot commands,
+collector runs and backfills are not refused. Collector and backfill runs log a warning.
+
+A file that exists but is malformed or unreadable always stops startup; it is never replaced by defaults.
 
 ### Browser dependencies
 
@@ -203,7 +253,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo
 
 This provisions a durable, clearly-labelled **Seeded** demo workspace and then starts the browser
 workstation on it, so the first screen you see is a populated one — reconciliation casework in the
-control tower and a completed paper strategy run on the Strategy desk — not an empty shell or a
+control tower, a completed paper strategy run on the Strategy desk, and the sample holdings in
+Portfolio and Trading — not an empty shell or a
 fabricated default watchlist. Every seeded record carries `Seeded` provenance (source system
 `Meridian Seeded Demo`) so it is always distinguishable from real operator data.
 
@@ -224,6 +275,11 @@ Key properties:
   stacking sessions onto the previous seed. Seeded market history is written in the same
   `{SYMBOL}/{eventType}/{date}.jsonl` layout a live capture produces, so the Data desk reads
   it through its ordinary discovery rules; every seeded print carries the `SAMPLE` source.
+- **Dated sample holdings.** The demo opens its in-memory paper book with the four seeded holdings
+  and cash that setup shows. Their prices are fixed at 2 January 2026, so Portfolio marks them as
+  stale. Paper trades change the book until the host restarts, which restores the seeded holdings.
+- **Read-only personal state.** Without a sign-in you can open the inbox, but triaging an item
+  needs a signed-in operator. Investigations and preferences are kept in your browser.
 - **Relaxed local posture.** When you have not set them yourself, `--seed-demo` and `--demo` set
   `DOTNET_ENVIRONMENT=Development`, `MDC_AUTH_MODE=optional`, `MDC_ANONYMOUS_ROLE=Admin` and, with
   no `MERIDIAN_DATABASE_URL`, `MERIDIAN_USE_INMEMORY_GOVERNANCE=true`; they always set

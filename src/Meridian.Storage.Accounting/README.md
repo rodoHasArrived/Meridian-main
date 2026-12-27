@@ -111,6 +111,15 @@ into Storage. The workstation packaging endpoints and package CLI use this confi
 An unconfigured transport refuses accounting evidence even when ordinary file checksums are
 disabled. Reserved ledger and manifest archive paths cannot be duplicated or aliased.
 
+## Accounting dates
+
+`JournalAccountingDate` (in `Meridian.Ledger`) gives the date that placed a retained journal in its accounting
+period: the trade date for an automatic fill, the UTC day it occurred on for every other journal. Reads about a
+period select by it. `LedgerPeriodRequiredEventGate` checks a required fill in the period of its trade date, and
+`LedgerEconomicEventCoverage` dates events by it.
+Reads about an instant, such as `LedgerEconomicEventCoverageService`, balance checkpoints and
+`HydrateLedgerAsOfAsync`, select by the time a journal occurred.
+
 ## Durable balance checkpoints
 
 Governed book hard-close commits a cumulative native balance checkpoint, its close-event reference
@@ -125,7 +134,10 @@ sequence watermark or dated after its cutoff, bounded by the requested timestamp
 current watermark. This includes later backdated entries and previously posted future entries
 exactly once, including after a governed reopen. Account and dimension filters use the same
 case-insensitive matching rules as the in-memory ledger. Missing accounts remain distinct from
-known zero balances. The journal-store extension retains full hydration for compatibility stores.
+known zero balances. The checkpoint cutoff is the last instant of the period's last UTC day, not the period's
+accounting dates, because the read is as of an instant and must not change when a checkpoint exists. A fill at
+2027-01-01T00:30Z with trade date 2026-12-31 is therefore in December's close snapshot but not in balances as of
+the end of 31 December UTC; it counts once from the time it occurred. The journal-store extension retains full hydration for compatibility stores.
 
 Checkpoint content is bound to its retained close-event audit digest. Reads verify the audit suffix
 through the current durable head and compare selected tail journals and legs with retained audit

@@ -75,7 +75,9 @@ export function buildSetupAssistantViewModel(plan: SetupAssistantPlanDto): Setup
   if (activeSteps.length > 0) {
     parts.push(`${activeSteps.length} setup ${activeSteps.length === 1 ? "step remains" : "steps remain"}.`);
   } else if (deferredSteps.length === 0) {
-    parts.push("No setup steps remain for your selection.");
+    parts.push(readyCount === selectedCapabilities.length && readyCount > 0
+      ? "No setup steps remain for your selection."
+      : "The host listed no further steps. Inspect prerequisites for outstanding checks or approvals.");
   }
   if (deferredSteps.length > 0) {
     parts.push(`${deferredSteps.length} deferred.`);

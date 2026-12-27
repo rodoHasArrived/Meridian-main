@@ -142,6 +142,7 @@ internal sealed class ConfigurationChangeTracker
                     Polygon = providers.Polygon ?? new(),
                     AlphaVantage = alphaVantage with { TierId = alphaVantage.TierId ?? "free" },
                     Finnhub = providers.Finnhub ?? new(),
+                    Synthetic = providers.Synthetic ?? new(),
                     TwelveData = providers.TwelveData ?? new(),
                     OpenFigi = openFigi with
                     {

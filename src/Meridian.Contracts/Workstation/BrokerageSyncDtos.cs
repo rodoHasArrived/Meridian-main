@@ -598,10 +598,26 @@ public sealed record BrokerReportedAccountStateDto(
 
     /// <summary>
     /// True when the read carried stock-borrow or lending terms for this account: a borrow status,
-    /// rate, cost, availability, collateral or recall date. A short position alone is not a borrow
-    /// term. False means none was reported, or the view predates this field; never "nothing borrowed".
+    /// rate, cost or recall date. A short position alone is not a borrow term. False means none was
+    /// reported, or the view predates this field; never "nothing borrowed".
     /// </summary>
+    /// <remarks>
+    /// A view retained before <see cref="BorrowAvailabilityReported"/> existed may be true because of an
+    /// availability or collateral figure alone. The next sync replaces it.
+    /// </remarks>
     public bool BorrowTermsReported { get; init; }
+
+    /// <summary>
+    /// True when the read stated a quantity available to borrow, zero included. False means none was
+    /// reported, or the view predates this field; never "none available".
+    /// </summary>
+    public bool BorrowAvailabilityReported { get; init; }
+
+    /// <summary>
+    /// True when the read stated collateral against securities borrowed or lent, zero included. False
+    /// means none was reported, or the view predates this field; never "nothing pledged".
+    /// </summary>
+    public bool CollateralReported { get; init; }
 }
 
 public sealed record BrokerageAmountPassportSnapshotDto(

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
@@ -45,9 +46,9 @@ def ci_output_paths(root: Path, policy: dict, *, reject_symlinks: bool = True) -
             continue
         if path.exists():
             names.update(item.relative_to(root).as_posix() for item in path.rglob('*') if item.is_file() or item.is_symlink())
-    links = {parent.relative_to(root).as_posix() for name in names
-             for parent in (root / name, *(root / name).parents)
-             if parent.is_relative_to(root) and parent.is_symlink()}
+    # Thousands of outputs share a few directories; look at each path once.
+    paths = {str(path) for name in names for path in (PurePosixPath(name), *PurePosixPath(name).parents)}
+    links = {path for path in paths if os.path.islink(root / path)}
     if links and reject_symlinks:
         raise ValueError('Symlink CI output: ' + ', '.join(sorted(links)))
     names.update(links)

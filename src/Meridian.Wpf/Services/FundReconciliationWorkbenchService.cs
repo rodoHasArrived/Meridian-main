@@ -91,7 +91,7 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
     {
         var reconciliationReadTask = _reconciliationReadService.GetAsync(fundProfileId, ct);
         var calibrationSummaryTask = ReadOptionalWorkstationAsync(
-            token => _apiClient.GetCalibrationSummaryAsync(token),
+            token => _apiClient.GetCalibrationSummaryAsync(fundProfileId, token),
             (ReconciliationCalibrationSummaryDto?)null,
             ct);
         var breakQueueTask = ReadOptionalWorkstationAsync<IReadOnlyList<ReconciliationBreakQueueItem>>(
@@ -450,16 +450,17 @@ public sealed class FundReconciliationWorkbenchService : IFundReconciliationWork
             Profiles: profiles)
         {
             BreakCountTrend = activeBreakCount - resolvedBreakCount,
-            AutoMatchRate = CalculateAutoMatchRate(totalBreakCount, activeBreakCount),
+            // reconciliation-011: the server measures auto-match from statement-run outcomes for this fund;
+            // the desktop does not derive it from how many breaks were later resolved.
+            AutoMatchRate = baseline?.AutoMatchRate ?? 0m,
+            AutoMatchRateMeasured = baseline?.AutoMatchRateMeasured ?? false,
+            AutoMatch = baseline?.AutoMatch,
             T0ClosureRate = CalculateT0ClosureRate(totalBreakCount, resolvedBreakCount, dismissedBreakCount),
             BreakCountAlertThreshold = 25,
             AutoMatchRateAlertThreshold = 0.85m,
             T0ClosureRateAlertThreshold = 0.90m
         };
     }
-    private static decimal CalculateAutoMatchRate(int totalBreakCount, int activeBreakCount)
-        => totalBreakCount <= 0 ? 1m : decimal.Round((decimal)Math.Max(0, totalBreakCount - activeBreakCount) / totalBreakCount, 4);
-
     private static decimal CalculateT0ClosureRate(int totalBreakCount, int resolvedBreakCount, int dismissedBreakCount)
         => totalBreakCount <= 0 ? 1m : decimal.Round((decimal)(resolvedBreakCount + dismissedBreakCount) / totalBreakCount, 4);
 

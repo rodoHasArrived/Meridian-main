@@ -860,7 +860,7 @@ export interface StrategyRunRecord {
   strategyName: string;
   engine: string;
   mode: "backtest" | "paper" | "live";
-  status: "Running" | "Queued" | "Needs Review" | "Completed";
+  status: import("./workstation-6").StrategyRunStatus | "Queued" | "Needs Review" | "Completed";
   dataset: string;
   window: string;
   pnl: string;
@@ -1017,6 +1017,7 @@ export interface PromotionDecisionResult {
 export interface PromotionRecord {
   strategyArtifactId?: string | null;
   liveAuthorizationStatus?: { state: string; reason?: string | null } | null;
+  runBudget?: { maxGrossNotional: number; maxLoss: number; maxCumulativeNotional?: number | null } | null;
   liveAuthorization?: {
     fundAccountId: string;
     allowedSymbols: string[];
@@ -1184,6 +1185,9 @@ export interface UpdateExecutionCircuitBreakerRequest {
   isOpen: boolean;
   reason?: string | null;
   correlationId?: string | null;
+  /** Reset only: the operator verified the broker book after an unresolved kill-switch sweep. */
+  acknowledgeUnresolvedSweep?: boolean | null;
+  reviewedHalt?: string | null;
 }
 
 export type KillSwitchSweepOutcome = "Completed" | "Partial" | "Failed";
@@ -1195,7 +1199,8 @@ export interface KillSwitchSweepFailure {
 }
 
 export interface KillSwitchSweepResult {
-  outcome: KillSwitchSweepOutcome;
+  /** The host can serialize KillSwitchSweepOutcome by its .NET ordinal or by name. */
+  outcome: KillSwitchSweepOutcome | 0 | 1 | 2;
   requested: number;
   cancelled: number;
   stillWorking: KillSwitchSweepFailure[];
@@ -1213,6 +1218,10 @@ export interface KillSwitchSweepResult {
  */
 export interface ExecutionCircuitBreakerActivationResponse extends ExecutionControlSnapshot {
   sweep?: KillSwitchSweepResult | null;
+  /** False when the halt is in force but could not be saved. */
+  haltPersisted?: boolean | null;
+  /** Set only when haltPersisted is false: whether a restart will still come up halted. */
+  haltPendingTripMarkerWritten?: boolean | null;
 }
 
 export interface RiskRuleStatus {
@@ -1386,7 +1395,9 @@ export type OperatorWorkItemKind =
   | "BrokerExecutionReconciliation"
   | "RunEvidenceGap"
   | "DiscoveryMembershipChange"
-  | "StrategyRunReview";
+  | "StrategyRunReview"
+  | "RiskEscalationApproval"
+  | "BackupRecovery";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";
@@ -1815,6 +1826,16 @@ export interface OperationsApproverSeparation {
 }
 
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  closeSubject?: {
+    scope: { fundProfileId: string; ledgerBookId: string; fundAccountId: string; entityId: string; periodId: string };
+    accountName: string;
+    bookName: string;
+    periodLabel: string;
+    canonicalPeriodId?: string;
+    asOfDate: string;
+    ledgerStatus: "Open" | "SoftClosed" | "HardClosed";
+    certification: string | null;
+  } | null;
   /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
   approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;

@@ -1284,6 +1284,8 @@ export interface StrategyPlotToolPayload {
 }
 
 export interface DataProviderRecord {
+  /** Nobody has set this provider up: no credentials, no attempt, no routing. Not a failure. */
+  setupNotStarted?: boolean;
   providerId?: string;
   displayName?: string;
   provider: string;
@@ -1548,7 +1550,8 @@ export interface BrokerageWiringStatus {
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;
-  notes: string;
+  /** The workstation host returns a list. Older snapshots and fixtures may carry a single note. */
+  notes: string[] | string;
 }
 
 export interface TradingWorkspaceResponse {

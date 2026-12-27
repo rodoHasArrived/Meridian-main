@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
@@ -30,11 +31,21 @@ public sealed partial record StrategyRunEntry
 
     /// <summary>
     /// The most specific input hash the entry's own bindings call for: v7 for a sealed dataset, v6
-    /// for a strategy artifact, v5 for a fund account, otherwise v4 (execution realism).
+    /// for a strategy artifact, v5 for a fund account, otherwise v4 (execution realism). A run
+    /// budget is added on top, so a retained run cannot have its budget changed unnoticed.
     /// </summary>
     public static string ComputeBoundInputHash(StrategyRunEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Budget is not { } budget)
+            return ComputeUnbudgetedInputHash(entry);
+
+        return Sha256Digest.ComputeUtf8(string.Create(CultureInfo.InvariantCulture,
+            $"meridian.strategy-run-budget.v1|{ComputeUnbudgetedInputHash(entry)}|{budget.MaxGrossNotional:G29}|{budget.MaxLoss:G29}|{budget.MaxCumulativeNotional:G29}"));
+    }
+
+    private static string ComputeUnbudgetedInputHash(StrategyRunEntry entry)
+    {
         if (entry.DatasetIdentity is not null)
             return ComputeDatasetBoundInputHash(entry);
         if (entry.StrategyArtifactId is not null)

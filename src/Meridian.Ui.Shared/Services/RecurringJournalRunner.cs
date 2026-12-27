@@ -112,13 +112,16 @@ public sealed class RecurringJournalRunner(
                         RequireSingleCouponIncomeMethod(session, definition, calculation, date);
                         if (index > 0 && dependent is { DependsOnPostedHistory: true })
                             await RequirePreviousOccurrenceSettledAsync(session, definition, schedule.EffectiveDateFor(index - 1), ct).ConfigureAwait(false);
-                        if (index == 0)
-                            await RequireEarlierFeeScheduleSettledAsync(session, definition, calculation, date, ct).ConfigureAwait(false);
+                        var isPerformanceFee = PerformanceFeeScheduleHistory.IsPerformanceFee(claim.TemplateDefinition);
+                        if (isPerformanceFee)
+                            await RequireOtherPerformanceFeesSettledAsync(session, definition, date, ct).ConfigureAwait(false);
+                        else if (index == 0)
+                            await RequireEarlierManagementFeeSettledAsync(session, definition, calculation, date, ct).ConfigureAwait(false);
                         var outcome = await CalculateAsync(calculation, claim, period,
                             index == 0 ? FundFeeScheduleService.FirstWindowStart(schedule, calculation, period) : schedule.EffectiveDateFor(index - 1).AddDays(1),
                             FixedAssetDepreciationHistory.IsDepreciation(claim.TemplateDefinition.Template)
                                 ? FixedAssetDepreciationHistory.From(session.Occurrences, definition.Scope, date, key) : null,
-                            ct).ConfigureAwait(false);
+                            isPerformanceFee ? PerformanceFeeScheduleHistory.SettledCrystallizations(session, definition.Scope, date) : [], ct).ConfigureAwait(false);
                         if (outcome.EconomicObligationKeys.Count > 0)
                         {
                             try
@@ -134,8 +137,10 @@ public sealed class RecurringJournalRunner(
                             throw new InvalidOperationException("The recalculated occurrence lost its independently retained economic obligations.");
                         if (outcome.Draft is null)
                         {
-                            claim = await session.SetOutcomeAsync(key, RecurringOccurrenceState.NoDraftRequired,
-                                outcome.Summary, period.PeriodId, null, null, now, ct).ConfigureAwait(false);
+                            claim = outcome.SettledPerformanceFee is { } settledFee
+                                ? await session.SettleCrystallizationAsync(key, settledFee, outcome.Summary, period.PeriodId, now, ct).ConfigureAwait(false)
+                                : await session.SetOutcomeAsync(key, RecurringOccurrenceState.NoDraftRequired,
+                                    outcome.Summary, period.PeriodId, null, null, now, ct).ConfigureAwait(false);
                             results.Add(Result(claim, instant, null));
                             continue;
                         }
@@ -219,14 +224,17 @@ public sealed class RecurringJournalRunner(
     {
         var previousKey = RecurringJournalIdentity.OccurrenceKey(definition.ScheduleId, previousDate);
         var previous = session.Occurrences.SingleOrDefault(item => item.OccurrenceKey == previousKey);
-        if (previous?.State == RecurringOccurrenceState.NoDraftRequired)
+        if (previous is not null && RecurringJournalSettlement.NeededNoDraft(previous))
             return;
         string status;
         // A posted occurrence is marked Blocked once its period closes, so the retained draft's
         // own status decides, not the occurrence's current state.
         if (previous is null || !RecurringJournalSettlement.WasDrafted(previous))
         {
-            status = previous is null ? "not yet processed" : previous.State.ToString();
+            // Nothing was drafted, so there is nothing to post or reject: name what does release it.
+            throw new InvalidOperationException(previous?.State == RecurringOccurrenceState.DefinitionChanged
+                ? $"The {previousDate:yyyy-MM-dd} occurrence stopped when its schedule changed. This amount depends on it; restore the earlier schedule version and complete it, or register a new schedule first due on {previousDate:yyyy-MM-dd} and end this one."
+                : $"The {previousDate:yyyy-MM-dd} occurrence is {(previous is null ? "not yet processed" : previous.State.ToString())}. This amount depends on what it posts; clear that occurrence's own blocker first.");
         }
         else
         {
@@ -250,12 +258,30 @@ public sealed class RecurringJournalRunner(
     }
 
     /// <summary>
-    /// A fee schedule that continues an ended one reads what the ended one posted, exactly as its own later runs do.
+    /// Performance fees of one book are cumulative across its schedules, such as a monthly accrual and a year-end
+    /// crystallization, or a schedule that continues an ended one. Every run waits for the others' earlier runs and for
+    /// the retained ones of its own schedule, and none is made once a later run has crystallized the fee.
     /// </summary>
-    private async Task RequireEarlierFeeScheduleSettledAsync(IRecurringJournalSession session,
+    private async Task RequireOtherPerformanceFeesSettledAsync(IRecurringJournalSession session,
+        RecurringScheduleDefinition definition, DateOnly date, CancellationToken ct)
+    {
+        if (await PerformanceFeeScheduleHistory.FindCrystallizedReasonAsync(session, drafts, definition, date, ct).ConfigureAwait(false) is { } reason)
+            throw new InvalidOperationException(reason);
+        foreach (var other in session.CurrentSchedules.Where(item => FundFeeScheduleService.SameBook(item.Scope, definition.Scope)
+                     && PerformanceFeeScheduleHistory.IsPerformanceFee(session.GetCurrentTemplate(item.Schedule.TemplateId))))
+        {
+            if (await PerformanceFeeScheduleHistory.FindUnsettledRunAsync(session, drafts, other, date, ct, Same(other.ScheduleId, definition.ScheduleId)).ConfigureAwait(false) is { } unsettled)
+                throw new InvalidOperationException(unsettled.Reason);
+        }
+    }
+
+    /// <summary>
+    /// A management fee schedule that continues an ended one reads what the ended one posted, exactly as its own later runs do.
+    /// </summary>
+    private async Task RequireEarlierManagementFeeSettledAsync(IRecurringJournalSession session,
         RecurringScheduleDefinition definition, JournalTemplateCalculation calculation, DateOnly date, CancellationToken ct)
     {
-        if (calculation.Kind is not (ManagementFeeAccrualCalculation.CalculationKind or PerformanceFeeAccrualCalculation.CalculationKind))
+        if (calculation.Kind != ManagementFeeAccrualCalculation.CalculationKind)
             return;
         foreach (var earlier in session.CurrentSchedules.Where(other => !Same(other.ScheduleId, definition.ScheduleId)
                      && FundFeeScheduleService.SameBook(other.Scope, definition.Scope)
@@ -269,14 +295,15 @@ public sealed class RecurringJournalRunner(
     /// <inheritdoc />
     public async Task<FundFeeAmount> CalculateAsync(RecurringJournalScope scope, RecurringJournalSchedule schedule,
         JournalTemplateCalculation calculation, IReadOnlyList<JournalEvidenceReference> evidence, DateOnly effectiveDate,
-        DateOnly windowStart, string periodId, CancellationToken ct)
+        DateOnly windowStart, string periodId, IReadOnlyList<SettledCrystallization> settledCrystallizations, CancellationToken ct)
     {
         var outcome = await CalculateAsync(calculation, new RecurringJournalCalculationContext(scope, schedule.ScheduleId, effectiveDate,
             windowStart, new DateTimeOffset(effectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero), periodId,
-            schedule.Parameters, calculation.Inputs, evidence), ct).ConfigureAwait(false);
+            schedule.Parameters, calculation.Inputs, evidence)
+        { SettledCrystallizations = settledCrystallizations, IsPreview = true }, ct).ConfigureAwait(false);
         return outcome.Draft is { } draft
-            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary)
-            : new(0m, false, outcome.Summary);
+            ? new(draft.TotalDebits, draft.Lines.Any(static line => line.account.AccountType == LedgerAccountType.Liability && line.debit > 0m), outcome.Summary, outcome.Warning)
+            : new(0m, false, outcome.Summary, outcome.Warning);
     }
 
     /// <inheritdoc />
@@ -308,14 +335,14 @@ public sealed class RecurringJournalRunner(
 
     private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,
         RecurringOccurrenceRecord claim, RecurringJournalPeriodState period, DateOnly? windowStart,
-        FixedAssetDepreciationHistory? depreciationHistory, CancellationToken ct)
+        FixedAssetDepreciationHistory? depreciationHistory, IReadOnlyList<SettledCrystallization> settledCrystallizations, CancellationToken ct)
     {
         var definition = claim.ScheduleDefinition;
         var schedule = definition.Schedule.ToSchedule();
         return await CalculateAsync(calculation, new RecurringJournalCalculationContext(definition.Scope, definition.ScheduleId, claim.EffectiveDate,
             windowStart, new DateTimeOffset(claim.EffectiveDate.ToDateTime(schedule.PostingTime), TimeSpan.Zero),
             period.PeriodId, schedule.Parameters, calculation.Inputs, definition.Evidence)
-        { DepreciationHistory = depreciationHistory }, ct).ConfigureAwait(false);
+        { DepreciationHistory = depreciationHistory, SettledCrystallizations = settledCrystallizations }, ct).ConfigureAwait(false);
     }
 
     private async Task<RecurringJournalCalculationResult> CalculateAsync(JournalTemplateCalculation calculation,

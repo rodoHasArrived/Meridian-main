@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
 using Meridian.Ui.Services.Contracts;
 using Meridian.Ui.Shared.Services;
+using NewInstallationDefaults = Meridian.Core.Config.NewInstallationDefaults;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 
 namespace Meridian.Ui.Services;
@@ -79,12 +81,16 @@ public class ConfigService : IConfigService
         ArgumentNullException.ThrowIfNull(config);
         using var lease = await new CoreConfigStore(ConfigPath).AcquireWriteLeaseAsync(ct).ConfigureAwait(false);
         string existingJson;
+        var isNewFile = false;
         try
         {
             existingJson = await File.ReadAllTextAsync(ConfigPath, ct).ConfigureAwait(false);
         }
-        catch (FileNotFoundException) { existingJson = "{}"; }
-        catch (DirectoryNotFoundException) { existingJson = "{}"; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            existingJson = "{}";
+            isNewFile = true;
+        }
 
         if (_loadedSnapshots.TryGetValue(config, out var snapshot)
             && !string.Equals(snapshot.Fingerprint, Fingerprint(existingJson), StringComparison.Ordinal))
@@ -96,7 +102,20 @@ public class ConfigService : IConfigService
 
         var json = JsonSerializer.Serialize(config, _jsonOptions);
         UiConfigurationSaveGuard.ValidateWholeDocumentJson(existingJson, json);
+        // Added after the guard, which rightly refuses execution settings that come from a caller.
+        JsonObject? created = null;
+        if (isNewFile && NewInstallationDefaults.IsNewInstallation(ConfigPath))
+        {
+            created = JsonNode.Parse(json)!.AsObject();
+            NewInstallationDefaults.AddTo(created);
+            json = created.ToJsonString(_jsonOptions);
+        }
+
         await AtomicFileWriter.WriteAsync(ConfigPath, json, ct).ConfigureAwait(false);
+        // Only a saved draft keeps the added section: it stops the next save from removing it, and a
+        // failed save can be retried unchanged.
+        if (created is not null)
+            config.AdditionalSections = JsonSerializer.Deserialize<AppConfig>(json, _jsonOptions)!.AdditionalSections;
         _loadedSnapshots.Remove(config);
         _loadedSnapshots.Add(config, new LoadedSnapshot(Fingerprint(json)));
     }

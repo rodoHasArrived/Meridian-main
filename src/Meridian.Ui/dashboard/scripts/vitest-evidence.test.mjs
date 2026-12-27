@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   readEvidence, identityDigest, failedTests, failedTestAnnotations, failedTestsMarkdown
 } from "./vitest-evidence.mjs";
@@ -63,4 +68,68 @@ test("the summary table escapes cells and notes overflow", () => {
   assert.match(markdown, /\| ratchets reject, new \\\| tables \| src\/a\.test\.ts \|/);
   assert.match(markdown, /… 58 more/);
   assert.deepEqual(failedTestsMarkdown([]), []);
+});
+
+// Runs the real batch runner against a stand-in Vitest. Each stand-in logs when it starts and ends,
+// then reports one passing test per file; a file named in FAIL_FILE fails its batch.
+function runBatches(t, { files, parallel, failFile = "" }) {
+  const root = mkdtempSync(path.join(tmpdir(), "meridian-vitest-runner-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, "src"));
+  mkdirSync(path.join(root, "node_modules/vitest"), { recursive: true });
+  for (let index = 1; index <= files; index += 1) writeFileSync(path.join(root, `src/f${index}.test.ts`), "");
+  writeFileSync(path.join(root, "node_modules/vitest/vitest.mjs"), `
+    import { appendFileSync, writeFileSync } from "node:fs";
+    import { setTimeout } from "node:timers/promises";
+    const files = process.argv.filter((arg) => arg.endsWith(".test.ts"));
+    const failed = files.includes(process.env.FAIL_FILE);
+    appendFileSync("events.log", "start\\n");
+    console.log("begin " + files[0]);
+    await setTimeout(failed ? 50 : 400);
+    console.log("end " + files[0]);
+    writeFileSync(process.argv.find((arg) => arg.startsWith("--outputFile=")).slice(13), JSON.stringify({
+      success: !failed, numTotalTests: files.length, testResults: files.map((file) => ({ name: process.cwd() + "/" + file,
+        assertionResults: [{ fullName: file, status: file === process.env.FAIL_FILE ? "failed" : "passed" }] })) }));
+    appendFileSync("events.log", "end\\n");
+    process.exit(failed ? 1 : 0);`);
+  const environment = { ...process.env, DASHBOARD_VITEST_BATCH_SIZE: "1", FAIL_FILE: failFile,
+    MERIDIAN_BROWSER_RESULTS_DIR: path.join(root, "results") };
+  for (const name of ["DASHBOARD_VITEST_PARALLEL_BATCHES", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"]) delete environment[name];
+  if (parallel) environment.DASHBOARD_VITEST_PARALLEL_BATCHES = parallel;
+  const runner = fileURLToPath(new URL("./run-vitest-stable.mjs", import.meta.url));
+  const { status, stdout } = spawnSync(process.execPath, [runner], { cwd: root, env: environment, encoding: "utf8" });
+  let running = 0;
+  let peak = 0;
+  for (const event of readFileSync(path.join(root, "events.log"), "utf8").trim().split("\n")) {
+    running += event === "start" ? 1 : -1;
+    peak = Math.max(peak, running);
+  }
+  return { status, stdout, peak, summary: JSON.parse(readFileSync(path.join(root, "results/summary.json"), "utf8")) };
+}
+
+test("batches run one at a time by default, and a malformed setting does not change that", (t) => {
+  for (const parallel of [undefined, "0", "many"]) {
+    const { status, peak, summary } = runBatches(t, { files: 2, parallel });
+    assert.equal(status, 0);
+    assert.equal(peak, 1);
+    assert.equal(summary.parallelBatches, 1);
+  }
+});
+
+test("overlapping batches run every file once, in batch order, with unmixed output", (t) => {
+  const { status, stdout, peak, summary } = runBatches(t, { files: 5, parallel: "2" });
+  assert.equal(status, 0);
+  assert.equal(peak, 2);
+  assert.deepEqual(summary.counts, { passed: 5, failed: 0, skipped: 0, other: 0 });
+  assert.deepEqual(summary.results.map((result) => result.files), [1, 2, 3, 4, 5].map((index) => [`src/f${index}.test.ts`]));
+  assert.equal(new Set(summary.results.map((result) => result.report)).size, 5);
+  for (const index of [1, 2, 3, 4, 5]) assert.ok(stdout.includes(`begin src/f${index}.test.ts\nend src/f${index}.test.ts\n`));
+});
+
+test("a failed overlapping batch fails the run, lets its neighbour finish and starts no more", (t) => {
+  const { status, summary } = runBatches(t, { files: 6, parallel: "2", failFile: "src/f1.test.ts" });
+  assert.equal(status, 1);
+  assert.equal(summary.exitCode, 1);
+  assert.deepEqual(summary.results.map((result) => result.exitCode), [1, 0]);
+  assert.equal(summary.failedTests[0].file, "src/f1.test.ts");
 });

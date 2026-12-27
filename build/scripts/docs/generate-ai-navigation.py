@@ -131,6 +131,16 @@ PROJECT_SEEDS: dict[str, ProjectSeed] = {
         ("src/Meridian.Contracts",),
         ("",),
     ),
+    "Meridian.Contracts.Workflows": ProjectSeed(
+        "Meridian.Contracts.Workflows",
+        "host-shell",
+        "contracts",
+        "Contract files that only accounting, reporting, application, and UI projects use, linked from src/Meridian.Contracts.",
+        ("workflow DTO changes", "contract assembly ownership"),
+        ("workflow contracts", "contracts"),
+        ("src/Meridian.Contracts/WorkflowContractSources.props",),
+        ("README.md",),
+    ),
     "Meridian.Core": ProjectSeed(
         "Meridian.Core",
         "host-shell",

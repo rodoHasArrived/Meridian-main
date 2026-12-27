@@ -152,6 +152,31 @@ class FixtureSearchTests(SyntheticRepository):
         self.assertEqual(code, 1)
         self.assertIn("No fixture set matches", text)
 
+    def test_fast_filter_never_hides_a_reader(self):
+        """The filter in front of the exact matching may keep too many files, never too few."""
+        write(self.root, "tests/fixtures/accruals/golden/accepted.json", "{}")
+        readers = {
+            "Quoted.cs": 'Load("thirty360-january-accrual");',
+            "Extension.cs": 'Load("thirty360-january-accrual.json");',
+            "SecondExtension.cs": 'Load("accepted.json.bak");',
+            "Version.cs": 'Load("thirty360-january-accrual.v2");',
+            "Windows.cs": 'Load("tests\\\\fixtures\\\\accruals\\\\x");',
+            "Verbatim.cs": 'Load(@"tests\\fixtures\\accruals\\x");',
+            "Slash.py": "p = 'tests/fixtures/accruals'",
+            "Unicode.cs": '// \u201cthirty360-january-accrual\u201d \u2014accepted.json',
+            "Combine.cs": 'Path.Combine("fixtures", root, "accruals");',
+        }
+        for name, content in readers.items():
+            write(self.root, f"tests/Readers/{name}", content + "\n")
+        write(self.root, "tests/Readers/Unrelated.cs", "var accruals = fixtures.Count;\n")
+        with mock.patch.object(index, "_may_name_a_fixture", return_value=lambda data: True):
+            _, exact = self.fixtures()
+        _, filtered = self.fixtures()
+        self.assertEqual(filtered, exact)
+        found = {Path(reader).name for item in filtered for reader in item["consumers"]}
+        self.assertLessEqual(set(readers), found)
+        self.assertNotIn("Unrelated.cs", found)
+
     def test_unread_fixture_is_reported_honestly(self):
         _, text = self.fixtures("orphan", json_output=False)
         self.assertIn("no literal reference found", text)

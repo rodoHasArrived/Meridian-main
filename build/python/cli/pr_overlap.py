@@ -8,6 +8,9 @@ one API call per open pull request:
 * Rule 13: a PR that removes a package, type, or code pattern must check open PR branches for new
   uses of what it removes.
 
+It also reports a migration number this branch and an open pull request both claim under different
+file names, which Git merges without a conflict.
+
 The command compares the files this branch changes (committed since the merge base plus the
 working tree) with the files each open pull request changes, and scans the lines those pull
 requests add for names this branch removes. It prints a ready-to-paste `Overlaps:` line.
@@ -131,15 +134,31 @@ def removed_names(diff_text: str) -> dict[str, list[str]]:
     return {"types": sorted(removed_types - added_types), "packages": sorted(removed_packages - added_packages)}
 
 
+def declared_types(root: Path, names: list[str], tree: str | None = None) -> set[str]:
+    """Which of these type names a source file declares, in the working tree or in a Git tree.
+
+    Whole lines are matched as declarations, so a string or comment such as `"record Money("` does
+    not count.
+    """
+    alternatives = "|".join(re.escape(name) for name in names)
+    pattern = (r"(class|record|interface|enum|struct|type|and)[[:space:]]+((class|struct|private|internal)[[:space:]]+)?"
+               rf"({alternatives})([^A-Za-z0-9_]|$)")
+    output = _git(root, "grep", *([] if tree else ["--untracked"]), "-h", "-E", pattern, *([tree] if tree else []),
+                  "--", "*.cs", "*.fs", "*.fsi", check=False)
+    declared: set[str] = set()
+    for line in output.splitlines():
+        for declaration in (TYPE_DECLARATION, FSHARP_TYPE_DECLARATION):
+            match = declaration.match(line)
+            if match:
+                declared.add(match.group(1))
+    return declared
+
+
 def still_declared(root: Path, removed: dict[str, list[str]]) -> dict[str, list[str]]:
     """Drop names the working tree still declares (partial types, a declaration moved elsewhere)."""
     remaining = dict(removed)
     if removed["types"]:
-        alternatives = "|".join(re.escape(name) for name in removed["types"])
-        output = _git(root, "grep", "--untracked", "-h", "-o", "-E",
-                      rf"(class|record|interface|enum|struct|type)[[:space:]]+({alternatives})([^A-Za-z0-9_]|$)",
-                      "--", "*.cs", "*.fs", "*.fsi", check=False)
-        declared = set(re.findall(r"(?:class|record|interface|enum|struct|type)\s+([A-Za-z0-9_]+)", output))
+        declared = declared_types(root, removed["types"])
         remaining["types"] = [name for name in removed["types"] if name not in declared]
     if removed["packages"]:
         present: set[str] = set()
@@ -341,6 +360,37 @@ def analyse(change: dict, pulls: list[dict], generated: tuple[set[str], tuple[st
     return {"overlaps": overlaps, "removalConflicts": conflicts, "skipped": skipped}
 
 
+def migration_review(root: Path, base: str, paths: list[str], pulls: list[dict], branch: str | None) -> dict:
+    """Migration numbers this branch claims that the base or an open pull request also claims."""
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import migration_numbers
+    try:
+        reservations = (root / migration_numbers.RESERVATIONS).read_text(encoding="utf-8")
+        sets = migration_numbers.migration_sets(
+            (root / migration_numbers.REGISTRY).read_text(encoding="utf-8"), reservations)
+    except (OSError, ValueError, KeyError):
+        return {"collisions": [], "lines": []}
+    on_base = set(_names(root, "ls-tree", "-r", "--name-only", "-z", base, "--", *(item["directory"] for item in sets)))
+    mine = [path for path in paths if path not in on_base and (root / path).is_file() and migration_numbers.number_of(path, sets)]
+    if not mine:
+        return {"collisions": [], "lines": []}
+    claimed = {(item["id"], number) for item, number in (migration_numbers.number_of(path, sets) for path in mine)}
+    added = {"this branch": mine}
+    for pull in pulls:
+        if branch and pull.get("headRef") == branch:
+            continue
+        added[f"#{pull['number']}"] = [
+            name for item in pull.get("files") or [] if item.get("status") in ("added", "renamed", "copied")
+            for name in [item.get("filename") or ""]
+            if (found := migration_numbers.number_of(name, sets)) and (found[0]["id"], found[1]) in claimed]
+    result = migration_numbers.review(sorted(on_base), added, sets, migration_numbers.unavailable_numbers(reservations))
+    # Free numbers and landing order need every open migration; `landing` has them, this subset does not.
+    result.update(nextFree={}, landingOrder={},
+                  belowHighest=[row for row in result["belowHighest"] if row["by"] == "this branch"])
+    return {"collisions": result["collisions"], "belowHighest": result["belowHighest"], "lines": migration_numbers.render(result)}
+
+
 def overlaps_line(overlaps: list[dict]) -> str:
     if not overlaps:
         return "- Overlaps: none"
@@ -356,7 +406,8 @@ def build_report(root: Path, base: str, pulls: list[dict], *, source: str, repo:
     change = local_change(root, base, committed_only=committed_only)
     analysis = analyse(change, pulls, generated_policy(root))
     removed = change["removed"]
-    status = "attention" if analysis["overlaps"] or analysis["removalConflicts"] else "clear"
+    migrations = migration_review(root, base, change["paths"], pulls, change["branch"])
+    status = "attention" if analysis["overlaps"] or analysis["removalConflicts"] or migrations["lines"] else "clear"
     report = {
         "schemaVersion": SCHEMA_VERSION,
         "base": base,
@@ -372,6 +423,7 @@ def build_report(root: Path, base: str, pulls: list[dict], *, source: str, repo:
         "areas": sorted({area for area in map(area_of, change["paths"]) if area}),
         "removed": removed,
         **analysis,
+        "migrationNumbers": migrations,
         "overlapsLine": overlaps_line(analysis["overlaps"]),
         "status": status,
         "policy": ("Read-only and advisory. Overlap means another open PR changes the same src/<Project>/ "
@@ -420,6 +472,9 @@ def render(report: dict) -> str:
         lines.append("  -> Rule 13: merge current main and get a green run immediately before merging.")
     else:
         lines.append("This change removes no type declarations or central package versions.")
+    if report.get("migrationNumbers", {}).get("lines"):
+        lines += ["", "Migration numbers:", *report["migrationNumbers"]["lines"],
+                  "  -> Renumber the migration that has not merged; `buildctl.py landing` prints the next free number."]
     lines.append("")
     lines.append("PR body line:")
     lines.append("  " + report["overlapsLine"])

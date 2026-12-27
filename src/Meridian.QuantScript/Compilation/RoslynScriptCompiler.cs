@@ -194,6 +194,8 @@ public sealed class RoslynScriptCompiler : IQuantScriptCompiler
                 typeof(Backtesting.Engine.BacktestEngine).Assembly,
                 typeof(Backtesting.Sdk.IBacktestStrategy).Assembly,
                 typeof(Contracts.Domain.Models.HistoricalBar).Assembly,
+                // Meridian.Contracts.Workflows: scripts may name any contract type, whichever assembly compiles it.
+                typeof(Contracts.Api.UiApiRoutes).Assembly,
                 typeof(Optimization.OptimizationEngine).Assembly)
             .AddImports(
                 "System",

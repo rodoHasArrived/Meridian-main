@@ -76,6 +76,27 @@ it("declares a floating fixing lag as a whole number and clears it when the basi
   expect(save.mock.calls[2][0].terms.structuredTerms).toMatchObject({ rateBasis: "Fixed", fixingLagBusinessDays: null });
 });
 
+it("declares exact index bounds on a floating loan and clears them when the basis returns to Fixed", () => {
+  const save = vi.fn(); const initial = { ...newAgreementDraft("entity-a", "2026-12-24"), code: "loan", name: "Loan", partyTwoId: "entity-b", currency: "USD" };
+  render(<IntercompanyAgreementEditor initial={initial} fixedIdentity={false} busy={false} onSave={save} onCancel={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Legal terms format"), { target: { value: "StructuredV1" } });
+  expect(screen.queryByLabelText("Index floor (fraction, optional)")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Declared rate basis"), { target: { value: "Floating" } });
+  fireEvent.change(screen.getByLabelText("Index floor (fraction, optional)"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Index cap (fraction, optional)"), { target: { value: "0.07250000000000000000000001" } });
+  fireEvent.submit(screen.getByRole("form", { name: "Create agreement draft" }));
+  expect(save.mock.calls[0][0].terms.structuredTerms).toMatchObject({ indexFloor: "0", indexCap: "0.07250000000000000000000001" });
+  fireEvent.change(screen.getByLabelText("Declared rate basis"), { target: { value: "Fixed" } });
+  fireEvent.submit(screen.getByRole("form", { name: "Create agreement draft" }));
+  expect(save.mock.calls[1][0].terms.structuredTerms).toMatchObject({ indexFloor: null, indexCap: null });
+});
+
+it("summarises declared index bounds", () => {
+  render(<StructuredTermsSummary terms={{ schemaVersion: 1, rateBasis: "Floating", floatingIndexReference: "SOFR", spreadBps: "125", indexFloor: "0", indexCap: "0.0725" }} />);
+  expect(screen.getByText("Index floor (fraction)").nextElementSibling).toHaveTextContent("0");
+  expect(screen.getByText("Index cap (fraction)").nextElementSibling).toHaveTextContent("0.0725");
+});
+
 it("summarises a declared fixing lag, including zero", () => {
   render(<StructuredTermsSummary terms={{ schemaVersion: 1, rateBasis: "Floating", floatingIndexReference: "SOFR", spreadBps: "125", fixingLagBusinessDays: 0 }} />);
   expect(screen.getByText("Fixing lag (business days before each period start)").nextElementSibling).toHaveTextContent("0");

@@ -45,7 +45,16 @@ export interface PendingPayment {
   initiatedBy?: string | null;
   /** The calling operator's approver-separation result, on pending intents from the listing. */
   approverSeparation?: PaymentApproverSeparation | null;
+  /**
+   * Which way the money moves, and the linked account it uses. Both null when the payment never
+   * stated them: the server then refuses to create a bank transfer for it.
+   */
+  direction?: PaymentDirection | null;
+  externalBankAccountId?: string | null;
 }
+
+/** `Debit` pulls money from the external account; `Credit` pays into it. */
+export type PaymentDirection = "Debit" | "Credit";
 
 export interface PaymentApproverSeparation {
   canApprove: boolean;

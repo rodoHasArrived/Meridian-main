@@ -49,6 +49,7 @@ public sealed class ExecutionOrderTermsEndpointTests
         terms.GetProperty("supportsOrderModification").GetBoolean().Should().BeFalse();
         terms.GetProperty("supportsShortSelling").GetBoolean().Should().BeFalse();
         terms.GetProperty("supportsExtendedHours").GetBoolean().Should().BeFalse();
+        terms.GetProperty("supportsEarlyCloseLateSession").GetBoolean().Should().BeFalse();
         terms.GetProperty("supportsFractionalShares").GetBoolean().Should().BeTrue();
     }
 
@@ -93,6 +94,7 @@ public sealed class ExecutionOrderTermsEndpointTests
         terms.GetProperty("supportsShortSelling").ValueKind.Should().Be(JsonValueKind.Null);
         terms.GetProperty("supportsFractionalShares").ValueKind.Should().Be(JsonValueKind.Null);
         terms.GetProperty("supportsExtendedHours").ValueKind.Should().Be(JsonValueKind.Null);
+        terms.GetProperty("supportsEarlyCloseLateSession").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]

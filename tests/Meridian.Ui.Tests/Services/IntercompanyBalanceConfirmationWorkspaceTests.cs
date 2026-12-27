@@ -6,7 +6,7 @@ using Meridian.Ui.Services.Services.Accounting;
 namespace Meridian.Ui.Tests.Services;
 
 /// <summary>Desktop reciprocal-confirmation state over synthetic shared-API responses; no WPF runtime is involved.</summary>
-public sealed class IntercompanyBalanceConfirmationWorkspaceTests
+public sealed partial class IntercompanyBalanceConfirmationWorkspaceTests
 {
     private static readonly Guid LenderBook = Guid.Parse("a2222222-2222-2222-2222-222222222222");
     private static readonly Guid BorrowerBook = Guid.Parse("b2222222-2222-2222-2222-222222222222");
@@ -221,7 +221,7 @@ public sealed class IntercompanyBalanceConfirmationWorkspaceTests
         };
     }
 
-    private sealed class Client : IWorkstationIntercompanyAgreementApiClient
+    private sealed partial class Client : IWorkstationIntercompanyAgreementApiClient
     {
         public bool CanManageLedger { get; init; } = true;
         public IntercompanyBalanceConfirmationStatusDto Status { get; init; } = IntercompanyBalanceConfirmationStatusDto.Proposed;

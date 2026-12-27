@@ -496,6 +496,35 @@ public sealed class ProviderRoutingEndpointsTests
         document.RootElement.GetProperty("selection").GetProperty("selectedConnectionId").GetString().Should().Be("owned-stream");
     }
 
+    [Theory]
+    [InlineData(UiApiRoutes.ProviderComparison, UserPermission.ViewConfig, false)]
+    [InlineData(UiApiRoutes.ProviderComparison, UserPermission.ViewConfig | UserPermission.ManageCredentials, true)]
+    [InlineData(UiApiRoutes.ProviderFailover, UserPermission.ViewDiagnostics, false)]
+    [InlineData(UiApiRoutes.ProviderFailover, UserPermission.ViewDiagnostics | UserPermission.ManageCredentials, true)]
+    public async Task ProviderDiagnostics_NameAccountsOnlyForCredentialManagers(string route, UserPermission permissions, bool named)
+    {
+        await using var app = await CreateAppAsync(permissions);
+        var store = app.Services.GetRequiredService<ApplicationConfigStore>();
+        var config = store.Load() with
+        {
+            ProviderConnections = new ProviderConnectionsConfig(
+            Connections: [new("owned-stream", "yahoo", "Owned", ExternalAccountId: "DU-1", TenantId: "tenant-test")
+                { Accounts = [new("DU-1"), new("DU-2")] }],
+            Bindings: [new("one", ProviderCapabilityKind.RealtimeMarketData, "owned-stream") { ExternalAccountId = "DU-1" },
+                new("two", ProviderCapabilityKind.RealtimeMarketData, "owned-stream", Priority: 200) { ExternalAccountId = "DU-2" }])
+        };
+        await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(config));
+
+        var response = await app.GetTestClient().GetAsync(route);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.GetProperty("selection").GetProperty("selectedConnectionId").GetString().Should().Be("owned-stream");
+        document.RootElement.GetProperty("rankedAlternatives").GetArrayLength().Should().Be(1);
+        (body.Contains("DU-1", StringComparison.Ordinal), body.Contains("DU-2", StringComparison.Ordinal)).Should().Be((named, named));
+    }
+
     [Fact]
     public async Task AmbiguousConnectionAndCertificationIds_AreExcludedInsteadOfFailingPreviewAndTrust()
     {
@@ -1167,6 +1196,10 @@ public sealed class ProviderRoutingEndpointsTests
 
         app.UseRateLimiter();
         app.MapProviderEndpoints(new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+        app.MapProviderExtendedEndpoints(new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
         });

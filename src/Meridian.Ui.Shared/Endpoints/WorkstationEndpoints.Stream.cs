@@ -19,6 +19,7 @@ public static partial class WorkstationEndpoints
 {
     private const int StreamHeartbeatIntervalMs = 15_000;
     private const int StreamMaxSymbols = 50;
+    private const int StreamMaxDetailSymbolLength = 50;
 
     private static void MapStreamEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
@@ -26,13 +27,23 @@ public static partial class WorkstationEndpoints
         // frames with the quotes-snapshot payload for the requested symbols whenever it changes, plus
         // `event: heartbeat` frames while idle so clients can watchdog liveness (SSE comments are
         // invisible to EventSource consumers; named events without listeners are simply ignored).
-        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStream), async (HttpContext context, string? symbols, CancellationToken ct) =>
+        // &detail=AAPL adds that symbol's trades and order book to the same frame, so a screen shows
+        // them as of the same read as its quotes.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStream), async (HttpContext context, string? symbols, string? detail, CancellationToken ct) =>
         {
             var normalizedSymbols = NormalizeStreamSymbols(symbols);
             if (normalizedSymbols is null)
             {
                 return Results.Json(
                     new { error = $"A maximum of {StreamMaxSymbols} symbols can be streamed per connection." },
+                    jsonOptions,
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (detail is not null && (detail.Length > StreamMaxDetailSymbolLength || detail.Contains(',')))
+            {
+                return Results.Json(
+                    new { error = "The detail parameter takes one symbol." },
                     jsonOptions,
                     statusCode: StatusCodes.Status400BadRequest);
             }
@@ -46,7 +57,7 @@ public static partial class WorkstationEndpoints
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            var topic = StreamTopic.Quotes(normalizedSymbols);
+            var topic = StreamTopic.Quotes(normalizedSymbols, detail);
             var subscription = broadcaster.TrySubscribe(topic, ResolveStreamSessionId(context));
             if (subscription is null)
             {

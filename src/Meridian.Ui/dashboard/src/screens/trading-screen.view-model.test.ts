@@ -3147,6 +3147,30 @@ describe("promotion approval checklist", () => {
     });
   });
 
+  it("sends a complete run budget, sends none when it is empty, and refuses half of one", () => {
+    const form = {
+      ...emptyPromotionGateForm,
+      runId: "run-live-source",
+      approvedBy: "operator-1",
+      approvalReason: "Live readiness evidence reviewed",
+      manualOverrideId: "override-9",
+      evidenceReferences: livePromotionEvidenceReferences.join("\n"),
+      liveSymbols: "AAPL",
+      liveNotional: "1200",
+      liveExpiry: "2099-01-01T12:00"
+    };
+    const evaluation = { ...liveEligibleEvaluation, strategyArtifactId: "sa1-" + "a".repeat(64) };
+
+    expect(validatePromotionApproval(form, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(form, evaluation)).not.toHaveProperty("runBudget");
+    expect(validatePromotionApproval({ ...form, budgetGross: "10000" }, evaluation)).toContain("run budget needs");
+    const complete = { ...form, budgetGross: "10000", budgetLoss: "500" };
+    expect(validatePromotionApproval(complete, evaluation)).toBeNull();
+    expect(buildPromotionApprovalRequest(complete, evaluation).runBudget).toEqual({ maxGrossNotional: 10000, maxLoss: 500 });
+    expect(buildPromotionApprovalRequest({ ...complete, budgetTraded: "50000" }, evaluation).runBudget)
+      .toEqual({ maxGrossNotional: 10000, maxLoss: 500, maxCumulativeNotional: 50000 });
+  });
+
   it("omits approvalChecklist from the request when the form list is empty", () => {
     const form = {
       ...emptyPromotionGateForm,
@@ -3631,6 +3655,33 @@ describe("execution circuit breaker control", () => {
     expect(vm.resultPanel?.message).toContain("Verify the book at the broker");
   });
 
+  it.each([
+    { code: 0, status: "Completed", tone: "success" },
+    { code: 1, status: "Partial", tone: "warning" },
+    { code: 2, status: "Failed", tone: "warning" },
+    { code: 99, status: "Unknown", tone: "warning" }
+  ])("renders the host's numeric sweep outcome $code as $status", async ({ code, status, tone }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: true,
+      sweep: {
+        outcome: code,
+        requested: code === 0 ? 0 : code === 1 ? 2 : 1,
+        cancelled: code === 1 ? 1 : 0,
+        stillWorking: code === 0 ? [] : [{ orderId: "PO-9", symbol: "SPY", reason: "Not cancelled." }],
+        localBookOnly: true
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toMatchObject({ status, tone });
+    expect(vm.resultPanel?.ariaLabel).toContain(`Action ${status.toLowerCase()}`);
+    if (code !== 0) expect(vm.resultPanel?.message).toContain("PO-9");
+    if (status === "Unknown") expect(vm.resultPanel?.message).toContain("Verify at the broker");
+  });
+
   it("passes a Partial sweep through and names the orders still working", async () => {
     const services = breakerServices(vi.fn().mockResolvedValue({
       ...executionControlsSnapshot,
@@ -3744,6 +3795,120 @@ describe("execution circuit breaker control", () => {
     expect(services.updateExecutionCircuitBreaker).toHaveBeenCalledWith(expect.objectContaining({ isOpen: false }));
     expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
     expect(vm.resultPanel?.message).toContain("Order submission can resume");
+  });
+
+  it("offers an explicit acknowledgement when a reset is refused over an unresolved sweep", async () => {
+    const update = vi.fn()
+      .mockRejectedValueOnce(new ApiError({
+        path: "/api/execution/controls/circuit-breaker",
+        status: 409,
+        detail: "The kill-switch sweep ended Partial without establishing an empty broker book. Verify the broker book, then reset again acknowledging the unresolved sweep.",
+        responseBody: JSON.stringify({ type: "urn:meridian:execution:unresolved-kill-switch-sweep", status: 409, reviewedHalt: "2/123" })
+      }))
+      .mockResolvedValueOnce({
+        ...executionControlsSnapshot,
+        circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: false }
+      });
+    const services = breakerServices(update);
+    const { result } = renderHook(() => useTradingConfirmViewModel({ services }));
+
+    act(() => {
+      result.current.openConfirm({ kind: "close-circuit-breaker" });
+      result.current.setReviewAcknowledged(true);
+    });
+    await act(async () => {
+      await result.current.executeConfirm();
+    });
+
+    expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
+    expect(result.current.state.action).toEqual({ kind: "close-circuit-breaker", acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" });
+    expect(result.current.state.acknowledged).toBe(false);
+    expect(result.current.state.error).toContain("without establishing an empty broker book");
+    expect(result.current.state.result).toBeNull();
+
+    act(() => {
+      result.current.setReviewAcknowledged(true);
+    });
+    await act(async () => {
+      await result.current.executeConfirm();
+    });
+
+    expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({ isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "2/123" }));
+    expect(result.current.resultPanel).toEqual(expect.objectContaining({ status: "Completed" }));
+  });
+
+  it("does not offer the acknowledgement for a reset refused for another reason", async () => {
+    const update = vi.fn().mockRejectedValue(new ApiError({
+      path: "/api/execution/controls/circuit-breaker",
+      status: 400,
+      detail: "A reason is required to reset the execution circuit breaker."
+    }));
+    const vm = await runBreakerAction(breakerServices(update), { kind: "close-circuit-breaker" });
+
+    expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
+    expect(vm.state.error).toContain("A reason is required");
+  });
+
+  it("does not offer the acknowledgement when the halt changed during the reset", async () => {
+    const update = vi.fn().mockRejectedValue(new ApiError({
+      path: "/api/execution/controls/circuit-breaker",
+      status: 409,
+      detail: "The circuit breaker changed while this reset was being checked. Review the current halt before resetting it.",
+      responseBody: JSON.stringify({ type: "urn:meridian:execution:circuit-breaker-changed", status: 409 })
+    }));
+    const vm = await runBreakerAction(breakerServices(update), { kind: "close-circuit-breaker" });
+
+    expect(vm.state.action).toEqual({ kind: "close-circuit-breaker" });
+    expect(vm.state.error).toContain("changed while this reset was being checked");
+  });
+
+  it("says so when the halt could not be saved", async () => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: false,
+      haltPendingTripMarkerWritten: false,
+      sweep: {
+        outcome: "Completed",
+        requested: 0,
+        cancelled: 0,
+        stillWorking: [],
+        brokerVerified: true,
+        localBookOnly: false,
+        brokerViewUnavailable: false,
+        brokerListingUncertified: false
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status: "Partial" }));
+    expect(vm.resultPanel?.message).toContain("a restart would resume order submission");
+  });
+
+  it.each([
+    { outcome: "Completed", marker: true, status: "Partial", explanation: "recovery marker" },
+    { outcome: "Failed", marker: false, status: "Failed", explanation: "a restart would resume order submission" }
+  ])("warns about an unsaved halt without hiding a $outcome sweep", async ({ outcome, marker, status, explanation }) => {
+    const services = breakerServices(vi.fn().mockResolvedValue({
+      ...executionControlsSnapshot,
+      circuitBreaker: { ...executionControlsSnapshot.circuitBreaker, isOpen: true },
+      haltPersisted: false,
+      haltPendingTripMarkerWritten: marker,
+      sweep: {
+        outcome,
+        requested: 1,
+        cancelled: outcome === "Completed" ? 1 : 0,
+        stillWorking: outcome === "Completed" ? [] : [{ orderId: "order-1", reason: "Cancellation refused" }],
+        brokerVerified: outcome === "Completed"
+      }
+    }));
+
+    const vm = await runBreakerAction(services, { kind: "open-circuit-breaker" });
+
+    expect(vm.resultPanel).toEqual(expect.objectContaining({ status, tone: "warning" }));
+    expect(vm.resultPanel?.message).toContain(explanation);
+    if (outcome === "Failed") expect(vm.resultPanel?.message).toContain("order-1");
   });
 
   it("publishes the breaker action, label, and aria label for both breaker states", () => {

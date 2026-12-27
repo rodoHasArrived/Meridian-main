@@ -34,6 +34,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     public const int MaxRulesPerCategory = 20;
     public const decimal MaxSettlementDays = 31m;
     public const decimal MaxBasisPoints = 10_000m;
+    public const int MaxCandidateDateWindowDays = 31;
     private const int MaxRuleIdLength = 64;
     private const int MaxReasonLength = 500;
 
@@ -55,7 +56,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     public async Task<StatementToleranceProfileCatalogDto> GetCatalogAsync(CancellationToken ct = default)
     {
         var (state, notes) = await ReadLockedAsync(ct).ConfigureAwait(false);
-        return Project(state, notes);
+        return Project(state, notes, Today());
     }
 
     /// <summary>One version of a profile, as a retained run recorded it; null when it is not kept here.</summary>
@@ -66,15 +67,34 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     }
 
     /// <inheritdoc />
-    /// <remarks>Resolves the current version. An unknown id throws <see cref="KeyNotFoundException"/> so the
+    /// <remarks>Resolves the version in force today. An unknown id throws <see cref="KeyNotFoundException"/> so the
     /// statement workflow fails closed instead of applying other thresholds under the requested id.</remarks>
-    public async ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, CancellationToken ct = default)
+    public ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, CancellationToken ct = default)
+        => GetProfileAsync(profileId, DateOnly.FromDateTime(_clock().UtcDateTime), ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The newest version whose <see cref="StatementToleranceProfileVersionDto.EffectiveFrom"/> is on or before
+    /// <paramref name="periodEnd"/>; a version without one applies to every period. A pending loosening never applies.
+    /// </remarks>
+    public async ValueTask<StatementToleranceProfile> GetProfileAsync(string profileId, DateOnly periodEnd, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
         var (state, _) = await ReadLockedAsync(ct).ConfigureAwait(false);
         var profile = TryFind(state, profileId)
             ?? throw new KeyNotFoundException($"Statement tolerance profile '{profileId.Trim()}' was not registered.");
-        return ToProfile(profile.ProfileId, profile.Versions[^1]);
+        return ToProfile(profile.ProfileId, VersionInForce(profile, periodEnd));
+    }
+
+    private static StatementToleranceProfileVersionDto VersionInForce(StoredProfile profile, DateOnly periodEnd)
+    {
+        for (var index = profile.Versions.Count - 1; index > 0; index--)
+        {
+            if (profile.Versions[index].EffectiveFrom is not { } from || from <= periodEnd)
+                return profile.Versions[index];
+        }
+
+        return profile.Versions[0];
     }
 
     public Task<StatementToleranceProfileDto> CreateAsync(
@@ -116,11 +136,32 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
                     $"This profile changed to version {current.Version}; reload before editing.");
             if (Compare(current.Rules, rules).Count == 0)
                 throw new StatementToleranceProfileException("no_change", "These thresholds match the current version.");
-            if (Compare(current.Rules, rules).Any(IsLoosening) && !request.AcknowledgeLoosening)
+            var changes = Compare(current.Rules, rules);
+            if (changes.Any(IsLoosening) && !request.AcknowledgeLoosening)
                 throw new StatementToleranceProfileException("loosening_not_acknowledged",
                     "This change widens what counts as a match. Review the preview and confirm the loosening to save it.");
             var now = _clock();
-            var version = new StatementToleranceProfileVersionDto(current.Version + 1, rules, actor, now, reason, StatementToleranceProfileOrigins.Edited);
+            if (changes.Any(IsLoosening))
+            {
+                // reconciliation-007: a loosening is a governed policy change. It waits for a second person
+                // and changes no run until then.
+                if (profile.Pending is { } waiting)
+                    throw new StatementToleranceProfileException("pending_revision_exists",
+                        $"Version {waiting.ProposedVersion}, proposed by {waiting.ProposedBy}, is waiting for approval. Approve or withdraw it first.");
+                var pending = new StatementTolerancePendingRevisionDto(current.Version + 1, current.Version, rules, actor, now, reason, changes);
+                return (state with
+                {
+                    Profiles = state.Profiles.Select(item => ReferenceEquals(item, profile) ? profile with { Pending = pending } : item).ToArray(),
+                    Audit = [.. state.Audit, new StoredAudit(now, actor, "ProposedLoosening", profile.ProfileId, pending.ProposedVersion, reason)]
+                }, profile.ProfileId);
+            }
+            // A tightening applies only where the version it narrows applies. Inheriting that version's
+            // effective date keeps every earlier period on the version already in force for it, so a
+            // one-person tightening of a loosening approved for a later date cannot reach earlier periods.
+            var version = new StatementToleranceProfileVersionDto(current.Version + 1, rules, actor, now, reason, StatementToleranceProfileOrigins.Edited)
+            {
+                EffectiveFrom = current.EffectiveFrom
+            };
             var updated = profile with { Versions = [.. profile.Versions, version] };
             return (state with
             {
@@ -129,6 +170,151 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             }, profile.ProfileId);
         }, ct);
     }
+
+    /// <summary>
+    /// Saves a pending loosening as the next version. The approver must be someone other than its maker,
+    /// the profile must not have changed since it was proposed, and it applies only to statement periods
+    /// ending on or after its effective date. That defaults to the later of today and the date the current
+    /// version starts. An earlier date reaches periods that have already ended, or brings a change approved
+    /// for later forward, so it must be confirmed explicitly.
+    /// </summary>
+    public Task<StatementToleranceProfileDto> ApproveAsync(
+        string profileId, ApproveStatementToleranceRevisionRequest request, string actor, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentNullException.ThrowIfNull(request);
+        var reason = RequireReason(request.Reason);
+        return MutateAsync(actor, state =>
+        {
+            var profile = TryFind(state, profileId)
+                ?? throw new StatementToleranceProfileException("unknown_profile", "Choose an existing tolerance profile.");
+            var pending = RequirePending(profile, request.ProposedVersion, request.ProposalId);
+            if (string.Equals(pending.ProposedBy.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new StatementToleranceProfileException("self_approval",
+                    "You proposed this loosening, so someone else must approve it.");
+            var current = profile.Versions[^1];
+            if (current.Version != pending.BaseVersion)
+                throw new StatementToleranceProfileException("stale_pending_revision",
+                    $"The profile changed to version {current.Version} after this loosening was proposed. Withdraw it and propose it again.");
+            var now = _clock();
+            var today = DateOnly.FromDateTime(now.UtcDateTime);
+            var defaultFrom = DefaultEffectiveFrom(current, today);
+            var effectiveFrom = request.EffectiveFrom ?? defaultFrom;
+            if (effectiveFrom < defaultFrom && !request.AcknowledgeEarlierPeriods)
+                throw RequiresEarlierPeriodConfirmation(profile, pending, effectiveFrom, defaultFrom, today);
+            var version = new StatementToleranceProfileVersionDto(current.Version + 1, pending.Rules, pending.ProposedBy,
+                pending.ProposedAtUtc, pending.Reason, StatementToleranceProfileOrigins.Edited)
+            {
+                ApprovedBy = actor,
+                ApprovedAtUtc = now,
+                EffectiveFrom = effectiveFrom
+            };
+            var updated = profile with { Versions = [.. profile.Versions, version], Pending = null };
+            return (state with
+            {
+                Profiles = state.Profiles.Select(item => ReferenceEquals(item, profile) ? updated : item).ToArray(),
+                Audit = [.. state.Audit, new StoredAudit(now, actor, "ApprovedLoosening", profile.ProfileId, version.Version,
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"{reason} Effective for statement periods ending on or after {effectiveFrom:yyyy-MM-dd}{(effectiveFrom < today ? ", confirmed to reach periods that had already ended" : string.Empty)}{(current.EffectiveFrom > effectiveFrom ? string.Create(CultureInfo.InvariantCulture, $", confirmed to start before version {current.Version}, which applies from {current.EffectiveFrom:yyyy-MM-dd}") : string.Empty)}."))]
+            }, profile.ProfileId);
+        }, ct);
+    }
+
+    /// <summary>The effective date an approval gets when it names none: never before the version it builds on.</summary>
+    private static DateOnly DefaultEffectiveFrom(StatementToleranceProfileVersionDto current, DateOnly today) =>
+        current.EffectiveFrom is { } from && from > today ? from : today;
+
+    /// <summary>Refuses an unconfirmed earlier date, stating every change it would make to the versions it replaces.</summary>
+    private static StatementToleranceProfileException RequiresEarlierPeriodConfirmation(
+        StoredProfile profile, StatementTolerancePendingRevisionDto pending, DateOnly effectiveFrom, DateOnly defaultFrom, DateOnly today)
+    {
+        var periods = InForcePeriods(profile, pending.Rules);
+        var replaced = periods
+            .Where((_, index) => index == periods.Count - 1 || periods[index + 1].From > effectiveFrom)
+            .Select(static period => $"from version {period.Version}: {(period.Changes.Count == 0 ? "nothing" : string.Join("; ", period.Changes.Select(DescribeChange)))}");
+        var reach = effectiveFrom < today
+            ? "This date reaches statement periods that have already ended."
+            : $"This date is before version {profile.Versions[^1].Version} starts, so it brings limits approved for later forward.";
+        return new StatementToleranceProfileException(
+            effectiveFrom < today ? "effective_date_in_past" : "effective_date_before_current_version",
+            string.Create(CultureInfo.InvariantCulture,
+                $"{reach} From {effectiveFrom:yyyy-MM-dd} the limits would change {string.Join(". They would also change ", replaced)}. Confirm that the loosening should apply from then, or choose {defaultFrom:yyyy-MM-dd} or a later date."));
+    }
+
+    private static string DescribeChange(StatementToleranceChangeDto change)
+    {
+        var subject = $"{change.Category} {change.RuleId} {change.Setting}";
+        return change.Direction is "Added" or "Removed"
+            ? $"{subject} {change.Direction.ToLowerInvariant()}"
+            : $"{subject} {Value(change.Before)} to {Value(change.After)}";
+
+        static string Value(decimal? value) => value?.ToString("0.##########", CultureInfo.InvariantCulture) ?? "unset";
+    }
+
+    /// <summary>Which version governs each span of statement period ends, and what <paramref name="proposed"/> would change there.</summary>
+    private static List<StatementToleranceInForcePeriodDto> InForcePeriods(StoredProfile profile, StatementToleranceRulesDto proposed)
+    {
+        var starts = profile.Versions.Select(static version => version.EffectiveFrom)
+            .Where(static from => from is not null).Distinct().Order();
+        var periods = new List<StatementToleranceInForcePeriodDto>();
+        foreach (var start in starts.Prepend(null))
+        {
+            var version = VersionInForce(profile, start ?? DateOnly.MinValue);
+            if (periods.Count == 0 || periods[^1].Version != version.Version)
+                periods.Add(new StatementToleranceInForcePeriodDto(version.Version, start, Compare(version.Rules, proposed)));
+        }
+
+        return periods;
+    }
+
+    /// <summary>Discards a pending loosening. Its maker or anyone else permitted to change profiles may withdraw it.</summary>
+    public Task<StatementToleranceProfileDto> WithdrawAsync(
+        string profileId, WithdrawStatementToleranceRevisionRequest request, string actor, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileId);
+        ArgumentNullException.ThrowIfNull(request);
+        var reason = RequireReason(request.Reason);
+        return MutateAsync(actor, state =>
+        {
+            var profile = TryFind(state, profileId)
+                ?? throw new StatementToleranceProfileException("unknown_profile", "Choose an existing tolerance profile.");
+            var pending = RequirePending(profile, request.ProposedVersion, request.ProposalId);
+            var now = _clock();
+            return (state with
+            {
+                Profiles = state.Profiles.Select(item => ReferenceEquals(item, profile) ? profile with { Pending = null } : item).ToArray(),
+                Audit = [.. state.Audit, new StoredAudit(now, actor, "WithdrewLoosening", profile.ProfileId, pending.ProposedVersion, reason)]
+            }, profile.ProfileId);
+        }, ct);
+    }
+
+    private static StatementTolerancePendingRevisionDto RequirePending(StoredProfile profile, int proposedVersion, string? proposalId)
+    {
+        if (profile.Pending is not { } pending)
+            throw new StatementToleranceProfileException("no_pending_revision", "No loosening is waiting for approval on this profile.");
+        if (pending.ProposedVersion != proposedVersion)
+            throw new StatementToleranceProfileException("stale_pending_revision",
+                $"The waiting loosening is version {pending.ProposedVersion}; reload before acting on it.");
+        // A withdrawn proposal can be replaced by another with the same version number, so the number alone
+        // does not say which thresholds the caller reviewed.
+        if (!string.Equals(ProposalIdFor(profile.ProfileId, pending), proposalId, StringComparison.Ordinal))
+            throw new StatementToleranceProfileException("stale_pending_revision",
+                "The waiting loosening is not the one you reviewed. Reload, check its thresholds, then decide.");
+        return pending;
+    }
+
+    private static string ProposalIdFor(string profileId, StatementTolerancePendingRevisionDto pending) =>
+        Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
+            new ProposalContent(profileId, pending with
+            {
+                ProposalId = null,
+                InForceVersion = null,
+                ChangesFromInForce = null,
+                DefaultEffectiveFrom = null,
+                InForcePeriods = null
+            }), JsonOptions));
+
+    private sealed record ProposalContent(string ProfileId, StatementTolerancePendingRevisionDto Revision);
 
     /// <summary>
     /// Compares proposed thresholds with the profile's current version (or with nothing for a new id) and
@@ -183,7 +369,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             if (isDefault)
                 consequences.Add("Statement runs that name no profile use this one, so they also match with the new version.");
             if (loosens)
-                consequences.Add($"This widens what counts as a match. Differences that are breaks under version {current.Version} can be matched within tolerance on later runs. Saving requires confirming the loosening.");
+                consequences.Add($"This widens what counts as a match. Differences that are breaks under version {current.Version} can be matched within tolerance on later runs. Saving requires confirming the loosening, and the new version then waits for someone else to approve it. It applies only to statement periods ending on or after the approved effective date.");
             else if (changes.Count > 0)
                 consequences.Add($"This only narrows what counts as a match. Later runs can raise breaks that version {current.Version} would have matched within tolerance.");
         }
@@ -245,6 +431,12 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             NonNegative(problems, "Position", rule.RuleId, "quantity tolerance", rule.QuantityTolerance);
             NonNegative(problems, "Position", rule.RuleId, "market value tolerance", rule.MarketValueTolerance);
             NonNegative(problems, "Position", rule.RuleId, "price tolerance", rule.PriceTolerance);
+            if (rule.BasisPointMarketValueTolerance is { } bps)
+            {
+                NonNegative(problems, "Position", rule.RuleId, "basis-point market value tolerance", bps);
+                if (bps > MaxBasisPoints)
+                    problems.Add($"Position rule '{rule.RuleId}': the basis-point market value tolerance can be at most {MaxBasisPoints:0} (100% of the expected value).");
+            }
         });
         CheckCategory("Transaction", rules.TransactionRules, rule => rule.RuleId, problems, rule =>
         {
@@ -252,6 +444,10 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             NonNegative(problems, "Transaction", rule.RuleId, "price tolerance", rule.PriceTolerance);
             SettlementDays(problems, "Transaction", rule.RuleId, rule.SettlementDateToleranceDays);
         });
+        if (rules.CandidateDateWindowDays is { } window && (window < 0 || window > MaxCandidateDateWindowDays))
+            problems.Add($"The candidate window must be between 0 and {MaxCandidateDateWindowDays} business days.");
+        if (rules.AbsorbedVarianceCap is < 0m)
+            problems.Add("The limit on differences accepted inside tolerance cannot be negative.");
         return problems;
     }
 
@@ -270,6 +466,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         [
             ("quantityTolerance", "units", rule.QuantityTolerance),
             ("marketValueTolerance", "base currency", rule.MarketValueTolerance),
+            ("basisPointMarketValueTolerance", "bps of expected value", rule.BasisPointMarketValueTolerance),
             ("priceTolerance", "per unit", rule.PriceTolerance)
         ]);
         CompareCategory(changes, "Transaction", before?.TransactionRules ?? [], after.TransactionRules, static rule => rule.RuleId, static rule =>
@@ -278,7 +475,34 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             ("settlementDateToleranceDays", "days", rule.SettlementDateToleranceDays),
             ("priceTolerance", "per unit", rule.PriceTolerance)
         ]);
+        CompareMatchingSettings(changes, before, after);
         return changes;
+    }
+
+    /// <summary>
+    /// Profile-wide settings. A wider candidate window offers more pairs for review; a higher or removed
+    /// limit on differences accepted inside tolerance lets more through without review. Both are loosenings.
+    /// </summary>
+    private static void CompareMatchingSettings(
+        List<StatementToleranceChangeDto> changes, StatementToleranceRulesDto? before, StatementToleranceRulesDto after)
+    {
+        if (before is null)
+            return;
+
+        var oldWindow = before.CandidateDateWindowDays ?? StatementToleranceProfile.DefaultCandidateDateWindowDays;
+        var newWindow = after.CandidateDateWindowDays ?? StatementToleranceProfile.DefaultCandidateDateWindowDays;
+        if (oldWindow != newWindow)
+            changes.Add(new StatementToleranceChangeDto("Matching", "profile", "candidateDateWindowDays", "business days",
+                oldWindow, newWindow, newWindow > oldWindow ? "Looser" : "Tighter"));
+
+        if (before.AbsorbedVarianceCap != after.AbsorbedVarianceCap)
+        {
+            // No limit is the loosest setting, so removing one loosens and adding one tightens.
+            var looser = after.AbsorbedVarianceCap is not { } next
+                || (before.AbsorbedVarianceCap is { } previous && next > previous);
+            changes.Add(new StatementToleranceChangeDto("Matching", "profile", "absorbedVarianceCap", "base currency",
+                before.AbsorbedVarianceCap, after.AbsorbedVarianceCap, looser ? "Looser" : "Tighter"));
+        }
     }
 
     public static bool IsLoosening(StatementToleranceChangeDto change) =>
@@ -291,17 +515,33 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         version.Rules.CashRules.Select(static rule => new CashToleranceRule(
             rule.RuleId, rule.AbsoluteCashTolerance, rule.BasisPointCashTolerance, Days(rule.SettlementDateToleranceDays))).ToArray(),
         version.Rules.PositionRules.Select(static rule => new PositionToleranceRule(
-            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)).ToArray(),
+            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)
+        {
+            BasisPointMarketValueTolerance = rule.BasisPointMarketValueTolerance
+        }).ToArray(),
         version.Rules.TransactionRules.Select(static rule => new TransactionToleranceRule(
-            rule.RuleId, rule.AbsoluteCashTolerance, Days(rule.SettlementDateToleranceDays), rule.PriceTolerance)).ToArray());
+            rule.RuleId, rule.AbsoluteCashTolerance, Days(rule.SettlementDateToleranceDays), rule.PriceTolerance)).ToArray())
+    {
+        CandidateDateWindowDays = version.Rules.CandidateDateWindowDays ?? StatementToleranceProfile.DefaultCandidateDateWindowDays,
+        AbsorbedVarianceCap = version.Rules.AbsorbedVarianceCap
+    };
 
     public static StatementToleranceRulesDto ToRules(StatementToleranceProfile profile) => new(
         profile.CashRules.Select(static rule => new StatementCashToleranceRuleDto(
             rule.RuleId, rule.AbsoluteCashTolerance, rule.BasisPointCashTolerance, ToDays(rule.SettlementDateTolerance))).ToArray(),
         profile.PositionRules.Select(static rule => new StatementPositionToleranceRuleDto(
-            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)).ToArray(),
+            rule.RuleId, rule.QuantityTolerance, rule.MarketValueTolerance, rule.PriceTolerance)
+        {
+            BasisPointMarketValueTolerance = rule.BasisPointMarketValueTolerance
+        }).ToArray(),
         profile.TransactionRules.Select(static rule => new StatementTransactionToleranceRuleDto(
-            rule.RuleId, rule.AbsoluteCashTolerance, ToDays(rule.SettlementDateTolerance), rule.PriceTolerance)).ToArray());
+            rule.RuleId, rule.AbsoluteCashTolerance, ToDays(rule.SettlementDateTolerance), rule.PriceTolerance)).ToArray())
+    {
+        CandidateDateWindowDays = profile.CandidateDateWindowDays == StatementToleranceProfile.DefaultCandidateDateWindowDays
+            ? null
+            : profile.CandidateDateWindowDays,
+        AbsorbedVarianceCap = profile.AbsorbedVarianceCap
+    };
 
     private async Task<StatementToleranceProfileDto> MutateAsync(
         string actor, Func<StoredState, (StoredState State, string ProfileId)> change, CancellationToken ct)
@@ -315,7 +555,7 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
             var (next, profileId) = change(state);
             next = next with { SchemaVersion = CurrentSchemaVersion };
             await AtomicFileWriter.WriteAsync(_storePath, JsonSerializer.Serialize(next, JsonOptions), ct).ConfigureAwait(false);
-            return Project(next, notes).Profiles.Single(profile => profile.ProfileId == profileId);
+            return Project(next, notes, Today()).Profiles.Single(profile => profile.ProfileId == profileId);
         }
         finally
         {
@@ -456,17 +696,44 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         (profile.TransactionRules ?? []).Where(static rule => rule is not null).Select(static rule => new StatementTransactionToleranceRuleDto(
             rule!.RuleId ?? string.Empty, rule.AbsoluteCashTolerance, CanonicalDays((decimal)rule.SettlementDateToleranceDays), rule.PriceTolerance)).ToArray());
 
-    private static StatementToleranceProfileCatalogDto Project(StoredState state, IReadOnlyList<string> notes) => new(
+    private DateOnly Today() => DateOnly.FromDateTime(_clock().UtcDateTime);
+
+    /// <summary>
+    /// The pending loosening as a reader sees it: its proposal id and, when the version in force today is not
+    /// the one it was proposed against, the change from that version. It also states the effective date an
+    /// approval gets by default and the change from each version an earlier date would replace. The approver
+    /// then sees what those limits would become, not only the change from the newest version.
+    /// </summary>
+    private static StatementTolerancePendingRevisionDto? ProjectPending(StoredProfile profile, DateOnly today)
+    {
+        if (profile.Pending is not { } pending)
+            return null;
+        var projected = pending with
+        {
+            ProposalId = ProposalIdFor(profile.ProfileId, pending),
+            DefaultEffectiveFrom = DefaultEffectiveFrom(profile.Versions[^1], today),
+            InForcePeriods = InForcePeriods(profile, pending.Rules)
+        };
+        var inForce = VersionInForce(profile, today);
+        return inForce.Version == pending.BaseVersion
+            ? projected
+            : projected with { InForceVersion = inForce.Version, ChangesFromInForce = Compare(inForce.Rules, pending.Rules) };
+    }
+
+    private static StatementToleranceProfileCatalogDto Project(StoredState state, IReadOnlyList<string> notes, DateOnly today) => new(
         CurrentSchemaVersion,
         StatementToleranceProfile.DefaultProfileId,
         state.Profiles
             .OrderByDescending(static profile => profile.IsBuiltIn)
             .ThenBy(static profile => profile.ProfileId, StringComparer.OrdinalIgnoreCase)
-            .Select(static profile => new StatementToleranceProfileDto(
+            .Select(profile => new StatementToleranceProfileDto(
                 profile.ProfileId,
                 profile.IsBuiltIn,
                 profile.Versions[^1],
-                profile.Versions.Reverse().ToArray()))
+                profile.Versions.Reverse().ToArray())
+            {
+                Pending = ProjectPending(profile, today)
+            })
             .ToArray(),
         notes);
 
@@ -494,7 +761,11 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
         {
             RuleId = rule.RuleId?.Trim() ?? string.Empty,
             SettlementDateToleranceDays = CanonicalDays(rule.SettlementDateToleranceDays)
-        }).ToArray());
+        }).ToArray())
+    {
+        CandidateDateWindowDays = rules.CandidateDateWindowDays,
+        AbsorbedVarianceCap = rules.AbsorbedVarianceCap
+    };
 
     private static string RequireProfileId(string? profileId)
     {
@@ -629,7 +900,11 @@ public sealed partial class StatementToleranceProfileStore : IStatementTolerance
     private sealed record StoredProfile(
         string ProfileId,
         bool IsBuiltIn,
-        IReadOnlyList<StatementToleranceProfileVersionDto> Versions);
+        IReadOnlyList<StatementToleranceProfileVersionDto> Versions)
+    {
+        /// <summary>A loosening waiting for a second person. Absent in stores written before reconciliation-007.</summary>
+        public StatementTolerancePendingRevisionDto? Pending { get; init; }
+    }
 
     private sealed record StoredAudit(
         DateTimeOffset AtUtc,

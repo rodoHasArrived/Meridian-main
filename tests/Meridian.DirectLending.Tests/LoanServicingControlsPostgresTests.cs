@@ -49,6 +49,17 @@ public sealed class LoanServicingControlsPostgresTests
         await Task.Delay(20);
         (await db.Service.PostJournalAsync(journalId))!.PostedAt.Should().Be(posted.PostedAt, "a posted journal keeps its posting time");
 
+        // A second dispatcher that read "no journal yet" before the first one drafted it saves late.
+        var late = await db.Store.SaveJournalEntryAsync(posted with
+        {
+            PostedAt = null,
+            Status = JournalEntryStatus.Draft,
+            Description = "Late draft",
+            Lines = [new(Guid.NewGuid(), 1, "Cash", 1m, 0m, CurrencyCode.USD, null), new(Guid.NewGuid(), 2, "Loan", 0m, 1m, CurrencyCode.USD, null)]
+        });
+        late.Should().BeEquivalentTo(posted, "a posted journal is returned, not rewritten");
+        (await db.Service.GetJournalsAsync(loanId)).Single(journal => journal.JournalEntryId == journalId).Should().BeEquivalentTo(posted);
+
         var run = await db.Service.ReconcileAsync(loanId);
         var results = await db.Service.GetReconciliationResultsAsync(run!.ReconciliationRunId);
         var exception = (await db.Service.GetReconciliationExceptionsAsync())

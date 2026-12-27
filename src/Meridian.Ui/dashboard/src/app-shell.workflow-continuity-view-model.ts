@@ -571,19 +571,21 @@ function buildOperatorFocusViewModel(
   ]);
   candidates.sort((left, right) => compareOperatorFocusCandidates(left, right, financeFirst));
 
+  // Integrations nobody has set up stay listed for Today but never lead, count or fill the short list.
+  const started = candidates.filter((candidate) => !candidate.setupNotStarted);
   const leadingCandidate = financeFirst
-    ? [...candidates].sort((left, right) => compareOperatorFocusCandidates(left, right))[0] ?? null
-    : candidates[0] ?? null;
+    ? [...started].sort((left, right) => compareOperatorFocusCandidates(left, right))[0] ?? null
+    : started[0] ?? null;
   const commandItems = candidates.map((candidate) =>
     toOperatorFocusItem(candidate, operatingScope, duplicateIds.has(candidate.id) ? null : evidenceTimeline));
-  const visibleItems = commandItems.slice(0, OPERATOR_FOCUS_VISIBLE_LIMIT);
-  const blockedCount = candidates.filter((item) => item.tone === "blocked").length;
-  const reviewCount = candidates.filter((item) => item.tone === "review").length;
-  const overflowCount = Math.max(0, candidates.length - visibleItems.length);
+  const visibleItems = commandItems.filter((item) => !item.setupNotStarted).slice(0, OPERATOR_FOCUS_VISIBLE_LIMIT);
+  const blockedCount = started.filter((item) => item.tone === "blocked").length;
+  const reviewCount = started.filter((item) => item.tone === "review").length;
+  const overflowCount = Math.max(0, started.length - visibleItems.length);
 
   return {
-    summary: candidates.length > 0
-      ? `${formatCount(candidates.length, "focus item")} across workspaces: ${formatStatusCount(blockedCount, "blocked")} and ${formatStatusCount(reviewCount, "review")}.`
+    summary: started.length > 0
+      ? `${formatCount(started.length, "focus item")} across workspaces: ${formatStatusCount(blockedCount, "blocked")} and ${formatStatusCount(reviewCount, "review")}.`
       : "No cross-workspace blockers in loaded workspace data.",
     emptyText: "Loaded workspaces have no ranked blockers.",
     overflowLabel: overflowCount > 0 ? `+${overflowCount} more focus ${overflowCount === 1 ? "item" : "items"}` : null,

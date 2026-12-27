@@ -135,7 +135,13 @@ public sealed partial class FileMaintenanceService
                 }
                 EnsureUnsealed(seals, file);
                 EnsureUnsealed(seals, file + ".gz");
-                if (options.OnlyClosedPeriods && PartitionPeriodEnd(file) is { } periodEnd && periodEnd > DateTimeOffset.UtcNow)
+                var end = options.OnlyClosedPeriods || options.RequireDatedPeriod ? PartitionPeriodEnd(file) : null;
+                if (options.RequireDatedPeriod && end is null)
+                {
+                    deferred.Add($"{file}: the path does not say when its partition period closes");
+                    continue;
+                }
+                if (options.OnlyClosedPeriods && end is { } periodEnd && periodEnd > DateTimeOffset.UtcNow)
                 {
                     deferred.Add($"{file}: partition period is still open for appends");
                     continue;
@@ -405,6 +411,9 @@ public sealed partial class FileMaintenanceService
                 // Verify the actual decompressed bytes before publishing and removing the source.
                 await using (var staged = File.OpenRead(stagedPath))
                     await VerifyCompressedSourceAsync(filePath, source, staged, sourceChecksum, ct);
+                // Retention judges a file's age, and which file is oldest, by its modified time. The
+                // archive holds the same data, so compressing must not make it look new.
+                File.SetLastWriteTimeUtc(stagedPath, sourceStamp.LastWriteUtc);
                 CompressionCheckpoint?.Invoke(CompressionPublicationStage.StagedVerified);
                 ct.ThrowIfCancellationRequested();
                 await using var publication = await EnterUnsealedAsync([filePath, outputPath], ct).ConfigureAwait(false);
@@ -514,7 +523,8 @@ public sealed record FileCompressionOptions(
     string? BackupPath = null,
     string[]? Paths = null,
     TimeSpan MinimumQuietPeriod = default,
-    bool OnlyClosedPeriods = true);
+    bool OnlyClosedPeriods = true,
+    bool RequireDatedPeriod = false);
 
 public sealed record FileCompressionResult(
     int FilesProcessed,

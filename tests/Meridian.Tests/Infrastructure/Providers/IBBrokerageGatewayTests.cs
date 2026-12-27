@@ -31,6 +31,8 @@ public sealed partial class IBBrokerageGatewayTests
         sut.BrokerageCapabilities.SupportedOrderTypes.Should().NotContain(OrderType.LimitOnOpen);
         sut.BrokerageCapabilities.SupportedOrderTypes.Should().NotContain(OrderType.LimitOnClose);
         sut.BrokerageCapabilities.Extensions["supportsFixedIncome"].Should().Be("true");
+        sut.BrokerageCapabilities.SupportsOvernightTrading.Should().BeFalse();
+        sut.BrokerageCapabilities.SupportsEarlyCloseLateSession.Should().BeTrue();
     }
 
     [Fact]

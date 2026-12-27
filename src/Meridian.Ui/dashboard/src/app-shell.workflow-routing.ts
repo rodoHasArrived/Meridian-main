@@ -25,6 +25,10 @@ export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
     // The item names a saved discovery screen; its explanations live in the builder's discovery panel.
     return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
   }
+  if (item.kind === "RiskEscalationApproval") {
+    // Always the approvals panel: the row links to the decision and never makes it.
+    return withOperatorWorkItemScope(fallbackRouteForOperatorWorkItemKind(item.kind), item);
+  }
   if (item.kind === "StrategyRunReview") {
     // The run's reviews are read and recorded in its detail on the run library; an item that names
     // no run (the store warning, the overflow count) opens the queue itself.
@@ -58,7 +62,7 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
     case "BrokerageSync":
       return "Fix provider setup";
     case "SecurityMasterCoverage":
-      return "Open Security Master";
+      return item.workItemId.startsWith("exercise-notice-") && item.auditReference ? "Review exercise notice" : "Open Security Master";
     case "ReconciliationBreak":
       return "Open break queue";
     case "LedgerPeriodClose":
@@ -75,6 +79,10 @@ export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
       return item.targetRoute === UI_API_ROUTES.ReferenceDataBondOpportunityStudies ? "Review bond study" : "Review discovery screen";
     case "StrategyRunReview":
       return item.runId ? "Open run review" : "Open review queue";
+    case "RiskEscalationApproval":
+      return "Open Trading approvals";
+    case "BackupRecovery":
+      return "Open diagnostics";
   }
 }
 
@@ -117,6 +125,10 @@ function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): s
       return `${WORKSTATION_ROUTE_CATALOG.strategyBuilder}#discovery-saved-screens`;
     case "StrategyRunReview":
       return `${WORKSTATION_ROUTE_CATALOG.strategyPromotions}#run-review-queue`;
+    case "RiskEscalationApproval":
+      return `${WORKSTATION_ROUTE_CATALOG.tradingRisk}#risk-approvals`;
+    case "BackupRecovery":
+      return WORKSTATION_ROUTE_CATALOG.settingsDiagnostics;
   }
 }
 

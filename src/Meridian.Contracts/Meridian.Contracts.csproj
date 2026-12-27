@@ -27,4 +27,9 @@
     <InternalsVisibleTo Include="Meridian.Storage.Accounting" />
   </ItemGroup>
 
+  <Import Project="WorkflowContractSources.props" />
+  <ItemGroup>
+    <Compile Remove="@(WorkflowContractSource)" />
+  </ItemGroup>
+
 </Project>

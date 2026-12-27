@@ -333,7 +333,10 @@ public sealed class IntercompanyInterestAccrualSliceRow(IntercompanyAccrualSlice
     public string AnnualRate => IntercompanyExactAmount.Text(slice.AnnualRate);
     /// <summary>The approved fixing that set a floating slice's rate (rule v2), or "Fixed".</summary>
     public string Fixing => slice.Fixing is { } pin
-        ? $"{pin.IndexReference} {pin.FixingDate:yyyy-MM-dd} · {IntercompanyExactAmount.Text(pin.IndexRate)} + {IntercompanyExactAmount.Text(pin.SpreadBps)} bps"
+        ? $"{pin.IndexReference} {pin.FixingDate:yyyy-MM-dd} · {IntercompanyExactAmount.Text(pin.IndexRate)}"
+            + (pin.IndexFloor is { } floor ? $" floor {IntercompanyExactAmount.Text(floor)}" : "")
+            + (pin.IndexCap is { } cap ? $" cap {IntercompanyExactAmount.Text(cap)}" : "")
+            + $" + {IntercompanyExactAmount.Text(pin.SpreadBps)} bps"
         : "Fixed";
     public string DayCount => $"{slice.DayCount} · {IntercompanyExactAmount.Text(slice.YearFraction)}";
     public string UnroundedAmount => IntercompanyExactAmount.Text(slice.UnroundedAmount);

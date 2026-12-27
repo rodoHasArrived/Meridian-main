@@ -571,6 +571,12 @@
           "notes": "Capture the Diagnostics screen from the registered WPF shell catalog."
         },
         {
+          "title": "Statement tolerance profiles",
+          "pageTag": "StatementToleranceProfiles",
+          "captureName": "wpf-statement-tolerance-profiles",
+          "notes": "Capture the Statement tolerance profiles screen from the registered WPF shell catalog."
+        },
+        {
           "title": "Service manager",
           "pageTag": "ServiceManager",
           "captureName": "wpf-service-manager",

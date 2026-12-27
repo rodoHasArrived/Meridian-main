@@ -405,10 +405,10 @@ public sealed partial class WriteAheadLog : IAsyncDisposable
 
             if (_options.SyncMode != WalSyncMode.NoSync)
             {
-                // The underlying FileStream was opened with FileOptions.WriteThrough, which bypasses
-                // the .NET managed buffer and pushes data to the OS kernel buffer on each write.
-                // FlushAsync submits any remaining OS buffer data without the millisecond-level
-                // blocking of a synchronous fsync(2) — sufficient for BatchedSync's balanced guarantee.
+                // The file is opened with FileOptions.WriteThrough (O_SYNC on Linux,
+                // FILE_FLAG_WRITE_THROUGH on Windows): each write returns only once its data is on
+                // disk, so flushing the managed buffer is enough and no fsync follows. The pipeline
+                // relies on this: a flushed record is durable before its event reaches storage.
                 await _currentWalFile.FlushAsync(ct).ConfigureAwait(false);
 
                 if (_options.SyncMode == WalSyncMode.EveryWrite)

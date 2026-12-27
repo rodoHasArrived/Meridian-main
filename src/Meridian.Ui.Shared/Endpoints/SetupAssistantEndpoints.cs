@@ -9,8 +9,9 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 /// <summary>
 /// Maps the Setup Assistant: a read of host-evaluated capability readiness, a recheck that
-/// records verified capabilities for drift detection, and personal progress updates. None of
-/// these endpoints change host configuration, credentials, databases, or trading authority.
+/// records verified capabilities for drift detection, and personal progress updates. Two routes
+/// change host configuration after an explicit confirmation: the data directory and the generated
+/// price source. None change credentials, databases, order routing, or trading authority.
 /// </summary>
 public static class SetupAssistantEndpoints
 {
@@ -81,7 +82,7 @@ public static class SetupAssistantEndpoints
             .RequireAuthenticatedSession()
             .RequirePermission(UserPermission.ModifyConfig);
 
-        // The one host-configuration write the Setup Assistant performs. It saves DataRoot in the
+        // It saves DataRoot in the
         // same configuration document as the storage settings, only after the re-evaluated preview
         // allows it and the operator acknowledged its consequences. It moves no data, and the
         // running host keeps its current directory until it restarts.
@@ -95,6 +96,27 @@ public static class SetupAssistantEndpoints
             .Produces<SetupDataRootApplyResultDto>(200)
             .Produces<SetupDataRootApplyResultDto>(422)
             .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ModifyConfig)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        app.MapGet(UiApiRoutes.SetupAssistantGeneratedPrices, (SetupGeneratedPricesService service) => Results.Ok(service.Get()))
+            .WithTags("Setup assistant")
+            .WithName("GetSetupAssistantGeneratedPrices")
+            .Produces<SetupGeneratedPricesDto>(200)
+            .RequireAuthenticatedSessionOrScopedLocalOperatorRead();
+
+        // Needs the same permissions as the backfill provider editor, because it writes the same section.
+        app.MapPut(UiApiRoutes.SetupAssistantGeneratedPrices, async (UpdateSetupGeneratedPricesRequestDto request, SetupGeneratedPricesService service, CancellationToken ct) =>
+            {
+                var result = await service.UpdateAsync(request, ct).ConfigureAwait(false);
+                return result.Applied ? Results.Ok(result) : Results.UnprocessableEntity(result);
+            })
+            .WithTags("Setup assistant")
+            .WithName("UpdateSetupAssistantGeneratedPrices")
+            .Produces<SetupGeneratedPricesResultDto>(200)
+            .Produces<SetupGeneratedPricesResultDto>(422)
+            .RequireAuthenticatedSession()
+            .RequirePermission(UserPermission.ManageProviders)
             .RequirePermission(UserPermission.ModifyConfig)
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }

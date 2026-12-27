@@ -66,7 +66,7 @@ public sealed partial class PromotionService
             ? "Run not found, incomplete, or has no metrics."
             : !HasSuccessfulRetainedCompletion(run)
                 ? "Run did not complete successfully. Resolve failed cleanup or reconcile terminal evidence before promotion."
-                : await CheckRevisionProvenanceAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker
+                : await CheckSourceVersionAsync(run, ct).ConfigureAwait(false) is { } revisionBlocker
                     ? revisionBlocker
                     : run.RunType == RunType.Live
                         ? "Live runs cannot be promoted further."
@@ -90,6 +90,8 @@ public sealed partial class PromotionService
                 PromotionReadinessGateCodes.LiveAuthorization, "Live authorization",
                 "Live authorization applies only to a reviewed Paper run."));
         }
+
+        gates.Add(Gate(PromotionReadinessGateCodes.RunBudget, "Run budget", CheckRunBudget(run, request.RunBudget)));
 
         var existingDecision = await FindExistingDecisionAsync(run, targetRunType, ct).ConfigureAwait(false);
         gates.Add(Gate(
@@ -226,6 +228,7 @@ public sealed partial class PromotionService
         return FirstNonNull(
             Blocked(PromotionReadinessGateCodes.ReviewerAndReason),
             BlockedPaperLiveAuthorization(gates, targetRunType),
+            Blocked(PromotionReadinessGateCodes.RunBudget),
             Blocked(PromotionReadinessGateCodes.PriorDecision),
             Blocked(PromotionReadinessGateCodes.LiveAuthorization),
             Blocked(PromotionReadinessGateCodes.PromotionPolicy),
@@ -259,6 +262,7 @@ public static class PromotionReadinessGateCodes
     public const string SourceRun = "SOURCE_RUN";
     public const string PriorDecision = "PRIOR_DECISION";
     public const string LiveAuthorization = "LIVE_AUTHORIZATION";
+    public const string RunBudget = "RUN_BUDGET";
     public const string PromotionPolicy = "PROMOTION_POLICY";
     public const string DataProvenance = "DATA_PROVENANCE";
     public const string ExecutionControls = "EXECUTION_CONTROLS";
