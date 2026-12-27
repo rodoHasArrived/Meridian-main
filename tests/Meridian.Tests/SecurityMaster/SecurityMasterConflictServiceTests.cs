@@ -34,6 +34,34 @@ public sealed class SecurityMasterConflictServiceTests
         (await service.GetOpenConflictsAsync(default)).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task MissingProjectionCannotProveThatTheOtherClaimWasRetired()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", "TEST", "A");
+        var b = MakeProjection(Guid.NewGuid(), "Ticker", "TEST", "B");
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(new[] { a, b });
+        store.GetProjectionAsync(a.SecurityId, Arg.Any<CancellationToken>()).Returns(a);
+        var service = new SecurityMasterConflictService(store, NullLogger<SecurityMasterConflictService>.Instance);
+        var conflict = (await service.GetOpenConflictsAsync(default)).Single();
+        await FluentActions.Invoking(() => service.ResolveAsync(new(conflict.ConflictId, "Dismiss", "operator"), default))
+            .Should().ThrowAsync<SecurityMasterWriteRefusedException>().WithMessage("*Both securities*");
+        (await service.GetConflictAsync(conflict.ConflictId, default))!.Status.Should().Be("Open");
+    }
+
+    // These tests exercise decision audit, logging and idempotence after a verified repair.
+    private static async Task<SecurityProjectionRecord[]> RetireSecondClaimantAsync(ISecurityMasterStore store)
+    {
+        var original = (await store.LoadAllAsync()).ToArray();
+        var repaired = new[] { original[0], original[1] with { Status = SecurityStatusDto.Inactive } };
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(repaired);
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => repaired.SingleOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
+        store.FindIdentifierCandidatesAsync(Arg.Any<IReadOnlyList<SecurityIdentifierDto>>(),
+            Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<SecurityProjectionRecord>());
+        return original;
+    }
+
     [Theory]
     [InlineData(".", ".")]
     [InlineData("\r\n", " ")]
@@ -52,6 +80,7 @@ public sealed class SecurityMasterConflictServiceTests
         var logger = new RecordingLogger<SecurityMasterConflictService>();
         var service = new SecurityMasterConflictService(store, logger);
         var conflict = (await service.GetOpenConflictsAsync(timeout.Token)).Single();
+        await RetireSecondClaimantAsync(store);
         var resolver = $"operator@meridian.test{separator}approval=forged";
 
         var updated = await service.ResolveAsync(
@@ -525,6 +554,7 @@ public sealed class SecurityMasterConflictServiceTests
         var conflicts = await service.GetOpenConflictsAsync(CancellationToken.None);
         conflicts.Should().HaveCount(1);
 
+        await RetireSecondClaimantAsync(store);
         var conflictId = conflicts[0].ConflictId;
         var request = new ResolveConflictRequest(conflictId, "AcceptA", "operator@meridian.test");
 
@@ -552,6 +582,7 @@ public sealed class SecurityMasterConflictServiceTests
             store, NullLogger<SecurityMasterConflictService>.Instance);
 
         var conflicts = await service.GetOpenConflictsAsync(CancellationToken.None);
+        await RetireSecondClaimantAsync(store);
         var conflictId = conflicts[0].ConflictId;
 
         var updated = await service.ResolveAsync(
@@ -596,6 +627,7 @@ public sealed class SecurityMasterConflictServiceTests
             store, NullLogger<SecurityMasterConflictService>.Instance);
 
         var conflicts = await service.GetOpenConflictsAsync(CancellationToken.None);
+        await RetireSecondClaimantAsync(store);
         var conflictId = conflicts[0].ConflictId;
 
         // First operator wins the governed decision.
@@ -631,6 +663,7 @@ public sealed class SecurityMasterConflictServiceTests
             store, NullLogger<SecurityMasterConflictService>.Instance);
 
         var conflicts = await service.GetOpenConflictsAsync(CancellationToken.None);
+        await RetireSecondClaimantAsync(store);
         var conflictId = conflicts[0].ConflictId;
 
         var updated = await service.ResolveAsync(
@@ -680,10 +713,15 @@ public sealed class SecurityMasterConflictServiceTests
         var initial = await service.GetOpenConflictsAsync(CancellationToken.None);
         initial.Should().HaveCount(1);
 
+        var original = await RetireSecondClaimantAsync(store);
         await service.ResolveAsync(
             new ResolveConflictRequest(initial[0].ConflictId, "AcceptA", "test"),
             CancellationToken.None);
 
+        // A later reactivation must surface the same overlap without deleting its past decision.
+        store.LoadAllAsync(Arg.Any<CancellationToken>()).Returns(original);
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => original.SingleOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
         var afterResolve = await service.GetOpenConflictsAsync(CancellationToken.None);
         afterResolve.Should().NotContain(c => c.ConflictId == initial[0].ConflictId, "the prior decision is immutable");
         var followUp = afterResolve.Should().ContainSingle().Subject;

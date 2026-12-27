@@ -116,6 +116,36 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
     }
 
     [SecurityMasterDatabaseFact]
+    public async Task ResolvingOnePairRequiresCheckingEveryOtherCurrentOrScheduledOwnerOfTheSameTicker()
+    {
+        var store = new PostgresSecurityMasterStore(_fixture.Options);
+        var service = NewService(store);
+        var ticker = "THREE" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var a = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "exchange");
+        var b = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "feed", primaryValue: Guid.NewGuid().ToString("N"));
+        var c = MakeProjection(Guid.NewGuid(), "Ticker", ticker, "vendor", primaryValue: Guid.NewGuid().ToString("N"));
+        await store.UpsertProjectionAsync(a);
+        await store.UpsertProjectionAsync(b);
+        var id = (await service.RecordAndCollectConflictIdsAsync(a, default)).Single();
+        await store.UpsertProjectionAsync(c);
+        await store.UpsertProjectionAsync(b with { Status = SecurityStatusDto.Inactive, Version = 2 });
+
+        var resolver = new SecurityResolver(store);
+        var request = new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, ticker, null, null, ActiveOnly: true);
+        (await resolver.ResolveCanonicalAsync(request)).Status.Should().Be(SecurityResolutionStatus.Ambiguous);
+        var close = () => service.ResolveAsync(new(id, "AcceptA", "reviewer", "Verified retirement"), default);
+        await FluentActions.Invoking(close).Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        (await service.GetConflictAsync(id, default))!.Status.Should().Be("Open");
+
+        var scheduled = c with { Identifiers = [c.Identifiers[0] with { ValidFrom = DateTimeOffset.UtcNow.AddDays(1) }], Version = 2 };
+        await store.UpsertProjectionAsync(scheduled);
+        await FluentActions.Invoking(close).Should().ThrowAsync<SecurityMasterWriteRefusedException>();
+        await store.UpsertProjectionAsync(scheduled with { Status = SecurityStatusDto.Inactive, Version = 3 });
+        (await close())!.Status.Should().Be("Resolved");
+        (await resolver.ResolveCanonicalAsync(request)).SecurityId.Should().Be(a.SecurityId);
+    }
+
+    [SecurityMasterDatabaseFact]
     public async Task ActiveAliasKeepsAnExpiredTickerConflictOpenUntilTheResolverIsUnambiguous()
     {
         var store = new PostgresSecurityMasterStore(_fixture.Options);
@@ -211,15 +241,21 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         var securities = new[] { Guid.NewGuid(), Guid.NewGuid() }.Order().ToArray();
         var securityA = securities[reverseClaimants ? 1 : 0];
         var securityB = securities[reverseClaimants ? 0 : 1];
-        var store = StoreReturning(
+        var projections = new[]
+        {
             MakeProjection(securityA, "Cusip", "037833100", "provA"),
-            MakeProjection(securityB, "Cusip", "037833100", "provB"));
+            MakeProjection(securityB, "Cusip", "037833100", "provB")
+        };
+        var store = StoreReturning(projections);
+        store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => projections.Single(p => p.SecurityId == call.ArgAt<Guid>(0)));
 
         // Instance A detects and resolves.
         var serviceA = NewService(store);
         var open = await serviceA.GetOpenConflictsAsync(CancellationToken.None);
         var conflictId = open.Single(c => IsPairConflict(c, securityA, securityB)).ConflictId;
 
+        projections[1] = projections[1] with { Status = SecurityStatusDto.Inactive };
         var resolved = await serviceA.ResolveAsync(
             new ResolveConflictRequest(conflictId, "Resolve", "operator@meridian.test", "Edgar is golden.", ChosenWinnerSource: "Edgar",
                 PolicyWinnerSource: "Bloomberg", PolicyRule: "source-precedence", IsPolicyDeviation: true),
@@ -1009,8 +1045,19 @@ public sealed class PostgresSecurityMasterConflictServiceTests : IClassFixture<S
         first.Should().HaveCount(46 * 45 / 2);
         first.Select(static conflict => conflict.ConflictId).Should().OnlyHaveUniqueItems();
         var dismissed = first[^1];
-        await service.ResolveAsync(new ResolveConflictRequest(
-            dismissed.ConflictId, "Dismiss", "operator@meridian.test", "Reviewed duplicate."), CancellationToken.None);
+        // Simulate a legacy dismissal saved before the overlap check was introduced.
+        await using (var connection = new Npgsql.NpgsqlConnection(_fixture.Options.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                update {_fixture.Options.Schema}.security_master_conflicts
+                set status = 'Dismissed', resolved_by = 'operator@meridian.test', resolved_at = now(),
+                    resolved_reason = 'Reviewed duplicate.' where conflict_id = @id;
+                """;
+            command.Parameters.AddWithValue("id", dismissed.ConflictId);
+            (await command.ExecuteNonQueryAsync()).Should().Be(1);
+        }
 
         var second = Mine(await service.GetOpenConflictsAsync(CancellationToken.None));
 

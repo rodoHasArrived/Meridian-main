@@ -15,13 +15,44 @@ internal static partial class SecurityMasterConflictDetection
     internal const string RepairRequired =
         "Merge the duplicate securities or end the overlapping identifier before closing this conflict.";
 
-    // Re-read the claimants, not the operator's stale assessment. A provider preference
-    // changes neither identifier. The refresh path supersedes a repaired pair automatically.
+    // A closed pair is evidence about the shared identifier. An absent projection is not
+    // evidence of retirement, and after one claim ends two other owners can still overlap.
     internal static async Task RequireIdentityRepairAsync(Meridian.Storage.SecurityMaster.ISecurityMasterStore store,
         SecurityMasterConflict conflict, CancellationToken ct)
     {
-        if (await ReadCurrentClaimAsync(store, conflict, ct).ConfigureAwait(false) is not null)
+        if (conflict.ConflictKind != IdentifierAmbiguityKind)
+            return;
+        var (a, b) = await ReadClaimantsAsync(store, conflict, ct).ConfigureAwait(false);
+        if (a is null || b is null)
+            throw new SecurityMasterWriteRefusedException("Both securities must be available to verify an identifier repair. Refresh the queue.");
+
+        // Derive the value from the original dated rows and the stable conflict ID. The
+        // client cannot select a different, unambiguous identifier to justify this close.
+        foreach (var id in IdentityClaims(a).Concat(IdentityClaims(b)))
+        {
+            var key = new IdentifierKey(id.Kind, SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(id),
+                SecurityIdentifierNormalizer.GetIdentityScope(id));
+            var pairId = DeterministicConflictId(id.Kind.ToString(), CanonicalConflictIdentity(key), a.SecurityId, b.SecurityId);
+            if (pairId != conflict.ConflictId && FollowUp(conflict with { ConflictId = pairId }).ConflictId != conflict.ConflictId)
+                continue;
+
+            var others = await store.FindIdentifierCandidatesAsync([id], [a.SecurityId, b.SecurityId], ct).ConfigureAwait(false);
+            var overlaps = DetectAll([a, b, .. others], DateTimeOffset.UtcNow, subjectIds: null, onlyIdentity: key);
+            if (overlaps.Count != 0)
+                throw new SecurityMasterWriteRefusedException(RepairRequired);
+            return;
+        }
+        throw new SecurityMasterWriteRefusedException("The original identifier could not be verified. Refresh the queue to reconcile the current claims.");
+    }
+
+    private static async Task<(SecurityProjectionRecord? Left, SecurityProjectionRecord? Right)> ReadClaimantsAsync(
+        Meridian.Storage.SecurityMaster.ISecurityMasterStore store, SecurityMasterConflict conflict, CancellationToken ct)
+    {
+        if (!Guid.TryParse(conflict.ValueA, out var left) || !Guid.TryParse(conflict.ValueB, out var right) || left == right)
             throw new SecurityMasterWriteRefusedException(RepairRequired);
+        var a = await store.GetProjectionAsync(left, ct).ConfigureAwait(false);
+        var b = await store.GetProjectionAsync(right, ct).ConfigureAwait(false);
+        return (a?.SecurityId == left ? a : null, b?.SecurityId == right ? b : null);
     }
 
     internal static async Task<SecurityMasterConflict?> ReadCurrentClaimAsync(
@@ -29,10 +60,7 @@ internal static partial class SecurityMasterConflictDetection
     {
         if (conflict.ConflictKind != IdentifierAmbiguityKind)
             return null;
-        if (!Guid.TryParse(conflict.ValueA, out var left) || !Guid.TryParse(conflict.ValueB, out var right))
-            throw new SecurityMasterWriteRefusedException(RepairRequired);
-        var a = await store.GetProjectionAsync(left, ct).ConfigureAwait(false);
-        var b = await store.GetProjectionAsync(right, ct).ConfigureAwait(false);
+        var (a, b) = await ReadClaimantsAsync(store, conflict, ct).ConfigureAwait(false);
         return a is null || b is null ? null : DetectAll([a, b], DateTimeOffset.UtcNow)
             .FirstOrDefault(candidate => candidate.ConflictId == conflict.ConflictId || FollowUp(candidate).ConflictId == conflict.ConflictId);
     }
@@ -101,7 +129,8 @@ internal static partial class SecurityMasterConflictDetection
     private static IReadOnlyList<SecurityMasterConflict> DetectAll(
         IReadOnlyList<SecurityProjectionRecord> universe,
         DateTimeOffset detectedAt,
-        IReadOnlySet<Guid>? subjectIds)
+        IReadOnlySet<Guid>? subjectIds,
+        IdentifierKey? onlyIdentity = null)
     {
         var byIdentifier = new Dictionary<IdentifierKey, List<IdentifierClaim>>();
 
@@ -126,6 +155,8 @@ internal static partial class SecurityMasterConflictDetection
                     id.Kind,
                     normalizedValue,
                     SecurityIdentifierNormalizer.GetIdentityScope(id));
+                if (onlyIdentity is not null && key != onlyIdentity)
+                    continue;
                 if (!byIdentifier.TryGetValue(key, out var entries))
                 {
                     entries = new List<IdentifierClaim>();
@@ -184,6 +215,9 @@ internal static partial class SecurityMasterConflictDetection
                         ContestedIdentifier = key.NormalizedValue,
                         ContestedProvider = key.IdentityScope.Length == 0 ? null : key.IdentityScope
                     });
+                    // A close needs only one counterexample, even for a heavily reused ticker.
+                    if (onlyIdentity is not null)
+                        return conflicts;
                 }
             }
         }
