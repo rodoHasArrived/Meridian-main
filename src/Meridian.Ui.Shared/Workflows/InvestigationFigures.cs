@@ -201,7 +201,11 @@ public static class InvestigationFigures
         IResult result;
         try
         {
-            result = await EvidenceEndpoints.ReadAmountPassportAsync(context, source, PassportOptions).ConfigureAwait(false);
+            result = await EvidenceEndpoints.ReadLedgerAmountPassportAsync(context, source, PassportOptions).ConfigureAwait(false);
+        }
+        catch (AmountPassportScopeMismatchException)
+        {
+            result = Results.StatusCode(StatusCodes.Status409Conflict);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
