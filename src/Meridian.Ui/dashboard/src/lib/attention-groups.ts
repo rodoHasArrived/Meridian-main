@@ -37,8 +37,7 @@ const KIND_GROUP: Record<OperatorWorkItemKind, AttentionGroup> = {
   ProviderTrustGate: "notWorking",
   ExecutionControl: "notWorking",
   BrokerExecutionReconciliation: "notWorking",
-  RunEvidenceGap: "notWorking",
-  BackupRecovery: "notWorking"
+  RunEvidenceGap: "notWorking"
 };
 
 /** Items of a decision kind that report a failed read or check, so there is nothing to decide yet. */
