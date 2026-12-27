@@ -648,7 +648,7 @@ public static class StatementTransactionLineage
     /// The fields that give a row its financial meaning. Decimal equality is by value, so 100 and
     /// 100.00 are the same quantity; text is trimmed and codes are case-normalized.
     /// </summary>
-    private sealed record EconomicView(
+    internal sealed record EconomicView(
         StatementRecordKind Kind,
         string Symbol,
         decimal Quantity,

@@ -67,7 +67,11 @@ function ThreeWayCommands({ scope }: { scope: AccountingIntegrationScope }) {
         <Badge variant="outline">{provenanceLabel(result.dataProvenanceToken)}</Badge>
         <span className="text-xs">{result.scope.currency} · Cutoff <TimeText value={result.cutoffUtc} precision="second" /> · Recorded <TimeText value={result.recordedAtUtc} precision="second" /></span></div>
       <div className="grid gap-3 lg:grid-cols-3">
-        {result.sources.map(source => <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
+        {result.sources.map(source => source.notApplicableReason ? <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
+          <p className="font-semibold">{source.source}</p>
+          <p className="mt-2 font-medium">Not used for this account</p>
+          <p className="mt-1 text-muted-foreground">{source.notApplicableReason}</p>
+        </div> : <div key={source.source} className="min-w-0 rounded border border-border p-3 text-xs">
           <p className="font-semibold">{source.source} <span className="font-normal text-muted-foreground">· {provenanceLabel(source.dataProvenanceToken)}</span></p>
           <dl className="mt-2 space-y-1"><div><dt>Cash ({result.scope.currency})</dt><dd className="font-mono">{source.cash ?? VALUE_STATE_LABELS.unavailable}</dd></div>
             <div><dt>Source time</dt><dd><TimeText value={source.asOfUtc} precision="second" /></dd></div>

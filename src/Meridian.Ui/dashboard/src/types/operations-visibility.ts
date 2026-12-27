@@ -54,6 +54,17 @@ export interface RecoveryStatus {
   lastDrill: RecoveryRun | null;
   recoveryPoint: RecoveryObjective;
   recoveryTime: RecoveryObjective;
+  /** The nightly check that a backup can be restored. Null when no check has ever reported to this host. */
+  restoreCheck?: RecoveryRestoreCheck | null;
+}
+
+export interface RecoveryRestoreCheck {
+  /** False when a result is there but could not be read, so nothing else here is known. */
+  readable: boolean;
+  passed: boolean;
+  completedAtUtc: string | null;
+  lastPassedAtUtc: string | null;
+  overdue: boolean;
 }
 
 export interface BackfillUncoveredRange {

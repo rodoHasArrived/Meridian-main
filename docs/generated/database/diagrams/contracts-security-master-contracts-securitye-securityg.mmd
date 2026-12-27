@@ -1,0 +1,159 @@
+classDiagram
+    %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord["SecurityEconomicDefinitionRecord"] {
+        +string AssetClass
+        +string? AssetFamily
+        +JsonElement Classification
+        +JsonElement CommonTerms
+        +string Currency
+        +string DisplayName
+        +JsonElement EconomicTerms
+        +DateTimeOffset EffectiveFrom
+        +DateTimeOffset? EffectiveTo
+        +IReadOnlyList~SecurityIdentifierDto~ Identifiers
+        +string? IssuerType
+        +string? LegacyAssetClass
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition["SecurityEconomicDisposition"] {
+        +string? Code
+        +SecurityEconomicDispositionKind Kind
+        +string? Reason
+        +SecurityEconomicDisposition Supported
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind["SecurityEconomicDispositionKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDispositions["SecurityEconomicDispositions"] {
+        +IReadOnlyList~string~ Consumers
+        +IReadOnlyList~string~ CouponStructures
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicScheduleKind["SecurityEconomicScheduleKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicScheduleParser["SecurityEconomicScheduleParser"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicScheduleValidation["SecurityEconomicScheduleValidation"] {
+        +SecurityScheduleParseResult~StructuredFactorScheduleEntry~ FactorSchedule
+        +SecurityScheduleParseResult~StructuredPrincipalScheduleEntry~ PrincipalSchedule
+        +SecurityScheduleParseResult~StructuredStepCouponEntry~ StepCouponSchedule
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster["SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster"] {
+        +IReadOnlyList~string~ BridgedModules
+        +IReadOnlyList~string~ DroppedModules
+        +IReadOnlyList~string~ EconomicTermsModules
+        +SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster Instance
+        +IReadOnlyList~string~ ModulesAddedAfterIdentityGate
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEvidenceLinkDto["SecurityEvidenceLinkDto"] {
+        +string EvidenceId
+        +string EvidenceKind
+        +string? Route
+        +string? Summary
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorComparison["SecurityFactorComparison"] {
+        +decimal DifferenceFromSelected
+        +SecurityFactorHistoryPoint Point
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorDriftAnalyzer["SecurityFactorDriftAnalyzer"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorDriftDate["SecurityFactorDriftDate"] {
+        +DateOnly AsOfDate
+        +decimal? CurrentFactor
+        +decimal MaxDifference
+        +decimal? ObservedFactor
+        +Guid? PaydownCorpActId
+        +decimal? PaydownFactor
+        +decimal ScheduleFactor
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorDriftReport["SecurityFactorDriftReport"] {
+        +string AssetClass
+        +int DatesWithDrift
+        +DateTimeOffset GeneratedAt
+        +IReadOnlyList~SecurityFactorDriftRow~ Rows
+        +int SecuritiesScanned
+        +int SecuritiesWithDrift
+        +bool Truncated
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow["SecurityFactorDriftRow"] {
+        +IReadOnlyList~SecurityFactorDriftDate~ Dates
+        +string DisplayName
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict["SecurityFactorHistoryConflict"] {
+        +DateOnly AsOfDate
+        +IReadOnlyList~SecurityFactorHistoryPoint~ Points
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto["SecurityFactorHistoryDto"] {
+        +IReadOnlyList~SecurityFactorHistoryConflict~ Conflicts
+        +IReadOnlyList~SecurityFactorHistoryPoint~ Points
+        +IReadOnlyList~SecurityFactorReconciliation~ Reconciliation
+        +Guid SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint["SecurityFactorHistoryPoint"] {
+        +DateOnly AsOfDate
+        +Guid? CorpActId
+        +decimal Factor
+        +SecurityFactorSource Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorHistoryProjector["SecurityFactorHistoryProjector"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorLineage["SecurityFactorLineage"] {
+        +string? EvidenceRef
+        +Guid ObservationId
+        +DateTimeOffset RecordedAt
+        +string Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation["SecurityFactorReconciliation"] {
+        +IReadOnlyList~SecurityFactorComparison~ Candidates
+        +DateOnly EffectiveDate
+        +SecurityFactorLineage? Observation
+        +string Outcome
+        +SecurityFactorHistoryPoint Selected
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFactorSource["SecurityFactorSource"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenance["SecurityFieldProvenance"] {
+        +DateTimeOffset? AsOf
+        +decimal? Confidence
+        +string FieldPath
+        +string SourceSystem
+        +string? UpdatedBy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenanceOrigins["SecurityFieldProvenanceOrigins"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityFieldProvenanceRecord["SecurityFieldProvenanceRecord"] {
+        +DateTimeOffset? AsOf
+        +decimal? Confidence
+        +string FieldPath
+        +string Origin
+        +string? OriginReference
+        +DateTimeOffset RecordedAt
+        +Guid SecurityId
+        +string SourceSystem
+        +long? SourceVersion
+        +string? UpdatedBy
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityForwardCurve["SecurityForwardCurve"] {
+        +DateOnly AsOfDate
+        +string IndexName
+        +IReadOnlyList~SecurityForwardCurvePoint~ Points
+        +BondCalculationInput? RetainedInput
+        +string? Source
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityForwardCurveJsonContext["SecurityForwardCurveJsonContext"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint["SecurityForwardCurvePoint"] {
+        +DateOnly Date
+        +decimal Rate
+    }
+    Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
+    Meridian_Contracts_SecurityMaster_SecurityFactorComparison --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
+    Meridian_Contracts_SecurityMaster_SecurityFactorDriftReport --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow
+    Meridian_Contracts_SecurityMaster_SecurityFactorDriftRow --> Meridian_Contracts_SecurityMaster_SecurityFactorDriftDate
+    Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
+    Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict
+    Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
+    Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto --> Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation
+    Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint --> Meridian_Contracts_SecurityMaster_SecurityFactorSource
+    Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorComparison
+    Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
+    Meridian_Contracts_SecurityMaster_SecurityFactorReconciliation --> Meridian_Contracts_SecurityMaster_SecurityFactorLineage
+    Meridian_Contracts_SecurityMaster_SecurityForwardCurve --> Meridian_Contracts_SecurityMaster_SecurityForwardCurvePoint

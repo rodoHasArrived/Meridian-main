@@ -83,7 +83,33 @@ public sealed record TcaReport(
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TcaDecisionShortfall? DecisionShortfall { get; init; }
+
+    /// <summary>
+    /// The slippage the run charged beside the figure its request stated. Null on results retained
+    /// before it was recorded.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TcaEffectiveSlippage? EffectiveSlippage { get; init; }
 }
+
+/// <summary>
+/// Slippage the simulation charged to market executions. Bar fills scale the stated figure by
+/// <c>1 + bar range / price x multiplier</c>, so a 5 bp request with the default multiplier of 50
+/// pays 10 bp on a bar with a 2% range.
+/// </summary>
+/// <param name="StatedBasisPoints"><see cref="BacktestRequest.SlippageBasisPoints"/>.</param>
+/// <param name="VolatilityMultiplier"><see cref="BacktestRequest.SlippageVolatilityMultiplier"/>.</param>
+/// <param name="AverageBasisPoints">
+/// Average charged, weighted by traded value, before tick rounding and market impact. Null when no fill was charged slippage.
+/// </param>
+/// <param name="MarketFills">Fills executed at the market against a bar, which the average covers.</param>
+/// <param name="OtherFills">Fills charged no slippage by rule: limit and order-book fills and forced liquidations.</param>
+public sealed record TcaEffectiveSlippage(
+    decimal StatedBasisPoints,
+    decimal VolatilityMultiplier,
+    decimal? AverageBasisPoints,
+    int MarketFills,
+    int OtherFills);
 
 /// <summary>
 /// Price cost of simulated fills measured from the strategy's decision prices. Under next-bar

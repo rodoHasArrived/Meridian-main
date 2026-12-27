@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Contracts.FundStructure;
@@ -3999,6 +4000,54 @@ public sealed partial class OperationsContinuityWorkflowServiceTests
     }
 
     [Fact]
+    public async Task FileAuditStore_AfterTheClockWasSetBack_KeepsTheChainIntactAndGrowing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "operations-continuity", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileOperationsWorkflowAuditStore(root, NullLogger<FileOperationsWorkflowAuditStore>.Instance);
+            var draft = CreateAuditDraft(Guid.NewGuid(), Guid.NewGuid(), "workflow-started",
+                OperationsWorkflowStatusDto.NotStarted, OperationsWorkflowStatusDto.CollectingBrokerData);
+            var fast = OperationsWorkflowAuditHashing.Create(draft, null, DateTimeOffset.UtcNow.AddHours(2));
+            var corrected = OperationsWorkflowAuditHashing.Create(draft, fast.CurrentHash, DateTimeOffset.UtcNow);
+            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+            await File.WriteAllLinesAsync(
+                Path.Combine(root, "operations-continuity", "audit", $"{draft.WorkflowId:N}.jsonl"),
+                [JsonSerializer.Serialize(fast, json), JsonSerializer.Serialize(corrected, json)]);
+
+            var appended = await store.AppendAsync(draft);
+
+            appended.PreviousHash.Should().Be(corrected.CurrentHash);
+            (await store.GetTimelineAsync(draft.WorkflowId)).Select(entry => entry.AuditId)
+                .Should().Equal(fast.AuditId, corrected.AuditId, appended.AuditId);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AuditChainOrder_LeavesAForkOrAGapForValidationToReport()
+    {
+        var draft = CreateAuditDraft(Guid.NewGuid(), Guid.NewGuid(), "workflow-started",
+            OperationsWorkflowStatusDto.NotStarted, OperationsWorkflowStatusDto.CollectingBrokerData);
+        var now = DateTimeOffset.UtcNow;
+        var first = OperationsWorkflowAuditHashing.Create(draft, null, now);
+        var second = OperationsWorkflowAuditHashing.Create(draft, first.CurrentHash, now.AddSeconds(1));
+        var third = OperationsWorkflowAuditHashing.Create(draft, second.CurrentHash, now.AddSeconds(2));
+        var fork = OperationsWorkflowAuditHashing.Create(draft, first.CurrentHash, now.AddSeconds(3));
+
+        foreach (OperationsWorkflowAuditDto[] damaged in new[] { [first, third], [second, third], new[] { first, second, third, fork } })
+        {
+            var ordered = OperationsWorkflowAuditHashing.InChainOrder(damaged);
+            ordered.Should().HaveCount(damaged.Length, "no event may be dropped quietly");
+            OperationsWorkflowAuditHashing.TryValidateChain(ordered, out var code, out _).Should().BeFalse();
+            code.Should().Be("AUDIT_CHAIN_INVALID");
+        }
+    }
+
+    [Fact]
     public async Task FileAuditStore_ShouldAppendJsonlEventsAndMaintainHashChain()
     {
         var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "operations-continuity", Guid.NewGuid().ToString("N"));
@@ -4237,7 +4286,7 @@ public sealed partial class OperationsContinuityWorkflowServiceTests
         appendMethodStart.Should().BeGreaterThanOrEqualTo(0);
         var appendMethod = source[appendMethodStart..];
         appendMethod.IndexOf("AcquireWorkflowAuditLockAsync", StringComparison.Ordinal)
-            .Should().BeLessThan(appendMethod.IndexOf("LoadPreviousAuditHashAsync", StringComparison.Ordinal));
+            .Should().BeLessThan(appendMethod.IndexOf("LoadPreviousAuditAsync", StringComparison.Ordinal));
         source.Should().Contain("pg_advisory_xact_lock");
         source.Should().Contain("CreateWorkflowAuditLockKey");
     }

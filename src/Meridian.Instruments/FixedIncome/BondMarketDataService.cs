@@ -17,16 +17,25 @@ public sealed class BondMarketDataService(IBondMarketDataStore store, TimeProvid
         var now = _clock.GetUtcNow();
         var observations = request.Observations.Select(input =>
         {
-            var normalized = BondMarketDataRules.Normalize(input);
-            if (normalized.PublishedAtUtc > now)
-                throw new ArgumentException("An observed input cannot have a publication time after the import's recording time.");
-            if (normalized.Kind is BondMarketObservationKind.Fixing or BondMarketObservationKind.InflationIndex or BondMarketObservationKind.PrincipalFactor
-                && normalized.EconomicDate > DateOnly.FromDateTime(now.UtcDateTime))
-                throw new ArgumentException("Future index/factor values are forecasts and must be retained as curve inputs, not observed fixings.");
-            var hash = BondMarketDataRules.ContentHash(normalized);
-            return new BondMarketObservationDto(Guid.NewGuid(), normalized, now, actor.Trim(), hash);
+            var normalized = PrepareForImport(input, now);
+            return new BondMarketObservationDto(Guid.NewGuid(), normalized, now, actor.Trim(), BondMarketDataRules.ContentHash(normalized));
         }).ToArray();
         return store.AppendAsync(tenantId.Trim(), observations, ct);
+    }
+
+    /// <summary>
+    /// The normalized input an import at <paramref name="now"/> would retain, or the reason it is refused. File
+    /// imports call this per row so a refusal can name the row; <see cref="ImportAsync"/> applies the same rule.
+    /// </summary>
+    public static BondMarketObservationInput PrepareForImport(BondMarketObservationInput input, DateTimeOffset now)
+    {
+        var normalized = BondMarketDataRules.Normalize(input);
+        if (normalized.PublishedAtUtc > now)
+            throw new ArgumentException("An observed input cannot have a publication time after the import's recording time.");
+        if (normalized.Kind is BondMarketObservationKind.Fixing or BondMarketObservationKind.InflationIndex or BondMarketObservationKind.PrincipalFactor
+            && normalized.EconomicDate > DateOnly.FromDateTime(now.UtcDateTime))
+            throw new ArgumentException("Future index/factor values are forecasts and must be retained as curve inputs, not observed fixings.");
+        return normalized;
     }
 
     public async Task<IReadOnlyList<BondMarketObservationDto>> QueryAsync(string tenantId, BondMarketDataQuery query, CancellationToken ct = default)

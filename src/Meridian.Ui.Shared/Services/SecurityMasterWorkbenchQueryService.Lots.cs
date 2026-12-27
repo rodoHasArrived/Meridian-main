@@ -1,21 +1,7 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
-using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
-using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
-using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
+using static Meridian.Ui.Shared.Services.SecurityMasterDownstreamImpactReader;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -66,10 +52,11 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         SecurityDetailDto detail,
         SecurityEconomicDefinitionRecord? economic,
         TradingParametersDto? trading,
-        string? fundProfileId,
-        DateTimeOffset asOfUtc,
+        SecurityWorkspaceSelection selection,
         CancellationToken ct)
     {
+        var fundProfileId = selection.Context.FundProfileId;
+        var asOfUtc = selection.Context.AsOfUtc;
         var lotModel = BuildLotModel(detail, economic, trading);
         var currentFactor = TryGetNestedJsonDecimal(economic?.EconomicTerms, "structuredProduct", "factor");
         var currentFactorDate = TryGetNestedJsonDateOnly(economic?.EconomicTerms, "structuredProduct", "factorDate");
@@ -92,12 +79,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService
         }
 
         var scopedFundProfileId = fundProfileId.Trim();
-        // Tenant isolation (SEC-005): withhold a foreign fund's lots — treat as no scoped runs so the
-        // unscoped/empty read model is returned and no cross-tenant lots are materialized.
-        IReadOnlyList<StrategyRunEntry> relatedRuns =
-            await IsFundAccessibleToCurrentTenantAsync(scopedFundProfileId, ct).ConfigureAwait(false)
-                ? await LoadFundRunsAsync(scopedFundProfileId, ct).ConfigureAwait(false)
-                : [];
+        var relatedRuns = selection.Runs;
         if (relatedRuns.Count == 0)
         {
             return new SecurityMasterOpenLotReadModelDto(

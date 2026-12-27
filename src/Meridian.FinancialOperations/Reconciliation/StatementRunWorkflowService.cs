@@ -238,7 +238,7 @@ public sealed partial class StatementRunWorkflowService(
                 if (pending.BankEvidenceDigest is null || pending.BankStatementReceiptId is not { } pendingReceipt ||
                     imported.Import.ExpectedBankStatementReceiptId != pendingReceipt)
                     throw new InvalidDataException("The pending comparison belongs to another bank receipt.");
-                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct, pending).ConfigureAwait(false);
+                expectedArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, imported.Import, ct, pending).ConfigureAwait(false);
             }
             else
             {
@@ -275,6 +275,9 @@ public sealed partial class StatementRunWorkflowService(
                 // comparison. A checkpointed receipt must always reproduce its exact payload.
                 if (checkpoint.PendingBankMatch is null && imported.Import.ExpectedBankStatementReceiptId is null)
                     comparableArtifact = StatementRunComparisonEvidence.ForClassificationReplay(comparableArtifact, retainedArtifact);
+                // Pre-policy artifacts have no aggregate receipt. Compare the same break, group and
+                // profile evidence they retained. Never retrofit a decision into a stored artifact.
+                comparableArtifact = StatementRunComparisonEvidence.ForDecisionReplay(comparableArtifact, retainedArtifact);
                 if (retainedArtifact.ExecutedTolerancePolicy is null)
                     comparableArtifact = comparableArtifact with
                     {
@@ -362,7 +365,7 @@ public sealed partial class StatementRunWorkflowService(
         }
         else
         {
-            matchArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, ct).ConfigureAwait(false);
+            matchArtifact = await LoadVerifiedMatchArtifactAsync(checkpoint, imported.Import, ct).ConfigureAwait(false);
         }
 
         var projectionAuthority = await ResolveProjectionAuthorityAsync(matchArtifact, ct)
@@ -495,7 +498,8 @@ public sealed partial class StatementRunWorkflowService(
             if (artifact is null || HashMatchArtifact(artifact) != retained.MatchArtifactSha256)
                 return false;
             if (artifact.SourceComparisonPolicyFingerprint == preview.SourceComparisonPolicyFingerprint)
-                return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(preview))
+                return HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(
+                        StatementRunComparisonEvidence.ForDecisionReplay(preview, artifact)))
                     == HashMatchArtifact(StatementRunComparisonEvidence.WithoutFxSource(artifact));
 
             // An earlier-revision run agrees only if its own rules still reproduce it and today's
@@ -558,11 +562,11 @@ public sealed partial class StatementRunWorkflowService(
             MatchGroupAllocations = matchResult.GroupAllocations
         }, imported.Rows, populations, toleranceProfile, imported.Import.ExecutedMappingFingerprint,
             imported.Import.StatementPeriodEnd == default ? imported.Import.StatementDate : imported.Import.StatementPeriodEnd,
-            matcher);
+            matcher, matchResult.Aggregate);
     }
 
     private async Task<StatementRunMatchArtifact> LoadVerifiedMatchArtifactAsync(
-        StatementRunRecoveryCheckpoint checkpoint,
+        StatementRunRecoveryCheckpoint checkpoint, CanonicalStatementImport import,
         CancellationToken ct, StatementRunMatchArtifact? retained = null)
     {
         var artifact = retained ?? await _matchArtifactStore.GetAsync(checkpoint.RunId, ct).ConfigureAwait(false)
@@ -579,6 +583,17 @@ public sealed partial class StatementRunWorkflowService(
         {
             throw new InvalidDataException(
                 $"Statement run '{checkpoint.RunId}' match artifact identity or counts do not match its checkpoint.");
+        }
+
+        if (artifact.ExecutedTolerancePolicy is { Aggregate: { } aggregate } policy)
+        {
+            var scope = StatementVariancePolicy.ScopeOf(import);
+            if (scope.ImportId != artifact.ImportId
+                || StatementVariancePolicy.Replay(policy, scope).Outcome == Meridian.Contracts.Reconciliation.StatementVarianceOutcome.Blocked
+                || policy.ComparisonPolicyFingerprint != artifact.SourceComparisonPolicyFingerprint
+                || !artifact.Breaks.Where(row => StatementToleranceAbsorption.IsAggregateBreak(row.BreakCode))
+                    .Select(row => row.BreakCode).SequenceEqual(aggregate.BreakCode is { } code ? [code] : Array.Empty<string>()))
+                throw new InvalidDataException("The retained statement variance assessment does not reproduce its review breaks.");
         }
 
         return artifact;
@@ -990,7 +1005,7 @@ public sealed partial class StatementRunWorkflowService(
             var canonical = await importStore.GetImportAsync(import.ImportId, cancellationToken).ConfigureAwait(false)
                 ?? throw new InvalidDataException($"Completed statement run '{import.ImportId}' is missing its canonical import.");
             VerifyStageArtifact(checkpoint.ImportArtifact, HashImportArtifact(canonical), canonical.Rows.Count, "import");
-            verifiedMatch = await LoadVerifiedMatchArtifactAsync(checkpoint, cancellationToken).ConfigureAwait(false);
+            verifiedMatch = await LoadVerifiedMatchArtifactAsync(checkpoint, canonical.Import, cancellationToken).ConfigureAwait(false);
         }
         return new StatementRunWorkflowResult(
             import,
@@ -1587,9 +1602,16 @@ public sealed partial class StatementRunWorkflowService(
                 ex);
         }
 
-        ValueTask<StatementToleranceProfile> ResolveAsync(string id) => periodEnd is { } end
-            ? _toleranceProfileProvider.GetProfileAsync(id, end, cancellationToken)
-            : _toleranceProfileProvider.GetProfileAsync(id, cancellationToken);
+        async ValueTask<StatementToleranceProfile> ResolveAsync(string id)
+        {
+            var profile = periodEnd is { } end
+                ? await _toleranceProfileProvider.GetProfileAsync(id, end, cancellationToken).ConfigureAwait(false)
+                : await _toleranceProfileProvider.GetProfileAsync(id, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(profile.ProfileId, id, StringComparison.OrdinalIgnoreCase)
+                || profile.Version < 1 || profile.AbsorbedVarianceCap < 0m)
+                throw new InvalidOperationException("The resolved tolerance profile does not match the requested policy or has an invalid version or cap.");
+            return profile;
+        }
     }
 
     private static DateOnly? PeriodEnd(DateOnly periodEnd, DateOnly statementDate)

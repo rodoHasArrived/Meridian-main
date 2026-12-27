@@ -27,6 +27,7 @@
     <PackageReference Include="Bogus" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="FsCheck.Xunit" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Testcontainers.PostgreSql" />
@@ -78,6 +79,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Configuration\*.cs" Link="Shared\Configuration\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />
     <Compile Include="..\Shared\SyntheticFinance\*.cs" Link="Shared\SyntheticFinance\%(Filename)%(Extension)" />
     <!-- These desktop adapters are plain .NET projections; exercise their shared-state contract on every test host. -->
@@ -87,6 +89,7 @@
     <Compile Include="..\..\src\Meridian.Wpf\ViewModels\BindableBase.cs" Link="Shared\Wpf\BindableBase.cs" />
     <Compile Include="..\..\src\Meridian.Wpf\ViewModels\DataExportViewModel.cs" Link="Shared\Wpf\DataExportViewModel.cs" />
     <None Include="..\Meridian.ProcessTestHelper\Meridian.ProcessTestHelper.runtimeconfig.json" CopyToOutputDirectory="PreserveNewest" Link="Meridian.ProcessTestHelper.runtimeconfig.json" />
+    <None Include="..\fixtures\http\workstation-feature-routes.txt" CopyToOutputDirectory="PreserveNewest" Link="fixtures\http\workstation-feature-routes.txt" />
     <None Include="..\fixtures\corporate-actions\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\corporate-actions\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\fund-economics\golden\**\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\fund-economics\golden\%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="..\fixtures\margin-stress\*.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures\margin-stress\%(Filename)%(Extension)" />

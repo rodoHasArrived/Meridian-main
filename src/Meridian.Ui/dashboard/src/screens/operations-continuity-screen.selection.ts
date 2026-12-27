@@ -10,6 +10,8 @@ export interface OperationsContinuityWorkflowFilters {
 
 export interface OperationsContinuityScreenSelection {
   initialWorkflowId?: string | null;
+  initialWorkflowVersion?: string | null;
+  initialAsOfDate?: string | null;
   filters?: OperationsContinuityWorkflowFilters;
 }
 

@@ -54,7 +54,9 @@ class ProductionReadinessRegistryTests(unittest.TestCase):
         backlog = snapshot.split('## Master Backlog', 1)[1].split('## Duplicate and Deprecation Register', 1)[0]
         old_ids = re.findall(r'^\| `(PRD-\d{3})` \|', backlog, re.MULTILINE)
         self.assertEqual(43, len(old_ids))
-        self.assertEqual(set(old_ids), {item['id'] for item in data['items']})
+        # Requirements added since the migration have no row in the retained snapshot; list each one.
+        added_since = {'PRD-021'}
+        self.assertEqual(set(old_ids) | added_since, {item['id'] for item in data['items']})
         tracker = renderer.render(ROOT)
         # Snapshot sections collapse into the Detailed History index; every one stays linked.
         snapshot_name = Path(data['registry']['migration_snapshot']).name

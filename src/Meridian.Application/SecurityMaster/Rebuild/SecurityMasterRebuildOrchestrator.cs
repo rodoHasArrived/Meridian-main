@@ -143,19 +143,26 @@ public sealed class SecurityMasterRebuildOrchestrator
                 break;
             }
 
-            var rebuiltRecords = new List<SecurityProjectionRecord>(events.Count);
+            // A rebuild reads the security's whole history, so one per security covers every event
+            // it has in this batch.
+            var securityIds = new HashSet<Guid>();
             foreach (var @event in events)
             {
                 if (@event.GlobalSequence is not { } sequence || sequence <= cursor)
                     throw new InvalidDataException($"Security Master replay did not advance beyond sequence {cursor}. Check the retained batch before retrying.");
-                var projectionSeed = await _store.GetProjectionAsync(@event.SecurityId, ct).ConfigureAwait(false);
-                var rebuilt = await _rebuilder.RebuildAsync(@event.SecurityId, projectionSeed, ct).ConfigureAwait(false);
+                securityIds.Add(@event.SecurityId);
+                cursor = sequence;
+            }
+
+            var rebuiltRecords = new List<SecurityProjectionRecord>(securityIds.Count);
+            foreach (var securityId in securityIds)
+            {
+                var projectionSeed = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
+                var rebuilt = await _rebuilder.RebuildAsync(securityId, projectionSeed, ct).ConfigureAwait(false);
                 if (rebuilt is not null)
                 {
                     rebuiltRecords.Add(rebuilt);
                 }
-
-                cursor = sequence;
             }
 
             // A fresh floor check per persisted batch, before the batch's own connection opens.

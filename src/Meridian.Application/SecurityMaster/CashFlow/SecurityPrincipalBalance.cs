@@ -10,54 +10,48 @@ namespace Meridian.Application.SecurityMaster.CashFlow;
 /// </summary>
 internal static class SecurityPrincipalBalance
 {
-    public static decimal OpeningOutstanding(
-        SecurityDetailDto security,
-        StructuredCashFlowTerms terms,
-        DateOnly asOfDate,
-        bool roundToCashPrecision = true)
+    internal readonly record struct Opening(decimal Basis, decimal Factor, string FactorSource, DateOnly? FactorDate,
+        decimal CompletedPayments, decimal Exact, decimal Schedule)
     {
-        var principalBasis = terms.PrincipalFace is > 0m ? terms.PrincipalFace.Value : 100m;
-        var (scheduledFactor, evidenceDate, _) = ResolveFactor(security, terms, asOfDate);
-        var hasAuthoritativeFactor = scheduledFactor is >= 0m;
-        var factor = hasAuthoritativeFactor ? scheduledFactor.GetValueOrDefault() : 1m;
-        var outstanding = RoundBalance(principalBasis * factor);
-        if (terms.PrincipalFace is > 0m && terms.MaturityDate is { } maturity)
+        public decimal OutstandingFactor => Exact / Basis;
+    }
+
+    public static decimal OpeningOutstanding(SecurityDetailDto security, StructuredCashFlowTerms terms, DateOnly asOfDate)
+        => Calculate(security, terms, asOfDate).Schedule;
+
+    internal static Opening Calculate(SecurityDetailDto security, StructuredCashFlowTerms terms, DateOnly asOfDate,
+        bool includeDatedScalar = false)
+    {
+        var basis = terms.PrincipalFace is > 0m ? terms.PrincipalFace.Value : 100m;
+        var (selected, evidenceDate, fromSchedule) = ResolveFactor(security, terms, asOfDate);
+        // Captured schedule models and lot relief keep their historical precedence. The opening
+        // evidence contract merges dated scalars with dated schedule and observation entries.
+        if (includeDatedScalar && fromSchedule && terms.CurrentFactor is { } current
+            && ReadScalarFactorDate(security) is { } currentDate && currentDate > evidenceDate && currentDate <= asOfDate)
+            (selected, evidenceDate, fromSchedule) = (current, currentDate, false);
+        var hasFactor = selected is >= 0m;
+        var factor = hasFactor ? selected.GetValueOrDefault() : 1m;
+        var source = !hasFactor ? "OriginalFace" : fromSchedule ? "Schedule" : "Scalar";
+        var paid = 0m;
+        if (terms.PrincipalFace is > 0m && terms.MaturityDate is { } maturity && (!hasFactor || evidenceDate.HasValue))
         {
-            var issueDate = terms.IssueDate ?? DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime.Date);
-            var contractualPrincipal = (terms.PrincipalSchedule ?? [])
-                .Where(entry => entry.PaymentDate >= issueDate && entry.PaymentDate <= maturity);
-            if (!hasAuthoritativeFactor)
-            {
-                // Without an as-of factor, completed contractual payments are the best retained
-                // evidence of today's outstanding.
-                var paidBeforeAsOf = contractualPrincipal
-                    .Where(entry => entry.PaymentDate < asOfDate)
-                    .Sum(static entry => entry.Amount);
-                outstanding = RoundBalance(decimal.Max(0m, outstanding - paidBeforeAsOf));
-            }
-            else if (evidenceDate is DateOnly factorEvidenceDate)
-            {
-                // A DATED factor reflects principal events only up to its as-of date: a January
-                // factor of 0.8 does not know about February's contractual payment, so completed
-                // payments dated after the factor and before today still reduce the opening
-                // balance — otherwise later interest, maturity principal, and ledger postings are
-                // overstated. A scalar currentFactor with a retained factorDate is dated evidence
-                // too; only a genuinely undated scalar keeps the assumed-current fallback below.
-                var paidAfterFactor = contractualPrincipal
-                    .Where(entry => entry.PaymentDate > factorEvidenceDate && entry.PaymentDate < asOfDate)
-                    .Sum(static entry => entry.Amount);
-                outstanding = RoundBalance(decimal.Max(0m, outstanding - paidAfterFactor));
-            }
-            // Undated scalar factor: assumed to already reflect every completed payment — reducing
-            // again would double-count.
+            // A dated factor already includes all payments through its evidence date. An undated
+            // scalar is assumed current. Use contractual dates here, before business-day adjustment.
+            var issueDate = terms.IssueDate ?? DateOnly.FromDateTime(security.EffectiveFrom.UtcDateTime);
+            paid = (terms.PrincipalSchedule ?? [])
+                .Where(entry => entry.PaymentDate >= issueDate && entry.PaymentDate <= maturity
+                    && entry.PaymentDate < asOfDate && (!hasFactor || entry.PaymentDate > evidenceDate))
+                .Sum(static entry => entry.Amount);
         }
 
-        return outstanding;
+        // Retain both historical rounding points for cash. A per-100 quote must never magnify
+        // four-place schedule rounding when a small reference face values a large holding.
+        var factored = basis * factor;
+        var exact = decimal.Max(0m, factored - paid);
+        var schedule = Cash(decimal.Max(0m, Cash(factored) - paid));
+        return new(basis, factor, source, hasFactor ? evidenceDate : null, paid, exact, schedule);
 
-        // Projections retain their four-place cash amounts. Quotations preserve factor precision
-        // until the final market-value calculation, so a small reference face cannot round a large holding.
-        decimal RoundBalance(decimal amount)
-            => roundToCashPrecision ? decimal.Round(amount, 4, MidpointRounding.AwayFromZero) : amount;
+        static decimal Cash(decimal value) => decimal.Round(value, 4, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>
@@ -86,7 +80,7 @@ internal static class SecurityPrincipalBalance
     /// projection date does not describe that date's balance; the valuation models apply the same
     /// rule so quoted and projected values read one factor.
     /// </summary>
-    private static DateOnly? ReadScalarFactorDate(SecurityDetailDto security)
+    internal static DateOnly? ReadScalarFactorDate(SecurityDetailDto security)
         => SecurityTermReader.ReadDate(
             EnumerateFactorDateSources(SecurityAssetClassTermsUpgrader.UpgradeForRead(security.AssetClass, security.AssetSpecificTerms)),
             ["factorDate", "currentFactorDate"]);

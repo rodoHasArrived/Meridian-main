@@ -289,6 +289,12 @@ public sealed record ProviderConnectionCapabilityReportDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ProviderConnectionAccountDto>? Accounts { get; init; }
 
+    /// <summary>Whether anything is routed to the connection. Null for a manifest connection, which the router never selects.</summary>
+    public ProviderConnectionRoutingDto? Routing { get; init; }
+
+    /// <summary>The bindings retained for the connection, turned on or off. Empty for a manifest connection, which has none.</summary>
+    public IReadOnlyList<ProviderConnectionBindingDto> Bindings { get; init; } = [];
+
     /// <summary>For a manifest connection, the routed connection an operator linked it to; null when there is none.</summary>
     public string? RoutingConnectionId { get; init; }
 
@@ -357,7 +363,39 @@ public sealed record ProviderConnectionCapabilityRowDto(
     bool RequiresExplicitBinding,
     bool RequiresProductionReady,
     bool PolicyIsDefault,
-    string? DeclaredBy = null);
+    string? DeclaredBy = null)
+{
+    /// <summary>True when connection setup may add the missing binding for this capability.</summary>
+    public bool CanBind { get; init; }
+
+    /// <summary>For a capability with no binding, what adding one would do, or why setup does not offer it. Null otherwise.</summary>
+    public string? BindNote { get; init; }
+}
+
+/// <summary>
+/// Whether the router can select a saved connection. A connection is saved without a binding, so it can
+/// be tested and complete while nothing is ever routed to it.
+/// </summary>
+/// <param name="State">Bound, BackupOnly, Blocked, NotRouted, NothingToRoute or Disabled.</param>
+public sealed record ProviderConnectionRoutingDto(string State, string Summary);
+
+/// <summary>One binding retained for a connection.</summary>
+/// <param name="Limit">What requests it is limited to, in words. Null when it has no limit.</param>
+/// <param name="Notes">The note retained with it, which names who added it when connection setup did.</param>
+/// <param name="CanRemove">False for order bindings, which connection setup neither adds nor removes.</param>
+/// <param name="RemoveNote">What removing it would do, or why it is not removed here.</param>
+public sealed record ProviderConnectionBindingDto(
+    string BindingId,
+    string Capability,
+    bool Enabled,
+    int Priority,
+    string? Limit,
+    string? Notes,
+    bool CanRemove,
+    string RemoveNote);
+
+/// <summary>Adds a binding for each named capability of one connection.</summary>
+public sealed record BindProviderConnectionCapabilitiesRequest(IReadOnlyList<string> Capabilities);
 
 /// <summary>
 /// One connection's configuration set beside what the institution last reported about the accounts
@@ -448,15 +486,17 @@ public sealed record ProviderConnectionUnmatchedAccountDto(
 /// <c>ReportedAllowed</c>, <c>ReportedBlocked</c> or <c>ReportedMixed</c> (accounts disagree).
 /// For settlement, margin and stock borrow: <c>Reported</c> or <c>ReportedForSome</c> (the last read of every or some
 /// linked accounts carried figures) or <c>NotOffered</c> (the connection does not read it).
+/// For historical bars, quotes and trades: <c>VendorAnswered</c>, <c>VendorRefused</c> or <c>VendorRefusedSome</c>
+/// (the vendor's last word on each kind of request made with this connection's key since the host started).
 /// </param>
 /// <param name="EntitlementReason">The evidence behind <paramref name="Entitlement"/>, naming accounts and times.</param>
 /// <param name="LastAnsweredAt">
 /// For a read capability, the latest time an institution answered an account read through this
-/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. Null when none is retained. An answer in the past does not show the read works now.
+/// connection. For settlement, margin and stock borrow, the latest read that carried the figures. For historical data, the latest answered request. Null when none is retained. An answer in the past does not show the read works now.
 /// </param>
 /// <param name="Conflict">
 /// True when configuration would route the capability to this connection while the institution
-/// reports it blocked on at least one account.
+/// reports it blocked on at least one account, or the vendor last refused a historical request for it.
 /// </param>
 public sealed record ProviderConnectionCapabilityEntitlementDto(
     string Capability,
@@ -471,7 +511,7 @@ public sealed record ProviderConnectionCapabilityEntitlementDto(
 {
     /// <summary>
     /// True when <see cref="Entitlement"/> rests on at least one account report older than the
-    /// sync's staleness limit, or dated in the future. The verdict is still what the institution
+    /// sync's staleness limit (24 hours for historical data), or dated in the future. The verdict is still what the institution
     /// last said; it may say otherwise now.
     /// </summary>
     public bool StaleEvidence { get; init; }

@@ -28,6 +28,10 @@ public sealed record AccountingClosePostingCommand(
     /// accounting-period mutation fence. Other callers cannot assert this state.
     /// </summary>
     public bool ConsistencyLeaseHeld { get; internal init; }
+
+    /// <summary>Server-bound check after obtaining the queue lease, before committing the ledger.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<CancellationToken, Task<bool>>? RecheckFinancialEvidenceAsync { get; internal init; }
 }
 
 /// <summary>

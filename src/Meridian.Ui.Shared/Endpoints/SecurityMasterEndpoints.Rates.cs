@@ -105,7 +105,8 @@ public static partial class SecurityMasterEndpoints
         {
             return await source.GetRateObservationsAsync(seriesId, from, to, ct).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is HttpRequestException or Meridian.Core.Exceptions.DataProviderException or JsonException)
+        catch (Exception exception) when (exception is HttpRequestException or Meridian.Core.Exceptions.DataProviderException or JsonException
+            or InvalidDataException or TimeoutException)
         {
             throw new InvalidOperationException("The rates provider could not verify the selected evidence. Review connection availability or rate limits, reload observations, and retry. No curve was published.", exception);
         }

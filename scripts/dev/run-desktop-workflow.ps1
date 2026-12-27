@@ -1495,7 +1495,9 @@ foreach ($uiaAssembly in @('UIAutomationClient', 'UIAutomationTypes')) {
 
 try {
     if (-not (Test-Path -LiteralPath 'config/appsettings.json') -and (Test-Path -LiteralPath 'config/appsettings.sample.json')) {
-        Copy-Item -LiteralPath 'config/appsettings.sample.json' -Destination 'config/appsettings.json' -Force
+        . (Join-Path $repoRoot 'build/scripts/install/new-installation.ps1')
+        $sampleConfig = ConvertTo-InstallationConfig -Content (Get-Content -LiteralPath 'config/appsettings.sample.json' -Raw -Encoding UTF8) -ConfigPath (Join-Path $repoRoot 'config/appsettings.json')
+        Set-Content -LiteralPath 'config/appsettings.json' -Value $sampleConfig -Encoding UTF8 -NoNewline
         Write-Info 'Created config/appsettings.json from sample.'
     }
 

@@ -389,7 +389,6 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "b1cd0c2a6865a24f1f2a24070a6929cc0c758ef169272a3975085e93c618898e",
   "foreign_tables": [],
   "functions": [
     {

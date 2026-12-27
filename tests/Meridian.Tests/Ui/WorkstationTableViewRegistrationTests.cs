@@ -100,6 +100,14 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
             .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
 
+    [Theory]
+    [InlineData("statement-batch-controls")]
+    [InlineData("statement-batch-rows")]
+    [InlineData("statement-batch-segments")]
+    public void StatementBatchSavedViews_UseTheBatchInspectionPermissions(string tableId)
+        => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
+            [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
+
     [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {
@@ -112,6 +120,19 @@ public sealed class WorkstationTableViewRegistrationTests
                 UserPermission.AdminMaintenance
             });
     }
+
+    [Theory]
+    [InlineData("movement-journals")]
+    [InlineData("movement-inputs")]
+    [InlineData("dependency-links")]
+    [InlineData("related-lines")]
+    [InlineData("correction-effects")]
+    [InlineData("correction-postings")]
+    [InlineData("impact-history")]
+    public void FinancialEvidenceSavedViews_UseTheReportingReadPermissions(string evidenceId)
+        => WorkstationEndpoints.WorkstationTablePermissions[$"financial-{evidenceId}"].Should().BeEquivalentTo(
+            [UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance]);
 
     [Fact]
     public void IncomeAndInstrumentSavedViews_UseThePermissionsOfTheirDataEndpoints()

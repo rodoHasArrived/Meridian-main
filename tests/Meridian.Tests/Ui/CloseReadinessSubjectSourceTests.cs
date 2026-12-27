@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Services;
 using NSubstitute;
@@ -84,10 +85,52 @@ public sealed class CloseReadinessSubjectSourceTests
         (await new CloseReadinessSubjectSource().GetSubjectAsync(scope)).Should().BeNull();
     }
 
-    private static (CloseReadinessSubjectSource Service, CloseReadinessScopeDto Scope) Create(
-        AccountSummaryDto account, FundStructureNodeKindDto kind, Guid nodeId)
+    [Fact]
+    public async Task Navigation_RequiresCurrentOwnerAndUnambiguousLedgerPeriod()
     {
-        var book = new LedgerBookDto(Guid.NewGuid(), "named-fund", nodeId, kind, "Primary", "USD",
+        var account = Account();
+        var book = new LedgerBookDto(Guid.NewGuid(), "named-fund", account.AccountId, FundStructureNodeKindDto.Account,
+            "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var period = new LedgerPeriodDto(Guid.NewGuid(), book.LedgerBookId, 2026, 6, "June", new(2026, 6, 1),
+            new(2026, 6, 30), LedgerPeriodStatusDto.SoftClosed, DateTimeOffset.UnixEpoch, null, 4);
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(book.FundProfileId, Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(book.FundProfileId, "tenant", "company"));
+        var subject = new OperationsCloseSubjectReader(books, accounts, tenancy);
+        Task<OperationsCloseSubjectDto?> Read(string tenant = "tenant", string company = "company") =>
+            subject.ReadAsync(book.LedgerBookId, account.AccountId, "June", Guid.NewGuid(), null, tenant, company, CancellationToken.None);
+
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<LedgerPeriodDto>>([period]));
+        (await Read("other")).Should().BeNull();
+        (await Read(company: "other")).Should().BeNull();
+        var verified = await Read();
+        verified!.Scope.EntityId.Should().Be(account.EntityId!.Value.ToString("D"));
+        verified.LedgerStatus.Should().Be(LedgerPeriodStatusDto.SoftClosed);
+        verified.CanonicalPeriodId.Should().Be(period.PeriodId);
+        (await Read(company: "COMPANY")).Should().NotBeNull();
+        verified.Certification.Should().BeNull();
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<LedgerPeriodDto>>([period, period with { PeriodId = Guid.NewGuid() }]));
+        (await Read()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnEntityBookCannotAcceptAnAccountFromAnotherFund()
+    {
+        var account = Account();
+        var (service, scope) = Create(account, FundStructureNodeKindDto.Entity, account.EntityId!.Value, Guid.NewGuid().ToString("D"));
+        (await service.GetSubjectAsync(scope))!.Status.Should().Be("ScopeMismatch");
+    }
+
+    private static (CloseReadinessSubjectSource Service, CloseReadinessScopeDto Scope) Create(
+        AccountSummaryDto account, FundStructureNodeKindDto kind, Guid nodeId, string fund = "named-fund")
+    {
+        var book = new LedgerBookDto(Guid.NewGuid(), fund, nodeId, kind, "Primary", "USD",
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var accounts = Substitute.For<IAccountQueryService>();
         accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);

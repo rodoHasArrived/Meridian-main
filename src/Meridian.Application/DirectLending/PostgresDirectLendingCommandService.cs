@@ -1674,7 +1674,8 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         {
             var days = nextDue.DayNumber - dueDate.DayNumber;
             var denominator = contract.CurrentTerms.DayCountBasis == DayCountBasis.Act365F ? 365m : 360m;
-            var interestAmount = Math.Round(servicing.Balances.PrincipalOutstanding * annualRate * days / denominator, 2, MidpointRounding.AwayFromZero);
+            var interestAmount = Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(
+                servicing.Balances.PrincipalOutstanding * annualRate * days / denominator, contract.CurrentTerms.BaseCurrency.ToString());
             results.Add(new ProjectedCashFlowDto(
                 Guid.NewGuid(),
                 projectionRunId,
