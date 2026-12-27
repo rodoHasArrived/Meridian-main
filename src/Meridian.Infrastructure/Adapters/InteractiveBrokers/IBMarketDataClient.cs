@@ -37,7 +37,8 @@ public sealed class IBMarketDataClient :
         MarketDepthCollector depthCollector,
         QuoteCollector? quoteCollector = null,
         OptionDataCollector? optionCollector = null,
-        IBOptions? options = null)
+        IBOptions? options = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
         _streamingRateLimits = new ProviderRateLimitTracker();
         _streamingRateLimits.RegisterProvider(
@@ -53,12 +54,14 @@ public sealed class IBMarketDataClient :
             depthCollector,
             quoteCollector,
             optionCollector,
-            options ?? new IBOptions());
+            options ?? new IBOptions(),
+            maxReconnectAttempts);
         liveClient.RateLimitHit += RecordPacingViolation;
         liveClient.StreamingRequestSent += RecordStreamingRequest;
         _inner = liveClient;
         _isSimulation = false;
 #else
+        _ = maxReconnectAttempts; // The simulation keeps no connection to restore.
         _inner = new IBSimulationClient(publisher);
         _isSimulation = true;
         Log.ForContext<IBMarketDataClient>().Warning(
@@ -268,7 +271,8 @@ internal sealed class IBMarketDataClientIBApi :
         MarketDepthCollector depthCollector,
         QuoteCollector? quoteCollector = null,
         OptionDataCollector? optionCollector = null,
-        IBOptions? options = null)
+        IBOptions? options = null,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
         // Router wires IB callbacks -> collectors (collectors already publish into publisher).
         // QuoteCollector enables Level 1 BBO quote emission from reqMktData callbacks.
@@ -279,7 +283,8 @@ internal sealed class IBMarketDataClientIBApi :
             _router,
             host: _options.Host,
             port: _options.Port,
-            clientId: _options.ResolveClientIds().Data);
+            clientId: _options.ResolveClientIds().Data,
+            maxReconnectAttempts: maxReconnectAttempts);
         _conn.ConnectionDiagnosticsChanged += OnConnectionDiagnosticsChanged;
         _conn.PacingViolation += OnPacingViolation;
         _conn.StreamingRequestSent += OnStreamingRequestSent;

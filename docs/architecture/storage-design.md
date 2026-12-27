@@ -188,6 +188,12 @@ exclusively and refuse a writer they do not know. A file the live sink holds is 
 when opened, up to its last complete line. A backtest therefore runs beside live collection, and one whose
 range includes today sees the events stored so far.
 
+An ordinary market-data query takes no lease. It leaves out a last line the live sink is still writing. A
+last line cut short in a file no sink holds is damage: the query counts it in
+`mdc_store_read_malformed_lines_total` and a strict read refuses the file, however many readers use it at
+once and also while maintenance in the same process holds it. Maintenance in another process that keeps the
+writer lock for longer than about 20 ms is still taken for a sink.
+
 Going back to a version that gzips live files needs a conversion step first; see
 [Migration Rollback](../operators/failover-and-recovery.md#return-to-a-version-that-gzips-live-market-data).
 
