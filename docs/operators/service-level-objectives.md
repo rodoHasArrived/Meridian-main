@@ -83,8 +83,7 @@ broker-to-ledger comparison, with the last success, last result and next run. Yo
 schedules you could open on their own pages. A source that cannot be read is named, because an empty
 list would look like nothing is scheduled. The rule for calling a run missed is listed under the table.
 The list is read-only (`GET /api/diagnostics/automation`). **Backup and recovery** on the same page
-shows the [last recorded backup, restore drill and nightly restore check](failover-and-recovery.md)
-(`GET /api/diagnostics/recovery`).
+shows the [last recorded backup and restore drill](failover-and-recovery.md) (`GET /api/diagnostics/recovery`).
 
 ## Recovery Objectives
 
