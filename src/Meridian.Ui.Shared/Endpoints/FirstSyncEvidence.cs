@@ -66,7 +66,7 @@ internal static class FirstSyncEvidence
             || context.RequestServices.GetService<IStatementFetchScheduleStore>() is not { } schedules)
             return [];
         return (await schedules.ListAsync(ct).ConfigureAwait(false))
-            .Where(schedule => WorkstationEndpoints.IsStatementFetchScheduleOwnedBy(schedule, tenant))
+            .Where(schedule => ReconciliationWorkstationEndpoints.IsStatementFetchScheduleOwnedBy(schedule, tenant))
             .Select(static schedule => schedule.LastRunAtUtc).OfType<DateTimeOffset>();
     }
 

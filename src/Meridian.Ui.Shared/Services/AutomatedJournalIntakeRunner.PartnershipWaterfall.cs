@@ -120,7 +120,8 @@ public sealed partial class AutomatedJournalIntakeRunner
                     tier.CapAmount)).ToArray(),
                 request.Description)
             {
-                RetainedEarningsAccount = retainedEarnings
+                RetainedEarningsAccount = retainedEarnings,
+                Currency = book.BaseCurrency
             };
             var projection = PartnershipWaterfallProjector.Project(input);
             draft = PartnershipWaterfallDraftBuilder.BuildDraft(projection, period.EndDate, _timeProvider.GetUtcNow(), request.Actor);

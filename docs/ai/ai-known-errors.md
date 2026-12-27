@@ -169,7 +169,7 @@ label alone will update this file.
 ### AI-20260210-cs0738-type-collision
 - **Area**: build/namespaces
 - **Symptoms**: Build fails with error CS0738: "'ConfigService' does not implement interface member 'IConfigService.ValidateConfigAsync(CancellationToken)' because it does not have the matching return type of 'Task<ConfigValidationResult>'". The interface method clearly returns `Task<ConfigValidationResult>` and the implementation returns the same type, yet the compiler rejects it.
-- **Root cause**: Two classes with the same name (`ConfigValidationResult`) exist in parent and child namespaces: `Meridian.Ui.Services.ConfigValidationResult` (in DiagnosticsService.cs) and `Meridian.Ui.Services.Contracts.ConfigValidationResult` (in IConfigService.cs). When `ConfigService` (in the parent namespace) implements `IConfigService`, the compiler cannot disambiguate which `ConfigValidationResult` to use, even though the interface requires the one from the child namespace.
+- **Root cause**: Two classes with the same name (`ConfigValidationResult`) existed in parent and child namespaces: `Meridian.Ui.Services.ConfigValidationResult` (in DiagnosticsService.cs, removed 2026-12-25) and `Meridian.Ui.Services.Contracts.ConfigValidationResult` (in IConfigService.cs). When `ConfigService` (in the parent namespace) implements `IConfigService`, the compiler cannot disambiguate which `ConfigValidationResult` to use, even though the interface requires the one from the child namespace.
 - **Prevention checklist**:
   - [ ] When creating new types, search for existing types with the same name in both parent and child namespaces
   - [ ] Use fully qualified type names in return types when ambiguity is possible: `Task<Contracts.ConfigValidationResult>`
@@ -281,7 +281,7 @@ label alone will update this file.
 - **Verification commands**:
   - `dotnet build src/Meridian.Ui.Services/Meridian.Ui.Services.csproj -c Release`
   - `dotnet build src/Meridian.Wpf/Meridian.Wpf.csproj -c Release -p:TargetFramework=net10.0-windows`
-  - `grep -n 'out T? value' src/Meridian.Ui.Services/Collections/CircularBuffer.cs` (should return no matches after fix)
+  - `CircularBuffer` itself was removed on 2026-12-25 (only its tests used it); the API pattern above still applies.
 - **Source issues**:
   - https://github.com/rodoHasArrived/Meridian/actions/runs/21988186038/job/63527798918#step:5:1 (original)
   - https://github.com/rodoHasArrived/Meridian/actions/runs/21996212289/job/63556782046 (variant)

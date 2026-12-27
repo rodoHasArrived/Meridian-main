@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
+using Meridian.Contracts.Workstation;
+using Meridian.PortfolioRecords.FundAccounts;
 
 namespace Meridian.Benchmarks;
 
@@ -29,6 +31,21 @@ public class BankStatementReadBenchmarks
 
     [Benchmark]
     public Task<StatementBankActivity> ReadBankActivity() => _workload.ReadLatestActivityAsync();
+
+    [Benchmark]
+    public Task<AccountReconciliationRunDto> ReconcileAccount() => _workload.ReconcileLatestAsync();
+
+    [Benchmark]
+    public Task<IReadOnlyList<BankAccountSnapshot>> FundBankView() => _workload.ReadFundBankViewAsync();
+
+    [Benchmark]
+    public Task<BankBalanceReviewDto> BalanceReview() => _workload.ReviewBalanceAsync();
+
+    [Benchmark]
+    public Task<BankBookingSelection> TransferTraceLines() => _workload.SelectBookedAsync();
+
+    [Benchmark]
+    public Task<IReadOnlyList<BankStatementLineDto>> CashFlowLines() => _workload.SelectValuedAsync();
 }
 
 /// <summary>Storing one new bank or custodian statement. Needs the same disposable database.</summary>

@@ -225,23 +225,6 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
 
     private string _postingPostureText = "Posting/export posture has not loaded.";
 
-    private string _chartAccountSetupStatusText = "Chart account setup has not been saved.";
-
-    private string _chartAccountNodeId = "assets-cash-operating";
-
-    private string _chartAccountPath = "Assets:Cash:Operating";
-
-    private string _chartAccountName = "Operating Cash";
-
-    private string _chartAccountType = "Asset";
-    private string _chartAccountCode = string.Empty;
-
-    private string _chartAccountParentPath = "Assets:Cash";
-
-    private string _chartAccountFinancialAccountId = string.Empty;
-
-    private string _chartAccountEvidenceText = "wpf://accounting/configure/chart-account/setup";
-
     private string _postingRuleDraftStatusText = "Posting-rule draft has not been saved.";
 
     private string _postingRuleDraftRuleId = "wpf-configured-posting-rule-v1";
@@ -515,9 +498,11 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
         ValidateManualJournalDraftCommand = new AsyncRelayCommand(() => ValidateManualJournalDraftAsync());
         SubmitManualJournalDraftCommand = new AsyncRelayCommand(() => SubmitManualJournalDraftAsync());
         RefreshExternalGlCommand = new AsyncRelayCommand(() => RefreshExternalGlAsync());
-        SaveChartAccountCommand = new AsyncRelayCommand(
-            () => SaveChartAccountAsync(),
-            () => CanSaveChartAccount);
+        ChartEditor = new AccountingChartAccountViewModel(
+            _configurationService, () => _fundContextService.CurrentFundProfile?.FundProfileId,
+            ResolveActor, OnChartSavedAsync, message => StatusText = message);
+        ChartEditor.PropertyChanged += (_, args) => RaisePropertyChanged(args.PropertyName);
+        AttachConfigurationScopeChanges();
         SavePostingRuleDraftCommand = new AsyncRelayCommand(
             () => SavePostingRuleDraftAsync(),
             () => CanSavePostingRuleDraft);
@@ -564,7 +549,6 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
     public IAsyncRelayCommand ValidateManualJournalDraftCommand { get; }
     public IAsyncRelayCommand SubmitManualJournalDraftCommand { get; }
     public IAsyncRelayCommand RefreshExternalGlCommand { get; }
-    public IAsyncRelayCommand SaveChartAccountCommand { get; }
     public IAsyncRelayCommand SavePostingRuleDraftCommand { get; }
     public IAsyncRelayCommand SaveExternalGlMappingProfileCommand { get; }
     public IAsyncRelayCommand CreateFundScopedPolicyCommand { get; }
@@ -771,109 +755,6 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
         get => _postingPostureText;
         private set => SetProperty(ref _postingPostureText, value);
     }
-
-    public string ChartAccountSetupStatusText
-    {
-        get => _chartAccountSetupStatusText;
-        private set => SetProperty(ref _chartAccountSetupStatusText, value);
-    }
-
-    public string ChartAccountNodeId
-    {
-        get => _chartAccountNodeId;
-        set
-        {
-            if (SetProperty(ref _chartAccountNodeId, value))
-            {
-                NotifyChartAccountSaveStateChanged();
-                OnPropertyChanged(nameof(ChartAccountCode));
-                OnPropertyChanged(nameof(IsChartAccountCodeReadOnly));
-            }
-        }
-    }
-
-    public string ChartAccountPath
-    {
-        get => _chartAccountPath;
-        set
-        {
-            if (SetProperty(ref _chartAccountPath, value))
-            {
-                NotifyChartAccountSaveStateChanged();
-            }
-        }
-    }
-
-    public string ChartAccountName
-    {
-        get => _chartAccountName;
-        set
-        {
-            if (SetProperty(ref _chartAccountName, value))
-            {
-                NotifyChartAccountSaveStateChanged();
-            }
-        }
-    }
-
-    public string ChartAccountType
-    {
-        get => _chartAccountType;
-        set
-        {
-            if (SetProperty(ref _chartAccountType, value))
-            {
-                NotifyChartAccountSaveStateChanged();
-            }
-        }
-    }
-
-    public string ChartAccountCode
-    {
-        get => RetainedChartAccountCode ?? _chartAccountCode;
-        set
-        {
-            if (!IsChartAccountCodeReadOnly)
-                SetProperty(ref _chartAccountCode, value ?? string.Empty);
-        }
-    }
-
-    public bool IsChartAccountCodeReadOnly => RetainedChartAccountCode is not null;
-
-    private string? RetainedChartAccountCode => _configuration?.ChartOfAccounts
-        .FirstOrDefault(node => string.Equals(node.NodeId, ChartAccountNodeId.Trim(), StringComparison.OrdinalIgnoreCase))?.AccountCode;
-
-    public string ChartAccountParentPath
-    {
-        get => _chartAccountParentPath;
-        set => SetProperty(ref _chartAccountParentPath, value);
-    }
-
-    public string ChartAccountFinancialAccountId
-    {
-        get => _chartAccountFinancialAccountId;
-        set => SetProperty(ref _chartAccountFinancialAccountId, value);
-    }
-
-    public string ChartAccountEvidenceText
-    {
-        get => _chartAccountEvidenceText;
-        set
-        {
-            if (SetProperty(ref _chartAccountEvidenceText, value))
-            {
-                NotifyChartAccountSaveStateChanged();
-            }
-        }
-    }
-
-    public bool CanSaveChartAccount =>
-        _activeFundProfile is not null
-        && !string.IsNullOrWhiteSpace(ChartAccountNodeId)
-        && !string.IsNullOrWhiteSpace(ChartAccountPath)
-        && !string.IsNullOrWhiteSpace(ChartAccountName)
-        && !string.IsNullOrWhiteSpace(ChartAccountType)
-        && NormalizeTenantAdministrationEvidence(ChartAccountEvidenceText).Count > 0;
 
     public string PostingRuleDraftStatusText
     {
@@ -1732,14 +1613,21 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
     public async Task LoadAsync(CancellationToken ct = default)
         => await RefreshAsync(ct).ConfigureAwait(false);
 
+    private long _configurationRevision;
+
     public async Task RefreshAsync(CancellationToken ct = default)
     {
+        var revision = Interlocked.Increment(ref _configurationRevision);
+        ChartEditor.Suspend();
+        ResetReconciliationView("Refresh the workspace to load the reconciliation queue.");
         IsLoading = true;
         _recurringJournalFundProfileId = null;
         _recurringJournalLedgerBookId = null;
-        await ResetGovernedQueuesAsync(ct).ConfigureAwait(false);
         try
         {
+            await ResetGovernedQueuesAsync(ct).ConfigureAwait(true);
+            if (revision != _configurationRevision)
+                return;
             _activeFundProfile = _fundContextService.CurrentFundProfile;
             StoragePostureText = BuildStoragePosture();
 
@@ -1751,34 +1639,76 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
 
             ActiveFundText = $"{_activeFundProfile.DisplayName} | {_activeFundProfile.BaseCurrency}";
             DraftCurrency = _activeFundProfile.BaseCurrency;
-            _configuration = await _configurationService.GetWorkspaceAsync(_activeFundProfile.FundProfileId, ct: ct).ConfigureAwait(false);
-            var activeLedgerBookId = ResolveActiveLedgerBook(_configuration)?.LedgerBookId ?? _configuration.LedgerBookId;
-            if (activeLedgerBookId.HasValue && _configuration.LedgerBookId != activeLedgerBookId)
+            var fundId = _activeFundProfile.FundProfileId;
+            bool Current() => revision == _configurationRevision &&
+                string.Equals(fundId, _fundContextService.CurrentFundProfile?.FundProfileId, StringComparison.OrdinalIgnoreCase);
+            var loaded = await _configurationService.GetWorkspaceAsync(fundId, ct: ct).ConfigureAwait(true);
+            ct.ThrowIfCancellationRequested();
+            if (!Current())
+                return;
+            var activeLedgerBookId = ResolveActiveLedgerBook(loaded)?.LedgerBookId ?? loaded.LedgerBookId;
+            if (activeLedgerBookId.HasValue && loaded.LedgerBookId != activeLedgerBookId)
             {
-                _configuration = await _configurationService.GetWorkspaceAsync(
-                    _activeFundProfile.FundProfileId,
-                    activeLedgerBookId,
-                    ct).ConfigureAwait(false);
+                loaded = await _configurationService.GetWorkspaceAsync(fundId, activeLedgerBookId, ct).ConfigureAwait(true);
+                ct.ThrowIfCancellationRequested();
+                if (!Current())
+                    return;
             }
 
+            if (!string.Equals(fundId, loaded.FundProfileId, StringComparison.OrdinalIgnoreCase)
+                || (activeLedgerBookId.HasValue && activeLedgerBookId != loaded.LedgerBookId))
+            {
+                ApplyLockedState();
+                StatusText = "Configuration scope changed. Refresh the selected fund.";
+                return;
+            }
+
+            _configuration = loaded;
             ApplyConfiguration(_configuration);
-            await LoadManualJournalPeriodAsync(ct).ConfigureAwait(false);
-            await LoadManualJournalWorkbenchAsync(ct).ConfigureAwait(false);
-            await LoadPolicyRowsAsync(ct).ConfigureAwait(false);
-            await LoadOperationsPostureAsync(ct).ConfigureAwait(false);
-            await RefreshExternalGlAsync(ct).ConfigureAwait(false);
-            await LoadProductionCertificationProfileAsync(ct).ConfigureAwait(false);
-            await LoadTenantAdministrationProfileAsync(ct).ConfigureAwait(false);
-            await RefreshProductionReadinessAsync(ct).ConfigureAwait(false);
-            StatusText = "Accounting configuration, journal drafts, close evidence, external GL evidence, reconciliation triage, and policies are loaded from shared services.";
+            await LoadManualJournalPeriodAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await LoadManualJournalWorkbenchAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await LoadPolicyRowsAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await LoadOperationsPostureAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await RefreshExternalGlAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await LoadProductionCertificationProfileAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await LoadTenantAdministrationProfileAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            await RefreshProductionReadinessAsync(ct).ConfigureAwait(true);
+            if (!Current())
+                return;
+            if (Current())
+                StatusText = "Accounting configuration, journal drafts, close evidence, external GL evidence, reconciliation triage, and policies are loaded from shared services.";
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Accounting configure could not load: {ex.Message}";
+            if (revision == _configurationRevision)
+                StatusText = "Configuration refresh cancelled.";
+        }
+        catch (Exception)
+        {
+            if (revision == _configurationRevision)
+            {
+                ApplyLockedState();
+                StatusText = "Accounting configuration could not load. Check permissions and refresh.";
+            }
         }
         finally
         {
-            IsLoading = false;
+            if (revision == _configurationRevision)
+                IsLoading = false;
         }
     }
 
@@ -1861,79 +1791,13 @@ public sealed partial class AccountingConfigureViewModel : Meridian.Wpf.ViewMode
         BatchReconciliationActionText = "No reconciliation rows are loaded.";
         ClearRows();
         StatusText = "Select a fund-linked context to unlock Accounting Configure.";
-        NotifyChartAccountSaveStateChanged();
+        ChartEditor.SetWorkspace(null, null);
+        ResetReconciliationView("No reconciliation queue loaded.");
         NotifyPostingRuleDraftSaveStateChanged();
         RaisePropertyChanged(nameof(CanSubmitManualJournal));
         NotifyProductionCertificationSaveStateChanged();
         NotifyTenantAdministrationSandboxStateChanged();
         RaiseManualJournalDraftComputedProperties();
-    }
-
-    private async Task LoadOperationsPostureAsync(CancellationToken ct)
-    {
-        EvidenceRows.Clear();
-        ReconciliationRows.Clear();
-        if (_fundOperationsWorkspaceReadService is null || _activeFundProfile is null)
-        {
-            CloseReadinessText = "Operations continuity service is not registered.";
-            CloseDetailText = "Close, evidence, and reconciliation posture cannot be loaded in this desktop session.";
-            EvidencePostureText = "No accounting-record evidence summary loaded.";
-            ReconciliationPostureText = "No reconciliation queue loaded.";
-            return;
-        }
-
-        var workspace = await _fundOperationsWorkspaceReadService
-            .GetWorkspaceAsync(new FundOperationsWorkspaceQuery(_activeFundProfile.FundProfileId, Currency: _activeFundProfile.BaseCurrency))
-            .ConfigureAwait(false);
-
-        var governance = workspace.Governance;
-        CloseReadinessText = governance?.CloseReadiness ?? "Close readiness is not available.";
-        CloseDetailText = governance is null
-            ? "Shared governance lifecycle projection did not return close state."
-            : $"{governance.DecisionPosture} {governance.SignoffPosture}".Trim();
-        EvidencePostureText = governance?.AccountingRecordSummary is null
-            ? $"{governance?.EvidenceReferenceCount ?? 0} evidence reference(s) linked to the governance lifecycle."
-            : governance.AccountingRecordSummary.Summary;
-
-        if (governance?.AccountingRecordSummary is { } record)
-        {
-            EvidenceRows.ReplaceWith(record.EvidenceCategories.Select(category =>
-                new AccountingWorkbenchRow(
-                    category.Label,
-                    category.IsComplete ? "Complete" : "Required",
-                    category.Status,
-                    category.RouteHint ?? string.Empty,
-                    category.Key)));
-        }
-
-        ReconciliationPostureText = $"{workspace.Reconciliation.OpenBreakCount} open break(s), {workspace.Reconciliation.SecurityCoverageIssueCount} security coverage issue(s), {workspace.Reconciliation.RunCount} run(s).";
-        _reconciliationSourceRows = workspace.Reconciliation.BreakQueue?.Items ?? [];
-        ApplyReconciliationView();
-    }
-
-    private IReadOnlyList<ReconciliationBreakQueueProjectionItemDto> _reconciliationSourceRows = [];
-
-    private void ApplyReconciliationView()
-    {
-        var rows = _reconciliationSourceRows;
-        rows = SelectedReconciliationView switch
-        {
-            "Awaiting evidence" => rows.Where(row => row.EvidenceCount == 0 || string.IsNullOrWhiteSpace(row.EvidenceReference)).ToArray(),
-            "Critical or SLA" => rows.Where(row => row.Severity == ReconciliationBreakSeverity.Critical || row.SlaState != ReconciliationCaseSlaState.OnTrack).ToArray(),
-            "All" => rows,
-            _ => rows.Where(row => row.Status is ReconciliationBreakQueueStatus.Open or ReconciliationBreakQueueStatus.InReview).ToArray()
-        };
-
-        ReconciliationRows.ReplaceWith(rows.Take(100).Select(row =>
-            new AccountingWorkbenchRow(
-                row.BreakId,
-                $"{row.Status} | {row.Severity}",
-                row.Owner ?? "Unassigned",
-                row.EvidenceReference ?? "Evidence required",
-                row.RoutingTarget ?? string.Empty)));
-        BatchReconciliationActionText = ReconciliationRows.Count == 0
-            ? "No rows match this reconciliation view."
-            : $"{ReconciliationRows.Count} row(s) prepared for batch owner/evidence review; mutations stay on the shared reconciliation endpoint.";
     }
 
     private async Task LoadPolicyRowsAsync(CancellationToken ct)

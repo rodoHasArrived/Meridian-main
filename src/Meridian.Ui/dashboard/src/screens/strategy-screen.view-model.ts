@@ -957,31 +957,21 @@ export function useStrategyRunLibraryViewModel(
   }, [selectedIds, compareRunIds]);
 
   // A `?compare=` link: same scoped compare read; the runs may be older than this library's recent runs.
-  const compareLinkedRuns = useCallback(async (runIds: readonly string[]) => {
-    const requested = parseLinkedComparisonRunIds(runIds);
-    if (!resetSelectionState()) return;
-    if ("message" in requested) {
-      linkedSelection.current = false;
-      setSelectedIds([]);
-      setActionError(requested.message);
-      return;
-    }
-    linkedSelection.current = true;
-    setSelectedIds(requested.runIds);
-    setInspectedRunId(null);
-    setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
-    await compareRunIds(requested.runIds);
-  }, [runs, resetSelectionState, compareRunIds]);
-
-  const diffSelectedRuns = useCallback(async () => {
-    if (selectedIds.length !== 2) {
+  const diffRunIds = useCallback(async (requestedRunIds: string[]) => {
+    if (requestedRunIds.length !== 2) {
       setActionError("Select exactly two runs before diffing.");
       return;
     }
 
-    resetRunEvidence();
+    // Retain completed evidence for this pair. Cancel any unfinished overlay reads.
+    invalidateRunReads();
+    setComparisonCurvesLoading(false);
+    setRunDiff(null);
+    setRunDiffLoaded(false);
+    setSelectedDiffPositionKey(null);
+    setSelectedDiffParameterKey(null);
+    setActionError(null);
     const requestId = runScopedCommandRequestId.current;
-    const requestedRunIds = [...selectedIds];
     setActiveCommand("diff");
 
     try {
@@ -1006,7 +996,30 @@ export function useStrategyRunLibraryViewModel(
         setActiveCommand(null);
       }
     }
-  }, [selectedIds, services, resetRunEvidence]);
+  }, [services, invalidateRunReads]);
+
+  const diffSelectedRuns = useCallback(() => diffRunIds(selectedIds), [selectedIds, diffRunIds]);
+
+  const compareLinkedRuns = useCallback(async (runIds: readonly string[], restoreDiff = false) => {
+    const requested = parseLinkedComparisonRunIds(runIds);
+    if (!resetSelectionState()) return;
+    if ("message" in requested) {
+      linkedSelection.current = false;
+      setSelectedIds([]);
+      setActionError(requested.message);
+      return;
+    }
+    linkedSelection.current = true;
+    setSelectedIds(requested.runIds);
+    setInspectedRunId(null);
+    setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
+    const read = compareRunIds(requested.runIds);
+    const requestId = runScopedCommandRequestId.current;
+    await read;
+    if (restoreDiff && requested.runIds.length === 2 && requestId === runScopedCommandRequestId.current) {
+      await diffRunIds(requested.runIds);
+    }
+  }, [runs, resetSelectionState, compareRunIds, diffRunIds]);
 
   const promoteSelectedRun = useCallback(async () => {
     const run = state.selectedRuns[0];

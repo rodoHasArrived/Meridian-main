@@ -238,8 +238,7 @@ public sealed partial class AccountingConfigureViewModel
             new AccountingWorkbenchRow(node.Path, node.AccountType,
                 node.AccountCode is { } code ? $"{code} · {node.AccountName}" : node.AccountName,
                 node.IsArchived ? "Archived" : "Active")));
-        OnPropertyChanged(nameof(ChartAccountCode));
-        OnPropertyChanged(nameof(IsChartAccountCodeReadOnly));
+        ChartEditor.SetWorkspace(workspace, ResolveActiveLedgerBook(workspace)?.LedgerBookId ?? workspace.LedgerBookId);
         TemplateRows.ReplaceWith(workspace.JournalTemplates.Select(template =>
             new AccountingWorkbenchRow(template.TemplateId, template.Version, template.DisplayName, $"{template.Lines.Count} line(s)")));
         PostingRuleRows.ReplaceWith(workspace.PostingRules.Select(rule =>
@@ -257,7 +256,6 @@ public sealed partial class AccountingConfigureViewModel
             : "Chart, templates, posting rules, validation, and audit are shared-contract backed.";
         ApplyRulesStudio(workspace.RulesStudio);
         RefreshPostingCandidateComponentInputs();
-        NotifyChartAccountSaveStateChanged();
         NotifyPostingRuleDraftSaveStateChanged();
         NotifyTenantAdministrationSandboxStateChanged();
     }

@@ -27,6 +27,31 @@ public sealed class AccountingConfigureViewModelTests : IDisposable
         Guid.NewGuid().ToString("N"));
 
     [Fact]
+    public void ClearingTheFundWithdrawsTheChartDraftAndKeepsUnavailableCaseworkDistinctFromZero()
+    {
+        WpfTestThread.Run(async () =>
+        {
+            Directory.CreateDirectory(_root);
+            var context = new FundContextService(Path.Combine(_root, "chart-context.json"));
+            var profile = await context.UpsertProfileAsync(new FundProfileDetail(
+                "alpha-fund", "Alpha Fund", "Alpha Fund LP", "USD", "accounting", "FundAccountingConfigure",
+                FundLedgerScope.Consolidated));
+            await context.SelectFundProfileAsync(profile.FundProfileId);
+            var model = CreateHarness(context).ViewModel;
+            await model.LoadAsync();
+            model.ChartAccountName = "Alpha account";
+            model.SelectedReconciliationView = "All";
+            model.BatchReconciliationActionText.Should().Contain("No reconciliation queue loaded");
+
+            context.ClearCurrentFund();
+            model.ChartAccountName.Should().BeEmpty();
+            model.CanSaveChartAccount.Should().BeFalse();
+            model.ChartRows.Should().BeEmpty();
+            model.ReconciliationRows.Should().BeEmpty();
+        });
+    }
+
+    [Fact]
     public async Task RetainedConsolidationDraft_KeepsAllLinesAndUsesGovernedReviewActions()
     {
         Directory.CreateDirectory(_root);

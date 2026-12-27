@@ -16,3 +16,13 @@ public interface IClosePublicationReadinessGuard
         string? companyId = null,
         CancellationToken ct = default);
 }
+
+/// <summary>
+/// Re-read only financial contributors while the caller holds the reconciliation freeze.
+/// Implementations must not re-enter the workflow or acquire another close lease.
+/// </summary>
+public interface IFinancialCloseEvidenceVerifier
+{
+    Task<bool> MatchesFinancialEvidenceAsync(CloseReadinessScopeDto scope, string expectedVersion,
+        string? tenantId, string? companyId, CancellationToken ct);
+}

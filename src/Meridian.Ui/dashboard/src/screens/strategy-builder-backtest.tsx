@@ -29,6 +29,7 @@ import { WindowUseNotice } from "@/screens/strategy-builder-window-use";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
+import { ChangedBarsPanel, DataCutoffField, RunDataCutoff } from "@/screens/strategy-builder-bar-versions";
 import { BacktestDataBasis, WorkingSetBasisField } from "@/screens/strategy-builder-working-set";
 import { RegimeBreakdown, TradeTrust } from "@/screens/strategy-builder-trust";
 import {
@@ -87,7 +88,7 @@ interface BacktestPanelProps {
   definitionSymbols?: readonly string[];
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries" | "workingSetId">;
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries" | "workingSetId" | "dataReceivedThrough">;
 
 const NO_SERIES: readonly string[] = [];
 
@@ -206,7 +207,9 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
 
 const NO_INSTRUMENTS: StrategyDefinition["instruments"] = [];
 
-function BacktestResults({ result, definition, stale, regimeSeries }: {
+function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, onFormChange }: {
+  dataCutoff: string;
+  onFormChange: BacktestPanelProps["onFormChange"];
   result: StrategyBuilderBacktestResponse;
   definition: StrategyDefinition | null;
   stale: boolean;
@@ -302,6 +305,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
     { id: "action", label: "Action", render: (row) => <Badge variant={row.variant}>{row.action}</Badge> },
     { id: "reason", label: "Reason", render: (row) => (row.reason ? <code className="font-mono">{row.reason}</code> : NOT_AVAILABLE) },
     { id: "notional", label: "Notional", numeric: true, sortValue: (row) => row.notional, render: (row) => formatAmount(row.notional) },
+    ...(decisions.some((row) => row.selection) ? [{ id: "selection", label: "Selection", render: (row: DecisionRow) => row.selection ?? NOT_AVAILABLE }] : []),
     ...seriesNames.map((name): DenseDataTableColumn<DecisionRow> => ({
       id: `series:${name}`,
       label: name,
@@ -310,7 +314,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
       sortValue: (row) => row.series[name],
       render: (row) => formatSeriesValue(row.series[name])
     }))
-  ], [seriesNames]);
+  ], [decisions, seriesNames]);
 
   const fillColumns = useMemo<DenseDataTableColumn<StrategyBuilderFill & { id: string }>[]>(() => [
     { id: "date", label: "Date", rowHeader: true, sortValue: (row) => row.date, render: (row) => <LocalDateText value={row.date} /> },
@@ -513,6 +517,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
         </section>
       ) : null}
       {result.summary ? <BacktestDataBasis evidence={result.workingSet} /> : null}
+      <RunDataCutoff receivedThrough={result.dataReceivedThroughUtc} current={dataCutoff} onFormChange={onFormChange} />
       {dataSources.length > 0 ? (
         <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
           <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>
@@ -572,6 +577,8 @@ export function StrategyBuilderBacktestPanel({
             <RegimeSeriesField id={id} form={form} errors={formErrors} seriesNames={seriesNames} onFormChange={onFormChange} />
           </div>
           <WorkingSetBasisField form={form} error={formErrors.workingSetId} symbols={definitionSymbols} onFormChange={onFormChange} />
+          <DataCutoffField form={form} error={formErrors.dataReceivedThrough} onFormChange={onFormChange} />
+          <ChangedBarsPanel form={form} symbols={definitionSymbols} />
           <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3">
             <legend className="px-1 text-sm font-semibold text-foreground">Corporate actions</legend>
             <p className="mb-2 text-xs leading-5 text-muted-foreground">Where dividends and splits come from in this run.</p>
@@ -619,7 +626,8 @@ export function StrategyBuilderBacktestPanel({
             </div>
           ) : null}
         </div>
-        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries} /> : null}
+        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries}
+          dataCutoff={form.dataReceivedThrough} onFormChange={onFormChange} /> : null}
       </CardContent>
     </Card>
   );

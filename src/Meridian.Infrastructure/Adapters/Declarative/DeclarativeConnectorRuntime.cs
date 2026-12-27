@@ -317,9 +317,10 @@ public sealed class DeclarativeConnectorRuntime : IDisposable
             var quotaName = $"declarative:{spec.ConnectorId}@{spec.BaseUri.Host}";
             shared = spec.RateLimitScope switch
             {
-                // One adapter per instance normally owns this budget. Bars and fixings are activated
-                // separately, so an instance that declares both must share it explicitly.
-                DeclarativeRateLimitScope.Instance => spec.HistoricalBars is null || spec.FxFixings is null
+                // One adapter per instance normally owns this budget. Bars, exchange-rate fixings and
+                // interest-rate fixings are activated separately, so an instance that declares more
+                // than one of them must share it explicitly.
+                DeclarativeRateLimitScope.Instance => (spec.HistoricalBars is null ? 0 : 1) + (spec.FxFixings is null ? 0 : 1) + (spec.RateFixings is null ? 0 : 1) < 2
                     ? null
                     : _quotas.GetOrCreate(quotaName, $"instance:{id}", "historical-bars", budget),
                 DeclarativeRateLimitScope.Connector => _quotas.GetOrCreate(quotaName, "connector-wide", "historical-bars", budget),

@@ -45,6 +45,9 @@ internal sealed class PaperTradingGatewayTradingParameters
             : $"Order quantity {absQty} is not a valid multiple of the lot-size {lotSize} for {request.Symbol}.";
     }
 
+    public async Task<decimal?> LotSizeAsync(string symbol, CancellationToken ct) =>
+        (await TryGetTradingParamsAsync(symbol, ct).ConfigureAwait(false))?.LotSize;
+
     public async Task<decimal> ResolveFillPriceAsync(
         OrderRequest request, decimal price, PaperMarketObservation observation, CancellationToken ct)
     {

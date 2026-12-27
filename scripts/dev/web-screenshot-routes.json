@@ -130,7 +130,7 @@
       ],
       "waitForTexts": [
         "REVIEW REQUIRED",
-        "Reconciliation clear",
+        "Reconciliation not clear",
         "Active paper session"
       ],
       "waitForAbsentTexts": [
@@ -1738,6 +1738,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1773,6 +1775,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1849,6 +1853,8 @@
       "waitForText": "Diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -1880,6 +1886,8 @@
       ],
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",
@@ -2950,6 +2958,8 @@
       "waitForText": "Advanced diagnostics",
       "requiredApiRoutes": [
         "/api/workstation/session",
+        "/api/diagnostics/automation",
+        "/api/diagnostics/recovery",
         "/api/status",
         "/api/workstation/workflows",
         "/api/workstation/workflows/presets",

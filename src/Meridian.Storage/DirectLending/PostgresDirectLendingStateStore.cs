@@ -349,6 +349,9 @@ public sealed partial class PostgresDirectLendingStateStore : IDirectLendingStat
         Guid eventId,
         CancellationToken ct = default)
     {
+        using var admission = ledgerJournalEntries is { Count: > 0 }
+            ? await LedgerPostingAdmission.EnterAsync(_options.ConnectionString, LedgerPostingAdmission.LongestWait, ct).ConfigureAwait(false)
+            : null;
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
 
