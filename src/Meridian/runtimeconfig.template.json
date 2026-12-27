@@ -1,6 +1,5 @@
 {
   "configProperties": {
-    "System.Runtime.TieredCompilation.CallCountingDelayMs": 0,
     "System.GC.Server": true,
     "System.GC.Concurrent": true,
     "System.GC.RetainVM": true,
