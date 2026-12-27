@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Subscriptions.Models;
 using Meridian.Storage.Archival;
 
@@ -15,7 +16,8 @@ namespace Meridian.Application.Subscriptions.HoldingsMigration;
 /// run's (subscriptions and, when requested, a queued opening-balance draft that still requires
 /// human approval before posting).
 /// </summary>
-public sealed class HoldingsMigrationService(ConfigStore configuration, PortfolioImportRunService runs)
+public sealed class HoldingsMigrationService(
+    ConfigStore configuration, PortfolioImportRunService runs, ISecurityResolver? securities = null)
 {
     public async Task<HoldingsMigrationProfileRecord> SaveProfileAsync(
         string tenantId, string companyId, HoldingsMigrationProfile profile, string actor, CancellationToken ct = default)
@@ -86,6 +88,14 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
         return stage;
     }
 
+    /// <summary>Headers of the most recently staged files in this scope, so a stage can be found again without its id.</summary>
+    public async Task<HoldingsStageList> ListStagesAsync(string tenantId, string companyId, int? limit = null, CancellationToken ct = default)
+    {
+        var (stages, truncated, unreadable) = await ExchangeStageListing.ReadAsync(Path.Combine(Root(tenantId, companyId), "stages"),
+            tenantId, companyId, limit, HoldingsMigrationJsonContext.Default.HoldingsStageSummary, ct);
+        return new HoldingsStageList(stages, truncated, unreadable);
+    }
+
     /// <summary>
     /// Accepts exactly the previewed population into a governed account-import run. The caller's
     /// stage hash and the profile's current revision must both still match the preview.
@@ -145,7 +155,8 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
     }
 
     public async Task<HoldingsReconciliationReport> ReconcileAsync(
-        string tenantId, string companyId, string sourceStageId, string? destinationStageId, Guid? destinationRunId, CancellationToken ct = default)
+        string tenantId, string companyId, string sourceStageId, string? destinationStageId, Guid? destinationRunId, CancellationToken ct = default,
+        ExchangeIdentityBasis identityBasis = ExchangeIdentityBasis.SourceIdentifiers)
     {
         if ((destinationStageId is null) == (destinationRunId is null))
             throw new ArgumentException("Name exactly one destination: another stage or an account-import run.");
@@ -165,7 +176,13 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
             var snapshot = run.Snapshot ?? throw new InvalidOperationException("The destination run has not retained a snapshot.");
             destination = HoldingsReconciler.FromSnapshot($"run:{run.Request.RunId:D} ({snapshot.Broker})", snapshot);
         }
-        return HoldingsReconciler.Reconcile(HoldingsReconciler.FromStage(source), destination);
+        var origin = HoldingsReconciler.FromStage(source);
+        if (identityBasis != ExchangeIdentityBasis.SourceIdentifiers && (origin.AsOfDate is null || destination.AsOfDate is null))
+            throw new ArgumentException("Matching through the Security Master needs an as-of date on both sides.");
+        var identities = await ExchangeIdentityResolver.ResolveAsync(securities, identityBasis,
+            new[] { origin, destination }.SelectMany(side => side.Totals.Instruments.Select(i =>
+                ((string?)i.InstrumentIdType, (string?)i.InstrumentId, side.AsOfDate ?? default))), ct);
+        return HoldingsReconciler.Reconcile(origin, destination, identities);
     }
 
     public async Task<HoldingsExportResult?> ExportRunAsync(string tenantId, string companyId, Guid runId, CancellationToken ct = default)
@@ -255,6 +272,8 @@ public sealed class HoldingsMigrationService(ConfigStore configuration, Portfoli
 [JsonSerializable(typeof(HoldingsMigrationProfile))]
 [JsonSerializable(typeof(HoldingsMigrationProfileRecord[]))]
 [JsonSerializable(typeof(HoldingsMigrationStage))]
+[JsonSerializable(typeof(HoldingsStageSummary))]
+[JsonSerializable(typeof(HoldingsStageList))]
 [JsonSerializable(typeof(HoldingsMigrationAcceptRequest))]
 [JsonSerializable(typeof(HoldingsReconciliationReport))]
 [JsonSerializable(typeof(HoldingsExportResult))]

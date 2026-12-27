@@ -1,14 +1,21 @@
+import { investigationPath, runContext } from "@/lib/run-context";
+import { useRunHistory } from "./use-run-history";
+import { StrategyPaperReplay } from "./strategy-paper-replay";
 import { ChartEvidenceView, type ChartEvidence } from "@/components/charts/chart-evidence";
 import { PageHeading } from "@/components/ui/page-heading";
 import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-screen.comparison";
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
+import { LinkedRunNotice, useLinkedStrategyRun } from "./strategy-screen.linked-run";
 import { RunReviewSourceList, useRunComparisonNavigation, useRunReviewNavigation } from "./strategy-screen.review-sources";
+import { PromotionReviewBlockers, PromotionReviewForm } from "./strategy-screen.promotion-review-form";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyRunResearchComparisonPanel } from "./strategy-screen.research-comparison";
+import { StrategyRunMonitoringPanel } from "./strategy-screen.run-monitoring";
 import { StrategyRunReviewPanel } from "./strategy-screen.run-review";
 import { StrategyRunReviewQueuePanel } from "./strategy-screen.review-queue";
+import { StrategyRunDeploymentDraftPanel } from "./strategy-screen.deployment-draft";
 import { StrategyRunThesisPanel } from "./strategy-screen.thesis";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -70,7 +77,7 @@ import {
   Network,
   Sigma
 } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StrategyOverviewHub } from "./strategy-overview-hub";
 import { toSeverity } from "@/design-system/status-styles";
@@ -261,26 +268,40 @@ const strategyRouteViewCopy: Record<StrategyRouteViewId, { title: string; descri
 export function StrategyScreen(props: StrategyScreenProps) {
   return (
     <KpiProvider models={{ strategy: props.data }}>
-      <StrategyScreenContent {...props} />
+      <StrategyScreenContent key={props.fundAccountId} {...props} />
     </KpiProvider>
   );
 }
 
-function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
-  const vm = useStrategyRunLibraryViewModel(data);
+function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenProps) {
+  const history = useRunHistory(recent, fundAccountId);
+  const library = history.data;
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const routeView = resolveStrategyRouteView(pathname);
   const routeCopy = strategyRouteViewCopy[routeView];
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
+  const linkedRun = useLinkedStrategyRun(search, showRuns, library);
+  const data = linkedRun.data;
+  const vm = useStrategyRunLibraryViewModel(data);
   const comparisonResults = useRef<HTMLDivElement>(null);
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
-  useRunComparisonNavigation(search, showRuns, vm.compareLinkedRuns);
+  useRunComparisonNavigation(search, showRuns, ids =>
+    vm.compareLinkedRuns(ids, runContext(search).get("diff") === "1"));
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
+  const investigate = useCallback((id: string) => {
+    const next = runContext(search);
+    next.set("origin", "library");
+    next.delete("compare");
+    next.delete("diff");
+    if (vm.showDiffPanel) next.set("diff", "1");
+    if (vm.selectedIds.length >= 2) next.set("compare", vm.selectedIds.join(","));
+    return <Link className="underline" to={investigationPath(id, next)} aria-label={"Investigate result " + id}>Investigate result</Link>;
+  }, [search, vm.selectedIds, vm.showDiffPanel]);
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
     {
       id: "compare",
@@ -300,10 +321,10 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       id: "strategy",
       label: "Strategy",
       exportValue: run => run.strategyName,
-      render: (run) => <EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
+      render: (run) => <div><EntityLink record={{ kind: "run", id: run.id, label: run.strategyName,
         workspaceHref: `/strategy/promotions?runId=${encodeURIComponent(run.id)}`,
         summary: [{ label: "Mode", value: run.modeLabel }, { label: "Status", value: run.statusText },
-          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} />
+          { label: "P&L", value: run.pnlText }, { label: "Return", value: run.returnText }, { label: "Sharpe", value: run.sharpeText }] }} /><p>{investigate(run.id)}</p></div>
     },
     {
       id: "mode",
@@ -316,6 +337,14 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       label: "Engine",
       exportValue: run => run.engineText,
       render: (run) => run.engineText
+    },
+    {
+      id: "reproducibility",
+      label: "Market data",
+      exportValue: run => run.marketData?.label ?? null,
+      render: (run) => run.marketData
+        ? <span title={run.marketData.explanation}>{run.marketData.label}</span>
+        : <span className="text-muted-foreground">Not applicable</span>
     },
     {
       id: "status",
@@ -386,7 +415,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         />
       )
     }
-  ], [vm]);
+  ], [investigate, vm]);
 
   const promotionHistoryColumns = useMemo<DenseDataTableColumn<StrategyPromotionHistoryRow>[]>(() => [
     {
@@ -424,7 +453,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       id: "strategy",
       label: "Strategy",
       render: (row) => (
-        <span className="font-semibold text-foreground">{row.strategyName}</span>
+        <div><strong>{row.strategyName}</strong><p>{investigate(row.runId)}</p></div>
       )
     },
     {
@@ -472,10 +501,13 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       className: "font-mono",
       render: (row) => row.fillCountText
     }
-  ], []);
+  ], [investigate]);
 
   // Keep this after every hook call: an early return before the useMemo columns would
   // change the hook order when the strategy slice arrives and crash the mounted screen.
+  if (!data && history.failed) {
+    return <p role="alert">Run history unavailable. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>;
+  }
   if (!data) {
     return (
       <Card
@@ -524,7 +556,10 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
       </KpiProvider>
       {showLab && vm.plotTool.analyticsEvidenceStatus === "Illustrative" ? <p role="status" className="border-l-2 border-warning px-3 py-2 text-xs">Development example · Simulated observations</p> : null}
 
+      {history.failed && <p role="status">Run history unavailable. Showing loaded results. <Button variant="outline" size="sm" onClick={history.retry}>Retry history</Button></p>}
       {routeView === "overview" ? <StrategyOverviewHub vm={vm} /> : null}
+
+      {showLab ? <StrategyPaperReplay /> : null}
 
       {showLab || showRuns ? (
       <Card>
@@ -702,6 +737,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   )}
                 </div>
               )}
+              <PromotionReviewBlockers blockers={vm.promotionPanel.reviewBlockers} />
               {vm.promotionPanel.approval && (
                 <div className="space-y-2">
                   <div className="text-sm font-semibold text-success">{vm.promotionPanel.approval.title}</div>
@@ -711,7 +747,14 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                     aria-label={vm.promotionPanel.approval.actionAriaLabel}
                     onClick={() => {
                       if (vm.promotionPanel.approval) {
-                        navigate(vm.promotionPanel.approval.actionHref);
+                        const link = new URL(vm.promotionPanel.approval.actionHref, window.location.origin);
+                        const scope = runContext(search);
+                        for (const key of ["fundAccountId", "from", "to", "date", "asOf"]) {
+                          const value = scope.get(key);
+                          if (value) link.searchParams.set(key, value);
+                        }
+                        link.searchParams.set("origin", "library");
+                        navigate(link.pathname + link.search + link.hash);
                       }
                     }}
                   >
@@ -720,59 +763,12 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 </div>
               )}
               {vm.promotionPanel.showApprovalForm && (
-                <form
-                  className="flex flex-wrap items-center gap-3"
-                  onSubmit={(e) => { e.preventDefault(); void vm.confirmPromotion(); }}
-                  aria-label="Paper promotion approval"
-                  noValidate
-                >
-                  <label
-                    htmlFor={vm.promotionApprovalForm.acknowledgementId}
-                    className="flex max-w-sm items-start gap-2 rounded-md border border-border/70 bg-background/45 px-3 py-2 text-xs leading-5 text-muted-foreground"
-                  >
-                    <input
-                      id={vm.promotionApprovalForm.acknowledgementId}
-                      type="checkbox"
-                      checked={vm.promotionApprovalForm.acknowledgementChecked}
-                      onChange={(e) => vm.setPromotionAcknowledgement(e.target.checked)}
-                      disabled={vm.promotionApprovalForm.acknowledgementDisabled}
-                      title={vm.promotionApprovalForm.acknowledgementDisabledReason ?? undefined}
-                      aria-describedby={vm.promotionApprovalForm.acknowledgementDescribedBy}
-                      className="mt-0.5 h-4 w-4 rounded border-border bg-background text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
-                    />
-                    <span className="grid gap-1">
-                      <span>{vm.promotionApprovalForm.acknowledgementLabel}</span>
-                      {vm.promotionApprovalForm.acknowledgementDisabledReason ? (
-                        <span
-                          id={vm.promotionApprovalForm.acknowledgementDisabledReasonId ?? undefined}
-                          className="rounded-sm border border-warning/30 bg-warning/10 px-2 py-1 text-xs leading-4 text-warning"
-                        >
-                          {vm.promotionApprovalForm.acknowledgementDisabledReason}
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={!vm.promotionApprovalForm.canSubmit}
-                    disabledReason={vm.promotionApprovalForm.disabledReason}
-                    aria-label={vm.promotionApprovalForm.submitAriaLabel}
-                  >
-                    {vm.promotionApprovalForm.submitLabel}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={vm.cancelPromotion}
-                    disabled={vm.promotionApprovalForm.cancelDisabled}
-                    disabledReason={vm.promotionApprovalForm.cancelDisabledReason}
-                    aria-label={vm.promotionApprovalForm.cancelAriaLabel}
-                  >
-                    {vm.promotionApprovalForm.cancelLabel}
-                  </Button>
-                </form>
+                <PromotionReviewForm
+                  form={vm.promotionApprovalForm}
+                  onChange={vm.updatePromotionReview}
+                  onSubmit={() => void vm.confirmPromotion()}
+                  onCancel={vm.cancelPromotion}
+                />
               )}
               {vm.promotionPanel.showIneligibleDismiss && (
                 <Button size="sm" variant="ghost" onClick={vm.cancelPromotion}>Dismiss</Button>
@@ -802,6 +798,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
 
       {showRuns ? (
       <>
+      <LinkedRunNotice status={linkedRun.status} runId={linkedRun.requested} onRetry={linkedRun.retry} />
       <StrategyRunReviewQueuePanel canOpenRun={(runId) => vm.runs.some((run) => run.id === runId)} onOpenRun={vm.openRunDetailById}
         refreshKey={vm.selectedRunDetail?.runId ?? ""} />
       <Card>
@@ -834,7 +831,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               workbenchId="strategy-runs"
               columns={[...runColumns].sort((left, right) => Number(right.id === "strategy") - Number(left.id === "strategy"))}
               rows={vm.runTable.rows}
-              getSearchText={run => run.raw.searchText ?? `${run.strategyName} ${run.mode} ${run.engineText} ${run.statusText}`}
+              getSearchText={run => [run.id, run.raw.searchText, run.strategyName, run.mode, run.engineText, run.statusText].join(" ")}
               sourceDescription="Retained run summaries. Export queries the complete authorized run history, including matches beyond the current workspace snapshot."
               sourceKey={search}
               onExportAll={(columns, search, currentSort, signal) => exportTableQuery("strategy-runs", columns, search, currentSort?.columnId, currentSort?.direction, signal)}
@@ -967,7 +964,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
         <Card role="region" aria-label={vm.diffPanel.ariaLabel}>
           <CardHeader>
             <CardTitle>{vm.diffPanel.title}</CardTitle>
-            <CardDescription>{vm.diffPanel.description}</CardDescription>
+            <CardDescription>{vm.diffPanel.description} Monetary amounts use unverified run units. Confirm a common currency before interpreting differences.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {vm.diffPanel.metrics.length > 0 && (
@@ -1208,9 +1205,11 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
             {vm.selectedReviewPacket && <RunReviewSourceList packet={vm.selectedReviewPacket} />}
 
             <StrategyRunParityPanel key={`${fundAccountId}:${vm.selectedRunDetail.runId}`} accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
+            {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunMonitoringPanel runId={vm.selectedRunDetail.runId} /> : null}
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunResearchComparisonPanel runId={vm.selectedRunDetail.runId} /> : null}
             {vm.selectedRunDetail.modeBadgeVariant !== "research" ? <StrategyRunReviewPanel key={vm.selectedRunDetail.runId} runId={vm.selectedRunDetail.runId} /> : null}
             <StrategyRunThesisPanel runId={vm.selectedRunDetail.runId} isBacktest={vm.selectedRunDetail.modeBadgeVariant === "research"} />
+            <StrategyRunDeploymentDraftPanel runId={vm.selectedRunDetail.runId} mode={vm.selectedRunDetail.modeBadgeVariant} />
 
             {vm.selectedRunDetail.modeBadgeVariant === "research" || vm.selectedRunDetail.replayProvenance?.dataQualityWarnings != null ? (
               <StrategyReplayProvenance evidence={vm.selectedRunDetail.replayProvenance}
@@ -1619,6 +1618,7 @@ function PlotToolDistributionChart({ bars }: { bars: number[] }) {
             showMean={false}
             valueFmt={() => ""}
             ariaLabel="PlotTool distribution"
+            accessibleData={{ columns: ["Bucket", "Reported value"], rows: bars.map((value, index) => [index + 1, value]) }}
             inspection={inspection}
           />
         </div>

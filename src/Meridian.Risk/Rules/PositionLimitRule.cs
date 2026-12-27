@@ -65,7 +65,7 @@ public sealed class PositionLimitRule : IRiskRule
         var maxPositionSize = _maxPositionSize();
         if (maxPositionSize is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         // The tracker contract returns an empty position for unknown symbols, but guard
@@ -104,9 +104,18 @@ public sealed class PositionLimitRule : IRiskRule
                 ObservedValue = Interop.RiskInterop.ProjectPosition(context),
                 LimitValue = maxPositionSize.Value,
                 RequiresApproval = escalated,
+                Measure = "projected position, units",
             });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // The limit is on the size of the position, long or short, so the size is what is
+        // reported. A reducing order is admitted while the position is still over the limit.
+        var size = Math.Abs(Interop.RiskInterop.ProjectPosition(context));
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+            size,
+            maxPositionSize.Value,
+            size > maxPositionSize.Value
+                ? "projected position size, units; above the limit, admitted because the order reduces the position"
+                : "projected position size, units"));
     }
 }

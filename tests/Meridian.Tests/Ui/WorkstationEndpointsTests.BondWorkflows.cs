@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.FixedIncome;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.FundStructure;
@@ -366,6 +367,8 @@ public sealed partial class WorkstationEndpointsTests
             services.AddSingleton<IBondComparisonService>(new BondComparisonService(_model));
             services.AddSingleton<IAssetLiabilityAnalysisService>(new AssetLiabilityAnalysisService(
                 new BondPortfolioRiskService(_holdings, _model, Substitute.For<IBondReferenceService>()), _model));
+            services.AddScoped<LiabilityFinancingCheckService>(sp => new(sp));
+            services.AddSingleton<IAssetLiabilityAlternativeService>(new AssetLiabilityAlternativeService(_model));
             services.AddSingleton<IAssetLiabilityDedicationService>(new AssetLiabilityDedicationService(
                 new BondPortfolioRiskService(_holdings, _model, Substitute.For<IBondReferenceService>()), _model,
                 Meridian.Optimization.OptimizationEngine.CreateDefault()));

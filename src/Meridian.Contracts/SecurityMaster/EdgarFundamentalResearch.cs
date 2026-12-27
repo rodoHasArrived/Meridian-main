@@ -152,13 +152,7 @@ public static class EdgarFundamentalSelection
         if (CoverageProblem(dataset) is { } coverage)
             return Result(EdgarFundamentalStatus.IncompleteCoverage, coverage);
 
-        var periods = dataset.Facts
-            .Where(f => f.Taxonomy == taxonomy && f.Concept == concept && f.Unit == unit &&
-                        f.FiledDate is { } filed && filed < asOf && f.EndDate is { } end && end <= asOf &&
-                        HasShape(f.StartDate, end, period))
-            .Select(f => (f.StartDate, EndDate: f.EndDate!.Value))
-            .Distinct()
-            .ToArray();
+        var periods = PeriodsFiledBefore(dataset, taxonomy, concept, unit, period, asOf);
         if (periods.Length == 0)
             return Result(EdgarFundamentalStatus.NoAdmissibleFiling,
                 $"No {Describe(period)} {taxonomy}:{concept} in {unit} was filed before {asOf:yyyy-MM-dd}.");
@@ -171,6 +165,49 @@ public static class EdgarFundamentalSelection
 
         return Select(dataset, new EdgarFundamentalRequest(taxonomy, concept, unit, latest[0].StartDate, latestEnd, asOf));
     }
+
+    /// <summary>
+    /// The period of the same shape that ended a year (350 to 380 days, which covers 52- and 53-week
+    /// years) before the one <paramref name="latest"/> selected, admitted under the same research date
+    /// and then selected exactly as <see cref="Select"/> does. The value is the one most recently filed
+    /// before that date, so a prior year restated in a later filing is read as restated.
+    /// </summary>
+    public static EdgarFundamentalObservation SelectYearEarlier(
+        EdgarResearchDataset dataset, EdgarFundamentalObservation latest, EdgarReportingPeriod period)
+    {
+        ArgumentNullException.ThrowIfNull(dataset);
+        ArgumentNullException.ThrowIfNull(latest);
+        var request = latest.Request;
+        EdgarFundamentalObservation Result(EdgarFundamentalStatus status, string detail)
+            => new(status, dataset.DatasetId, dataset.Filer.Cik, request, Detail: detail);
+
+        if (latest.Status != EdgarFundamentalStatus.Available || latest.DatasetId != dataset.DatasetId ||
+            !Enum.IsDefined(period) || !HasShape(request.StartDate, request.EndDate, period))
+            return Result(EdgarFundamentalStatus.InvalidRequest, "A year-earlier period needs an available observation of the same shape from the same dataset.");
+
+        var candidates = PeriodsFiledBefore(dataset, request.Taxonomy, request.Concept, request.Unit, period, request.AsOf)
+            .Where(p => request.EndDate.DayNumber - p.EndDate.DayNumber is >= 350 and <= 380)
+            .ToArray();
+        if (candidates.Length == 0)
+            return Result(EdgarFundamentalStatus.NoAdmissibleFiling,
+                $"No {Describe(period)} {request.Taxonomy}:{request.Concept} in {request.Unit} ending a year before {request.EndDate:yyyy-MM-dd} was filed before {request.AsOf:yyyy-MM-dd}.");
+        if (candidates.Length != 1)
+            return Result(EdgarFundamentalStatus.ConflictingEvidence,
+                $"{candidates.Length} {Describe(period)} periods end about a year before {request.EndDate:yyyy-MM-dd}; which one to compare with is ambiguous.");
+
+        return Select(dataset, request with { StartDate = candidates[0].StartDate, EndDate = candidates[0].EndDate });
+    }
+
+    private static (DateOnly? StartDate, DateOnly EndDate)[] PeriodsFiledBefore(
+        EdgarResearchDataset dataset, string taxonomy, string concept, string unit, EdgarReportingPeriod period, DateOnly asOf) =>
+        [
+            .. dataset.Facts
+                .Where(f => f.Taxonomy == taxonomy && f.Concept == concept && f.Unit == unit &&
+                            f.FiledDate is { } filed && filed < asOf && f.EndDate is { } end && end <= asOf &&
+                            HasShape(f.StartDate, end, period))
+                .Select(f => (f.StartDate, EndDate: f.EndDate!.Value))
+                .Distinct()
+        ];
 
     /// <summary>True when a fact's period has the requested shape.</summary>
     public static bool HasShape(DateOnly? start, DateOnly end, EdgarReportingPeriod period)

@@ -11,6 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { searchExecutionAuditTrail } from "@/lib/api/execution-audit.api";
+import { isRiskEvidenceKey, readRiskChecks } from "@/screens/execution-journey.risk-checks";
+import { RiskChecksEvidence } from "@/screens/execution-journey.risk-checks.view";
 import { buildExecutionJourney } from "@/screens/execution-journey.view-model";
 import { auditLedgerLabel } from "@/screens/trading-screen.audit-trail.view-model";
 import type { AuditTrailExplorerResult, AuditTrailTimelineEntry } from "@/types/execution-audit.types";
@@ -46,6 +48,7 @@ export function ExecutionJourneyPanel({ orderId, fills = EMPTY_FILLS }: { orderI
       {vm.sourceUnknown ? <p>Audit source availability was not reported; completeness is unknown.</p> : null}
       {vm.truncated ? <p role="status">Results truncated: earlier events may be missing from this journey.</p> : null}
       {!vm.hasControlEvidence ? <p>No recorded control evidence in the loaded results. Control outcomes are unknown.</p> : null}
+      {vm.riskNotEvaluated ? <p role="status">This order was admitted with no pre-trade risk validator configured. No risk rule was checked.</p> : null}
       <p className="text-xs text-muted-foreground">Shows events linked to this order by ID. It may not be the full history.{vm.asOf ? <> Read <TimeText value={vm.asOf} precision="second" />.</> : null}</p>
       <TechnicalDetails label="How this journey is built" contentClassName="space-y-2 text-xs text-muted-foreground">
         <p>Recorded times describe audit observations; fill times describe when the fill occurred.</p>
@@ -63,11 +66,12 @@ export function ExecutionJourneyPanel({ orderId, fills = EMPTY_FILLS }: { orderI
                 <div><dt className="inline font-medium">Audit ID: </dt><dd className="inline">{event.audit.auditId}</dd></div>
                 {event.audit.correlationId ? <div><dt className="inline font-medium">Correlation: </dt><dd className="inline">{event.audit.correlationId}</dd></div> : null}
                 {event.audit.reason || event.audit.message ? <div><dt className="inline font-medium">Evidence: </dt><dd className="inline">{event.audit.reason} {event.audit.message}</dd></div> : null}
-                {Object.entries(event.audit.metadata ?? {}).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}: </dt><dd className="inline">{value}</dd></div>)}
+                {Object.entries(event.audit.metadata ?? {}).filter(([key]) => !isRiskEvidenceKey(key)).map(([key, value]) => <div key={key}><dt className="inline font-medium">{key}: </dt><dd className="inline">{value}</dd></div>)}
                 {event.audit.evidenceRoute ? <div><dt className="inline font-medium">Retained evidence reference: </dt><dd className="inline font-mono">{event.audit.evidenceRoute}</dd></div> : null}
               </> : null}
               {event.fill ? <><div><dt className="inline font-medium">Fill ID: </dt><dd className="inline">{event.fill.fillId}</dd></div><div><dt className="inline font-medium">Venue: </dt><dd className="inline">{event.fill.venue}</dd></div><div><dt className="inline font-medium">Source: </dt><dd className="inline">Loaded trading blotter. Recording time unavailable.</dd></div></> : null}
             </dl>
+            {readRiskChecks(event.audit?.metadata) ? <RiskChecksEvidence checks={readRiskChecks(event.audit?.metadata)!} orderId={orderId} /> : null}
           </details>
         </li>)}
       </ol>
@@ -161,7 +165,8 @@ function ExecutionJourneyContent({ recent }: { recent: AuditTrailExplorerResult 
           {elapsed >= 60000 ? <p className="mb-2 text-muted-foreground">Elapsed {formatNumber(elapsed / 60000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} minutes; intervening evidence unknown.</p> : null}
           <details className="rounded border border-border p-2"><summary className="cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"><TimeText value={entry.occurredAt} precision="second" fallback="Time unavailable" /> · {journeyStage(entry)} · <strong>{executionEventLabel(entry.action)}</strong> · {executionEventLabel(entry.outcome)}</summary>
             <dl className="mt-2 grid gap-1"><div><dt className="inline font-semibold">Actor: </dt><dd className="inline">{entry.actor ?? "not attributed"}</dd></div><div><dt className="inline font-semibold">Source: </dt><dd className="inline">{formatEnumLabel(entry.actionLedgerSource, "unreported")} · {executionEventLabel(entry.actionLedgerStatus, "integrity unreported")}</dd></div><div><dt className="inline font-semibold">Event time: </dt><dd className="inline"><TimeText value={eventTime(entry)} precision="second" fallback="not separately retained" /></dd></div><div><dt className="inline font-semibold">Recording time: </dt><dd className="inline">{entry.metadata?.timestampBasis === "execution-report-event" ? "not exposed" : <TimeText value={entry.occurredAt} precision="second" fallback="unavailable" />}</dd></div><div><dt className="inline font-semibold">Identity: </dt><dd className="inline break-all">{entry.auditId} · order {entry.orderId ?? entry.objectId} · correlation {entry.correlationId ?? "unreported"}</dd></div><div><dt className="inline font-semibold">Reason: </dt><dd className="inline">{entry.reason ?? entry.message ?? "not reported"}</dd></div></dl>
-            {entry.metadata ? <dl className="mt-2 grid gap-1">{Object.entries(entry.metadata).map(([name, value]) => <div key={name} className="break-all"><dt className="inline font-semibold">{name}: </dt><dd className="inline">{value}</dd></div>)}</dl> : null}
+            {entry.metadata ? <dl className="mt-2 grid gap-1">{Object.entries(entry.metadata).filter(([name]) => !isRiskEvidenceKey(name)).map(([name, value]) => <div key={name} className="break-all"><dt className="inline font-semibold">{name}: </dt><dd className="inline">{value}</dd></div>)}</dl> : null}
+            {readRiskChecks(entry.metadata) ? <RiskChecksEvidence checks={readRiskChecks(entry.metadata)!} orderId={order} /> : null}
             {normalizeLocalWorkstationRoute(entry.evidenceRoute) ? <Link className="mt-2 inline-block text-primary underline" to={normalizeLocalWorkstationRoute(entry.evidenceRoute)!}>Open source evidence</Link> : entry.evidenceRoute ? <p className="mt-2 break-all">Source reference: {entry.evidenceRoute}</p> : null}
           </details>
         </li>;

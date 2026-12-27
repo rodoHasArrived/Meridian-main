@@ -97,6 +97,39 @@ runs:
       shell: bash
       run: dotnet build tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj -c Release --no-restore
 
+    # The service is a disposable container that no test restarts or crashes, so its durability
+    # settings protect nothing. They do cost: each test clone is dropped WITH (FORCE), every drop
+    # forces an immediate checkpoint, and with fsync on a single checkpoint has taken 33 s to sync
+    # about 4,000 files. That stalled the whole server, so clone teardowns hit the 30 s command
+    # timeout and the reporting probe's 2 s deadline expired on unrelated statements. All three
+    # settings take effect on reload, and the step fails unless the server reports them.
+    - name: Turn off durability on the disposable PostgreSQL service
+      id: postgres-durability
+      if: ${{ !cancelled() && steps.dotnet.outcome == 'success' }}
+      env:
+        POSTGRES_CONTAINER_ID: ${{ inputs.postgres-container-id }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        psql_service() {
+          docker exec -e PGPASSWORD=meridian-certification -u postgres "$POSTGRES_CONTAINER_ID" \
+            psql --username postgres --dbname meridian --no-psqlrc --tuples-only --no-align \
+            --set ON_ERROR_STOP=1 "$@"
+        }
+        # ALTER SYSTEM cannot run in a transaction block, so each statement is its own command.
+        for setting in fsync synchronous_commit full_page_writes; do
+          psql_service --command "ALTER SYSTEM SET $setting = off"
+        done
+        psql_service --command "SELECT pg_reload_conf()" > /dev/null
+        for setting in fsync synchronous_commit full_page_writes; do
+          value="$(psql_service --command "SHOW $setting")"
+          if [[ "$value" != "off" ]]; then
+            echo "::error::PostgreSQL $setting is '$value' after reload; expected 'off'."
+            exit 1
+          fi
+        done
+        echo "Disposable PostgreSQL service: fsync, synchronous_commit and full_page_writes are off."
+
     # integration_evidence.DATABASES lists every database a test process uses; the service
     # creates the primary one. A contract test keeps this list equal to the declared one.
     - name: Create the secondary integration databases

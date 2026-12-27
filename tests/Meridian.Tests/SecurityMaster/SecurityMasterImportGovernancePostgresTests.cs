@@ -94,6 +94,9 @@ public sealed class SecurityMasterImportGovernancePostgresTests(SecurityMasterDa
             .Should().Be(revisionId.ToString("D"));
         var creation = (await events.LoadAsync(securityId, ct)).Should().ContainSingle().Which;
         creation.EventType.Should().Be("SecurityCreated");
+        SecurityMasterEventPayloads.ApprovedRevisionId(creation.Metadata).Should().Be(revisionId);
+        var routed = (await new PostgresSecurityMasterChangeOutbox(options).ListAsync(securityId, ct)).Single();
+        routed.RestatementDecisionJson.Should().Contain(revisionId.ToString()).And.Contain("restatementRequired").And.NotContain("pendingRevisionId");
         var historical = await query.GetRecordedByIdAsOfAsync(securityId, DateTimeOffset.UtcNow, ct);
         historical!.Currency.Should().Be("JPY");
         historical.Identifiers.Should().ContainSingle(identifier => identifier.Value == "SMYEN");

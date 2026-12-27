@@ -4,6 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using static Meridian.Contracts.Ledger.LedgerDimensionTags;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -53,8 +54,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
             .ConfigureAwait(false);
         static bool Dedicated(FundStructureNodeKindDto kind, AccountingBasisKindDto basis, string id, string version)
             => kind == FundStructureNodeKindDto.Fund && basis == AccountingBasisKindDto.Primary &&
-                (id, version) is ("consolidation-v1", "w10-v1") or ("consolidation-v2", "w10-v2") or
-                    ("consolidation-v3", "w10-v3") or ("consolidation-v4", "w10-v4");
+                ConsolidationRuleVersions.IsDedicatedPolicy(id, version);
         var dedicated = Dedicated(request.FundStructureNodeKind, accountingBasis, accountingPolicyId, accountingPolicyVersion);
         if (dedicated)
         {
@@ -482,7 +482,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
         var current = await _store.GetPeriodAsync(periodId, ct).ConfigureAwait(false)
             ?? throw new LedgerBookNotFoundException($"Ledger period '{periodId}' was not found.");
         var book = await RequireBookAsync(RequireLedgerBookId(current), ct).ConfigureAwait(false);
-        if (!string.Equals(current.Status, HardClosedStatus, StringComparison.Ordinal))
+        if (!PeriodRules.CanReopen(current.Status))
         {
             throw new LedgerPeriodTransitionException(
                 $"Cannot reopen period '{current.Label}' from {current.Status}; only a hard-closed period can enter governed restatement.");
@@ -556,14 +556,7 @@ public sealed class PostgresLedgerBookService : ILedgerBookService
 
     private static void ValidateTransition(LedgerAccountingPeriod period, string targetStatus)
     {
-        var isValid = (period.Status, targetStatus) switch
-        {
-            (OpenStatus, SoftClosedStatus) => true,
-            (SoftClosedStatus, HardClosedStatus) => true,
-            _ => false
-        };
-
-        if (!isValid)
+        if (!PeriodRules.CanClose(period.Status, targetStatus))
         {
             throw new LedgerPeriodTransitionException(
                 $"Cannot transition period '{period.Label}' from {period.Status} to {targetStatus}.");

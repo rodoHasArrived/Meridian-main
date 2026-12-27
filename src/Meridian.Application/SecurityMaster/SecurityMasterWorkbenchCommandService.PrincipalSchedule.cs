@@ -65,7 +65,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 "once the projection is available; the namespace only accepts validated writes.");
         }
 
-        var terms = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(projection));
+        var terms = StructuredCashFlowTermsResolver.ResolveRecordTerms(SecurityMasterMapping.ToDetail(projection));
         var stagedOverrides = await TryGetStagedOverrideValuesAsync(request.SecurityId, ct).ConfigureAwait(false);
 
         // The EFFECTIVE schedule: the proposed replacement when this edit IS one, else a staged

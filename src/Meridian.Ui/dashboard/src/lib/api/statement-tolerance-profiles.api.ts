@@ -4,13 +4,15 @@ import { ApiError } from "@/lib/api-errors";
 import { apiGetJson, apiPostJson, apiPutJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import type {
+  ApproveStatementToleranceRevisionRequest,
   CreateStatementToleranceProfileRequest,
   PreviewStatementToleranceProfileRequest,
   ReviseStatementToleranceProfileRequest,
   StatementToleranceImpactPreview,
   StatementToleranceProfile,
   StatementToleranceProfileCatalog,
-  StatementToleranceProfileVersion
+  StatementToleranceProfileVersion,
+  WithdrawStatementToleranceRevisionRequest
 } from "@/types/statement-tolerance-profiles";
 
 function profilePath(route: string, profileId: string) {
@@ -49,7 +51,27 @@ export function previewStatementToleranceProfile(
     profilePath(UI_API_ROUTES.ReconciliationToleranceProfilePreview, profileId), request, options);
 }
 
-/** The store's refusal code (`stale_version`, `loosening_not_acknowledged`, ...), when the error carries one. */
+/** Approves the pending loosening; the approver must not be the person who proposed it. */
+export function approveStatementToleranceRevision(
+  profileId: string,
+  request: ApproveStatementToleranceRevisionRequest,
+  options: ApiRequestOptions = {}
+) {
+  return apiPostJson<StatementToleranceProfile>(
+    profilePath(UI_API_ROUTES.ReconciliationToleranceProfileApprove, profileId), request, options);
+}
+
+/** Withdraws the pending loosening; the current version stays in use. */
+export function withdrawStatementToleranceRevision(
+  profileId: string,
+  request: WithdrawStatementToleranceRevisionRequest,
+  options: ApiRequestOptions = {}
+) {
+  return apiPostJson<StatementToleranceProfile>(
+    profilePath(UI_API_ROUTES.ReconciliationToleranceProfileWithdraw, profileId), request, options);
+}
+
+/** The store's refusal code (`stale_version`, `loosening_not_acknowledged`, `self_approval`, ...), when the error carries one. */
 export function statementToleranceProfileErrorCode(error: unknown): string | null {
   if (!(error instanceof ApiError) || !error.responseBody) return null;
   try {

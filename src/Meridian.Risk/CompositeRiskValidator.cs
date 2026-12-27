@@ -25,7 +25,7 @@ namespace Meridian.Risk;
 /// Rules evaluate by priority; warning flags accumulate across rules and are carried on the
 /// final result whether approved or not.
 /// </summary>
-public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidator
+public sealed class CompositeRiskValidator : ISubmissionRetainingRiskValidator, IRiskPreviewValidator
 {
     private readonly IReadOnlyList<IRiskRule> _rules;
     private readonly ILogger<CompositeRiskValidator> _logger;
@@ -96,10 +96,20 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
     public Task<RiskValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default) =>
         EvaluateCoreAsync(request, observationOnly: false, ct);
 
+    /// <inheritdoc />
+    public Task<RiskValidationResult> ValidateResolvedOrderAsync(
+        GatewayResolvedOrder order, Func<CancellationToken, Task> retainSubmission, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        ArgumentNullException.ThrowIfNull(retainSubmission);
+        return EvaluateCoreAsync(order.ToRiskRequest(), observationOnly: false, ct, retainSubmission);
+    }
+
     public Task<RiskValidationResult> PreviewResolvedOrderAsync(GatewayResolvedOrder order, CancellationToken ct = default) =>
         EvaluateCoreAsync(order.ToRiskRequest(), observationOnly: true, ct);
 
-    private async Task<RiskValidationResult> EvaluateCoreAsync(OrderRequest request, bool observationOnly, CancellationToken ct)
+    private async Task<RiskValidationResult> EvaluateCoreAsync(OrderRequest request, bool observationOnly, CancellationToken ct,
+        Func<CancellationToken, Task>? retainSubmission = null)
     {
         List<string>? warnings = null;
 
@@ -177,7 +187,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
                     // CancellationToken.None: the halt outlives this order's submission, so a
                     // caller giving up must not abandon a trip the desk is owed. The pending-trip
                     // latch retries it if the durable write fails.
-                    await TripCircuitBreakerAsync(rule, DescribeRefusal(rule, result), CancellationToken.None)
+                    await TripCircuitBreakerAsync(rule, DescribeRefusal(rule, result), retainSubmission)
                         .ConfigureAwait(false);
 
                     // Logged after the trip, and guarded. A throwing logger provider between the
@@ -311,7 +321,8 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
                     return Block(RestoreOnFailure(
                         observationOnly
                             ? WithWarnings(RiskValidationResult.Escalated(reason, escalationId: null), warnings)
-                            : Escalate(rule, request, reason, warnings, releasedEntries),
+                            : await EscalateAsync(rule, request, reason, warnings, releasedEntries, retainSubmission, ct)
+                                .ConfigureAwait(false),
                         releasedEntries));
                 }
 
@@ -385,6 +396,8 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             {
                 Violations = Ordered(),
 
+                Evaluations = Evaluations(),
+
                 // Ownership of the reserved capacity moves to the caller here, and only here.
                 // Passing the gate is not the same as routing — client-order-id registration,
                 // journaling, or the gateway submit can still fail — so committing inside the
@@ -422,8 +435,20 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         RiskValidationResult Block(RiskValidationResult result)
         {
             RollbackAll(reservations);
-            return result with { Violations = Ordered() };
+            return result with { Violations = Ordered(), Evaluations = Evaluations() };
         }
+
+        // One entry per rule evaluated, in evaluation order, passes included. Read from what each
+        // rule returned; nothing here feeds back into the decision above.
+        IReadOnlyList<RiskRuleEvaluation> Evaluations() => evaluated
+            .Select(entry => new RiskRuleEvaluation(
+                entry.Rule.RuleName,
+                OutcomeOf(entry.Rule, entry.Result, releasedEntries),
+                entry.Result.Code,
+                entry.Result.ObservedValue,
+                entry.Result.LimitValue,
+                entry.Result.Measure))
+            .ToList();
 
         // Severity descending, then the declaring rule's priority ascending — the order
         // RiskValidationResult.Violations documents, and the order BlockingViolation relies on to
@@ -458,6 +483,36 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
     /// Stable code recorded when a rule itself fails, rather than reporting a breach.
     /// </summary>
     public const string EvaluationFailedCode = "RISK_RULE_EVALUATION_FAILED";
+
+    /// <summary>
+    /// What one rule concluded, for the retained evidence. Mirrors the decision pass above and
+    /// feeds nothing back into it. <see cref="RiskRuleOutcome.Escalated"/> means the rule asked for
+    /// approval; whether the order was parked or refused on another rule is the result's verdict.
+    /// </summary>
+    private static RiskRuleOutcome OutcomeOf(
+        IRiskRule rule, RiskValidationResult result, IReadOnlyList<RiskEscalationEntry> releasedEntries)
+    {
+        if (result.IsApproved)
+        {
+            return result.IsNotApplicable
+                ? RiskRuleOutcome.NotApplicable
+                : result.Warnings.Count > 0 ? RiskRuleOutcome.PassedWithWarning : RiskRuleOutcome.Passed;
+        }
+
+        if (result.IsUnmeasurable || IsEvaluationFailure(result))
+            return RiskRuleOutcome.NotMeasured;
+
+        if ((result.RequiresApproval || rule.Severity == RiskRuleSeverity.Escalate) && rule.Severity != RiskRuleSeverity.Critical)
+        {
+            return releasedEntries.Any(entry => string.Equals(entry.RuleName, rule.RuleName, StringComparison.Ordinal))
+                ? RiskRuleOutcome.ReleasedByApproval
+                : RiskRuleOutcome.Escalated;
+        }
+
+        return rule.Severity is RiskRuleSeverity.Info or RiskRuleSeverity.Warning
+            ? RiskRuleOutcome.Flagged
+            : RiskRuleOutcome.Refused;
+    }
 
     /// <summary>
     /// True when the rule could not be evaluated at all — it threw, or it overran the per-rule
@@ -724,12 +779,14 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         bool.TryParse(flag, out var evaluationOnly) &&
         evaluationOnly;
 
-    private RiskValidationResult Escalate(
+    private async Task<RiskValidationResult> EscalateAsync(
         IRiskRule rule,
         OrderRequest request,
         string reason,
         List<string>? warnings,
-        IReadOnlyList<RiskEscalationEntry> releasedEntries)
+        IReadOnlyList<RiskEscalationEntry> releasedEntries,
+        Func<CancellationToken, Task>? retainSubmission,
+        CancellationToken ct)
     {
         if (IsEvaluationOnly(request))
         {
@@ -762,6 +819,11 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         // reusable strategy definition, which would conflate every run of that strategy.
         string? runId = null;
         request.Metadata?.TryGetValue("runId", out runId);
+
+        // An approval request can be released after a restart, so it must never be on disk without
+        // the submission it came from. A failure here ends the submission before anything is parked.
+        if (retainSubmission is not null)
+            await retainSubmission(ct).ConfigureAwait(false);
 
         RiskEscalationEntry entry;
         try
@@ -799,15 +861,32 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             warnings);
     }
 
-    private async Task TripCircuitBreakerAsync(IRiskRule rule, string reason, CancellationToken ct)
+    private async Task TripCircuitBreakerAsync(IRiskRule rule, string reason, Func<CancellationToken, Task>? retainSubmission)
     {
         if (_operatorControls is null)
         {
             return;
         }
 
+        if (retainSubmission is not null)
+        {
+            // The halt and its sweep are recorded against this order's breach, so the order goes to
+            // disk first. The halt itself never waits on that succeeding, or on the caller staying.
+            try
+            {
+                await retainSubmission(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                TryLogSuppressed(
+                    exception,
+                    $"retention of the order that breached critical risk rule '{rule.RuleName}'; the circuit breaker is tripped regardless");
+            }
+        }
+
         var tripReason = $"Tripped by critical risk rule '{rule.RuleName}': {reason}";
         var trippedBy = $"risk-engine/{rule.RuleName}";
+        DateTimeOffset? openedAt = null;
         try
         {
             if (_operatorControls.IsCircuitBreakerOpen)
@@ -821,11 +900,8 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             // The halt is a system-wide promise, not part of this client's request: a
             // caller disconnecting mid-persist must never silently drop it, so the trip
             // runs on its own token.
-            await _operatorControls.SetCircuitBreakerAsync(
-                isOpen: true,
-                reason: tripReason,
-                changedBy: trippedBy,
-                ct: CancellationToken.None).ConfigureAwait(false);
+            openedAt = await _operatorControls.TripWithReceiptAsync(tripReason, trippedBy, CancellationToken.None)
+                .ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -856,7 +932,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
         // orders keep filling at the broker until they are cancelled — which is precisely the
         // moment the desk is losing money. The retry path (TryApplyPendingBreakerTripAsync)
         // deliberately does not re-sweep: the book was swept when the halt was demanded.
-        await TrySweepOpenBookAsync(rule, tripReason, trippedBy).ConfigureAwait(false);
+        await TrySweepOpenBookAsync(rule, tripReason, trippedBy, openedAt).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -866,7 +942,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
     /// No handler composed (hosts without an OMS, and every pre-existing test composition)
     /// keeps the historical trip-only behavior.
     /// </summary>
-    private async Task TrySweepOpenBookAsync(IRiskRule rule, string tripReason, string trippedBy)
+    private async Task TrySweepOpenBookAsync(IRiskRule rule, string tripReason, string trippedBy, DateTimeOffset? openedAt)
     {
         if (_tripHandler is null)
         {
@@ -878,7 +954,7 @@ public sealed class CompositeRiskValidator : IRiskValidator, IRiskPreviewValidat
             // CancellationToken.None for the same reason as the trip itself: the sweep is owed
             // to the desk, not to the order submission that exposed the breach.
             await _tripHandler
-                .OnCircuitBreakerTrippedAsync(tripReason, trippedBy, CancellationToken.None)
+                .OnCircuitBreakerTrippedAsync(tripReason, trippedBy, openedAt, CancellationToken.None)
                 .ConfigureAwait(false);
         }
         catch (Exception exception)

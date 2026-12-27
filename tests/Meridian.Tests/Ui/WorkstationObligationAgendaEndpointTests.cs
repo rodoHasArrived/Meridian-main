@@ -7,10 +7,13 @@ using Meridian.Application.DirectLending;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Tenancy;
+using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -75,6 +78,7 @@ public sealed class WorkstationObligationAgendaEndpointTests
 
         Status(agenda!, "BondIncome").Should().Be("RequiresLedgerBook");
         Status(agenda!, "Intercompany").Should().Be("RequiresLedgerBook");
+        Status(agenda!, "CapitalCalls").Should().Be("RequiresLedgerBook");
         agenda!.Items.Should().BeEmpty();
         queue.ReceivedCalls().Should().BeEmpty();
     }
@@ -108,6 +112,55 @@ public sealed class WorkstationObligationAgendaEndpointTests
         Status(agenda!, "Loans").Should().Be("Included", "an empty loan book is current, not unavailable");
         Status(agenda!, "BondIncome").Should().Be("NotAuthorized", "direct-lending authority does not grant ledger receipt authority");
         queue.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Direct_lending_manager_sees_capital_call_funding_from_posted_receipts_and_nothing_is_written()
+    {
+        var store = Substitute.For<IPrivateCapitalStore>();
+        var capitalScope = new PrivateCapitalScopeDto("tenant-a", "company-a", EntityId.ToString("D"), "fund-a", BookId, "USD");
+        var call = new PrivateCapitalCallDto("call-1", capitalScope, Guid.NewGuid().ToString("D"), new DateOnly(2026, 11, 1),
+            new DateOnly(2026, 11, 15), 100m, "Synthetic", "plan-hash",
+            [new PrivateCapitalCallLineDto("call-1:inv-a", "commit-a", 1, "inv-a", "account-a", 100m, 500m, 400m)], "preparer", DateTimeOffset.UnixEpoch);
+        store.ListCallsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns([call]);
+        store.ListPostingReceiptsAsync(Arg.Any<PrivateCapitalScopeDto>(), Arg.Any<CancellationToken>()).Returns(
+        [
+            new PrivateCapitalPostingReceiptDto("issue-1", capitalScope, "commit-a", "call-1", "call-1:inv-a", "Issuance", 100m, Guid.NewGuid(), new DateOnly(2026, 11, 1)),
+            new PrivateCapitalPostingReceiptDto("fund-1", capitalScope, "commit-a", "call-1", "call-1:inv-a", "Funding", 60m, Guid.NewGuid(), new DateOnly(2026, 11, 14), "receipt-1", "bank-1")
+        ]);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
+            BookId, "fund-a", EntityId, FundStructureNodeKindDto.Entity, "Synthetic book", "USD", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+        await using var app = await AppAsync(Substitute.For<IBookReceiptQueueService>(), services =>
+        {
+            services.AddSingleton(books);
+            services.AddSingleton(new PrivateCapitalLifecycleService(store));
+        }, permission: UserPermission.ManageDirectLending);
+
+        var agenda = await app.GetTestClient().GetFromJsonAsync<FinancialObligationAgendaDto>(
+            $"{UiApiRoutes.WorkstationObligationAgenda}?asOf=2026-11-20&ledgerBookId={BookId}", Json);
+
+        Status(agenda!, "CapitalCalls").Should().Be("Included");
+        var item = agenda!.Items.Should().ContainSingle(row => row.Source == "CapitalCalls").Subject;
+        (item.ExpectedAmount, item.SettledAmount, item.OutstandingAmount, item.SourceStatus, item.Attention)
+            .Should().Be((100m, 60m, 40m, "PartiallyFunded", "PastDue"));
+        item.DrillThrough.Should().Be($"/accounting/capital-calls?ledgerBookId={BookId:D}");
+        await store.DidNotReceiveWithAnyArgs().SaveCallAsync(default!, default);
+        await store.DidNotReceiveWithAnyArgs().SaveCommitmentDraftAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task Ledger_reader_without_direct_lending_authority_does_not_read_capital_calls()
+    {
+        var store = Substitute.For<IPrivateCapitalStore>();
+        await using var app = await AppAsync(Substitute.For<IBookReceiptQueueService>(),
+            services => services.AddSingleton(new PrivateCapitalLifecycleService(store)), permission: UserPermission.ViewLedgerReports);
+
+        var agenda = await app.GetTestClient().GetFromJsonAsync<FinancialObligationAgendaDto>(
+            $"{UiApiRoutes.WorkstationObligationAgenda}?asOf=2026-11-20&ledgerBookId={BookId}", Json);
+
+        Status(agenda!, "CapitalCalls").Should().Be("NotAuthorized");
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]

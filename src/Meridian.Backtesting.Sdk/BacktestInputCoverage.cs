@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Backtesting.Sdk;
 
@@ -14,6 +15,81 @@ public sealed record BacktestInputCoverage(
     /// <summary>Counts of replayed bars by effective symbol and observed source.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<BacktestSourceCount>? SourceMix { get; init; }
+
+    /// <summary>
+    /// The run read stored data received up to this instant: the request's cutoff, or for a run
+    /// without one the later of its start and the newest receipt it read. Set
+    /// <see cref="BacktestRequest.DataReceivedThroughUtc"/> to it to repeat the run on the same data.
+    /// Null on results recorded before cutoffs existed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? DataReceivedThroughUtc { get; init; }
+
+    /// <summary>The part of <see cref="SourceMix"/> replayed as warm-up before the window. Run-local.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<BacktestSourceCount> WarmupSourceMix { get; init; } = [];
+
+    /// <summary>Instruments with stored bars the replay left out because they are not daily. Run-local.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> NonDailyBarSymbols { get; init; } = [];
+
+    /// <summary>Run-local identity, quantity and grid inputs, absent on legacy results.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReplaySecurityInput>? SecurityInputs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OmittedReplaySecurityInputs? OmittedSecurityInputs { get; init; }
+
+    [JsonIgnore]
+    public string? SecurityInputsHash
+    {
+        get
+        {
+            if (SecurityInputs is not { Count: > 0 })
+                return OmittedSecurityInputs is { Instruments: > 0, TickChanges: >= 0 } omitted
+                    && Sha256Digest.IsCanonical(omitted.ContentHash) ? omitted.ContentHash : null;
+
+            var canonical = new StringBuilder("meridian.replay-security-inputs.v1|");
+            void Add(object? value)
+            {
+                var text = value switch
+                {
+                    DateTimeOffset instant => instant.UtcTicks.ToString(CultureInfo.InvariantCulture),
+                    decimal number => number.ToString("G29", CultureInfo.InvariantCulture),
+                    null => "",
+                    _ => Convert.ToString(value, CultureInfo.InvariantCulture)!
+                };
+                AppendField(canonical, text);
+            }
+
+            foreach (var row in SecurityInputs.OrderBy(r => r.Symbol, StringComparer.Ordinal))
+            {
+                Add(row.Symbol);
+                Add(row.From);
+                Add(row.Through);
+                Add(row.IdentityAsOf);
+                Add(row.IdentityLookup);
+                Add(row.WindowOwnerId);
+                Add(row.WindowOwnerActive);
+                Add(row.SecurityId);
+                Add(row.StreamVersion);
+                Add(row.Status);
+                Add(row.CanonicalSecurityId);
+                Add(row.CanonicalStreamVersion);
+                Add(row.LotUnit);
+                Add(row.Multiplier);
+                Add(row.TickLookup);
+                Add(row.TickChanges.Count);
+                foreach (var change in row.TickChanges)
+                {
+                    Add(change.EffectiveAt);
+                    Add(change.TickSize);
+                    Add(change.ObservedAsOf);
+                }
+            }
+            return Sha256Digest.ComputeUtf8(canonical.ToString());
+        }
+    }
 
     /// <summary>Identity of the observed bar distribution, independent of replay order.</summary>
     [JsonIgnore]

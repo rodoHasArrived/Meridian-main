@@ -10,11 +10,11 @@ current public surface and per-export maturity.
 
 ## Current checkout and re-export compatibility
 
-[`release.json`](../release.json) still declares the stable 4.3.0 identity.
-Later semantic-safety, suite, and local-patch work is present under that identity;
-the `4_4` filenames are development records, not a declaration that 4.4 has been
-released. The historical 4.3 QA report does not validate those later changes or
-the Meridian browser/WPF applications.
+[`release.json`](../release.json) declares the stable 4.4.0 identity. The
+semantic-safety, suite, and local-patch work recorded in the `4_4` development
+records ships in it; the [4.4.0 QA report](QA_REPORT_4.4.0.md) lists what was
+run on that tree. It does not validate later changes or the Meridian
+browser/WPF applications.
 
 Before replacing an existing package:
 

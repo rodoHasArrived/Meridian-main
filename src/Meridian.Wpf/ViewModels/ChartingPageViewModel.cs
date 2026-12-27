@@ -16,6 +16,7 @@ using LiveChartsCore.SkiaSharpView.Painting;
 using Meridian.Ui.Services;
 using SkiaSharp;
 using Palette = Meridian.Ui.Services.Services.ColorPalette;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -63,7 +64,7 @@ public sealed class ChartingPageViewModel : BindableBase
     private Visibility _noIndicatorsVisible = Visibility.Visible;
     private Visibility _loadingVisible = Visibility.Collapsed;
     private bool _isLoading;
-    private Brush _priceChangeBrush = Brushes.White;
+    private Brush _priceChangeBrush = BrushRegistry.PrimaryText;
 
     private static readonly SolidColorBrush BullishBrush = ToBrush(Palette.ChartPositive);
     private static readonly SolidColorBrush BearishBrush = ToBrush(Palette.ChartNegative);
@@ -458,7 +459,7 @@ public sealed class ChartingPageViewModel : BindableBase
             HighPrice = "--";
             LowPrice = "--";
             Volume = "--";
-            PriceChangeBrush = Brushes.White;
+            PriceChangeBrush = BrushRegistry.PrimaryText;
         }
     }
 
@@ -835,5 +836,5 @@ public sealed class WpfIndicatorValueVm
 {
     public string Name { get; set; } = string.Empty;
     public string Value { get; set; } = string.Empty;
-    public Brush ValueBrush { get; set; } = Brushes.White;
+    public Brush ValueBrush { get; set; } = BrushRegistry.PrimaryText;
 }

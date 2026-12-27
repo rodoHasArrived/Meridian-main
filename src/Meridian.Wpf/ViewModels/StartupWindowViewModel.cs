@@ -11,9 +11,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class StartupWindowViewModel : BindableBase
 {
-    private static readonly Brush InfoBrush = CreateBrush(0x2F, 0x6F, 0x8F);
-    private static readonly Brush SuccessBrush = CreateBrush(0x16, 0x88, 0x5F);
-    private static readonly Brush ErrorBrush = CreateBrush(0xBA, 0x3F, 0x55);
+    private static readonly Brush InfoBrush = BrushRegistry.Info;
+    private static readonly Brush SuccessBrush = BrushRegistry.Success;
+    private static readonly Brush ErrorBrush = BrushRegistry.Error;
 
     private readonly DesktopAuthenticationSession _authenticationSession;
     private readonly ILifecycleControlClient? _lifecycleClient;
@@ -322,12 +322,5 @@ public sealed class StartupWindowViewModel : BindableBase
         return session.CanContinueWithoutCredentials
             ? "No credentials are configured. This development environment can continue without an operator account."
             : "No credentials are configured, and this environment requires authentication before the workstation shell can open.";
-    }
-
-    private static Brush CreateBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
     }
 }

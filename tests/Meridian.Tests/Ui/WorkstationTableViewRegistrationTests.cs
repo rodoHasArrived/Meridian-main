@@ -57,6 +57,12 @@ public sealed class WorkstationTableViewRegistrationTests
     [Theory]
     [InlineData("capital-posting-by-currency")]
     [InlineData("capital-posting-sources")]
+    [InlineData("fund-unit-dealing-orders")]
+    [InlineData("fund-unit-register-activity")]
+    [InlineData("fund-unit-register-holdings")]
+    [InlineData("fund-unit-register-ledger-tie")]
+    [InlineData("fund-unit-register-ledger-check")]
+    [InlineData("fund-nav-bridge")]
     public void CapitalPostingViews_RequireThePrivateCapitalReadPermissions(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions[tableId]
             .Should().BeEquivalentTo(new[] { UserPermission.AdminMaintenance, UserPermission.ManageDirectLending });
@@ -69,6 +75,11 @@ public sealed class WorkstationTableViewRegistrationTests
     [InlineData("accounting-period-closing-balance-comparison")]
     public void PreviouslyMissingTables_AreRegistered(string tableId)
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
+
+    [Fact]
+    public void NavKnownOnViews_UseTheNavComparisonPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-known-on"]
+            .Should().BeEquivalentTo(WorkstationEndpoints.WorkstationTablePermissions["portfolio-nav-comparison"]);
 
     [Fact]
     public void CapitalCurrencySavedViews_UseOnlyTheCapitalAccountWorkbenchPermissions()
@@ -90,6 +101,19 @@ public sealed class WorkstationTableViewRegistrationTests
     }
 
     [Fact]
+    public void TrialBalanceFileSavedViews_UseTheReconciliationReadPermissions()
+        => WorkstationEndpoints.WorkstationTablePermissions["accounting-trial-balance-file-comparison"]
+            .Should().BeEquivalentTo([UserPermission.AdminMaintenance, UserPermission.ManageFundStructure]);
+
+    [Theory]
+    [InlineData("statement-batch-controls")]
+    [InlineData("statement-batch-rows")]
+    [InlineData("statement-batch-segments")]
+    public void StatementBatchSavedViews_UseTheBatchInspectionPermissions(string tableId)
+        => WorkstationEndpoints.WorkstationTablePermissions[tableId].Should().BeEquivalentTo(
+            [UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster]);
+
+    [Fact]
     public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
     {
         WorkstationEndpoints.WorkstationTablePermissions["family-office-relationship-evidence"]
@@ -101,6 +125,19 @@ public sealed class WorkstationTableViewRegistrationTests
                 UserPermission.AdminMaintenance
             });
     }
+
+    [Theory]
+    [InlineData("movement-journals")]
+    [InlineData("movement-inputs")]
+    [InlineData("dependency-links")]
+    [InlineData("related-lines")]
+    [InlineData("correction-effects")]
+    [InlineData("correction-postings")]
+    [InlineData("impact-history")]
+    public void FinancialEvidenceSavedViews_UseTheReportingReadPermissions(string evidenceId)
+        => WorkstationEndpoints.WorkstationTablePermissions[$"financial-{evidenceId}"].Should().BeEquivalentTo(
+            [UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance]);
 
     [Fact]
     public void IncomeAndInstrumentSavedViews_UseThePermissionsOfTheirDataEndpoints()

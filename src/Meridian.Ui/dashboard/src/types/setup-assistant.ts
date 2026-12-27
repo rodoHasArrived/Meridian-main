@@ -23,7 +23,7 @@ export type SetupPrerequisiteStatus =
   | "Unverified"
   | "Restricted";
 
-export type SetupConfigurationAuthority = "HostEnvironment" | "HostConfiguration" | "Governed";
+export type SetupConfigurationAuthority = "HostEnvironment" | "HostConfiguration" | "Governed" | "HostData";
 
 export interface SetupRemediationDto {
   summary: string;
@@ -71,6 +71,24 @@ export interface SetupPlanStepDto {
   remediation: SetupRemediationDto | null;
   unblocksCapabilityIds: string[];
   isDeferred: boolean;
+}
+
+/** Readiness of what one page needs. An empty list means "not assessed", never "ready". */
+export interface SetupPageReadinessDto {
+  evaluatedAtUtc: string;
+  evaluatedBy: string;
+  page: string;
+  capabilities: SetupPageCapabilityDto[];
+}
+
+export interface SetupPageCapabilityDto {
+  id: string;
+  label: string;
+  status: SetupCapabilityStatus;
+  headline: string;
+  statusDetail: string;
+  needsAttention: boolean;
+  steps: SetupPlanStepDto[];
 }
 
 export interface SetupProfileDto {
@@ -176,4 +194,28 @@ export interface SetupDataRootApplyResultDto {
   applied: boolean;
   message: string;
   preview: SetupDataRootPreviewDto;
+}
+
+export interface SetupGeneratedPricesDto {
+  /** The saved switch; null when the configuration could not be read. */
+  savedEnabled: boolean | null;
+  /** What the running host's next load can use; null when the host does not report it. */
+  runningEnabled: boolean | null;
+  /** An environment variable or overlay file turns them on; the saved switch cannot change that. */
+  setOutsideFile: boolean;
+  summary: string;
+  realSources: string[];
+  enableConsequences: string[];
+}
+
+export interface UpdateSetupGeneratedPricesRequestDto {
+  enabled: boolean;
+  expectedCurrent: boolean;
+  acknowledgeConsequences: boolean;
+}
+
+export interface SetupGeneratedPricesResultDto {
+  applied: boolean;
+  message: string;
+  state: SetupGeneratedPricesDto;
 }

@@ -280,7 +280,7 @@ public sealed class CustomAssetPromotionRoundTripTests
                 snapshotStore,
                 Store,
                 new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
-                new SecurityMasterOptions { SnapshotIntervalVersions = 50, ResolveInactiveByDefault = true },
+                new SecurityMasterOptions { SnapshotIntervalVersions = 50 },
                 NullLogger<SecurityMasterService>.Instance,
                 assetProfileCatalog: StaticSecurityAssetProfileCatalog.CreateDefault());
         }

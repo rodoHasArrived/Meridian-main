@@ -356,7 +356,23 @@ public sealed record CrossFundReportingConsolidationDto(
     string Route,
     string ReadinessSummary,
     IReadOnlyList<string> Tags,
-    string? VersionStamp = null);
+    string? VersionStamp = null,
+    /// <summary>
+    /// Strategy runs in this row, or <see langword="null"/> when there are none. The balance and
+    /// exposure fields above cover fund accounts only; adding these to them would count money twice.
+    /// </summary>
+    CrossFundStrategyRunTotalsDto? StrategyRuns = null);
+
+/// <summary>What the strategy runs in a consolidation row report about themselves.</summary>
+public sealed record CrossFundStrategyRunTotalsDto(
+    int RunCount,
+    decimal Cash,
+    decimal GrossExposure,
+    decimal NetExposure,
+    decimal LongMarketValue,
+    decimal ShortMarketValue,
+    decimal TotalPnl,
+    decimal ShadowNav);
 
 [JsonConverter(typeof(JsonStringEnumConverter<StructuredReportingExportPurposeDto>))]
 public enum StructuredReportingExportPurposeDto

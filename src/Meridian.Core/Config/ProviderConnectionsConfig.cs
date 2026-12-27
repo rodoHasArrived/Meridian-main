@@ -70,6 +70,13 @@ public sealed record ProviderConnectionConfig(
     string? CredentialEnvironment = null
 )
 {
+    /// <summary>
+    /// The accounts this one login reaches, when it reaches several. Null for a one-account connection.
+    /// Read it through <see cref="ProviderConnectionAccounts"/>; it never selects credentials.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProviderConnectionAccountDto[]? Accounts { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProviderConnectionTemplateDto? SetupTemplate { get; init; }
 
@@ -101,7 +108,14 @@ public sealed record ProviderBindingConfig(
     string[]? FailoverConnectionIds = null,
     ProviderSafetyMode? SafetyModeOverride = null,
     string? Notes = null
-);
+)
+{
+    /// <summary>
+    /// The one external account of the connection this binding sends the capability to, as the connection
+    /// lists it. Null sends it to the connection as a whole.
+    /// </summary>
+    public string? ExternalAccountId { get; init; }
+}
 
 /// <summary>
 /// Policy override for a capability.

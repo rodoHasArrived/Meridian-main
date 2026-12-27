@@ -14,6 +14,8 @@ for every strategy or order-management capability.
 
 ## What a Stakeholder Should Read Here
 
+[Run investigation and WPF consistency audit](run-investigation.md) covers research, attribution, execution evidence and deployment handoffs.
+
 | Your question | Start here |
 | --- | --- |
 | What is Meridian for, and who does it serve? | [Meridian Design Document](meridian-design-document.md) |
@@ -21,6 +23,7 @@ for every strategy or order-management capability.
 | What can I try, and what does the workflow demonstrate? | [Common Workflows](../start/common-workflows.md) and the [Validation and Evidence Map](../testing/validation-evidence-map.md) |
 | What has been delivered, accepted, or planned? | [Generated Roadmap Summary](../roadmap/generated/ROADMAP_SUMMARY.md) and [Roadmap Register](../roadmap/generated/roadmap-register.md) |
 | What blocks a production release? | [Implementation and Readiness Tracker](implementation-todo-list.md) |
+| Which financial decisions could Meridian improve? | [Workflow investigation](financial-workflow-investigation.md), [60 opportunities](financial-opportunities.md) and [receipt dependency analysis](receipt-dependency-review.md) |
 | What should we work on next? | [Roadmap registry](../roadmap/README.md) first; the latest [next-work determination](plans/README.md#next-work-determinations) is a dated snapshot only |
 | What work follows from the strategy and OMS scope expansion? | [Expanded strategy and order-management objectives](history/production-readiness-2026-11-14.md#expanded-strategy-and-order-management-objectives) |
 | Why was a direction chosen, or what did a review find? | [Product Review and Decision History](review-history.md) |

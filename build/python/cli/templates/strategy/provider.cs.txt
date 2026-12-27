@@ -1,0 +1,20 @@
+using Meridian.Contracts.StrategyEngine;
+
+namespace Meridian.Strategies.Services;
+
+/// <summary>Synthetic definition for reviewing completed bars. Grants no execution authority.</summary>
+public sealed class @NAME@StrategyDefinitionProvider : IStrategyEngineDefinitionProvider
+{
+    public IReadOnlyList<StrategyEngineDefinition> GetDefinitions() =>
+    [
+        new(StrategyId: "@ID@", Version: "1", Name: "@NAME@ review",
+            Type: StrategyEngineStrategyType.FactorScreen, Description: "Inspect synthetic closes.",
+            AssetUniverse: ["Equity"],
+            RequiredDataInputs: [new("completed-bars", StrategyEngineDataDependencyKind.PriceBars,
+                "Completed daily bars.", AssetClass: "Equity", Granularity: "Daily",
+                MissingDataPolicy: StrategyEngineMissingDataPolicy.Block, RequiredFields: ["close"])],
+            ParameterSchema: [], SupportedModes: [StrategyEngineRunMode.ReviewOnly],
+            Owner: "Synthetic strategy examples",
+            Source: "src/Meridian.Strategies/Services/@NAME@StrategyDefinitionProvider.cs")
+    ];
+}

@@ -83,12 +83,13 @@ export function IngestionOperationsWorkstream() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error ? <StatusBanner tone="danger" title="Ingestion operations unavailable" detail={error} /> : null}
+        {error ? <StatusBanner tone="danger" title="Ingestion operations unavailable"
+          detail={loadFailed && snapshot ? retainedFiguresNotice(error, snapshot.generatedAt) : error} /> : null}
         <div className="grid gap-2 sm:grid-cols-4">
-          <Metric label="Running" value={snapshot?.summary.running ?? 0} />
-          <Metric label="Failed" value={snapshot?.summary.failed ?? 0} tone="danger" />
-          <Metric label="Paused" value={snapshot?.summary.paused ?? 0} />
-          <Metric label="Resumable" value={snapshot?.summary.resumable ?? 0} tone="success" />
+          <Metric label="Running" value={formatNumber(snapshot?.summary.running)} />
+          <Metric label="Failed" value={formatNumber(snapshot?.summary.failed)} tone={snapshot ? "danger" : undefined} />
+          <Metric label="Paused" value={formatNumber(snapshot?.summary.paused)} />
+          <Metric label="Resumable" value={formatNumber(snapshot?.summary.resumable)} tone={snapshot ? "success" : undefined} />
         </div>
         <div className="grid gap-3 md:grid-cols-[12rem_minmax(18rem,1fr)]">
           <label className="space-y-1 text-xs font-medium text-muted-foreground">State
@@ -107,7 +108,7 @@ export function IngestionOperationsWorkstream() {
             completePopulation={Boolean(snapshot) && !error} rows={jobs} getRowId={(job) => job.jobId}
             getSearchText={(job) => `${job.jobId} ${job.provider} ${job.workloadType} ${job.symbols.join(" ")} ${job.state}`}
             filterState={{ state: stateFilter }} onRestoreFilters={(filters) => setStateFilter(filters.state ?? "All")}
-            ariaLabel="Ingestion jobs" emptyText={!snapshot ? "Loading ingestion operations…" : "No jobs match this filter."}
+            ariaLabel="Ingestion jobs" emptyText={!snapshot ? loadFailed ? "Ingestion jobs could not be loaded." : "Loading ingestion operations…" : "No jobs match this filter."}
             columns={[
               { id: "job", label: "Job", render: (job) => <><strong className="font-mono">{job.jobId}</strong><span className="block text-xs">{job.provider} · {job.workloadType} · {job.symbols.join(", ")}</span></>, exportValue: (job) => job.jobId },
               { id: "state", label: "State", render: (job) => <><Badge variant={stateVariant(job.state)}>{job.state}</Badge>{job.errorMessage ? <p className="text-xs text-danger">{job.errorMessage}</p> : null}</>, exportValue: (job) => job.state },
@@ -158,21 +159,35 @@ export function StorageAssuranceWorkstream() {
     } catch (reason) { setError(errorMessage(reason)); } finally { setBusy(false); }
   }
 
+  // The snapshot carries 0 for a score or match rate nothing was measured for; only a measured one is a result.
+  const measuredQuality = snapshot?.quality.status === "Available" && snapshot.quality.filesAnalyzed > 0 ? snapshot.quality : null;
+  const measuredCanonicalization = snapshot && snapshot.canonicalization.eventsTotal > 0 ? snapshot.canonicalization : null;
+  const readableHealth = snapshot?.health.readable ? snapshot.health : null;
+
   return (
     <section aria-labelledby="storage-assurance-title" className="workspace-region min-w-0 space-y-3">
       <CardHeader><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle id="storage-assurance-title">Storage &amp; Data Assurance</CardTitle><CardDescription>One status view for storage health, data quality, canonicalization, capacity, and safe maintenance.</CardDescription></div><PanelReload reload={refresh} failed={loadFailed} what="storage assurance" /></div></CardHeader>
       <CardContent className="space-y-4">
-        {error ? <StatusBanner tone="danger" title="Storage assurance action needs attention" detail={error} /> : null}
+        {error ? <StatusBanner tone="danger" title="Storage assurance action needs attention"
+          detail={loadFailed && snapshot ? retainedFiguresNotice(error, snapshot.generatedAt) : error} /> : null}
         {result ? <StatusBanner tone={result.status === "Completed" ? "success" : "warning"} title={`${result.action} ${result.status}`} detail={`${formatBytes(result.affectedBytes)} affected · evidence ${result.evidenceVaultId ?? "not retained"}`} /> : null}
         <div className="grid gap-2 md:grid-cols-4">
-          <Metric label="Storage" value={snapshot?.health.status ?? "Loading"} icon={HardDrive} />
-          <Metric label="Quality" value={snapshot ? formatRatioAsPercent(snapshot.quality.averageScore, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : VALUE_STATE_LABELS.unavailable} icon={ShieldCheck} />
-          <Metric label="Canonical match" value={snapshot ? formatPercent(snapshot.canonicalization.matchRatePercent, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : VALUE_STATE_LABELS.unavailable} icon={DatabaseZap} />
+          <Metric label="Storage" value={snapshot?.health.status ?? (loadFailed ? VALUE_STATE_LABELS.unavailable : "Loading")} icon={HardDrive} />
+          <Metric label="Quality" value={formatRatioAsPercent(measuredQuality?.averageScore, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} icon={ShieldCheck} />
+          <Metric label="Canonical match" value={formatPercent(measuredCanonicalization?.matchRatePercent, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} icon={DatabaseZap} />
           <Metric label="Capacity used" value={snapshot ? formatPercent(snapshot.capacity.usedPercent, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : VALUE_STATE_LABELS.unavailable} />
         </div>
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-3">
-            <Card><CardHeader><CardTitle className="text-base">Assurance signals</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2"><Signal label="Root" value={snapshot?.health.rootLabel ?? VALUE_STATE_LABELS.unavailable} detail={`${snapshot?.health.fileCount ?? 0} files · ${formatBytes(snapshot?.health.totalBytes ?? 0)}`} /><Signal label="Temporary candidates" value={String(snapshot?.health.temporaryFileCount ?? 0)} detail="Only temporary and partial files are cleanup eligible." /><Signal label="Low-quality files" value={String(snapshot?.quality.lowQualityFileCount ?? 0)} detail={`${snapshot?.quality.filesAnalyzed ?? 0} files analyzed`} /><Signal label="Canonical hard fails" value={String(snapshot?.canonicalization.hardFailTotal ?? 0)} detail={`Version ${snapshot?.canonicalization.version ?? 0}`} /></CardContent></Card>
+            <Card><CardHeader><CardTitle className="text-base">Assurance signals</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">
+              <Signal label="Root" value={snapshot?.health.rootLabel ?? VALUE_STATE_LABELS.unavailable}
+                detail={readableHealth ? `${formatNumber(readableHealth.fileCount)} files · ${formatBytes(readableHealth.totalBytes)}` : snapshot?.health.message ?? "Not read"} />
+              <Signal label="Temporary candidates" value={formatNumber(readableHealth?.temporaryFileCount)} detail="Only temporary and partial files are cleanup eligible." />
+              <Signal label="Low-quality files" value={formatNumber(measuredQuality?.lowQualityFileCount)}
+                detail={measuredQuality ? `${formatNumber(measuredQuality.filesAnalyzed)} files analyzed` : snapshot ? snapshot.quality.message ?? "No files analyzed" : "Not read"} />
+              <Signal label="Canonical hard fails" value={formatNumber(measuredCanonicalization?.hardFailTotal)}
+                detail={measuredCanonicalization ? `${formatNumber(measuredCanonicalization.eventsTotal)} events · version ${measuredCanonicalization.version}` : snapshot ? "No events canonicalized" : "Not read"} />
+            </CardContent></Card>
             {snapshot?.alerts.length ? <Card><CardHeader><CardTitle className="text-base">Quality alerts</CardTitle></CardHeader><CardContent className="space-y-2">{snapshot.alerts.map((alert) => <StatusBanner key={alert.alertId} tone={alert.severity === "Critical" ? "danger" : "warning"} title={alert.subject} detail={alert.message} />)}</CardContent></Card> : null}
           </div>
           <Card><CardHeader><CardTitle className="text-base">Guarded maintenance</CardTitle><CardDescription>Preview first; execute only against the unchanged, unexpired candidate set.</CardDescription></CardHeader><CardContent className="space-y-3">
@@ -216,5 +231,6 @@ function formatBytes(value: number): string {
   return `${formatNumber(current, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${units[index]}`;
 }
 
+function retainedFiguresNotice(error: string, readAt: string): string { return `This refresh failed, so the figures below were read ${formatDate(readAt)}. ${error}`; }
 function formatDate(value: string): string { return formatTimestamp(new Date(value)); }
 function errorMessage(reason: unknown): string { return reason instanceof Error ? reason.message : "The operation could not be completed."; }

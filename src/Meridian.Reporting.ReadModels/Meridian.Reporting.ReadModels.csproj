@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Meridian.Contracts/Meridian.Contracts.csproj" />
+    <ProjectReference Include="../Meridian.Contracts.Workflows/Meridian.Contracts.Workflows.csproj" />
     <ProjectReference Include="../Meridian.Ledger/Meridian.Ledger.csproj" />
     <ProjectReference Include="../Meridian.Reporting/Meridian.Reporting.csproj" />
     <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />

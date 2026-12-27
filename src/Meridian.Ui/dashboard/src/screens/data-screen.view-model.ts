@@ -4,7 +4,7 @@ import {
 } from "./data-screen.backfill-outcome";
 import { buildBackfillLiveProgressState, buildBackfillRemediationQueueState, formatBackfillRange, formatBackfillValue } from "./data-screen.backfill-progress";
 export { buildBackfillLiveProgressState, buildBackfillRemediationQueueState } from "./data-screen.backfill-progress";
-import { resolveProviderStatus, worstProviderStatus, type ListedProviderStatus } from "@/lib/cross-screen-counts";
+import { isProviderSetUp, resolveProviderStatus, worstProviderStatus, type ListedProviderStatus } from "@/lib/cross-screen-counts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import * as workstationApi from "@/lib/api";
@@ -400,7 +400,7 @@ export interface DataOperationsProviderRow {
    * True for a provider in use: one the Data workspace lists, or one with a saved connection,
    * a routing connection or a trust snapshot. That is the population the server lists and the
    * "Providers healthy" count covers. False for a provider known only from the readiness
-   * catalog, which is available to set up but not in use.
+   * catalog, or one the server says nobody has set up: it is available, but not in use.
    */
   inUse: boolean;
   rowId: string;
@@ -994,6 +994,7 @@ export function useDataViewModel(
   const [providerPhase, setProviderPhase] = useState<ProviderSetupPhase>("idle");
   const [providerSetupResult, setProviderSetupResult] = useState<ProviderSetupResult | null>(null);
   const [providerSetupError, setProviderSetupError] = useState<ApiErrorDisplay | null>(null);
+  const [plaidConnectionId, setPlaidConnectionId] = useState("");
   const [plaidInstitutionQuery, setPlaidInstitutionQuery] = useState("");
   const [plaidInstitutionResults, setPlaidInstitutionResults] = useState<PlaidInstitution[]>([]);
   const [selectedPlaidInstitutionId, setSelectedPlaidInstitutionId] = useState<string | null>(null);
@@ -1612,6 +1613,7 @@ export function useDataViewModel(
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1624,6 +1626,7 @@ export function useDataViewModel(
     setProviderSetupResult(null);
     setProviderSetupError(null);
     setProviderPhase("idle");
+    setPlaidConnectionId("");
     resetPlaidInstitutionSearch();
   }, [nextProviderSetupCommandRevision, providerPhase, resetPlaidInstitutionSearch, resetProviderDraftTest]);
 
@@ -1650,6 +1653,7 @@ export function useDataViewModel(
     setProviderSetupResult(null);
     setProviderSetupError(null);
     if (field === "kind" || field === "environment") {
+      setPlaidConnectionId("");
       resetPlaidInstitutionSearch();
     }
   }, [providerSupportsDraft, resetPlaidInstitutionSearch, resetProviderDraftTest]);
@@ -1680,7 +1684,9 @@ export function useDataViewModel(
     setSelectedPlaidInstitutionId(null);
 
     try {
-      const result = await workstationApi.searchPlaidInstitutions(query);
+      const result = plaidConnectionId
+        ? await workstationApi.searchPlaidInstitutions(query, { connectionId: plaidConnectionId })
+        : await workstationApi.searchPlaidInstitutions(query);
       if (plaidInstitutionSearchRevisionRef.current !== revision) {
         return;
       }
@@ -1699,10 +1705,15 @@ export function useDataViewModel(
       ));
       setPlaidInstitutionPhase("error");
     }
-  }, [plaidInstitutionQuery, resetPlaidLink]);
+  }, [plaidConnectionId, plaidInstitutionQuery, resetPlaidLink]);
 
+  const plaidConnections = (providerEvidence.providerRoutingConnections ?? []).filter(connection =>
+    connection.enabled && connection.tenantId && connection.providerFamilyId.toLowerCase() === "plaid");
+  const savedEnvironment = plaidConnectionId
+    ? plaidConnections.find(connection => connection.connectionId === plaidConnectionId)?.credentialEnvironment ?? "unknown"
+    : undefined;
   const createPlaidLinkToken = useCallback(async () => {
-    const access = plaidLinkAccess(providerForm);
+    const access = plaidLinkAccess(providerForm, savedEnvironment);
     if (access.blocked) {
       setPlaidLinkTokenError(buildDataErrorState(access.blocked));
       setPlaidLinkTokenPhase("error");
@@ -1724,6 +1735,7 @@ export function useDataViewModel(
 
     try {
       const result = await workstationApi.createPlaidLinkToken({
+        ...(plaidConnectionId && { connectionId: plaidConnectionId }),
         // No userId: the link-token route uses the authenticated session actor.
         clientName: "Meridian",
         language: "en",
@@ -1754,6 +1766,7 @@ export function useDataViewModel(
 
       setPlaidLinkTokenPhase("exchanging");
       const exchangeResult = await workstationApi.exchangePlaidPublicToken({
+        ...(plaidConnectionId && { connectionId: plaidConnectionId }),
         publicToken: linkResult.publicToken,
         institutionId: linkResult.metadata.institution?.institution_id ?? selectedInstitution.institutionId,
         institutionName: linkResult.metadata.institution?.name ?? selectedInstitution.name,
@@ -1775,11 +1788,11 @@ export function useDataViewModel(
       setPlaidExchangeResult(null);
       setPlaidLinkTokenError(buildDataErrorState(
         err,
-        "Check the saved Plaid connections and credentials before trying again."
+        "Check the selected Plaid connection and its credentials. If Link already finished, review the item list before trying again."
       ));
       setPlaidLinkTokenPhase("error");
     }
-  }, [plaidInstitutionResults, providerForm, selectedPlaidInstitutionId]);
+  }, [plaidConnectionId, savedEnvironment, plaidInstitutionResults, providerForm, selectedPlaidInstitutionId]);
 
   function buildPlaidAccountLinkRequests(metadata: PlaidLinkSuccessMetadata) {
     return (metadata.accounts ?? []).map((account) => ({
@@ -1923,6 +1936,7 @@ export function useDataViewModel(
       providerSetupResult,
       buildPlaidInstitutionSearchState({
         form: providerForm,
+        connectionEnvironment: savedEnvironment,
         query: plaidInstitutionQuery,
         phase: plaidInstitutionPhase,
         results: plaidInstitutionResults,
@@ -1935,6 +1949,7 @@ export function useDataViewModel(
       })
     ),
     [
+      savedEnvironment,
       plaidInstitutionError,
       plaidInstitutionPhase,
       plaidInstitutionQuery,
@@ -2023,6 +2038,13 @@ export function useDataViewModel(
     providerForm,
     providerDraftTest,
     updateProviderForm,
+    plaidConnectionId,
+    plaidConnections,
+    selectPlaidConnection: (id: string) => {
+      resetPlaidInstitutionSearch();
+      setProviderForm(current => ({ ...current, liveAcknowledged: false }));
+      setPlaidConnectionId(id);
+    },
     plaidInstitutionQuery,
     updatePlaidInstitutionQuery: resetPlaidInstitutionSearch,
     searchPlaidInstitutions,
@@ -2507,7 +2529,10 @@ export function buildProviderRow(
   return {
     providerId: record.providerId,
     provider: record.displayName,
-    inUse: Boolean(providerRecord || record.connection || record.routingConnection || trust),
+    inUse: Boolean(record.routingConnection || trust || (providerRecord && !isProviderSetUp(providerRecord)
+      // Credentials saved since the list was read put the provider in use.
+      ? record.connection && record.connection.credentialState !== "Missing"
+      : providerRecord || record.connection)),
     rowId,
     detailPanelId: DATA_PROVIDER_DETAIL_PANEL_ID,
     status,
@@ -4257,8 +4282,11 @@ export function validateProviderSetupForm(form: ProviderSetupFormState): string 
   }
 
   const meta = PROVIDER_KIND_CATALOG.find((p) => p.kind === form.kind);
+  if (!meta) {
+    return "This form cannot set up that provider type. Choose one from the list.";
+  }
 
-  if (meta?.needsApiKey && !form.apiKey.trim()) {
+  if (meta.needsApiKey && !form.apiKey.trim()) {
     return providerSetupCredentialRequiredMessage(providerSetupApiKeyLabel(meta), meta.label);
   }
 
@@ -4326,7 +4354,7 @@ export function buildProviderSetupDialogState(
       id: "provider-setup-kind",
       label: "Provider type",
       ariaLabel: "Select provider type",
-      description: providerMeta?.description ?? "Custom provider type selected.",
+      description: providerMeta?.description ?? "This form cannot set up that provider type.",
       options: PROVIDER_KIND_CATALOG.map((provider) => ({
         value: provider.kind,
         label: provider.label
@@ -4517,21 +4545,21 @@ export function buildProviderSetupSummary(
   form: ProviderSetupFormState,
   meta: ProviderKindMeta | undefined
 ): ProviderSetupSummaryState {
-  const providerLabel = meta?.label ?? (form.displayName.trim() || "Custom provider");
+  const providerLabel = meta?.label ?? (form.displayName.trim() || "Unsupported provider");
   const credentialText = meta
     ? [
         meta.needsApiKey ? providerSetupApiKeyLabel(meta) : null,
         meta.needsApiSecret ? providerSetupApiSecretSummaryLabel(meta) : null,
         meta.needsEndpoint ? "service URL" : null
       ].filter(Boolean).join(" + ") || "No credentials required"
-    : "Depends on custom data connection";
+    : "Not available";
   const capabilityText = form.capabilities.length > 0
     ? form.capabilities.map(formatProviderCapabilityLabel).join(", ")
     : "No capabilities selected";
 
   return {
     providerLabel,
-    description: meta?.description ?? "Custom provider type selected.",
+    description: meta?.description ?? "This form cannot set up that provider type.",
     rows: [
       { id: "credentials", label: "Required", value: credentialText },
       { id: "capabilities", label: "Enabled for", value: capabilityText },

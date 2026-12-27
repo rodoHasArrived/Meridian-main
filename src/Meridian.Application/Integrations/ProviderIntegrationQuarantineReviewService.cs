@@ -9,9 +9,6 @@ namespace Meridian.Application.Integrations;
 /// </summary>
 public sealed class ProviderIntegrationQuarantineReviewService
 {
-    private const int DefaultRecentRunLimit = 10;
-    private const int MaxRecentRunLimit = 50;
-
     private readonly IProviderIntegrationManifestStore store;
     private readonly ILogger<ProviderIntegrationQuarantineReviewService> logger;
 
@@ -25,14 +22,14 @@ public sealed class ProviderIntegrationQuarantineReviewService
 
     public async Task<ProviderIntegrationQuarantineReviewDto> GetReviewAsync(
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await GetReviewAsync(null, connectionId, recentRunLimit, ct).ConfigureAwait(false);
 
     public async Task<ProviderIntegrationQuarantineReviewDto> GetReviewAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
@@ -43,7 +40,7 @@ public sealed class ProviderIntegrationQuarantineReviewService
     private async Task<ProviderIntegrationQuarantineReviewDto> GetReviewCoreAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
@@ -53,7 +50,7 @@ public sealed class ProviderIntegrationQuarantineReviewService
         _ = await scopedStore.GetConnectionAsync(connectionId, ct).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Provider integration connection '{connectionId}' was not found.");
         var syncRuns = (await scopedStore.ListSyncRunsAsync(connectionId, ct).ConfigureAwait(false))
-            .Take(NormalizeLimit(recentRunLimit))
+            .Take(ProviderIntegrationRecentRunLimit.Normalize(recentRunLimit))
             .ToArray();
 
         var records = new List<QuarantinedRecordDto>();
@@ -164,16 +161,6 @@ public sealed class ProviderIntegrationQuarantineReviewService
             record,
             decision,
             "Provider integration quarantine review decision recorded.");
-    }
-
-    private static int NormalizeLimit(int recentRunLimit)
-    {
-        if (recentRunLimit <= 0)
-        {
-            return DefaultRecentRunLimit;
-        }
-
-        return Math.Min(recentRunLimit, MaxRecentRunLimit);
     }
 
     private static IReadOnlyDictionary<string, ProviderIntegrationQuarantineDecisionDto> BuildLatestDecisionLookup(

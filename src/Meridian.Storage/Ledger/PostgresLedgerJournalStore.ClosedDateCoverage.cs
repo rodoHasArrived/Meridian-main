@@ -25,7 +25,7 @@ public sealed partial class PostgresLedgerJournalStore
         if (period.LedgerBookId is not { } bookId)
             return;
 
-        var postingDate = DateOnly.FromDateTime(write.Entry.Timestamp.UtcDateTime);
+        var postingDate = LedgerPostingAccountingDate.For(write);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"""

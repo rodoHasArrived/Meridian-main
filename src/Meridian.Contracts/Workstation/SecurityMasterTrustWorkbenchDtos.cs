@@ -243,6 +243,13 @@ public sealed record SecurityMasterChangeHistoryItemDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? SupersededByStreamVersion { get; init; }
+
+    /// <summary>
+    /// False when the event changed only identifiers or display data: it asserts no terms and governs no
+    /// period. Null for entries without valid time.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AssertsTerms { get; init; }
 }
 
 /// <summary>Whether a record's declared call and put schedule resolved to dated rows or is blocked.</summary>

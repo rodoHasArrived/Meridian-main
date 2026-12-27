@@ -6,7 +6,7 @@ module_id: SRC-BACKTESTING-SDK
 path: src/Meridian.Backtesting.Sdk
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-11
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Backtesting.Sdk
@@ -87,6 +87,9 @@ What a definition can contain:
 - **Halts**: conditions such as a daily loss or drawdown limit that stop new positions for a
   number of days or for the rest of the run, optionally closing open trades.
 - `allowShort` lets a sell leg open a short that the trade's exit buys back.
+- **Groups**, **components**, **selections**, trade stages (`scaleIns`, `scaleOuts`) and parameter
+  rules: ranking and holding the best of a set of instruments, reusable expressions, and trades
+  built and reduced in steps. See [Strategy composition](../../docs/engineering/strategy-composition.md).
 
 How it is put together:
 
@@ -101,8 +104,10 @@ How it is put together:
 
 Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
 `count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
-`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
-`portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
+`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, `latch`, `streak`, `cs_rank`, `cs_mean`,
+`levered_carry`, `yield_to_redemption`, and common math. Variables include `portfolio_value`, `cash`,
+`daily_return`, `drawdown`, `new_month`, and calendar parts. Fields, variables and functions carry a
+financial unit where one is known, which the validator uses to find expressions that mix them.
 
 **Reference data.** A definition can be compiled with a `StrategyReferenceData`: recorded terms
 and dividend history per instrument, normally supplied from the Security Master by
@@ -142,7 +147,7 @@ satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap d
 rolling window.
 
 Limits: daily bars only, market or limit orders decided at the close and filled from the next
-bar, and no option legs. `StrategyDefinitionExamples` holds three starting points; tests hold the
+bar, and no option legs. `StrategyDefinitionExamples` holds the starting points; tests hold the
 preferred rotation definition to the same orders and fills as the hand-written class below.
 
 The workstation exposes definitions through `src/Meridian.Backtesting/StrategyBuilder`
@@ -269,6 +274,28 @@ Use this module when a backtesting contract must be shared across runtime and st
 
 ## API / contract notes
 
+- Native preflight captures `BacktestInputCoverage.SecurityInputs` once per symbol. Inspect the
+  owner window, selected security and stream version, canonical action lookup, unit, multiplier
+  and dated tick changes. A null tick ends the previous grid. A point-only adapter cannot prove
+  window coverage. Window ownership detects multiple owners but permits gaps. These lookups use
+  the current historical record, so later corrections can change a rerun.
+- Completed-run realism includes `SecurityInputsHash`. Compare it together with the price and
+  action evidence. An absent hash on an older run means the inputs cannot be compared. If the
+  durable run would exceed the snapshot limit, `OmittedSecurityInputs` retains the complete
+  digest and counts. Export the original detailed result when exact reconstruction is required.
+- For historical universe research, `POST /api/security-master/resolve/recorded` accepts
+  `recordedAsOfUtc`, optional `effectiveAsOfUtc` (defaults to the recorded cutoff) and 1–128
+  `identifiers` with `identifierKind`, `identifierValue` and optional `provider`. Provider scope
+  is exact. Results preserve request order and distinguish `NoMatch`, `Unique` and `Ambiguous`.
+  Retain the candidate IDs and versions with both instants. Only a unique match returns detail.
+  The effective instant tests identifier and alias validity. The detail comes from the highest
+  stream version recorded by the cutoff. For example, using a March cutoff for a January ticker
+  can return a name corrected in February. Use the valid-time terms reader separately to establish
+  which contractual terms applied in January. The PostgreSQL query uses one statement snapshot
+  and scans retained streams once per batch. Group lookups that share both cutoffs.
+  Backdated commits and alias changes preceding migration 038 limit historical reconstruction.
+  The endpoint requires Security Master view or modify permission and returns HTTP 503 when a
+  consistent reader is unavailable. It does not replace native replay preflight.
 - `BacktestInputCoverage.SourceMix` retains counts of replayed bars by effective symbol and observed
   source. `ToResolvedRealismDescriptor()` includes the optional `SourceMixHash` for completed-run
   identity. Canonical serialization omits this field when replay evidence is unavailable.
@@ -296,6 +323,10 @@ Use this module when a backtesting contract must be shared across runtime and st
 - `BacktestRequest.OrderBookQueueAheadFraction` configures queue-aware order-book replay. The
   default `0` preserves immediate visible-depth fills; positive values infer that a fraction of
   each executable level is queued ahead of the simulated order.
+- `BacktestRequest.OrderBookReplay` opts into shared L2 depth. The execution descriptor
+  records the policy version, maximum observation age, latency, levels and participation.
+  A null policy preserves legacy independent fills and the previous descriptor format.
+  See the [engine rules](../Meridian.Backtesting/README.md#shared-order-book-replay).
 - `BacktestRequest.MaxParticipationRate` applies to bar-midpoint and market-impact execution. The
   default `0` keeps backward-compatible full-bar fills; positive values cap the filled quantity to
   the configured fraction of traded bar volume and carry the remainder forward when partial fills
@@ -314,6 +345,16 @@ Use this module when a backtesting contract must be shared across runtime and st
   win rate, preserving NaN internally rather than reporting measured zeros. Win rate still rejects
   infinite outcomes; Sharpe and Calmar retain strict numeric serialization. Native formulas do not
   define infinite values for those other metrics.
+- `BacktestMetrics.BenchmarkRelative` is null unless the request names a `BenchmarkSymbol`. When a
+  benchmark is named, `BenchmarkRelativeMetrics.Status` is `Available` (beta, alpha, correlation,
+  tracking error, information ratio, active return, and benchmark return and drawdown over the
+  aligned window) or `Unavailable`, with a reason and every numeric field null. Ratios with a zero
+  denominator are null, not zero. `PriceTreatment` (one of `BenchmarkPriceTreatments`) records how
+  the benchmark was put on the strategy's corporate-action basis; an unexplained split-sized move
+  makes the result `Unavailable`. The property and `BacktestRequest.BenchmarkSymbol` are omitted
+  from JSON when null, so existing fingerprints and snapshots are unchanged. A named benchmark is
+  emitted in `ExecutionRealismDescriptor.ToCanonicalString()` as `BenchmarkSymbol`; without one the
+  canonical form is unchanged.
 - `OpenLot.IsShort` is an optional init-only direction flag that preserves the existing positional
   constructor and deconstruction shapes. Lot quantities stay positive; directed short lots calculate unrealized P&L as
   `(entryPrice - currentPrice) * quantity` and retain that direction when exposed through position

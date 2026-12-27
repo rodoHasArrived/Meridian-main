@@ -9,6 +9,7 @@ import { workstationRouteWithQuery } from "@/lib/workspace";
 import { isBondAssetClass } from "@/lib/fixed-income-navigation";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import type { AssetOperationsDetail, BookPosition, QuotesSnapshotItem } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 interface AssetFinancialSummaryProps {
   securityId: string;
@@ -303,7 +304,7 @@ export function AssetFinancialSummary({
               <Metric label="Ask" value={valueText(currentQuote.askPrice)} />
             </dl>
             <p className="mt-2 break-words text-xs text-muted-foreground">
-              Quote observed {currentQuote.timestamp} · Last trade{" "}
+              Quote observed <TimeText value={currentQuote.timestamp} precision="second" /> · Last trade{" "}
               {currentQuote.lastTradeTimestamp ?? "time unavailable"} · Venue {currentQuote.venue ?? "unavailable"} ·
               Stream {currentQuote.streamId ?? "unavailable"}
             </p>

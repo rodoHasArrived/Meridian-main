@@ -3,6 +3,7 @@ import type { FinancingCostCenter, MarginStressRun, MarginStressRunRequest, Marg
 import { RECONCILIATION_API_ENDPOINTS, reconciliationBreakAssignEndpoint, reconciliationBreakAuditEndpoint, reconciliationBreakBulkDryRunEndpoint, reconciliationBreakBulkExecuteEndpoint, reconciliationBreakBulkResultEndpoint, reconciliationBreakBulkStatusEndpoint, reconciliationBreakCommentEndpoint, reconciliationBreakCommentsEndpoint, reconciliationBreakEndpoint, reconciliationBreakQueueEndpoint, reconciliationBreakReopenEndpoint, reconciliationBreakResolutionEndpoint, reconciliationBreakResolveEndpoint, reconciliationBreakReviewEndpoint, reconciliationBreakSupersedeEndpoint, reconciliationBreakRootCauseEndpoint, reconciliationBreakSignOffEndpoint, reconciliationBreakTransitionEndpoint, reconciliationBreakWaiveEndpoint, reconciliationStatementFetchScheduleEndpoint, reconciliationStatementFetchScheduleRunEndpoint, reconciliationStatementMappingProfileEndpoint, financingCostsEndpoint, marginStressRunEndpoint, marginStressRunVerifyEndpoint, STATEMENT_CONNECTOR_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { isApiError } from "@/lib/api-errors";
 import { deleteJson, getJson, postFormData, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import type { MarginStressRunComparison, MarginStressRunComparisonRequest } from "@/types";
 
 // --- Statement connector library ---
 
@@ -34,6 +35,11 @@ export function getMarginStressRun(runId: string, options: ApiRequestOptions = {
 
 export function verifyMarginStressRun(runId: string, options: ApiRequestOptions = {}) {
   return postJson<MarginStressRunVerification>(marginStressRunVerifyEndpoint(runId), {}, options);
+}
+
+/** Compares retained scenarios only after the server validates shared model and baseline evidence. */
+export function compareMarginStressRuns(request: MarginStressRunComparisonRequest, options: ApiRequestOptions = {}) {
+  return postJson<MarginStressRunComparison>(STATEMENT_CONNECTOR_API_ENDPOINTS.marginStressCompare, request, { ...options, allowDevelopmentFallback: false });
 }
 
 export function certifyMarginSnapshot(request: MarginCertificationRequest, options: ApiRequestOptions = {}) {

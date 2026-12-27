@@ -178,6 +178,46 @@ public sealed partial class SecurityMasterCostBasisAdjustmentServiceTests
         adjustments.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildAdjustmentsAsync_ScalarFactor_AppliesFromItsEvidenceDateOnly(bool nested)
+    {
+        var factorDate = new DateOnly(2025, 2, 1);
+        object terms = nested
+            ? new { profileFields = new { currentFactor = 0.80m, currentFactorDate = factorDate }, factorDate = "2024-01-01" }
+            : new { currentFactor = 0.80m, factorDate };
+        var service = BuildService(QueryServiceWith(security: Security("MortgageBacked", terms)));
+        var lots = Lots(new LedgerTaxLot("lot", new DateOnly(2024, 1, 1), 100m, 100m, SecurityId)
+        { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m });
+
+        (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate.AddDays(-1))).Should().BeEmpty();
+        var adjustment = (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate)).Should().ContainSingle().Which;
+        adjustment.Reference.Should().Be("current-factor");
+        adjustment.Value.Should().Be(0.80m);
+        (await service.BuildAdjustmentsAsync(SecurityId, lots, factorDate.AddDays(1), priorFactor: 0.80m)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ACT/bogus")]
+    [InlineData("ACT/ACT ICMA")]
+    [InlineData("BUS/252")]
+    public async Task BuildAdjustmentsAsync_PremiumWithoutComputableDayCount_RefusesApproximation(string? convention)
+    {
+        var service = BuildService(QueryServiceWith(security: Security("Bond", new
+        {
+            maturityDate = "2030-01-01",
+            dayCountConvention = convention
+        })));
+        var lots = Lots(new LedgerTaxLot("lot", new DateOnly(2024, 1, 1), 100m, 110m, SecurityId)
+        { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m });
+
+        var act = () => service.BuildAdjustmentsAsync(SecurityId, lots, new DateOnly(2025, 1, 1));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*day count*");
+    }
+
     [Fact]
     public async Task BuildAdjustmentsAsync_FactorSchedule_TakesPriorityOverScalarCurrentFactor()
     {

@@ -43,6 +43,13 @@ public static partial class AccountCashForecastEngine
         var revisions = inputs.ReceiptRevisions ?? [];
         var expected = inputs.Flows.Where(row => row.Status == AccountCashFlowStatus.Expected).ToArray();
         var actual = inputs.Flows.Where(row => row.Status == AccountCashFlowStatus.Actual).ToArray();
+        // Indexed once: the checks below ask for the same rows per allocation, receipt and obligation.
+        // Lookups keep source order and accept the null or repeated keys that are reported as issues.
+        var expectedByFlow = expected.ToLookup(row => row.FlowId, StringComparer.Ordinal);
+        var actualByVersion = actual.ToLookup(row => row.VersionId, StringComparer.Ordinal);
+        var allocationsByReceipt = allocations.ToLookup(row => row.ActualVersionId, StringComparer.Ordinal);
+        var allocationsByObligation = allocations.ToLookup(row => row.ExpectedFlowId, StringComparer.Ordinal);
+        var revisionsByObligation = revisions.ToLookup(row => row.ExpectedFlowId, StringComparer.Ordinal);
         var remaining = new List<AccountCashFlowDto>();
         var residuals = new List<AccountCashResidualDto>();
         var today = DateOnly.FromDateTime(inputs.RecordedAtUtc.UtcDateTime);
@@ -66,8 +73,8 @@ public static partial class AccountCashForecastEngine
             Add("cash-forecast.revision-ambiguous", "Select one evidenced revised receipt date for each obligation.");
         foreach (var allocation in allocations)
         {
-            var obligation = expected.SingleOrDefaultIfUnique(row => row.FlowId == allocation.ExpectedFlowId);
-            var receipt = actual.SingleOrDefaultIfUnique(row => row.VersionId == allocation.ActualVersionId);
+            var obligation = expectedByFlow[allocation.ExpectedFlowId].SingleOrDefaultIfUnique();
+            var receipt = actualByVersion[allocation.ActualVersionId].SingleOrDefaultIfUnique();
             if (string.IsNullOrWhiteSpace(allocation.AllocationId) || obligation is null || receipt is null)
             { Add("cash-forecast.allocation-source-missing", "Allocations require an exact retained expectation and observed receipt.", allocation.AllocationId); continue; }
             if (obligation.Currency != receipt.Currency || obligation.SecurityId != receipt.SecurityId
@@ -83,15 +90,18 @@ public static partial class AccountCashForecastEngine
             if (allocation.WithholdingTax != 0m || allocation.Fees != 0m)
                 ValidateAdditionalEvidence(allocation.DeductionEvidence, allocation.AllocationId);
         }
+        var partlyAllocated = new HashSet<(Guid?, string, string)>();
         foreach (var receipt in actual)
         {
-            var allocated = allocations.Where(row => row.ActualVersionId == receipt.VersionId).Sum(row => row.NetAmount);
+            var allocated = allocationsByReceipt[receipt.VersionId].Sum(row => row.NetAmount);
+            if (receipt.Amount != allocated)
+                partlyAllocated.Add((receipt.SecurityId, receipt.Currency, receipt.FlowType));
             if (Math.Abs(allocated) > Math.Abs(receipt.Amount))
                 Add("cash-forecast.receipt-overallocated", "Receipt cash cannot be allocated more than once or beyond its observed amount.", receipt.VersionId);
         }
         foreach (var revision in revisions)
         {
-            var obligation = expected.FirstOrDefault(row => row.FlowId == revision.ExpectedFlowId);
+            var obligation = expectedByFlow[revision.ExpectedFlowId].FirstOrDefault();
             if (obligation is null || (legacy ? revision.ReceiptDate < today : revision.ReceiptDate == default))
                 Add("cash-forecast.receipt-revision-invalid", legacy
                     ? "Revised receipt dates require an existing obligation and cannot be in the past."
@@ -100,19 +110,18 @@ public static partial class AccountCashForecastEngine
         }
         foreach (var obligation in expected)
         {
-            var paid = allocations.Where(row => row.ExpectedFlowId == obligation.FlowId).Sum(row => row.GrossAmount);
+            var paid = allocationsByObligation[obligation.FlowId].Sum(row => row.GrossAmount);
             var residual = checked(obligation.Amount - paid);
             if (paid != 0m && (Math.Sign(paid) != Math.Sign(obligation.Amount) || Math.Abs(paid) > Math.Abs(obligation.Amount)))
                 Add("cash-forecast.obligation-overallocated", "Allocated gross cash exceeds the signed contractual obligation.", obligation.FlowId);
-            var revision = revisions.FirstOrDefault(row => row.ExpectedFlowId == obligation.FlowId);
+            var revision = revisionsByObligation[obligation.FlowId].FirstOrDefault();
             var receiptDate = revision?.ReceiptDate ?? obligation.CashReceiptDate;
             DateOnly? assumption = timing is not null && timing.TryGetValue(obligation.FlowId, out var moved) ? moved : null;
             receiptDate = assumption ?? receiptDate;
             if (daily && residual < 0m && (receiptDate < today || receiptDate < inputs.PeriodStart))
                 Add("cash-forecast.unresolved-payable", $"Outstanding {obligation.Currency} payment requires a supported settlement date.", obligation.FlowId);
             var overdue = residual != 0m && (legacy ? obligation.CashReceiptDate < today && revision is null : receiptDate < today);
-            var unallocated = actual.Any(receipt => receipt.SecurityId == obligation.SecurityId && receipt.Currency == obligation.Currency
-                && receipt.FlowType == obligation.FlowType && receipt.Amount != allocations.Where(row => row.ActualVersionId == receipt.VersionId).Sum(row => row.NetAmount));
+            var unallocated = partlyAllocated.Contains((obligation.SecurityId, obligation.Currency, obligation.FlowType));
             if (unallocated && residual != 0m)
                 Add("cash-forecast.allocation-unresolved", "Related observed cash must be allocated before treating remaining contractual cash as additional spendable cash.", obligation.FlowId);
             var include = residual != 0m && !overdue && !unallocated && receiptDate >= inputs.PeriodStart && receiptDate <= inputs.PeriodEnd;
@@ -229,5 +238,8 @@ public static partial class AccountCashForecastEngine
 internal static class CashForecastSelection
 {
     internal static T? SingleOrDefaultIfUnique<T>(this IEnumerable<T> items, Func<T, bool> predicate) where T : class
-    { var matching = items.Where(predicate).Take(2).ToArray(); return matching.Length == 1 ? matching[0] : null; }
+        => items.Where(predicate).SingleOrDefaultIfUnique();
+
+    internal static T? SingleOrDefaultIfUnique<T>(this IEnumerable<T> items) where T : class
+    { var matching = items.Take(2).ToArray(); return matching.Length == 1 ? matching[0] : null; }
 }

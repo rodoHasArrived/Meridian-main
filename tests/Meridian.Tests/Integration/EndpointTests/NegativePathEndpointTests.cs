@@ -157,14 +157,26 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
     }
 
     [Fact]
-    public async Task HealthEvents_ReturnsJsonWithMetricsFlag()
+    public async Task HealthEvents_ReturnsAListOfAlerts()
     {
-        var response = await _healthClient.GetAsync("/api/health/events");
+        var response = await _healthClient.GetAsync("/api/health/events?limit=5");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var json = await DeserializeAsync(response);
-        json.Should().ContainKey("metricsAvailable");
-        json.Should().ContainKey("timestamp");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.ValueKind.Should().Be(JsonValueKind.Array, "the desktop health page reads a list of events");
+    }
+
+    [Fact]
+    public async Task HealthObjectives_ReportsUptimeAsNotMeasuredRatherThanHealthy()
+    {
+        var response = await _healthClient.GetAsync("/api/health/objectives");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var uptime = body.RootElement.GetProperty("objectives").EnumerateArray()
+            .Single(objective => objective.GetProperty("id").GetString() == "SLO-AV-001");
+        uptime.GetProperty("state").GetString().Should().Be("not-measured");
+        uptime.GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]
@@ -622,6 +634,7 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
     [InlineData("/api/health/providers")]
     [InlineData("/api/health/storage")]
     [InlineData("/api/health/events")]
+    [InlineData("/api/health/objectives")]
     public async Task GetHealthEndpoint_ReturnsJsonContentType(string endpoint)
     {
         var response = await _healthClient.GetAsync(endpoint);

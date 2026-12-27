@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getOperatorInbox, getTradingReadiness, type ApiRequestOptions } from "@/lib/api";
 import { formatCurrency, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { accountForRead } from "@/lib/fund-account-scope";
+import { checkpointLabel, gateLabel } from "@/lib/trading-gate-label";
 import { matchesReadinessScope } from "@/lib/trading-book-availability";
 import { countPendingReportPackDistributions, getReportPackDistributions } from "@/lib/reporting-distributions";
 import {
@@ -20,6 +21,7 @@ import {
   sentence,
   toErrorMessage
 } from "@/screens/operator-readiness-console.presentation";
+import { describeInactiveControls } from "./operator-readiness-console.inactive-controls";
 import type {
   DataProviderRecord,
   DataWorkspaceResponse,
@@ -904,7 +906,7 @@ function buildPromotionRows(
 function buildAcceptanceGateRow(gate: TradingAcceptanceGate): ReadinessConsoleRowBase {
   return {
     id: `gate-${gate.gateId}`,
-    label: gate.label,
+    label: gateLabel(gate),
     value: formatReadinessStatusValue(gate.status),
     detail: gate.detail,
     meta: [gate.runId, gate.sessionId, gate.auditReference].filter(Boolean).join(" - ") || "No audit reference",
@@ -1017,7 +1019,7 @@ function buildCockpitGateRows({
       fallbackDetail: controls
         ? controls.circuitBreakerOpen
           ? controls.circuitBreakerReason ?? "Execution circuit breaker is open."
-          : `${pluralizeCount(controls.manualOverrideCount, "manual override")}, ${pluralizeCount(controls.symbolLimitCount, "symbol limit")}, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.`
+          : `${pluralizeCount(controls.manualOverrideCount, "manual override")}, ${pluralizeCount(controls.symbolLimitCount, "symbol limit")}, and ${controls.defaultMaxPositionSize ?? "no"} default max-position limit are visible.${describeInactiveControls(controls.inactiveControls)}`
         : "Execution-control evidence has not loaded.",
       fallbackMeta: controls?.circuitBreakerChangedBy ?? controls?.circuitBreakerChangedAt ?? "Execution controls",
       fallbackLevel: controls?.circuitBreakerOpen ? "blocked" : controls ? "ready" : "review",
@@ -1145,7 +1147,7 @@ function buildCockpitGateRows({
     }),
     {
       id: "operator-work-items",
-      label: "Operator work items settled",
+      label: checkpointLabel("operator-work-items", "Operator work items settled", criticalWorkItemCount + warningWorkItemCount === 0),
       value: criticalWorkItemCount > 0 ? `${criticalWorkItemCount} critical` : warningWorkItemCount > 0 ? `${warningWorkItemCount} warning` : "Ready",
       detail: criticalWorkItemCount > 0
         ? "Critical operator work items keep the console blocked until resolved."
@@ -1189,7 +1191,7 @@ function buildCheckpointGateRow({
 }): ReadinessConsoleRowBase {
   return {
     id,
-    label,
+    label: checkpointLabel(id, label, gate ? gate.status === "Ready" : fallbackLevel === "ready", gate),
     value: gate ? formatReadinessStatusValue(gate.status) : fallbackValue,
     detail: gate?.detail ?? fallbackDetail,
     meta: gate

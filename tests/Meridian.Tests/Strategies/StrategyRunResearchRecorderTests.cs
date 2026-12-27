@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
@@ -48,7 +49,7 @@ public sealed class StrategyRunResearchRecorderTests
         retained.Providers.Should().ContainSingle().Which.ProviderId.Should().Be("alpaca");
         retained.Request.Symbols.Should().Equal("SPY");
         retained.Request.WithheldSymbolCount.Should().Be(2);
-        retained.ReproductionUnavailableReason.Should().Be(ResearchProviderProvenance.MissingRevision);
+        retained.ReproductionUnavailableReason.Should().Be(ResearchProviderProvenance.UnpinnedDataRevision);
         System.Text.Json.JsonSerializer.Serialize(retained).Should().NotContain(secret).And.NotContain("DU12345678");
     }
 
@@ -288,6 +289,131 @@ public sealed class StrategyRunResearchRecorderTests
         System.Text.Json.JsonSerializer.Serialize(evidence).Should().NotContain(privateProvider).And.NotContain(accountLikeSymbol);
     }
 
+    private static ReplaySecurityInput ReplayInput(decimal tick)
+    {
+        var instant = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var id = Guid.Parse("6a9eac6e-960c-4077-b2f3-dc818c454053");
+        return new("SPY", instant, instant.AddDays(2).AddTicks(-1), instant.AddDays(1),
+            ReplayIdentityLookup.WindowChecked, id, true, id, 8, SecurityStatusDto.Active,
+            SecurityLotUnitKind.Shares, 1m, ReplayTickLookup.History, [new(instant, tick, instant)]);
+    }
+
+    [Fact]
+    public void SecurityInputDigest_IsCanonicalAndCoversEachResolutionDecision()
+    {
+        static string? Hash(params ReplaySecurityInput[] rows)
+            => new BacktestInputCoverage(1m, [], []) { SecurityInputs = rows }.SecurityInputsHash;
+        var baseline = ReplayInput(.01m);
+        var other = baseline with { Symbol = "AAPL" };
+        Hash().Should().BeNull();
+        Hash(baseline, other).Should().Be(Hash(other, ReplayInput(.0100m)));
+        var values = new[]
+        {
+            baseline, baseline with { IdentityLookup = ReplayIdentityLookup.PointOnly },
+            baseline with { SecurityId = Guid.NewGuid() }, baseline with { StreamVersion = 9 },
+            baseline with { WindowOwnerActive = false }, baseline with { LotUnit = SecurityLotUnitKind.FaceValue },
+            baseline with { Multiplier = 100m }, baseline with { TickLookup = ReplayTickLookup.Failed },
+            baseline with { TickChanges = [] }, baseline with { TickChanges = [baseline.TickChanges[0] with { TickSize = null }] },
+            baseline with { TickChanges = [baseline.TickChanges[0] with { EffectiveAt = baseline.From.AddTicks(1) }] },
+            ReplayInput(.0123456789123456789m)
+        };
+        values.Select(row => Hash(row)).Should().OnlyHaveUniqueItems();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecordedReplay_DoesNotInheritSecurityEvidenceFromAnotherRun(bool hasPriceEvidence)
+    {
+        var recorder = CreateRecorder(out var store);
+        var reused = Realism() with { SecurityInputsHash = new string('a', 64) };
+        var result = hasPriceEvidence ? ResultWithSource("IBKR") : Result();
+        var first = await recorder.RecordAsync(new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: reused), result);
+        var second = await recorder.RecordAsync(new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: Realism()), result);
+
+        var actual = (await store.GetRunByIdAsync(first!))!;
+        actual.ExecutionRealism!.SecurityInputsHash.Should().BeNull();
+        actual.InputHashSha256.Should().Be((await store.GetRunByIdAsync(second!))!.InputHashSha256);
+        reused.SecurityInputsHash.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task RecordedReplay_PersistsSecurityEvidenceAloneAndExplainsComparisonDifferences()
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), $"security-inputs-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var recorder = new StrategyRunResearchRecorder(store, NullLogger<StrategyRunResearchRecorder>.Instance);
+            var descriptor = new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: Realism());
+            BacktestResult Run(decimal tick) => Result() with
+            {
+                EngineMetadata = new BacktestEngineMetadata("MeridianNative")
+                {
+                    InputCoverage = new BacktestInputCoverage(1m, [], []) { SecurityInputs = [ReplayInput(tick)] }
+                }
+            };
+            var firstId = await recorder.RecordAsync(descriptor, Run(.01m));
+            var secondId = await recorder.RecordAsync(descriptor, Run(.05m));
+            var legacyId = await recorder.RecordAsync(descriptor, Result());
+
+            var reloaded = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var first = (await reloaded.GetRunByIdAsync(firstId!))!;
+            var second = (await reloaded.GetRunByIdAsync(secondId!))!;
+            first.InputHashSha256.Should().NotBe(second.InputHashSha256);
+            var reader = new StrategyRunReadService(reloaded, new PortfolioReadService(), new LedgerReadService());
+            var detail = (await reader.GetRunDetailAsync(first.RunId))!;
+            var evidence = detail.ReplayProvenance!;
+            evidence.SecurityInputsHash.Should().Be(first.ExecutionRealism!.SecurityInputsHash).And.NotBeNull();
+            evidence.CompletedInputHashSha256.Should().Be(first.InputHashSha256);
+            evidence.SecurityInputs!.Single().TickChanges.Single().TickSize.Should().Be(.01m);
+            var comparisons = new StrategyRunComparisonService(reader);
+            var diff = await comparisons.BuildDiffAsync(new RunDiffRequest(first.RunId, second.RunId));
+            diff!.CompatibilityWarnings.Should().Contain(w => w.Contains("security inputs differ"));
+            var rows = await comparisons.CompareRunsAsync(new RunComparisonRequest([first.RunId, legacyId!]));
+            rows.Should().OnlyContain(row => row.CompatibilityWarnings!.Any(w => w.Contains("security evidence is unavailable")));
+        }
+        finally
+        {
+            if (Directory.Exists(dataRoot))
+                Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LargeGrid_RetainsFullDigestAndExplicitOmissionAcrossDurableReload()
+    {
+        var dataRoot = Path.Combine(Path.GetTempPath(), $"large-grid-{Guid.NewGuid():N}");
+        try
+        {
+            var input = ReplayInput(.01m);
+            var changes = Enumerable.Range(0, 14_000).Select(i => new ReplayTickChange(input.From.AddSeconds(i),
+                i % 2 == 0 ? .01m : .05m, input.From.AddSeconds(i))).ToArray();
+            var coverage = new BacktestInputCoverage(1m, [], []) { SecurityInputs = [input with { TickChanges = changes }] };
+            var result = Result() with { EngineMetadata = new BacktestEngineMetadata("MeridianNative") { InputCoverage = coverage } };
+            var store = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var recorder = new StrategyRunResearchRecorder(store, NullLogger<StrategyRunResearchRecorder>.Instance);
+
+            var id = await recorder.RecordAsync(new ResearchRunDescriptor("strat-1", "Momentum", ExecutionRealism: Realism()), result);
+            id.Should().NotBeNull();
+            var reloaded = new StrategyRunStore(new FileOperationalCaseHistoryStore(dataRoot));
+            var run = (await reloaded.GetRunByIdAsync(id!))!;
+            var read = new StrategyRunReadService(reloaded, new PortfolioReadService(), new LedgerReadService());
+            var evidence = (await read.GetRunDetailAsync(id!))!.ReplayProvenance!;
+
+            evidence.SecurityInputs.Should().BeNull();
+            evidence.OmittedSecurityInputs.Should().Be(new OmittedReplaySecurityInputs(coverage.SecurityInputsHash!, 1, 14_000));
+            evidence.SecurityInputsHash.Should().Be(coverage.SecurityInputsHash);
+            evidence.CompletedInputHashSha256.Should().Be(run.InputHashSha256);
+            coverage.SecurityInputs!.Single().TickChanges.Should().HaveCount(14_000);
+        }
+        finally
+        {
+            if (Directory.Exists(dataRoot))
+                Directory.Delete(dataRoot, recursive: true);
+        }
+    }
+
     private static BacktestResult ResultWithSource(string source) => Result() with
     {
         EngineMetadata = new BacktestEngineMetadata("MeridianNative")
@@ -352,6 +478,41 @@ public sealed class StrategyRunResearchRecorderTests
         // Recording happens after the engine finishes, so without deriving the start from the
         // run's own elapsed time a seven-minute backtest is retained as near-instantaneous.
         (recorded!.EndedAt - recorded.StartedAt).Should().BeCloseTo(elapsed, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task RecordAsync_ReloadsCorporateActionDecisionAndCutoff()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-cutoff-");
+        try
+        {
+            StrategyRunStore OpenStore() => new(new FileOperationalCaseHistoryStore(root.FullName));
+            var recorder = new StrategyRunResearchRecorder(OpenStore(), NullLogger<StrategyRunResearchRecorder>.Instance);
+            var cutoff = new DateTimeOffset(2026, 6, 20, 12, 0, 0, TimeSpan.Zero);
+            var information = new CorporateActionInformation(cutoff);
+            var result = Result();
+            var request = result.Request with { CorporateActions = information };
+            var through = new DateTimeOffset(request.To.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+            var id = Guid.NewGuid();
+            var decision = new CorporateActionDecision(information, through, Guid.NewGuid(), id, id, null,
+                cutoff.AddDays(-1), request.To, "StockSplit", "Confirmed", 2m, null, "Split");
+            var runId = await recorder.RecordAsync(
+                new ResearchRunDescriptor("split", "Split", ExecutionRealism: request.ToRealismDescriptor()),
+                result with
+                {
+                    Request = request,
+                    CorporateActionPlans = [new("SPY", through, information, "test-version", [decision])]
+                });
+
+            runId.Should().NotBeNull();
+            var recorded = await OpenStore().GetRunByIdAsync(runId!);
+            recorded!.ExecutionRealism!.CorporateActionRecordedThroughUtc.Should().Be(cutoff);
+            recorded.Metrics!.CorporateActionPlans.Single().Decisions.Single().Should().Be(decision);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]

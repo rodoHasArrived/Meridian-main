@@ -6,6 +6,8 @@ using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Meridian.Storage.AssetOperations;
 using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.Services;
+using Meridian.Platform.Scheduling;
 using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
@@ -303,8 +305,11 @@ internal static class PaperAccountingSessionPopulation
 /// </summary>
 public sealed class PaperSessionAccountingSourceReader(
     IPaperSessionStore store,
-    PaperSessionAccountingBinding binding) : ILedgerAccountingSourceReader
+    PaperSessionAccountingBinding binding,
+    IOperationalTradingCalendar? calendar = null) : ILedgerAccountingSourceReader
 {
+    private readonly IOperationalTradingCalendar _calendar = calendar ?? new TradingCalendar();
+
     public LedgerAccountingSourceKind SourceKind => LedgerAccountingSourceKind.Fill;
 
     public async Task<LedgerAccountingSourcePopulation> ReadAsync(
@@ -326,7 +331,8 @@ public sealed class PaperSessionAccountingSourceReader(
                 source.Validate();
                 if (source.FillId != PaperSessionFillRecord.ComputeCanonicalFillId(source.Fill))
                     throw new InvalidDataException("A retained paper fill does not carry its canonical execution identity.");
-                var date = DateOnly.FromDateTime(source.Fill.Timestamp.UtcDateTime);
+                // The date automatic fill accounting posts under, so a month-end after-hours fill stays in its period.
+                var date = ExchangeTradeDate.For(source.Fill.Timestamp, _calendar);
                 if (date < period.StartDate || date > period.EndDate)
                 {
                     complete = false;

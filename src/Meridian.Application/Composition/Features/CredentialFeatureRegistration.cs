@@ -38,16 +38,6 @@ internal sealed class CredentialFeatureRegistration : IServiceFeatureRegistratio
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ProviderCredentialAuditReplayHostedService>());
 
-        services.AddSingleton<OAuthTokenRefreshService>(sp =>
-        {
-            var configStore = sp.GetRequiredService<ConfigStore>();
-            var config = configStore.Load();
-            return new OAuthTokenRefreshService(config.DataRoot, vault:
-                sp.GetRequiredService<IProviderCredentialStore>() as IOAuthTokenVault
-                ?? throw new InvalidOperationException("Configured credential vault does not support OAuth token persistence."),
-                ownershipPolicy: sp.GetRequiredService<ProviderCredentialOwnershipPolicy>());
-        });
-
         return services;
     }
 }

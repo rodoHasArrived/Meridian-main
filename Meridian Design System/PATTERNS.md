@@ -1,9 +1,68 @@
 # Meridian — Patterns & Architecture Guide
 
-How to choose and compose Meridian components. Grounded in the "Institutional Ops" language:
+How to choose and compose Meridian components. Grounded in the "Programmed Institutionalism" language:
 light workstation, hairline structure, one accent, mono data, no decoration.
 
 ---
+
+## The 3.1 coordination layer
+
+Use these components when several surfaces need to behave as one instrument. Do not recreate their state models inside a workstation.
+
+| Product need | Contract | Compose with |
+| --- | --- | --- |
+| Every view must share portfolio/entity, basis, period, as-of, currency, scenario, freshness, and lock state | `WorkspaceContextProvider` + `WorkspaceContextBar` | `WorkstationShell`, filters, exports, evidence rails |
+| A committed row, mark, or graph node must synchronize across views | `LinkedSelectionProvider` + `LinkedSelectionTarget` | tables, `DurationContribution`, `ControlDependencyGraph`, `EvidencePreview` |
+| A live surface becomes stale, partial, or offline after it has valid data | `ContinuityFrame` | `AnalyticalFigure`, tables, relationship views; keep last-known-good evidence mounted |
+| A workspace needs replaceable modules without becoming a freeform card wall | `Capsule` | standard 144/240/336/432px modules, persisted collapse state, defined data contract |
+| A consequential edit must be reviewed before save | `ChangeSetProvider` + `ChangeSetReview` | `VersionConflictNotice`, `PostingImpactPreview`, attestation or approval |
+
+### Analytical context before controls
+
+`WorkspaceContextBar` sits immediately below global chrome. It is not a filter toolbar: it states the frame in which every number is true. Context changes may invalidate a committed selection; reset or migrate the selection explicitly rather than leaving a row selected under a different entity or period.
+
+### Hover previews; selection commits
+
+A hover or focus may preview evidence. A click, Enter, or Space commits the selection through `LinkedSelectionProvider`. The committed value persists across refresh and may be serialized in the URL. Pointer position and uncommitted tooltips never persist.
+
+### Degraded data retains evidence
+
+After valid evidence has rendered, wrap it in `ContinuityFrame`. Stale, partial, delayed, offline, and recovering states add an explicit condition layer; they do not replace the evidence with a blank skeleton. Disable unsafe mutation, preserve read-only inspection, show snapshot time and coverage, and reconcile recovered data against the retained view.
+
+### Proof before consequence
+
+For accounting and close work, compose from smallest proof to largest consequence:
+
+1. `VarianceCell` for tolerance-aware scan rows.
+2. `CalculationTrace` for formula and source reconstruction.
+3. `TieOutPanel` for independently derived values and residual.
+4. `ChangeSetReview` for staged correction.
+5. `PostingImpactPreview` for balanced journal, period gate, and downstream effects.
+6. `AttestationPanel` for role-aware sign-off of an exact version.
+
+`ResolutionDrawer` is the canonical exception rail; `EvidencePreview` and `SourceCoverageSummary` are its source layer. Full examples: `../docs/COORDINATED_COMPONENTS.md`.
+
+## The operating language — adoption rules (3.2)
+
+The six coordination primitives are a **language**, not a component list. `guidelines/OPERATING_LANGUAGE.md`
+is the normative version — rule, test, and anti-pattern per primitive, plus the seven-point screen
+checklist. The short form:
+
+| The operator's question | Reach for | Never |
+| --- | --- | --- |
+| Where am I working? | `WorkspaceContextBar` once, under the chrome | A period or currency picker in a panel header |
+| What is the one thing I mean? | `LinkedSelectionProvider`, named with `scope` | A row index in screen state that another panel reads |
+| What is this measured against? | `Datum` inside the plot (`svg`), `to` for spans, `DatumGroup` when labels crowd | Terracotta as a default datum; a datum for model uncertainty |
+| Is this evidence current? | `ContinuityFrame` with `since` | A skeleton or spinner where a number was |
+| Is this figure complete? | `AnalyticalFigure`; `AnalyticalFigureGrid` for small multiples | A plot whose only label is its title |
+| What is a workspace module? | `Capsule` on the xs/sm/md/lg ladder | A bare `PanelSurface` with a hand-built header |
+
+**Restraint over coverage.** A screen adopts the primitives its job needs and no more. Investigate
+surfaces usually want all six; Start and Admin surfaces usually want one or none. A primitive used
+once, gaining nothing from the shared model, is a dependency rather than a language — take it out.
+
+**Do not use** `Capsule`'s `movable` or `resizable` yet: they render affordances that do not move or
+resize anything.
 
 ## Documenting a component
 
@@ -14,7 +73,7 @@ enforces it; coverage is currently 100%): 4–8 lines of prose read by an agent 
 — what the component is *for*, one or two realistic JSX examples (real prop values, not
 `foo`/`bar`), and any non-obvious behavior a `.d.ts` signature can't express (state ownership,
 keyboard behavior, what silently clamps or drops). The bar is highest for compound components
-(`Modal` + 4 partners), anything with a non-standard state model (`NumberInput` keeps local state
+(`Dialog` + 4 partners), anything with a non-standard state model (`NumberInput` keeps local state
 past mount), and anything with an easy-to-misuse contract (`ToastProvider` takes no children); a
 thin, self-explanatory wrapper over a native element (`Input`) can keep its to one or two lines.
 
@@ -26,20 +85,21 @@ thin, self-explanatory wrapper over a native element (`Input`) can keep its to o
 
 | Need | Use | Why |
 | --- | --- | --- |
-| Block the operator for a confirm/destructive action | **Dialog** | Focus trap + ESC + backdrop; small, centered |
-| A form that takes over the screen | **Modal** / **ModalForm** | Header/body/footer scaffold, wider |
+| Block the operator for a confirm/destructive action | **Dialog** `size="sm"` | Focus trap + ESC + backdrop; 420px, centered |
+| A form that takes over the screen | **DialogForm** `size="lg"` | Same overlay, 720px, submitting form + system Button footer |
 | Side panel for inspection without leaving context | **Drawer** | Slides from edge, non-blocking feel |
 | Lightweight floating panel anchored to a control | **Popover** | No backdrop weight, positioned to anchor |
 | A one-line hover hint | **Tooltip** | Delay + placement, text only |
 | Right-click / row actions menu | **ContextMenu** | Keyboard nav, dividers, danger items |
 
-**Rule of thumb:** Dialog blocks, Drawer informs, Popover assists. Never stack two blocking layers.
+**Rule of thumb:** Dialog blocks, Drawer informs, Popover assists. Never stack two blocking layers. There is exactly **one** overlay implementation — width is `size` ("sm" 420 · "md" 520 · "lg" 720), not a second component. The old `Modal*` aliases were removed in 2.0.0.
 
 ### Navigation & command
 
 | Need | Use |
 | --- | --- |
 | Keyboard-first jump to any route / run / symbol / action | **CommandPalette** (Ctrl/Cmd-K) |
+| The workstation frame itself (topbar · nav rail · scrolling main · evidence rail · status bar) | **WorkstationShell** — owns the `<main>` landmark and crash-isolates panels; never hand-roll the flex scaffolding |
 | Persistent module switching | **NavRail** |
 | Breadcrumb trail within a workstation | **Breadcrumb** |
 
@@ -123,12 +183,13 @@ the residual twice or treat offsetting unsupported records as verified evidence.
 | Search + filters + actions band above any surface | **Toolbar** (+ `ToolbarGroup` / `ToolbarSpacer` / `ToolbarDivider`) — don't hand-roll the band |
 | Named, persisted filter/sort/search snapshots ("My breaks", "Live only") | **SavedViews** — pairs with `useTableState.getViewState`/`applyViewState`; presets + save-as + dirty indicator |
 | List \| inspector, chart \| blotter split | **SplitPane** — resizable, keyboard, `persistKey` |
-| Tabular, any size | **DenseDataTable** / **FilteredDataTable** — both auto-window past 500 rows |
+| Tabular, any size | **DataGrid** — capabilities (`select`, `groupBy`, `expand`, `edit`, `proof`) are props, not separate components; auto-windows past 500 rows |
 | Non-tabular long list (feed, log, tree rows) | **VirtualizedList** — it renders `<div>` rows, so it can't carry table semantics |
 | Hierarchy (accounts, taxonomies) | **TreeView** |
-| Master/detail expansion per row | **ExpandableDataTable** |
+| Master/detail expansion per row | **DataGrid** `expand` |
 | Key→value facts | **KeyValueGrid** / **EntitySummary** |
-| Single headline number | **MetricCard** + **Gauge** / **LinearGauge** |
+| Single headline number | **MetricCard** |
+| Bounded ratio against a reference (utilisation, coverage, funded share) | **ProgressBar** with `target` — one bar, no radial dial |
 | Break/exception cases to resolve (SLA, priority, assignee) | **CaseQueue** — rows are work items, not records; selection is controlled |
 | Capital-commitment funding state (called / unfunded / DPI / TVPI) | **CommitmentBar** |
 
@@ -174,6 +235,8 @@ use the full indicator for provider links and run telemetry. Flat by default —
 | Inline trend, no axes | **Sparkline** |
 | Entity / ownership structure (nodes + %-edges) | **OwnershipGraph** — layered top-down; `TreeView` for flat hierarchies without percentages |
 | Any of the above in a titled, toolbar'd frame | wrap in **ChartCard** |
+
+---
 
 ### Decision chart evidence
 
@@ -241,6 +304,52 @@ Keep new components consistent with the existing surface:
 
 ---
 
+## Analytical surfaces
+
+The visualization grammar (`VISUALIZATION_GRAMMAR.md`) decides these — this is the short form.
+
+### Which evidence surface?
+
+- **One entity over time / across tenors** → `TraceChart`. Roles, not colors; direct labels, not a legend.
+- **Many entities compared** → `PlateGrid`. One shared domain for the whole set; never per-plate scaling.
+- **Exact multi-column values** → `DataGrid` (+ `Sparkline` in-cell for trend context).
+- **One metric with a plausible range** → `IntervalBar`. Over time instead → `TraceChart band`.
+- **Where a number came from** → `LineageGraph` (layered, orthogonal) + `ProvenanceTrace` in the rail.
+- **Ownership percentages** → `OwnershipGraph`. **Process state** → `GateRail` / `EventTimeline`.
+
+### Which state component?
+
+| Question | Component |
+| --- | --- |
+| What condition is this *value* in? | `DataCondition` / `DataConditionValue` |
+| Which inputs are observed vs. modelled vs. absent? | `DataConditionLegend` inside `EvidenceSection` |
+| Is the *feed* live, delayed, partial, offline, failed? | `ConnectionState` |
+| What is selected and what backs it? | `EvidenceInspector` |
+| What is this view claiming? | `ClaimHeader` |
+
+### Composing an analytical workspace
+
+```jsx
+<ClaimHeader context={path} claim="…" note="…" states={conditions}>{controls}</ClaimHeader>
+<div style={{ display:"grid", gridTemplateColumns:"minmax(0,1fr) var(--inspector-width)", gap:16 }}>
+  <TraceChart … selected={sel} onSelect={setSel} />
+  <EvidenceInspector value={…} caption={…}>
+    <EvidenceSection title="Evidence" fields={…} />
+    <EvidenceSection title="Data-state contract"><DataConditionLegend items={…} /></EvidenceSection>
+  </EvidenceInspector>
+</div>
+```
+
+Reference screens: `templates/analytical-workbench/` and `templates/investment-event-ledger/`.
+
+### Investment event workspaces
+
+`LifecycleRibbon` (+ `LifecycleLanes`) drives the workspace: selecting a stage re-synchronizes
+`IncomeSchedule`, `RollforwardTrace`, the journal preview, and the rail. `BasisBridge` states which
+accounting bases move **before** an override is applied; `RollforwardTrace` proves the balance ties.
+
+---
+
 ## Keyboard navigation
 
 All overlays and selection controls follow the "institutional ops" keyboard convention:
@@ -251,8 +360,8 @@ Don't attach raw `keydown` listeners for shortcuts.
 
 | Control | Key | Behavior |
 | --- | --- | --- |
-| **Dialog / Drawer / Modal** | `Escape` | Close (if `closeOnEsc=true`) |
-| **Dialog / Drawer / Modal** | `Tab` | Cycle focus within dialog; trap at boundaries |
+| **Dialog / Drawer** | `Escape` | Close (if `closeOnEsc=true`) |
+| **Dialog / Drawer** | `Tab` | Cycle focus within dialog; trap at boundaries |
 | **Select / Combobox / MultiSelect** | `ArrowDown` / `ArrowUp` | Cycle options |
 | **Select / Combobox / MultiSelect** | `Enter` | Confirm selection |
 | **Select / Combobox / MultiSelect** | `Escape` | Close menu, keep current selection |
@@ -279,7 +388,7 @@ Don't attach raw `keydown` listeners for shortcuts.
 
 **Focus visible:** All interactive elements show a `--focus-ring` outline (2px solid, 2px offset) on keyboard focus. Set `outline-offset: -2px` on elements where internal padding would occlude the outline (e.g., close button inside Dialog header).
 
-**Implementation:** `Dialog`, `Drawer`, and `Modal` share one hook — `core/useOverlayFocus.js` — for the overlay focus contract (initial focus into the panel, Tab cycling at the boundaries, restore-on-close). Don't hand-roll per-overlay focus code; reuse the hook.
+**Implementation:** `Dialog` and `Drawer` share one hook — `core/useOverlayFocus.js` — for the overlay focus contract (initial focus into the panel, Tab cycling at the boundaries, restore-on-close). Don't hand-roll per-overlay focus code; reuse the hook.
 
 ---
 
@@ -319,11 +428,11 @@ statement, positions — the figures tie out across sheets.
 
 ## Performance
 
-- **Density is live:** table row heights read `--theme-row-height` (32 compact · 40 cozy · 48
-  spacious) via `data/useThemeRowHeight.js`, so `DensityToggle` compacts real tables — the
+- **Density is live:** table row heights read `--theme-row-height` (26 terminal · 28 dense/`compact` ·
+  36 standard/default · 44 review/`spacious`) via `data/useThemeRowHeight.js`, so `DensityToggle` compacts real tables — the
   virtualization math tracks the token too. Pass an explicit `rowHeight` only to opt out.
 
-- **Large lists:** `DenseDataTable` and `FilteredDataTable` auto-window past 500 rows (spacer
+- **Large lists:** `DataGrid` auto-windows past 500 rows (spacer
   `<tr>`s + a visible slice, same math `VirtualizedList` uses) — no extra prop needed, just don't
   fight it with a `virtualize={false}` override unless you have a reason. Reach for
   **VirtualizedList** directly for a non-tabular list (not inside a `<table>`).
@@ -349,11 +458,11 @@ statement, positions — the figures tie out across sheets.
 </Drawer>
 ```
 
-**Metric tile with a gauge:**
+**Metric tile with a bounded ratio:**
 ```jsx
 <PanelSurface raised>
-  <Eyebrow>Fill rate</Eyebrow>
-  <Gauge value={94} label="30d" color="var(--green)" />
+  <Eyebrow>Fill rate · 30d</Eyebrow>
+  <ProgressBar value={94} target={98} showValue variant="success" />
 </PanelSurface>
 ```
 
@@ -369,11 +478,11 @@ statement, positions — the figures tie out across sheets.
 
 ## Strategy Executor patterns
 
-The Strategy Executor templates (`templates/strategy-builder`, `field-formula`, `amx-governance`,
-`backtest-builder`, `strategy-onboarding`) are composed from existing components only — reach for
+The Strategy Executor templates (`templates/strategy-formation`, `field-formula`, `strategy-runs`,
+`strategy-governance`) are composed from existing components only — reach for
 these recipes when building cell-based / formula-driven research surfaces.
 
-**Worksheet grid (formula bar + computed cells).** Don't use `DenseDataTable` for a spreadsheet —
+**Worksheet grid (formula bar + computed cells).** Don't use `DataGrid` for a spreadsheet —
 it's row-record-oriented. Build the grid from hairline `<div>` cells inside a `PanelSurface flat`,
 keep an `active` cell ref in state, and render a formula bar above it (cell ref · `fx` · formula).
 Cells are mono (`var(--font-data)`); right-align numerics; mark formula cells with a small accent

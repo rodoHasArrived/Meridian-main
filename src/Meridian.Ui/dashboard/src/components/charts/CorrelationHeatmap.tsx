@@ -2,6 +2,7 @@
 // correlation washes green, negative red, intensity by magnitude; the diagonal reads 1.00. A
 // token-driven grid (not SVG) so values stay legible and cells stay square at any size.
 import { Fragment } from "react";
+import { formatDecimal, formatFixed } from "@/lib/format";
 
 export interface CorrelationHeatmapProps {
   /** Axis labels (tickers/series), length N. Used for both rows and columns. */
@@ -45,7 +46,7 @@ function inject(): void {
 function cellColor(v: number | null): string {
   if (v == null || Number.isNaN(v)) return "var(--bg-light,#F8F7F3)";
   const mag = Math.min(1, Math.abs(v));
-  const pct = (mag * 62).toFixed(0);
+  const pct = formatFixed(mag * 62, 0);
   const base = v >= 0 ? "var(--green,#2E7655)" : "var(--red,#B54B42)";
   return `color-mix(in srgb, ${base} ${pct}%, var(--bg-light,#F8F7F3))`;
 }
@@ -53,7 +54,7 @@ function cellColor(v: number | null): string {
 export function CorrelationHeatmap({
   labels = [],
   matrix = [],
-  valueFmt = (v) => v.toFixed(2),
+  valueFmt = (v) => formatDecimal(v, 2),
   cellSize = 46,
   headerSize = 56,
   showValues = true,

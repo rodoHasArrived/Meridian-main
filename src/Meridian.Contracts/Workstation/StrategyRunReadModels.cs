@@ -136,14 +136,16 @@ public sealed record StrategyRunExecutionSummary(
     int FillCount,
     int TotalTrades,
     int WinningTrades,
-    int LosingTrades,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? LosingTrades,
     decimal TotalCommissions,
     /// <summary>
     /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
     /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
     /// </summary>
     decimal? TotalMarginInterest,
-    decimal TotalShortRebates,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    decimal? TotalShortRebates,
     bool HasPortfolio,
     bool HasLedger,
     bool HasAuditTrail,
@@ -245,6 +247,9 @@ public sealed record StrategyRunSummary(
     StrategyRunPaperStatus? PaperStatus = null,
     IReadOnlyDictionary<string, string>? Parameters = null)
 {
+    public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
+    public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
+
     // Retained alongside the summary so every workstation projection sees the same revision.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? SharpeRatio { get; init; }
@@ -255,6 +260,24 @@ public sealed record StrategyRunSummary(
     public string? StrategyVersionSha256 { get; init; }
     public string? DataProvenanceToken { get; init; }
     public Guid? FundAccountId { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
+
+    /// <summary>Identity of the sealed working set bound into the run's input hash, when there is one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DatasetIdentity { get; init; }
+}
+
+/// <summary>Whether a backtest's input hash fixes the market data it read.</summary>
+public static class StrategyRunReproducibility
+{
+    /// <summary>The input hash includes the identity of sealed or content-hashed market data.</summary>
+    public const string Sealed = "sealed";
+
+    /// <summary>The run read storage that can change afterwards, so it is not reproducible by construction.</summary>
+    public const string Mutable = "mutable";
 }
 
 public sealed record StrategySweepObjectiveRanking(
@@ -514,6 +537,10 @@ public sealed record StrategyRunDetail(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrategyRunExecutionAssumptionsDto? ExecutionAssumptions { get; init; }
 
+    /// <summary>What a backtest was run on. Null when the run is not a native backtest or did not retain it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunDataBasisDto? DataBasis { get; init; }
+
     /// <summary>
     /// Read-only canonical promotion requirements and their durable decision posture. Kept outside
     /// the primary constructor so established CLR constructor and deconstruction signatures remain
@@ -544,6 +571,9 @@ public enum StrategyRunExecutionAssumptionsOrigin
 /// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
 /// <see cref="CommissionMaximum"/> is null when the commission is uncapped. <see cref="CostPreset"/> names the
 /// preset version the run used, when it was launched from one.
+/// <see cref="SlippageVolatilityMultiplier"/> is how strongly bar-midpoint fills scaled
+/// <see cref="SlippageBasisPoints"/> with the range of each bar: zero charges the stated figure, and null
+/// means the producer did not state it.
 /// </summary>
 public sealed record StrategyRunExecutionAssumptionsDto(
     StrategyRunExecutionAssumptionsOrigin Origin,
@@ -565,7 +595,18 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     double AnnualMarginRate,
     double AnnualShortRebateRate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    CostAndFillPresetReferenceDto? CostPreset = null);
+    CostAndFillPresetReferenceDto? CostPreset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? SlippageVolatilityMultiplier = null)
+{
+    /// <summary>Broker fee schedule id when <see cref="CommissionKind"/> is <c>BrokerSchedule</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleId { get; init; }
+
+    /// <summary>The schedule version the run was pinned to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommissionScheduleVersion { get; init; }
+}
 
 public sealed record StrategyRunReplayProvenanceDto(
     IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,
@@ -575,6 +616,15 @@ public sealed record StrategyRunReplayProvenanceDto(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<Meridian.Contracts.Operations.MarketDataQualityWarningDto>? DataQualityWarnings { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ReplaySecurityInput>? SecurityInputs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OmittedReplaySecurityInputs? OmittedSecurityInputs { get; init; }
 }
 
 public sealed record StrategyRunReplaySourceCountDto(string Symbol, string Source, long Bars);
@@ -829,6 +879,10 @@ public sealed record StrategyRunComparison(
     IReadOnlyList<string>? CompatibilityWarnings = null,
     StrategyRunArtifactCompleteness? ArtifactCompleteness = null)
 {
+    /// <summary>What a backtest was run on; null when unknown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunDataBasisDto? DataBasis { get; init; }
+
     public WorkstationFinancialValueDto NetPnlValue => WorkstationFinancialValueDto.FromDecimal(NetPnl, "NetPnl");
     public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
 
@@ -837,6 +891,9 @@ public sealed record StrategyRunComparison(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
 
     public string? FinancingCoverageStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -946,12 +1003,14 @@ public sealed record RunComparisonDto(
     double? CalmarRatio,
     decimal? MaxDrawdown,
     decimal? MaxDrawdownPercent,
-    int MaxDrawdownRecoveryDays,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? MaxDrawdownRecoveryDays,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? ProfitFactor,
     double? WinRate,
     int TotalTrades,
     int WinningTrades,
-    int LosingTrades,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    int? LosingTrades,
     int FillCount,
     decimal TotalCommissions,
     /// <summary>
@@ -959,7 +1018,8 @@ public sealed record RunComparisonDto(
     /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
     /// </summary>
     decimal? TotalMarginInterest,
-    decimal TotalShortRebates,
+    /// <summary>Null when the run did not keep it. A zero here is a measured zero.</summary>
+    decimal? TotalShortRebates,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? Xirr,
     EquityCurveSummary? EquityCurve,
     DateTimeOffset LastUpdatedAt,
@@ -983,6 +1043,9 @@ public sealed record RunComparisonDto(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceMixHash { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecurityInputsHash { get; init; }
 
     public string? FinancingCoverageStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
@@ -1020,8 +1083,11 @@ public sealed record StrategyRunDiff(
     string? BaseStrategyVersion = null,
     string? TargetStrategyVersion = null,
     string LineageRelation = "Unrelated",
-    string CompatibilityLevel = "Compatible")
+    string CompatibilityLevel = StrategyRunCompatibilityLevels.NotEstablished)
 {
+    /// <summary>Parts of the dates, instruments, starting capital and data that differ or are not recorded for both runs.</summary>
+    public IReadOnlyList<StrategyRunBasisIssue> BasisIssues { get; init; } = [];
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BaseStrategyArtifactId { get; init; }
 
@@ -1260,7 +1326,11 @@ public sealed record RunPortfolioDrillInSummary(
     RunAttributionSummary? Attribution,
     EquityCurveSummary? DrawdownProfile,
     RunCashFlowSummary? CashFlow,
-    RunFillSummary? Trades);
+    RunFillSummary? Trades,
+    StrategyRunSummary? Summary = null,
+    PortfolioSummary? Portfolio = null,
+    IReadOnlyList<string>? FailedSections = null,
+    string? CurrencySource = null);
 
 /// <summary>
 /// Lightweight run identity used to connect Strategy, Trading, and Accounting flows.

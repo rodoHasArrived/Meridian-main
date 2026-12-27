@@ -17,8 +17,8 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class MainWindowViewModel : BindableBase, IDisposable
 {
-    private static readonly Brush FixtureBrush = CreateBrush(0x25, 0x63, 0xEB);
-    private static readonly Brush OfflineBrush = CreateBrush(0xF4, 0x43, 0x36);
+    private static readonly Brush FixtureBrush = BrushRegistry.Info;
+    private static readonly Brush OfflineBrush = BrushRegistry.Error;
 
     private readonly IConnectionService _connectionService;
     private readonly NavigationService _navigationService;
@@ -528,13 +528,6 @@ public sealed class MainWindowViewModel : BindableBase, IDisposable
         return _authenticationSession.IsAuthenticated
             ? "In-memory desktop session. Credentials remain environment-backed."
             : "Sign in from the Meridian startup screen.";
-    }
-
-    private static Brush CreateBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
     }
 
     private void OnFixtureModeChanged(object? sender, EventArgs e)

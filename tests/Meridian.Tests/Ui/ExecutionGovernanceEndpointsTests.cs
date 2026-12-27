@@ -13,6 +13,7 @@ using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Robinhood;
 using Meridian.PortfolioRecords.Accounts;
+using Meridian.Risk;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Meridian.Tests.TestHelpers;
@@ -52,6 +53,7 @@ public sealed class ExecutionGovernanceEndpointsTests
 
     [Theory]
     [InlineData("/api/execution/journal/orders")]
+    [InlineData("/api/execution/journal/orders/ord-1/timeline")]
     [InlineData("/api/execution/journal/summary")]
     [InlineData("/api/execution/journal/execution-quality")]
     [InlineData("/api/execution/notifications")]
@@ -61,6 +63,56 @@ public sealed class ExecutionGovernanceEndpointsTests
         var response = await app.GetTestClient().GetAsync($"{path}?accountId={Guid.NewGuid():D}");
         response.IsSuccessStatusCode.Should().BeFalse();
         response.StatusCode.Should().NotBe(HttpStatusCode.InternalServerError);
+    }
+
+    [Fact]
+    public async Task OrderTimeline_ReadsTheRetainedJournalWithoutClaimingABrokerOutcome()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var journal = new ExecutionJournal(root);
+            var at = new DateTimeOffset(2026, 4, 6, 14, 30, 0, TimeSpan.Zero);
+            const string scope = "local-paper:fixture";
+            await journal.AppendAsync(new(1, "dispatch:timeline", scope, LiveFundAccountId, "timeline", "Dispatch", at, Request: new()
+            {
+                ClientOrderId = "timeline",
+                FundAccountId = LiveFundAccountId,
+                Symbol = "SPY",
+                Type = OrderType.Market,
+                Side = OrderSide.Buy,
+                Quantity = 10m
+            }));
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterFundAccountScope(services, LiveFundAccountId);
+                var gateway = Substitute.For<IExecutionGateway>();
+                gateway.GatewayId.Returns("fixture");
+                services.AddSingleton(journal);
+                services.AddSingleton<ExecutionWorkflowWorker>(_ => new(journal, new ExecutionAlertService(journal),
+                    new LiveBrokeragePortfolioSyncService(() => null, () => null,
+                        new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance)),
+                    Substitute.For<IHttpClientFactory>(), NullLogger<ExecutionWorkflowWorker>.Instance, TimeProvider.System, gateway));
+            }, UserPermission.ViewTrades);
+            using var client = app.GetTestClient();
+
+            using var response = JsonDocument.Parse(await client.GetStringAsync(
+                $"/api/execution/journal/orders/timeline/timeline?accountId={LiveFundAccountId:D}"));
+            var timeline = response.RootElement;
+            timeline.GetProperty("orderId").GetString().Should().Be("timeline");
+            timeline.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("stage").GetString())
+                .Should().Equal("Intent", "Controls", "Approval", "Submission", "BrokerAcknowledgement", "Fills", "Booking");
+            var acknowledgement = timeline.GetProperty("steps").EnumerateArray()
+                .Single(step => step.GetProperty("stage").GetString() == "BrokerAcknowledgement");
+            acknowledgement.GetProperty("status").GetString().Should().Be("InProgress");
+
+            using var missing = await client.GetAsync($"/api/execution/journal/orders/absent/timeline?accountId={LiveFundAccountId:D}");
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
@@ -176,6 +228,8 @@ public sealed class ExecutionGovernanceEndpointsTests
         var tempRoot = CreateTempRoot();
         var oms = Substitute.For<IOrderManager>();
         oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(KillSwitchSweepResult.Empty with { BrokerVerified = true });
 
         await using var app = await CreateAppAsync(services =>
         {
@@ -221,6 +275,286 @@ public sealed class ExecutionGovernanceEndpointsTests
             entry.Action == "CircuitBreakerCancelAll" &&
             entry.Outcome == "Completed",
             because: "opening the breaker is the kill switch and must sweep the open book with an audited outcome");
+    }
+
+    [Fact]
+    public async Task CircuitBreaker_RequestAbortedAfterTheBody_StillHaltsSweepsAndAudits()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, oms) = await CreateBreakerAppAsync(tempRoot, abortAfterRequestBody: true);
+        await using var _ = app;
+
+        // The client has gone, so the response may never arrive; what matters is the state left behind.
+        try
+        {
+            await app.GetTestClient().PostAsync(
+                "/api/execution/controls/circuit-breaker",
+                JsonContent(new { isOpen = true, reason = "manual halt" }));
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException)
+        {
+        }
+
+        app.Services.GetRequiredService<ExecutionOperatorControlService>().GetSnapshot().CircuitBreaker.IsOpen
+            .Should().BeTrue("a dropped request must not roll back or skip the halt");
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+        var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetAllAsync();
+        retained.Should().Contain(entry => entry.Action == "CircuitBreakerOpened");
+        retained.Should().ContainSingle(entry => entry.Action == "CircuitBreakerCancelAll" && entry.Outcome == "Completed",
+            "the sweep is owed to the desk, not to the request that asked for it");
+    }
+
+    [Fact]
+    public async Task CircuitBreaker_WhenTheControlsSnapshotCannotBeSaved_HaltsSweepsAndSaysTheHaltWasNotSaved()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, oms) = await CreateBreakerAppAsync(tempRoot, blockControlsSnapshot: true);
+        await using var _ = app;
+
+        var response = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = true, reason = "manual halt" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("circuitBreaker").GetProperty("isOpen").GetBoolean().Should().BeTrue();
+        body.RootElement.GetProperty("haltPersisted").GetBoolean().Should().BeFalse();
+        body.RootElement.GetProperty("haltPendingTripMarkerWritten").GetBoolean().Should().BeTrue();
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+
+        var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetAllAsync();
+        retained.Should().Contain(entry => entry.Action == "CircuitBreakerOpenNotPersisted");
+        retained.Should().Contain(entry => entry.Action == "CircuitBreakerCancelAll");
+        File.Exists(Path.Combine(tempRoot, "controls", "pending-circuit-breaker-trip.txt")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public async Task CircuitBreakerReset_WithoutAReason_IsRefused(string? reason)
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        var client = app.GetTestClient();
+        (await client.PostAsync("/api/execution/controls/circuit-breaker", JsonContent(new { isOpen = true, reason = "halt" })))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        app.Services.GetRequiredService<ExecutionOperatorControlService>().GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_AfterACompletedSweep_Resumes()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot,
+            sweep: KillSwitchSweepResult.From(1, 1, []) with { BrokerVerified = true });
+        await using var __ = app;
+        var client = app.GetTestClient();
+        await client.PostAsync("/api/execution/controls/circuit-breaker", JsonContent(new { isOpen = true, reason = "halt" }));
+
+        var response = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "book verified empty" }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        app.Services.GetRequiredService<ExecutionOperatorControlService>().GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CircuitBreakerReset_AutomatedTripUsesTheSweepForThatHalt(bool verified)
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot(),
+            sweep: KillSwitchSweepResult.Empty with { BrokerVerified = verified });
+        await using var __ = app;
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        var audit = app.Services.GetRequiredService<ExecutionAuditTrailService>();
+        var handler = new KillSwitchSweepTripHandler(() => oms, NullLogger<KillSwitchSweepTripHandler>.Instance, audit);
+        var breach = Substitute.For<IRiskRule>();
+        breach.RuleName.Returns("exposure");
+        breach.Severity.Returns(RiskRuleSeverity.Critical);
+        breach.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Exposure exceeded"));
+        var validator = new CompositeRiskValidator([breach], NullLogger<CompositeRiskValidator>.Instance,
+            operatorControls: controls, tripHandler: handler);
+
+        var decision = await validator.ValidateOrderAsync(new OrderRequest
+        {
+            Symbol = "SPY",
+            Side = OrderSide.Buy,
+            Type = OrderType.Market,
+            Quantity = 1m
+        });
+
+        decision.IsApproved.Should().BeFalse();
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+        using var client = app.GetTestClient();
+        var response = await client.PostAsync("/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "reviewed the critical breach" }));
+        response.StatusCode.Should().Be(verified ? HttpStatusCode.OK : HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().Be(!verified);
+    }
+
+    [Theory]
+    [InlineData("partial")]
+    [InlineData("uncertified")]
+    [InlineData("no-evidence")]
+    [InlineData("conflicting-evidence")]
+    [InlineData("inconsistent-count")]
+    public async Task CircuitBreakerReset_AfterAnUnresolvedSweep_NeedsAnExplicitAcknowledgement(string shape)
+    {
+        var tempRoot = CreateTempRoot();
+        var sweep = shape switch
+        {
+            "partial" => KillSwitchSweepResult.From(2, 1, [new KillSwitchSweepFailure("ord-2", "AAPL", "broker refused")]),
+            "uncertified" => KillSwitchSweepResult.From(1, 1, []) with { BrokerListingUncertified = true },
+            "conflicting-evidence" => KillSwitchSweepResult.Empty with { BrokerVerified = true, LocalBookOnly = true },
+            "inconsistent-count" => KillSwitchSweepResult.Empty with { BrokerVerified = true, Requested = 1 },
+            _ => KillSwitchSweepResult.Empty
+        };
+        var (app, _) = await CreateBreakerAppAsync(tempRoot, sweep: sweep);
+        await using var __ = app;
+        var client = app.GetTestClient();
+        await client.PostAsync("/api/execution/controls/circuit-breaker", JsonContent(new { isOpen = true, reason = "halt" }));
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+
+        var refused = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("without establishing an empty broker book");
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+        var reviewedHalt = problem.RootElement.GetProperty("reviewedHalt").GetString();
+        var acknowledged = await client.PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "verified at the broker", acknowledgeUnresolvedSweep = true, reviewedHalt }));
+
+        acknowledged.StatusCode.Should().Be(HttpStatusCode.OK);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeFalse();
+        var retained = await app.Services.GetRequiredService<ExecutionAuditTrailService>().GetAllAsync();
+        retained.Should().ContainSingle(entry =>
+            entry.Action == "CircuitBreakerClosedOverUnresolvedSweep" && entry.Actor == "ops-user" && entry.Reason == "verified at the broker");
+    }
+
+    [Fact]
+    public async Task CircuitBreakerOpen_BrokenLocalOrderListingCannotPreventTheSweep()
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot(),
+            sweep: KillSwitchSweepResult.From(2, 2, []) with { BrokerVerified = true });
+        await using var __ = app;
+        oms.GetOpenOrders().Returns(_ => throw new InvalidOperationException("Local order listing failed"));
+        using var client = app.GetTestClient();
+        var response = await client.PostAsync("/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = true, reason = "halt" }));
+        response.EnsureSuccessStatusCode();
+        await oms.Received(1).CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>());
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        body.RootElement.GetProperty("sweep").GetProperty("cancelled").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_NullSweepAndLateSuccessFromEarlierHaltCannotClearNewHalt()
+    {
+        var (app, oms) = await CreateBreakerAppAsync(CreateTempRoot());
+        await using var __ = app;
+        var client = app.GetTestClient();
+        const string url = "/api/execution/controls/circuit-breaker";
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        var trail = app.Services.GetRequiredService<ExecutionAuditTrailService>();
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<KillSwitchSweepResult>(null!));
+        (await client.PostAsync(url, JsonContent(new { isOpen = true, reason = "first" }))).EnsureSuccessStatusCode();
+        var earlier = controls.GetSnapshot().CircuitBreaker;
+        var first = await client.PostAsync(url, JsonContent(new { isOpen = false, reason = "resume" }));
+        first.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var problem = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+        var reviewedHalt = problem.RootElement.GetProperty("reviewedHalt").GetString();
+
+        (await client.PostAsync(url, JsonContent(new { isOpen = true, reason = "second" }))).EnsureSuccessStatusCode();
+        await trail.RecordAsync("controls", ExecutionAuditTrailService.CircuitBreakerSweepAction, "Completed",
+            metadata: ExecutionAuditTrailService.CircuitBreakerSweepMetadata(false, earlier.ChangedAt));
+
+        var reset = await client.PostAsync(url, JsonContent(new { isOpen = false, reason = "resume" }));
+        reset.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var stale = await client.PostAsync(url, JsonContent(new
+        {
+            isOpen = false,
+            reason = "verified first",
+            acknowledgeUnresolvedSweep = true,
+            reviewedHalt
+        }));
+        stale.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_WhileADemandedHaltWasNeverSaved_KeepsTheMarkerUnlessAcknowledged()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        // The risk engine's trip could not be saved: the breaker reads closed, the marker is on disk.
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        (await controls.TryRecordPendingCircuitBreakerTripAsync("critical rule tripped")).Should().BeTrue();
+        var marker = Path.Combine(tempRoot, "controls", "pending-circuit-breaker-trip.txt");
+
+        var refused = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("pending-trip marker");
+        File.Exists(marker).Should().BeTrue("a reset must not silently delete a halt a restart would restore");
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_OverASweepRecordThatPredatesTheActionFlag_NeedsAnExplicitAcknowledgement()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        await controls.SetCircuitBreakerAsync(true, "halt", "ops-user");
+        // A sweep outcome written by an earlier version: Completed, with no requiresOperatorAction flag.
+        await app.Services.GetRequiredService<ExecutionAuditTrailService>().RecordAsync(
+            "controls", "CircuitBreakerCancelAll", "Completed", actor: "ops-user", message: "legacy sweep");
+
+        var refused = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CircuitBreakerReset_WhenNoSweepWasRecordedForTheHalt_NeedsAnExplicitAcknowledgement()
+    {
+        var tempRoot = CreateTempRoot();
+        var (app, _) = await CreateBreakerAppAsync(tempRoot);
+        await using var __ = app;
+        // Opened without the endpoint (a restart into a pending trip, for example): nothing swept.
+        var controls = app.Services.GetRequiredService<ExecutionOperatorControlService>();
+        await controls.SetCircuitBreakerAsync(true, "restarted halted", "system");
+
+        var refused = await app.GetTestClient().PostAsync(
+            "/api/execution/controls/circuit-breaker",
+            JsonContent(new { isOpen = false, reason = "resume" }));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("No kill-switch sweep outcome was recorded");
+        controls.GetSnapshot().CircuitBreaker.IsOpen.Should().BeTrue();
     }
 
     [Theory]
@@ -1066,7 +1400,8 @@ public sealed class ExecutionGovernanceEndpointsTests
 
     private static async Task<WebApplication> CreateAppAsync(
         Action<IServiceCollection> configureServices,
-        UserPermission permissions = UserPermission.ViewTrades | UserPermission.ExecuteTrades | UserPermission.ManageOrders)
+        UserPermission permissions = UserPermission.ViewTrades | UserPermission.ExecuteTrades | UserPermission.ManageOrders,
+        bool abortAfterRequestBody = false)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -1080,6 +1415,15 @@ public sealed class ExecutionGovernanceEndpointsTests
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "ops-user";
+            if (abortAfterRequestBody)
+            {
+                // The client goes away the moment the request body has been read: the handler
+                // then runs with RequestAborted already signalled, as when a browser tab closes or
+                // a proxy times out mid-request.
+                var aborted = new CancellationTokenSource();
+                context.RequestAborted = aborted.Token;
+                context.Request.Body = new AbortAtEndOfBodyStream(context.Request.Body, aborted);
+            }
             await next(context);
         });
         app.MapExecutionEndpoints(JsonOptions());
@@ -1222,6 +1566,64 @@ public sealed class ExecutionGovernanceEndpointsTests
             state = "confirmed",
             created_at = "2026-04-05T14:30:00Z"
         });
+
+    private sealed class AbortAtEndOfBodyStream(Stream inner, CancellationTokenSource aborted) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Observe(inner.Read(buffer, offset, count));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Observe(await inner.ReadAsync(buffer, CancellationToken.None));
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Observe(await inner.ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None));
+
+        private int Observe(int read)
+        {
+            if (read == 0)
+                aborted.Cancel();
+            return read;
+        }
+    }
+
+    private static async Task<(WebApplication App, IOrderManager Oms)> CreateBreakerAppAsync(
+        string tempRoot,
+        KillSwitchSweepResult? sweep = null,
+        bool abortAfterRequestBody = false,
+        bool blockControlsSnapshot = false)
+    {
+        var oms = Substitute.For<IOrderManager>();
+        oms.GetOpenOrders().Returns(Array.Empty<OrderState>());
+        oms.CancelAllAsync(Arg.Any<OrderCancelAllCommand>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                // Mirrors OrderManagementSystem: a sweep started on a cancelled token never runs.
+                callInfo.ArgAt<CancellationToken>(1).ThrowIfCancellationRequested();
+                return sweep ?? KillSwitchSweepResult.Empty;
+            });
+        var controlsRoot = Path.Combine(tempRoot, "controls");
+        if (blockControlsSnapshot)
+            Directory.CreateDirectory(Path.Combine(controlsRoot, "controls.json"));
+
+        var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(new ExecutionAuditTrailOptions(Path.Combine(tempRoot, "audit")));
+            services.AddSingleton(new ExecutionOperatorControlOptions(controlsRoot));
+            services.AddSingleton<ExecutionAuditTrailService>();
+            services.AddSingleton<ExecutionOperatorControlService>();
+            services.AddSingleton(oms);
+        }, abortAfterRequestBody: abortAfterRequestBody);
+        return (app, oms);
+    }
 
     private static string CreateTempRoot()
     {

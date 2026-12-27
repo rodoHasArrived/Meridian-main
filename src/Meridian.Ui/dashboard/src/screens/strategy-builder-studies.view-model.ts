@@ -625,11 +625,26 @@ export const SELECTION_CONFIDENCE = 0.95;
 
 /** What to show for a sweep's selection evidence; null when the response carries none. */
 export function describeSelection(selection: StrategyBuilderSelectionEvidence | null | undefined): SelectionView | null {
+  const view = describeCountedSelection(selection);
+  // An allowance worked out without the earlier count is too small, whatever it says.
+  return view && selection?.earlierCountUnreadable
+    ? { ...view, tone: "warning", headline: `The record of variants tried earlier on this definition could not be read, so these figures allow for fewer runs than were made. ${view.headline}` }
+    : view;
+}
+
+function describeCountedSelection(selection: StrategyBuilderSelectionEvidence | null | undefined): SelectionView | null {
   if (!selection) return null;
   const method = selection.method ?? [];
   const tried = selection.trials + selection.priorTrials;
+  // Earlier runs come from two places: the record of variants run against the saved definition,
+  // and what the researcher declared. They are shown apart so neither is mistaken for the other.
+  const counted = Math.min(Math.max(selection.countedPriorTrials ?? 0, 0), selection.priorTrials);
+  const declared = selection.priorTrials - counted;
+  const earlier = counted > 0
+    ? [`${formatCount(counted)} counted earlier`, ...(declared > 0 ? [`${formatCount(declared)} declared`] : [])]
+    : [`${formatCount(selection.priorTrials)} earlier`];
   const triedLabel = selection.priorTrials > 0
-    ? `${formatCount(tried)} (${formatCount(selection.trials)} here, ${formatCount(selection.priorTrials)} earlier)`
+    ? `${formatCount(tried)} (${[`${formatCount(selection.trials)} here`, ...earlier].join(", ")})`
     : formatCount(tried);
   const tiles: SelectionTile[] = [{ id: "trials", label: "Runs counted", value: triedLabel, tone: "neutral" }];
   if (selection.selected) {

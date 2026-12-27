@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Application.DirectLending;
 using Meridian.Contracts.DirectLending;
 using Meridian.Storage.DirectLending;
 using Npgsql;
@@ -346,6 +347,64 @@ public sealed class DirectLendingPostgresIntegrationTests
         rebuilt!.AggregateVersion.Should().Be(3);
         rebuilt.Servicing.Balances.PrincipalOutstanding.Should().Be(150_000m);
         rebuilt.Servicing.DrawdownLots.Should().ContainSingle();
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task Rebuild_WhenACommandCommitsAfterTheHistoryRead_KeepsTheNewerBalance()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var start = new DateOnly(2026, 3, 22);
+        var loanId = (await db.Service.CreateLoanAsync(BuildCreateRequest())).LoanId;
+        await db.Service.ActivateLoanAsync(loanId, new ActivateLoanRequest(start));
+        await db.Service.BookDrawdownAsync(loanId, new BookDrawdownRequest(150_000m, start, start, "wire-race-1"));
+        var earlier = await db.Store.GetHistoryAsync(loanId);
+        await db.Service.BookDrawdownAsync(loanId, new BookDrawdownRequest(50_000m, start, start, "wire-race-2"));
+
+        // The state store itself refuses the older state.
+        var stale = db.Rebuilder.Rebuild(loanId, earlier)!;
+        var save = () => db.Store.SaveStateAsync(loanId, stale.AggregateVersion, stale.Contract, stale.Servicing);
+        (await save.Should().ThrowAsync<DirectLendingCommandException>()).Which.Error.Code
+            .Should().Be(DirectLendingErrorCode.ConcurrencyConflict);
+
+        // A rebuild that read the history just before that second drawdown starts over.
+        var store = FirstHistoryReadStore.Create(db.Store, earlier);
+        var query = new PostgresDirectLendingQueryService(store, db.Store, db.Rebuilder);
+        var rebuilt = await query.RebuildStateFromHistoryAsync(loanId);
+
+        rebuilt!.AggregateVersion.Should().Be(4);
+        rebuilt.Servicing.Balances.PrincipalOutstanding.Should().Be(200_000m);
+        var served = (await db.Store.LoadAsync(loanId))!;
+        served.AggregateVersion.Should().Be(4);
+        served.Servicing.Balances.PrincipalOutstanding.Should().Be(200_000m);
+        (await db.Store.LoadServicingProjectionAsync(loanId))!.Balances.PrincipalOutstanding.Should().Be(200_000m);
+    }
+
+    /// <summary>Forwards to the real store, except that the first history read is an earlier one.</summary>
+    public class FirstHistoryReadStore : System.Reflection.DispatchProxy
+    {
+        private IDirectLendingStateStore _inner = null!;
+        private IReadOnlyList<LoanEventLineageDto>? _first;
+
+        internal static IDirectLendingStateStore Create(IDirectLendingStateStore inner, IReadOnlyList<LoanEventLineageDto> first)
+        {
+            var proxy = Create<IDirectLendingStateStore, FirstHistoryReadStore>();
+            ((FirstHistoryReadStore)(object)proxy)._inner = inner;
+            ((FirstHistoryReadStore)(object)proxy)._first = first;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(IDirectLendingStateStore.GetHistoryAsync)
+                && Interlocked.Exchange(ref _first, null) is { } first)
+                return Task.FromResult(first);
+            return targetMethod.Invoke(_inner, args);
+        }
     }
 
     [DirectLendingDatabaseFact]
@@ -736,6 +795,70 @@ public sealed class DirectLendingPostgresIntegrationTests
 
         var affected = await command.ExecuteNonQueryAsync();
         affected.Should().Be(1);
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task AccrualProjection_RewritesOnlyChangedRowsAndStillRejectsAnotherLoansEntry()
+    {
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+            return;
+        var contract = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        var loanId = contract.LoanId;
+        var servicing = (await db.Service.GetServicingStateAsync(loanId))!;
+        var recordedAt = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1_234_567);
+        // More decimal places than the column keeps, so "unchanged" is judged after storage rounding.
+        var entries = Enumerable.Range(0, 5).Select(day => new DailyAccrualEntryDto(Guid.NewGuid(),
+            new DateOnly(2026, 4, 1).AddDays(day), 10.123456789m + day, 1.5m, 0m, 0.0812345678m, recordedAt.AddDays(day))).ToArray();
+        await SaveAsync(loanId, contract, servicing, entries);
+        var original = await RowsAsync();
+        original.Should().HaveCount(5);
+
+        var added = entries[0] with { AccrualEntryId = Guid.NewGuid(), AccrualDate = new DateOnly(2026, 4, 6) };
+        var changed = entries[1] with { InterestAmount = 99m };
+        await SaveAsync(loanId, contract, servicing, [entries[0], changed, entries[3], entries[4], added]);
+
+        var rewritten = await RowsAsync();
+        rewritten.Keys.Should().BeEquivalentTo(new[]
+        {
+            entries[0].AccrualEntryId, changed.AccrualEntryId, entries[3].AccrualEntryId, entries[4].AccrualEntryId, added.AccrualEntryId
+        });
+        foreach (var unchanged in new[] { entries[0], entries[3], entries[4] })
+            rewritten[unchanged.AccrualEntryId].Should().Be(original[unchanged.AccrualEntryId], "an unchanged accrual must not be rewritten");
+        rewritten[changed.AccrualEntryId].Interest.Should().Be(99m);
+
+        var otherContract = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        var otherServicing = (await db.Service.GetServicingStateAsync(otherContract.LoanId))!;
+        var reuse = () => SaveAsync(otherContract.LoanId, otherContract, otherServicing, [entries[0]]);
+        (await reuse.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+
+        // The retained row alone must not hide a history that lists the same accrual twice.
+        foreach (var repeated in new[] { entries[0], entries[0] with { InterestAmount = 7m } })
+        {
+            var repeat = () => SaveAsync(loanId, contract, servicing, [entries[0], repeated]);
+            (await repeat.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+        }
+        (await RowsAsync()).Should().BeEquivalentTo(rewritten, "a rejected save must leave the projection as it was");
+
+        await SaveAsync(loanId, contract, servicing, []);
+        (await RowsAsync()).Should().BeEmpty();
+
+        Task SaveAsync(Guid id, LoanContractDetailDto detail, LoanServicingStateDto state, IReadOnlyList<DailyAccrualEntryDto> accruals)
+            => db.Store.SaveStateAsync(id, 1, detail, state with { AccrualEntries = accruals });
+
+        async Task<Dictionary<Guid, (string RowVersion, decimal Interest)>> RowsAsync()
+        {
+            await using var connection = new NpgsqlConnection(db.ConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(
+                $"select accrual_entry_id, xmin::text, interest_amount from {db.Schema}.accrual_entry_projection where loan_id = @loan_id;", connection);
+            command.Parameters.AddWithValue("loan_id", loanId);
+            await using var reader = await command.ExecuteReaderAsync();
+            var rows = new Dictionary<Guid, (string, decimal)>();
+            while (await reader.ReadAsync())
+                rows.Add(reader.GetGuid(0), (reader.GetString(1), reader.GetDecimal(2)));
+            return rows;
+        }
     }
 
     private static CreateLoanRequest BuildCreateRequest() =>

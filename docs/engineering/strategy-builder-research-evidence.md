@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-14
+**Reviewed:** 2026-12-20
 
 The original review covered `85e7388ee`. The source comparison update builds on `8bd80e52`.
 The evidence uses synthetic stored
@@ -24,7 +24,7 @@ whether the revision now saved had been researched at all.
 | Keep a result | Copy figures out of the screen | **Record** runs the study on the saved revision on the server and keeps the result with its window, capital, costs and a snapshot of the definition. |
 | Know which revision a result belongs to | Not recorded | Every record carries the revision hash it was run on. Recording is refused when the saved definition has moved on. |
 | Edit the definition after research | Earlier results silently looked current | Evidence for a revision that trades differently stops counting, and the review lists what changed. A change of name, description or version label alone keeps it. |
-| Check a result still holds | Re-run by hand and compare | **Run again** re-runs a retained backtest on its own snapshot and records whether equity and fills were the same. |
+| Check a result still holds | Re-run by hand and compare | **Run again** re-runs a retained backtest on its own snapshot and records whether equity, fills and every stated figure were the same. |
 | Decide whether research is done | Judgement from memory | The readiness review lists each expected piece of evidence as satisfied, missing, stale or needing review. |
 | Delete or replace the definition | History gone | Retained records stay readable, including the definition as it was evaluated. |
 
@@ -47,6 +47,141 @@ in the caller's tenant and company:
 | `POST …/research/evidence` | Run and keep a `Backtest`, `WalkForward`, `CostSensitivity`, `Sweep` or `SourceAgreement`. 409 with `currentRevision` when `expectedRevision` is not the saved revision; 400 when the body carries a definition or the study produces no result. A `SourceAgreement` request may carry `priceToleranceBasisPoints` (default 10) and `sources` (default: every stored source); 400 when a named source is not stored or the tolerance is outside 0 to 10000. |
 | `GET …/research/evidence/{evidenceId}` | One record with the definition it was run on. |
 | `POST …/research/evidence/{evidenceId}/reproduce` | Re-run a retained backtest and record the comparison. |
+| `GET …/research/evidence/{evidenceId}/strategy-run` | Whether a recorded backtest is in strategy history or can be added, with its dataset, window, costs, variants tried, source agreement and re-run state. |
+| `POST …/research/evidence/{evidenceId}/strategy-run` | Run it again and, when the result matches, add it to strategy history. 409 with the reason when it cannot be added. |
+
+## Adding a backtest to strategy history
+
+A recorded backtest can be added to strategy history from its row in **Retained evidence**
+(**Strategy history**, then **Add to strategy history**). It is then read and compared beside every
+other run.
+
+- The backtest is run again first. Adding is refused when the result differs, when it cannot be
+  checked, or when the saved definition now trades differently or is gone.
+- Every figure the record states is compared exactly with the re-run, and adding is refused, naming
+  each one that differs. The record's file is also checked against the digest kept when it was
+  recorded, on hosts that have that index. **Run again** makes the same checks.
+- If the record changes after its run was added, the run stays as it is and the page says the record
+  has changed instead of showing its facts.
+- The run's figures come from the re-run, not from the stored file. They are the ones a record
+  keeps: net result, return, final equity, Sharpe ratio, drawdown percentage, commissions, trades and
+  the number of fills. The record holds no fills, equity curve,
+  drawdown amount, drawdown recovery time, losing-trade count, short rebates, positions or ledger. The
+  run says so or leaves them blank, and shows none of them as zero.
+- The link opens the run even when newer runs have pushed it out of the recent list.
+- Adding the same record twice, even at the same moment, gives the same run. A long backtest does not
+  hold up anyone else's.
+- The run is research only. Promotion always refuses it, a deployment cannot be drafted from it, and
+  no engine can load its definition for paper or live trading.
+- Its data stays protected from retention as a retained backtest, and as Builder research as before.
+
+## Counted variants
+
+A sweep's selection evidence discounts the best run's Sharpe ratio for the number of runs it was
+chosen from. That number used to be the sweep's own combinations plus whatever the researcher
+typed in. Meridian now keeps the count for a saved definition.
+
+**What is counted.** Each distinct variant that was backtested, or run as a sweep combination,
+against a saved definition and produced a result, whether run from the study buttons or recorded as
+evidence. A variant is the definition's rules and
+parameter values together with the window, capital, costs and data selection it was run with. The
+name, description and version label do not matter, and neither does the order parameters are
+written in. Running a variant again adds nothing. Settings that differ only in form (a cost of
+`5` against `5.0`, cash events listed in another order) count as different variants, which errs
+toward counting too many. A run that failed is not counted, in the count or
+in the selection evidence.
+
+**What a sweep does with it.** A sweep run against a saved definition adds the variants on record
+that are not among its own combinations to the runs the request declares. The selection evidence
+reports the total as `priorTrials` and the counted part as `countedPriorTrials`. Recording a sweep
+that was just run on screen recognizes its own combinations and does not count them twice.
+
+**What is not counted.** Runs of an unsaved definition, walk-forward training runs, cost and
+source comparisons, variants of another saved definition, and anything tried outside Meridian. Declare
+those in `priorTrials`. **Save as** starts a new count: the link between a definition and its copy is
+not recorded, so neither count includes the other's variants. Edits to
+the definition are counted as further variants of the same idea, and the count is kept when the
+definition is deleted, so an identifier used again starts from the earlier count. Both choices err
+toward counting too many.
+
+**When the count cannot be read.** The count is unknown. The sweep still runs and its figures
+allow only for its own runs and the declared ones. The response carries a warning, the selection
+evidence is marked `earlierCountUnreadable`, the browser shows the result as a warning, and a sweep
+recorded in that state reads as needing review in the readiness review whatever its figures. The
+unreadable file is left as it is.
+
+Counting and running are separate steps, so two sweeps running at the same moment do not allow
+for each other, and two hosts writing one data root keep the last writer's file.
+
+The count is a tally of what was tried. It holds hashes, times, instruments and dates, no results, and grants no
+authority to trade. The uncounted study routes (`…/builder/sweep`, `…/builder/run-backtest`) are
+unchanged and still write nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/trials` | Distinct variants counted, whether the record is readable, and what is and is not counted. 404 when the definition is not saved. |
+| `POST …/definitions/{definitionId}/research/trials/backtest` | The ordinary backtest, counted when it produces a result. Same body and response as `…/builder/run-backtest`. |
+| `POST …/definitions/{definitionId}/research/trials/sweep` | The ordinary sweep, with counted earlier variants in its selection evidence. Same body and response as `…/builder/sweep`, plus `experimentId` when the sweep was kept (see [Kept sweeps](#kept-sweeps)). |
+
+The two write routes need `ManageStrategies`; the read needs `ViewStrategies` or
+`ManageStrategies`. All three answer only in the caller's tenant and company. In the browser the
+Strategy Builder uses the counted routes whenever the definition on screen is saved, shows the
+count beside the sweep's earlier-runs input, and shows counted and declared runs apart in the
+selection evidence. If the saved definition was deleted elsewhere, the browser runs the research
+uncounted instead of refusing it.
+
+Code: `StrategyBuilderTrialLedger`, `StrategyBuilderTrialService`,
+`StrategyBuilderResearchService.AssessSelection`; stored under
+`strategies/builder-trials/{scope}/{definitionId}.json`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderTrialLedgerTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
+### Kept sweeps
+
+A counted sweep that runs is also kept, cell by cell, so it can be reopened and set beside another
+sweep of the same definition without running it again. One JSON file per sweep is written once,
+atomically, under `strategies/builder-sweeps/{scope}/{definitionId}/`, and never edited. It holds
+the definition's revision and economic fingerprint, the window and costs (no definition), the
+dataset identity (the sealed working set every scored run verified, or `unpinned`), the stored
+sources the runs read, the grid's axes, every combination's parameters and figures as the sweep
+returned them, the neighbour-stability, deflated Sharpe and split-half overfitting assessments, the
+trial-ledger figures it ran under, and the sweep's warnings. Each file is an envelope,
+`{"schemaVersion":1,"contentHash":"…","experiment":{…}}`, whose hash is the SHA-256 of the
+`experiment` bytes exactly as written; reading checks those bytes before deserializing them. A file
+whose bytes no longer match, whose schema version is unknown, or that is not such an envelope is
+counted as unreadable and not shown. Because the hash covers the stored bytes, not a
+re-serialization, a kept sweep stays readable when the contracts it nests later gain or drop a
+property: members the reading build does not know are skipped. A checked-in version 1 file
+(`tests/fixtures/strategy-builder/sweep-experiments/v1/`) must keep reading; a change that breaks
+it needs a new schema version with a reader for the old one. An unpinned sweep records the explicit
+`unpinned` marker as its dataset identity, where other research records leave the identity null.
+
+Keeping is additive: a sweep that cannot be kept (a write failure, or the 500-sweep limit per
+definition) still returns its full result, with a warning saying it was not kept, and the failure
+is logged. The uncounted `…/builder/sweep` route keeps nothing.
+
+| Route | Purpose |
+| --- | --- |
+| `GET …/definitions/{definitionId}/research/sweeps` | Each kept sweep's headline, newest first, and how many files could not be read. 404 when the scope has neither the definition nor any kept sweep. |
+| `GET …/definitions/{definitionId}/research/sweeps/{experimentId}` | One kept sweep with every cell. 404 when there is none by that identifier in the caller's tenant and company. |
+
+Both need `ViewStrategies` or `ManageStrategies`. In the browser the sweep tab lists the kept sweeps
+of the saved definition; Open shows one with its heatmap, neighbour stability and deflated Sharpe,
+and Compare sets two side by side.
+
+Code: `StrategyBuilderSweepExperimentStore`, `StrategyBuilderSweepExperiment`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderSweepExperimentTests.cs`,
+`tests/Meridian.Tests/Ui/StrategyBuilderTrialEndpointsTests.cs`.
+
+**Earlier use of a window.** The record also notes the instruments and dates each variant used. After
+a counted backtest or sweep the browser says how many other saved definitions, and how many of their
+variants, share an instrument and at least one day with it. Variants counted before dates were noted,
+and counts that cannot be read, are reported as not known. This is a notice: it blocks nothing and the
+deflated Sharpe calculation does not change.
+
+**In a promotion review.** A run that names a Builder definition shows that definition's count in the
+variants disclosure, and says it leaves out variants tried under another saved definition. The Sharpe
+adjustment itself still uses recorded runs only. Every other run keeps the wording that variants tried in Strategy Builder are not counted.
 
 ## Reading walk-forward evidence
 
@@ -59,8 +194,16 @@ row lists only the values selected from the grid.
 
 1. Check coverage first. Each window trains on earlier data and tests on the next period.
    Test periods cannot overlap. A step longer than the test period leaves gaps. The last
-   test can be shorter. Each period starts with fresh capital, positions and indicator
-   history. Short tests can therefore miss trades.
+   test can be shorter. Each period starts with fresh capital and no positions. The rules
+   first see `warmupDays` calendar days of earlier history (default: the training length),
+   which are not traded or scored. With `0`, each period starts with no indicator history,
+   so a short test can miss trades. An API caller can set `embargoDays` on the study or
+   record request to leave that many calendar days unused between each training period and
+   its test period, so the test does not start in the same market conditions training ended
+   in. Warm-up still replays those days, and training days before them. To keep training
+   prices out of the indicators as well, set `warmupDays` no longer than `embargoDays`. The
+   saved record keeps the embargo, and a record with no embargo reads as zero. The Strategy
+   Builder screen does not offer the field yet.
 2. Inspect the training choices. Selection uses the highest finite training objective on
    observed trading days, keeping the first tie. Failed runs, missing scores and empty
    periods can shrink the choice set. The chart and means use only pairs with both scores
@@ -103,6 +246,77 @@ count can still establish net coverage. The store excludes structurally inconsis
 receipts as unreadable. These checks do not authenticate file contents. Back up the research
 directory before downgrading. Earlier strict JSON readers can reject the new field.
 No database migration, new route or execution permission is needed.
+
+### Running a walk-forward study in the background
+
+A long study does not need the page left open. On the **Walk-forward** tab choose **Run in
+background** beside **Run walk-forward study**. Leave the page, and return to **Background
+walk-forward studies** above the study tabs. **Open result** shows the same result view, and the
+address (`?studyRun=<id>`) opens the same study after a reload or from a shared link, for anyone in
+the company who may view strategies.
+
+| State | What it means |
+| --- | --- |
+| Queued | Waiting to start. The row names an earlier study only when it is your own company's. |
+| Running | Window and backtest counts, or "Progress is not known yet". There is no percentage or finish time. The backtest total is an upper bound. |
+| Cancelling | Cancel was requested and the study has not stopped yet. |
+| Completed | The result is stored. |
+| Failed | The study was refused, no window produced a test result, the result was over 8 MB, or an error stopped it. |
+| Cancelled | Who asked and when. No result is kept. |
+| Interrupted | The host stopped while it was running. No result is kept, and no finish time is shown because it is not known. It is not restarted; **Start again** submits the same study as a new run. |
+
+- The study keeps running while the host is running. Waiting studies start after a restart; a
+  running one becomes Interrupted.
+- Stored bars and imported dividends are read from when the study starts, not when it was submitted.
+  Bars replaced while it runs can affect its later windows. Use a sealed working set to pin them.
+- One study runs at a time for all companies on the host. A company can have 5 waiting or running.
+  The latest 50 finished studies are kept.
+- A background result is not recorded evidence. It does not protect its market data from retention,
+  is not counted as a variant, and gives no authority to trade. **Record walk-forward** runs the
+  study again, inside the page request.
+- Only walk-forward studies run in the background.
+
+**Routes** (`/api/workstation/strategy/builder/study-runs`). `GET` lists, `POST` starts with
+`{ submissionId, request }`, `GET /{runId}` reads one with its request, `GET /{runId}/result` returns
+the stored study response, and `POST /{runId}/cancel` cancels. Sending the same `submissionId` and
+request again returns the study already stored; a different request under it is a 409. Reading needs
+`ViewStrategies` or `ManageStrategies`; starting and cancelling need `ManageStrategies`. Another
+tenant's or company's study is a 404. A host that does not hold the worker lock can read, and answers
+503 to start and cancel.
+
+**How it runs.** `StrategyBuilderStudyRunService` is a hosted service over
+`StrategyBuilderStudyRunStore`. It has no web request, so it reads retained economic data through
+`StrategyBuilderBacktestService.UseScope` with the tenant and company saved from the authenticated
+submission. The scope cannot be nested, is cleared after each study, and is refused when the host is
+itself signed in to another company; on such a host that company's studies stay queued. `Running` is
+stored before the first backtest, and `Completed` only after the result bytes, whose SHA-256 is
+checked when the result is opened.
+
+`BacktestStudioRunOrchestrator` was not used. No host registers it, it keeps its handles in memory,
+it has no start-up recovery, and it would put every study into strategy run history.
+
+**Still to test.** No real study duration has been measured, and the review that asked for this gives
+no value test. Proposed test: a researcher starts a real study, leaves, and finds the result unaided.
+Measure how long real studies take first, and do not extend this to sweeps if they normally finish
+while the page is still open.
+
+### Carrying walk-forward figures to the live promotion gate
+
+The paper-to-live promotion policy refuses a paper run that carries no walk-forward
+evidence. In **Trading → Promotion gate**, evaluate the paper run. When the target is live,
+the **Walk-forward evidence** section shows whether evidence is recorded and, if so, the
+out-of-sample Sharpe, out-of-sample max drawdown, degradation ratio, window count, retained
+report and recording time that the policy judged. To record or replace it, copy those
+figures from the retained walk-forward report and name the report. Drawdown is entered in
+percent and sent as a fraction. The gate re-evaluates after the server accepts the figures.
+
+`POST /api/promotion/runs/{runId}/walk-forward-evidence` requires `ManageStrategies`, the
+run's tenant and company scope, finite metrics, a non-negative drawdown, at least one window
+and a non-blank `sourceReference`; a blank reference returns `400`. Figures that fail the
+thresholds are still recorded so the policy can explain the refusal. The evaluation response
+carries `requiresWalkForwardEvidence` and `walkForwardEvidence`. The figures are operator
+transcriptions: the server does not recompute them from the named report, and recording
+replaces earlier evidence on the run.
 
 ### Test one training choice as a fixed candidate
 
@@ -274,6 +488,72 @@ Builder has no path to paper or live execution; promotion remains the governed S
 Designer and promotion-service path. A complete review is a statement about retained research
 for one revision, not about future returns.
 
+## Which disputed days mattered
+
+The source comparison counts disputed days. This study says which of them changed the simulated
+result. In Studies, Data sources, a pair with disputed closes has a section **Which days
+mattered?**. Choose the source to start from and press **Test each disputed day**.
+
+`POST /api/workstation/strategy/builder/provider-sensitivity/days` takes the backtest, `baseSource`,
+`otherSource` and `priceToleranceBasisPoints`. It runs the base source, the other source, the base
+source with every disputed day read from the other source, and the base source once per disputed
+day. That is at most 33 backtests, each with its rules-off baseline when the definition has rules.
+Nothing is recorded, and the runs are not counted as trials.
+
+- A day is disputed when any instrument's two closes differ by more than the tolerance, measured
+  as in the source comparison. On a replaced day, every instrument both sources priced is read from
+  the other source. An instrument only the base source priced keeps its bar. Days only one source
+  has are counted and never tested.
+- The parts always add up when every run succeeds: *each day on its own* + *days acting together* +
+  *everything outside the disputed days* = the other source's net P&L less the base source's.
+  *Outside* holds differences within the tolerance, opens, highs, lows and volumes on other days,
+  one-sided days, and warm-up bars. Warm-up days are never tested, and a run with a warm-up says so.
+- `No material change` means the same trades and net P&L within 0.01. The exact effect is still shown.
+- On adjusted prices, dividend factors use the close before each ex-date, as in any adjusted run.
+  Replacing the day before an ex-date therefore also changes every earlier price, and that counts in
+  the day's effect. The study warns about this. Different factors from undisputed days fall in
+  *Outside*. The closes shown are each source's adjusted closes.
+- A failed day has no effect figure, not zero. *Days acting together* is then named *Not separated,
+  includes failed days*. If the run with every day replaced fails, the parts that need it are unknown.
+- More than 30 disputed days are refused before any day is run, because testing some would hide the
+  others. The refusal gives a tolerance that leaves 30 or fewer.
+- Also refused: a source with no bars for an instrument, a source with two bars for one day, the
+  same source twice, and a sealed working set that does not verify the same dataset in every run that finishes, or
+  whose stored data has changed when a run fails. Any other failed run on a sealed set is a failed day.
+
+The result depends on the source you start from. It shows which prices to check first. It does not
+show which source is right. If the sources adjust prices differently, replacing one day adds a false
+jump. The study warns when more than half of the shared days are disputed, but it cannot detect a
+single such day.
+
+**Value test (2026-12-25).** The study is an experiment. It should go if days matter mostly in
+combination, or if the 30-day limit refuses most real studies. The recorded synthetic study is a
+year of random-walk prices from two sources that differ by up to 3 bp every day and by 50 to 300 bp
+on 12 days, traded by the stock mean-reversion example at its default costs:
+
+| Part | Net P&L |
+| --- | ---: |
+| ALPHA | 1,137.90 |
+| BETA | -199.05 |
+| BETA less ALPHA | -1,336.96 |
+| 2021-07-23 replaced alone | -1,339.21 |
+| 2021-04-26 replaced alone | +1,129.89 |
+| The other 10 disputed days, each alone | 0.00 |
+| Days acting together | -1,129.89 |
+| Outside the disputed days | +2.25 |
+
+It passed: two of twelve days are named, and the first one accounts for almost the whole
+difference. It also shows the limit. The second day's effect disappears once the other days are
+replaced too, so the days acting together are nearly as large as the largest single day.
+
+The same fixture with 20 random seeds, this one included: in 17 studies at least one day changed the
+trades or the result, and in the other 3 the whole difference was below 21. In 3 of the 20, the days
+acting together were larger than every single day. Synthetic prices do not show how often real
+sources pass the 30-day limit. Repeat the test on real disputed studies before relying on it.
+
+Code: `StrategyBuilderResearchService.DecisiveDaysAsync`, `BarSourceSubstitution`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderDecisiveDaysTests.cs`.
+
 ## Probability of backtest overfitting
 
 A sweep also reports `overfitting`, the probability of backtest overfitting by combinatorially
@@ -302,11 +582,72 @@ Code: `SelectionBiasStatistics.ProbabilityOfBacktestOverfitting`,
 `StrategyBuilderResearchService.AssessOverfitting`; tests:
 `tests/Meridian.Backtesting.Tests/StrategyBuilderOverfittingTests.cs`.
 
+## Placebo (random-timing) comparison
+
+The **Placebo** tab (`POST /api/workstation/strategy/builder/placebo`) asks whether a run's
+entry dates did better than chance: would entering the same instruments on random dates, for
+the same holding lengths, have returned as much per trade? It is a research diagnostic. It
+records nothing, is not retained, does not feed the readiness review and grants no authority
+to trade.
+
+Method:
+
+- The backtest runs once. Only closed trades are compared. Each keeps its instruments, sides,
+  leg weights and holding length.
+- The sessions are the days on which every traded instrument has a close. A trade's return over
+  a window is the sum over its legs of weight × sign × (close at the end / close at the start
+  − 1), with bought legs positive and sold legs negative. A leg's weight is its entry notional
+  over the larger of the trade's bought and sold notional, the base the run divides a trade's
+  result by. A rule decides on one close and the run fills on the next session, so the window
+  runs from the close of the session after the entry decision to the close of the session after
+  the exit decision. The move between a decision and that first close could not have been
+  captured and is left out; a trade whose exit decision falls on the last session is excluded.
+- The actual figure is the mean of that return over the trades at their real dates. One draw
+  moves every trade to a start session chosen uniformly from those that leave room for its
+  holding length and takes the same mean. The request sets the number of draws (100 to 5,000,
+  default 1,000) and the seed; the same seed and run give the same figures.
+- Both sides are priced at closes and before costs so that they are comparable. The run's own
+  mean return per trade, at its fills and after slippage and commission, is shown for reference
+  and is not part of the comparison.
+- Timing contribution is the actual mean less the mean of the draws. Whatever the instruments
+  earned by drifting is in both, so the difference is what is left after drift.
+- The p-value is one-sided: (draws at or above the actual + 1) / (draws + 1). It is never zero;
+  with 1,000 draws it cannot be lower than 1 in 1,001. Draws equal to the actual within
+  rounding (1e-12, relative to the larger of one and the actual's size) count as ties on both
+  sides.
+- Reading: "beats random timing" when the p-value is at most 0.05; "worse than random timing"
+  when the same figure for the lower tail is at most 0.05; otherwise the entry dates cannot be
+  told apart from random ones. A tie with every draw reads as the last.
+- The 5th and 95th percentiles and the median are taken by nearest rank from the sorted draws;
+  nothing is interpolated. The histogram has 20 equal-width bins from the lowest to the highest
+  draw, or one bin when the draws do not vary.
+
+Limits:
+
+- It needs at least 10 closed trades that can be priced and at least 30 sessions. With fewer
+  the study is refused with the count; no figure is reported.
+- A closed trade is left out, counted and named in a warning, never treated as a zero return,
+  when its entry or exit falls on a day without a close for every traded instrument, when it
+  exited on the day of entry, or when its entry filled nothing.
+- Capital limits, overlapping positions and costs are ignored. Trades are treated as
+  independent although they may overlap or cluster in time, which makes the spread of the draws
+  look narrower than it is.
+- A low p-value is evidence about the timing of these past trades in this sample. It is not a
+  forecast, and it is not corrected for the number of rule variants tried: read the sweep's
+  selection evidence and overfitting probability for that.
+
+Code: `PlaceboStatistics`, `StrategyBuilderResearchService.PlaceboAsync`; tests:
+`tests/Meridian.Backtesting.Tests/StrategyBuilderPlaceboStudyTests.cs`.
+
 ## Limits
 
 - Evidence is kept only when a researcher records it. Studies run from the existing buttons
-  still keep nothing, so the number of variants tried is on record only as far as sweeps were
-  recorded or `priorTrials` was declared.
+  still keep no result, except that a sweep of a saved definition is kept for reopening (see
+  [Kept sweeps](#kept-sweeps)); a kept sweep is not evidence for the readiness review. Backtests
+  and sweeps of a saved definition are counted (see
+  [Counted variants](#counted-variants)), so the number of variants tried no longer depends on
+  `priorTrials` alone; runs of an unsaved definition, walk-forward training runs and work outside
+  Meridian are still known only when declared.
 - Only backtests can be re-run for comparison. Walk-forward, cost, sweep and source-comparison
   records are kept as run.
 - A retained source comparison holds counts and signs: per source the status, net result, total
@@ -412,7 +753,7 @@ touches execution authority needs its own governance review.
 | 3 | Reproducible re-runs that detect corrected input data | **This change** for backtests. |
 | 4 | Builder definition joins the shared `StrategyArtifact` identity and the promotion checklist reads builder evidence | Next. Governance decision: what the promotion service may accept from this lane. |
 | 5 | Data-trust check before a run: provider disagreement and gaps as a per-run fingerprint | Partly done: a source comparison can be retained for a revision and the review reads it. The per-run fingerprint is next; it would let a re-run say whether bars changed, instead of only that something did. |
-| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | Next. Removes the reliance on a declared `priorTrials`. |
+| 6 | Automatic trial ledger: count every study run on a definition, not only recorded sweeps | **Done** for single backtests and sweeps of a saved definition (see [Counted variants](#counted-variants)). Walk-forward training runs are not counted. |
 | 7 | Deployment draft: saved, immutable combination of revision, account, capital and risk limits, validated without dispatch | Later. Needs item 4. |
 | 8 | Expected-versus-realized comparison of a paper run against the retained evidence for its revision | Later. Needs items 4 and 7. |
 | 9 | Shared capital budget preview across strategies | Later. Needs reservation ownership, settlement and currency decisions. |

@@ -5,7 +5,7 @@ namespace Meridian.Application.DirectLending;
 /// <summary>
 /// Adapts durable direct-lending command and query services to the combined service contract.
 /// </summary>
-public sealed partial class PostgresDirectLendingService : IDirectLendingService
+public sealed partial class PostgresDirectLendingService : IDirectLendingService, IDirectLendingBookEvidenceReader
 {
     private readonly IDirectLendingCommandService _commandService;
     private readonly IDirectLendingQueryService _queryService;
@@ -155,6 +155,12 @@ public sealed partial class PostgresDirectLendingService : IDirectLendingService
 
     public Task<LoanPortfolioSummaryDto> GetPortfolioSummaryAsync(CancellationToken ct = default)
         => _queryService.GetPortfolioSummaryAsync(ct);
+
+    public Task<IReadOnlyDictionary<Guid, LoanOperationsEvidence>> ReadOperationsEvidenceAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
+        => _queryService.ReadOperationsEvidenceAsync(loanIds, ct);
+
+    public Task<IReadOnlyDictionary<Guid, LoanObligationEvidence>> ReadObligationEvidenceAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
+        => _queryService.ReadObligationEvidenceAsync(loanIds, ct);
 
     public async Task<LoanServicingStateDto?> AddCollateralAsync(Guid loanId, AddCollateralRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
         => DirectLendingServiceSupport.RequireSuccessOrNotFound(await _commandService.AddCollateralAsync(loanId, request, metadata, ct).ConfigureAwait(false));

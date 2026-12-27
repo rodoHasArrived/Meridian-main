@@ -324,6 +324,25 @@ public sealed class StrategyRunBrowserViewModelTests
         vm.OpenLedgerCommand.CanExecute(null).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(StrategyRunReproducibility.Sealed, "Sealed market data")]
+    [InlineData(StrategyRunReproducibility.Mutable, "not reproducible by construction")]
+    [InlineData(null, null)]
+    public void SelectionContextText_StatesWhetherTheMarketDataWasSealed(string? reproducibility, string? expected)
+    {
+        var vm = CreateEmpty();
+
+        vm.SelectedRun = MakeSummary("run-a", "Momentum", StrategyRunMode.Backtest, DateTimeOffset.UtcNow) with
+        {
+            Reproducibility = reproducibility
+        };
+
+        if (expected is null)
+            vm.SelectionContextText.Should().NotContain("market data");
+        else
+            vm.SelectionContextText.Should().Contain(expected);
+    }
+
     // ── Comparison flow tests ─────────────────────────────────────────────
 
     [Fact]
@@ -439,6 +458,23 @@ public sealed class StrategyRunBrowserViewModelTests
         vm.ComparisonHeaderAText.Should().Be("Beta Strategy (Paper)");
         vm.ComparisonHeaderBText.Should().Be("Alpha Strategy (Backtest)");
         vm.ComparisonPanelDetail.Should().Contain("Beta Strategy (Paper)");
+    }
+
+    [Fact]
+    public async Task ComparisonRows_WhenRecoveryTimeWasNotKept_ShouldShowADashNotZeroDays()
+    {
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(MakeEntry("Alpha Strategy"));
+        await store.RecordRunAsync(MakeEntry("Beta Strategy"));
+        var runService = new StrategyRunWorkspaceService(store, new PortfolioReadService(), new LedgerReadService());
+        var vm = new StrategyRunBrowserViewModel(runService, NavigationService.Instance, WorkspaceService.Instance);
+        await vm.RefreshAsync();
+        vm.ComparisonRun = vm.Runs.First(run => !string.Equals(run.RunId, vm.SelectedRun!.RunId, StringComparison.Ordinal));
+
+        await vm.CompareRunsCommand.ExecuteAsync(null);
+
+        vm.ComparisonRows.Should().ContainSingle(row => row.Label == "DD Recovery")
+            .Which.Should().Be(new ComparisonRow("DD Recovery", "—", "—"));
     }
 
     [Fact]

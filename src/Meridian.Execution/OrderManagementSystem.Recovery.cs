@@ -70,13 +70,37 @@ public sealed partial class OrderManagementSystem
     // Serial admission keeps both from booking the same missing increment concurrently.
     private readonly SemaphoreSlim _brokerageRecoveryReportGate = new(1, 1);
 
+    private TaskCompletionSource _paperProgress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // A synchronous cancellation can overtake a partial already in the stream.
+    // Keep the remaining exposure reserved until the priced report has posted.
+    // Wait outside the recovery gate, which that report itself needs to enter.
+    private async Task AwaitPaperFillsAsync(ExecutionReport report, bool fromStream)
+    {
+        if (_paperSubmissions.TryGetValue(report.OrderId, out var submission))
+            await submission.Task.ConfigureAwait(false);
+        while (!fromStream && report.FillPrice is null && report.FilledQuantity > 0)
+        {
+            var progress = Volatile.Read(ref _paperProgress).Task;
+            if (!_orders.TryGetValue(report.OrderId, out var state) || state.FilledQuantity >= report.FilledQuantity)
+                return;
+            if (await Task.WhenAny(progress, _lifecycle.ReportPumpCompletion).ConfigureAwait(false) != progress)
+                throw new InvalidOperationException("The paper report pump stopped before the pending fill was booked.");
+        }
+    }
+
     private async Task ProcessGatewayReportAsync(ExecutionReport report, CancellationToken ct, decimal? authorizedQuantity = null,
         bool completeAcceptedReport = false, bool cancellationAcknowledgement = false)
     {
+        var shared = _gateway is PaperTradingGateway { SharesLiquidity: true };
+        if (shared)
+            await AwaitPaperFillsAsync(report, completeAcceptedReport).ConfigureAwait(false);
         await _brokerageRecoveryReportGate.WaitAsync(completeAcceptedReport ? CancellationToken.None : ct).ConfigureAwait(false);
         try
         {
             await ProcessGatewayReportCoreAsync(report, ct, authorizedQuantity, cancellationAcknowledgement).ConfigureAwait(false);
+            if (shared && report.FillPrice is > 0)
+                Interlocked.Exchange(ref _paperProgress, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
         }
         finally
         {
@@ -88,6 +112,21 @@ public sealed partial class OrderManagementSystem
     /// <summary>Retained dispatches requiring authoritative broker evidence before resuming.</summary>
     public IReadOnlyList<OrderState> GetRecoveryOrders(Guid? fundAccountId = null) =>
         GetRetainedBrokerageOrders(fundAccountId).Where(order => _recoveryJournal.RequiresRecovery(order.OrderId)).ToArray();
+
+    /// <summary>
+    /// The same orders as <see cref="GetRecoveryOrders"/>, each with the broker identity and
+    /// amendment state retained for it, oldest first. A read for an operator who must decide what
+    /// to check at the broker; it changes nothing and resolves nothing.
+    /// </summary>
+    public IReadOnlyList<BrokerageOrderAwaitingEvidence> GetOrdersAwaitingBrokerEvidence(Guid? fundAccountId = null) =>
+        GetRecoveryOrders(fundAccountId)
+            .OrderBy(static order => order.CreatedAt)
+            .ThenBy(static order => order.OrderId, StringComparer.Ordinal)
+            .Select(order => new BrokerageOrderAwaitingEvidence(
+                order,
+                GetBrokerOrderChainForRecovery(order.OrderId).ActiveBrokerOrderId,
+                GetPendingAmendmentForRecovery(order.OrderId) is not null))
+            .ToArray();
 
     /// <summary>
     /// Broker identities retained for an order: the chain's current member, when an
@@ -274,3 +313,12 @@ public sealed partial class OrderManagementSystem
         }
     }
 }
+
+/// <summary>
+/// A dispatched order whose outcome the broker has not yet established for this process.
+/// <see cref="State"/> is the last state fully processed here, not the broker's.
+/// </summary>
+/// <param name="State">Last locally processed state, including its cumulative fill.</param>
+/// <param name="BrokerOrderId">The broker's identity for the order when an acknowledgement was retained; null when none was.</param>
+/// <param name="HasPendingAmendment">Whether a replace was sent and its outcome is not established.</param>
+public sealed record BrokerageOrderAwaitingEvidence(OrderState State, string? BrokerOrderId, bool HasPendingAmendment);

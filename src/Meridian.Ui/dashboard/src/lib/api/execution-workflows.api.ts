@@ -1,5 +1,6 @@
 import { apiGetJson, apiPostJson, type ApiRequestOptions } from "@/lib/api";
 import type { OrderSubmitRequest } from "@/types";
+import type { OrderTimeline } from "@/types/order-timeline";
 import { equalExactDecimals } from "@/lib/exact-financial-value";
 import { isPositiveOrderDecimal, orderRequestBody } from "@/lib/order-request";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -34,7 +35,7 @@ export interface ServerOrderPreview {
 }
 export interface JournalEvent {
   eventId: string; kind: string; recordedAt: string; detail?: string;
-  report?: { gatewayOrderId?: string; replacesOrderId?: string; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
+  report?: { gatewayOrderId?: string; replacesOrderId?: string; rejectReason?: string | null; filledQuantity: number; fillPrice?: number; commission?: number; fees?: number; timestamp: string };
   activityFill?: { fillId: string; quantity: number; price: number; commission?: number; filledAt: string };
 }
 export interface JournalOrder {
@@ -44,6 +45,21 @@ export interface JournalOrder {
   createdAt: string; updatedAt: string; events: JournalEvent[];
   /** The reason the operator gave when submitting; null when none was given. */
   rationale?: string | null;
+  strategyDecision?: JournalStrategyDecision | null;
+}
+/** One call of a strategy. Orders with the same decisionId were placed in the same call. */
+export interface JournalStrategyDecision {
+  decisionId: string; runId: string; activationId: string; sequence: number; trigger: string; triggeredAt: string;
+  triggerSymbol?: string | null;
+  data?: { source?: string | null; sequence?: number | null; contentSha256: string; agreement?: JournalDecisionAgreement | null } | null;
+}
+/** The provider comparison known when the order was placed. Absent on orders retained before it was recorded. */
+export interface JournalDecisionAgreement {
+  status: "disputed" | "within-tolerance" | "not-compared"; comparedAt?: string | null;
+  dispute?: {
+    field: string; sourceValue: string; otherProvider: string; otherValue: string;
+    differencePercent?: number | null; tolerancePercent?: number | null;
+  } | null;
 }
 export interface JournalSummary {
   orders: number; fills: number; realizedPnl?: number | null; commissions?: number | null;
@@ -141,10 +157,38 @@ export async function previewExecutionOrder(request: OrderSubmitRequest, signal?
   }
   return result;
 }
+/** A smaller size of a blocked ticket that passes the checks, or why none is offered. Grants no authority. */
+export interface OrderSizeSuggestion {
+  status: "Found" | "NoneFound" | "NotOffered" | string;
+  requestedQuantity: string;
+  quantity?: string | null;
+  /** True only when every larger size up to the requested one was checked and refused. */
+  isLargest: boolean;
+  sizesChecked: number;
+  detail: string;
+}
+export async function findPassingOrderSize(request: OrderSubmitRequest, signal?: AbortSignal): Promise<OrderSizeSuggestion> {
+  const result = await apiPostJson<OrderSizeSuggestion>(UI_API_ROUTES.ExecutionOrderPreviewSize, orderRequestBody(request),
+    { signal, allowDevelopmentFallback: false });
+  if (typeof result?.detail !== "string" || typeof result.requestedQuantity !== "string"
+    || !isPositiveOrderDecimal(result.requestedQuantity) || !equalExactDecimals(result.requestedQuantity, request.quantity)
+    || (result.status === "Found" && !isPositiveOrderDecimal(result.quantity))) {
+    throw new Error("The size check did not answer for this order. Try again.");
+  }
+  return result;
+}
 export function getJournal(accountId: string, filters: { symbol?: string; strategy?: string; tag?: string; from?: string; to?: string; status?: string } = {}, options: ApiRequestOptions = {}) {
   const query = new URLSearchParams({ accountId });
   Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
   return apiGetJson<JournalOrder[]>(`/api/execution/journal/orders?${query}`, { ...options, allowDevelopmentFallback: false });
+}
+/** One order's retained life, intent to booking; an unestablished broker outcome is "OutcomeUnknown". An ID can be used more than once: name the attempt to read that one. */
+export function getOrderTimeline(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
+  const query = new URLSearchParams({ accountId });
+  if (attemptId) query.set("attemptId", attemptId);
+  return apiGetJson<OrderTimeline>(
+    `${UI_API_ROUTES.ExecutionJournalOrderTimeline.replace("{orderId}", encodeURIComponent(orderId))}?${query}`,
+    { ...options, allowDevelopmentFallback: false });
 }
 export function getJournalOrder(accountId: string, orderId: string, options: ApiRequestOptions = {}, attemptId?: string) {
   const query = new URLSearchParams({ accountId });
@@ -187,6 +231,10 @@ export interface ExecutionOrderTerms {
   orderTypes: string[]; timeInForce: string[];
   supportsOrderModification: boolean;
   supportsExtendedHours: boolean | null; supportsFractionalShares: boolean | null; supportsShortSelling: boolean | null;
+  /** 9 PM to 4 AM ET. Absent from hosts that predate the overnight session. */
+  supportsOvernightTrading?: boolean | null;
+  /** 1 PM to 5 PM ET on early-close days. Absent from hosts that predate the declaration. */
+  supportsEarlyCloseLateSession?: boolean | null;
   assetClasses: string[]; markets: string[];
 }
 export function getExecutionOrderTerms(options: ApiRequestOptions = {}) {

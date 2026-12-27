@@ -64,7 +64,9 @@ describe("UpgradeReadinessSection", () => {
     expect(assess).toHaveBeenCalledTimes(1);
     const list = await screen.findByRole("list", { name: "Upgrade readiness checks" });
     const rows = within(list).getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent);
-    expect(rows).toEqual(["Ledger database schema", "Database backup", "Fund accounts database schema"]);
+    expect(rows).toEqual(["Ledger database schema", "Database backup"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show all checks" }));
+    expect(within(list).getByText("Fund accounts database schema")).toBeInTheDocument();
     expect(screen.getByText("042_add_close_lock.sql")).toBeInTheDocument();
     expect(screen.getByText("Attention before upgrading")).toBeInTheDocument();
     expect(screen.getByText("Not established")).toBeInTheDocument();
@@ -76,10 +78,24 @@ describe("UpgradeReadinessSection", () => {
     expect(vm.overall.severity).not.toBe("ready");
   });
 
+  it("withdraws old evidence throughout reassessment and shows the new recovery scope", async () => {
+    let finish!: (value: SetupUpgradeReadinessDto) => void;
+    const pending = new Promise<SetupUpgradeReadinessDto>(resolve => { finish = resolve; });
+    const assess = vi.fn().mockResolvedValueOnce(readiness()).mockReturnValueOnce(pending);
+    renderWithRouter(<UpgradeReadinessSection assess={assess} />);
+    await userEvent.click(screen.getByRole("button", { name: "Assess upgrade readiness" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Assess again" }));
+    expect(screen.getByText(/Reading host storage/)).toBeInTheDocument();
+    expect(screen.queryByText("042_add_close_lock.sql")).not.toBeInTheDocument();
+    finish(readiness({ checks: [{ ...readiness().checks[0]!, items: ["Banking", "Money market"] }] }));
+    expect(await screen.findByText("Banking")).toBeInTheDocument();
+    expect(screen.getByText("Money market")).toBeInTheDocument();
+  });
+
   it("clears an earlier result when a later assessment fails", async () => {
     const assess = vi.fn()
       .mockResolvedValueOnce(readiness({ status: "Blocked", summary: "Do not upgrade yet." }))
-      .mockRejectedValueOnce(new Error("Request failed with 503"));
+      .mockRejectedValueOnce(new Error("Password=synthetic-secret"));
     renderWithRouter(<UpgradeReadinessSection assess={assess} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Assess upgrade readiness" }));
@@ -87,6 +103,7 @@ describe("UpgradeReadinessSection", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Assess again" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Upgrade readiness is unknown");
+    expect(screen.queryByText(/synthetic-secret/)).not.toBeInTheDocument();
     expect(screen.queryByText("Do not upgrade yet.")).not.toBeInTheDocument();
   });
 });

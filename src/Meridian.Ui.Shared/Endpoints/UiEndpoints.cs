@@ -30,7 +30,6 @@ public static class UiEndpoints
 {
     /// <summary>
     /// Registers all shared services required by UI endpoints using the centralized composition root.
-    /// Replaces the core BackfillCoordinator with the UI-extended version that includes preview functionality.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configPath">Optional path to configuration file.</param>
@@ -174,6 +173,7 @@ public static class UiEndpoints
         app.MapPortfolioImportEndpoints();
         app.MapHoldingsMigrationEndpoints();
         app.MapAccountActivityExchangeEndpoints();
+        app.MapLotExchangeEndpoints();
 
         app.MapStorageEndpoints(jsonOptions);
         app.MapStorageQualityEndpoints(jsonOptions);
@@ -182,6 +182,8 @@ public static class UiEndpoints
         // Phase 3B endpoint groups
         app.MapHealthEndpoints(jsonOptions);
         app.MapDiagnosticsEndpoints(jsonOptions);
+        app.MapAutomationEndpoints(jsonOptions);
+        app.MapRecoveryStatusEndpoints(jsonOptions);
         app.MapBackfillScheduleEndpoints(jsonOptions);
         app.MapAdminEndpoints(jsonOptions);
         app.MapMaintenanceScheduleEndpoints(jsonOptions);
@@ -242,6 +244,7 @@ public static class UiEndpoints
         app.MapIntercompanyOperationsEndpoints(jsonOptions);
         app.MapIntercompanyRateFixingEndpoints(jsonOptions);
         app.MapIntercompanyBalanceConfirmationEndpoints(jsonOptions);
+        app.MapIntercompanySettlementEndpoints(jsonOptions);
         app.MapIntercompanyAccrualScheduleEndpoints(jsonOptions);
         app.MapIntercompanyConfirmationClosePolicyEndpoints(jsonOptions);
         app.MapIntercompanyAmendmentEndpoints(jsonOptions);
@@ -258,6 +261,7 @@ public static class UiEndpoints
         app.MapBondReferencePagingEndpoints(jsonOptions);
         app.MapBondAnalyticsEndpoints(jsonOptions);
         app.MapFundCapitalEndpoints(jsonOptions);
+        app.MapWholeUnitAllocationEndpoints(jsonOptions);
         app.MapBondWorkflowEndpoints();
         app.MapBondMigrationEndpoints(jsonOptions);
         app.MapOptionReferenceEndpoints(jsonOptions);

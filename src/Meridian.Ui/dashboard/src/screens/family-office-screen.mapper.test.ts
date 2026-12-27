@@ -70,6 +70,31 @@ describe("mapFamilyOfficeOverview", () => {
     ]);
   });
 
+  it("keeps balances in another currency out of base-currency figures and names them", () => {
+    const overview = buildFamilyOfficeOverviewFixture();
+    const structure = mapFamilyOfficeOverview({
+      ...overview,
+      accounts: overview.accounts.map((account) =>
+        account.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc ? { ...account, currency: "EUR" } : account),
+      balanceSheet: {
+        ...overview.balanceSheet,
+        otherCurrencyBalances: [{
+          currency: "EUR", accountCount: 1, cashAndEquivalents: 5_000_000, marketableSecurities: 22_000_000,
+          accruedIncome: 0, liabilities: 1_000_000
+        }]
+      }
+    });
+
+    expect(structure?.entities.find((entity) => entity.entityId === FAMILY_OFFICE_FIXTURE_IDS.llc)?.cash).toBe(0);
+    const netWorth = buildFamilyOfficeScreenViewModel(null, structure).panels
+      .find((panel) => panel.id === "total-family-net-worth");
+    expect(netWorth?.tone).toBe("warning");
+    // 5,000,000 + 22,000,000 - 1,000,000
+    expect(netWorth?.detail).toContain("Covers USD only; not converted or included: 26,000,000.00 EUR.");
+    expect(buildFamilyOfficeScreenViewModel(null, structure).panels.find((panel) => panel.id === "cash-and-liabilities")?.detail)
+      .toContain("5,000,000.00 EUR cash and 1,000,000.00 EUR liabilities");
+  });
+
   it("synthesizes a consolidated root when the graph exposes no family-office entity", () => {
     const overview = buildFamilyOfficeOverviewFixture();
     const structure = mapFamilyOfficeOverview({

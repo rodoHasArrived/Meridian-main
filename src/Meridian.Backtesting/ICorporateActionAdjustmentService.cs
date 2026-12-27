@@ -1,3 +1,5 @@
+using Actions = Meridian.FSharp.Ledger.CorporateActions;
+
 namespace Meridian.Backtesting;
 
 /// <summary>
@@ -15,12 +17,16 @@ public sealed class CorporateActionAdjustmentPlan
         DateTimeOffset effectiveThroughUtc,
         string contentVersion,
         int barCount,
-        IEnumerable<(DateOnly ExDate, decimal SplitDivisor, decimal DividendFactor)> steps)
+        IEnumerable<(DateOnly ExDate, decimal SplitDivisor, decimal DividendFactor)> steps,
+        CorporateActionInformation? information = null,
+        IReadOnlyList<CorporateActionDecision>? decisions = null)
     {
         Ticker = ticker;
         EffectiveThroughUtc = effectiveThroughUtc.ToUniversalTime();
         ContentVersion = contentVersion;
         BarCount = barCount;
+        Evidence = new(Ticker, EffectiveThroughUtc, information ?? CorporateActionInformation.EndOfPeriodRestated,
+            contentVersion, decisions ?? []);
         _steps = steps
             .Select(static step => new AdjustmentStep(step.ExDate, step.SplitDivisor, step.DividendFactor))
             .OrderBy(static step => step.ExDate)
@@ -57,6 +63,7 @@ public sealed class CorporateActionAdjustmentPlan
     /// </summary>
     public DateTimeOffset EffectiveThroughUtc { get; }
     public string ContentVersion { get; }
+    public CorporateActionPlanEvidence Evidence { get; }
     public int BarCount { get; }
 
     /// <summary>Applies this plan to one bar from the captured history.</summary>
@@ -88,14 +95,15 @@ public sealed class CorporateActionAdjustmentPlan
 
         // Every row belongs to the same declared adjustment regime, including rows whose
         // factor is one on/after the last action and histories whose split ratios net to one.
+        var adjustedBar = Actions.AdjustBar(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, splitDivisor, dividendFactor);
         return new HistoricalBar(
             Symbol: bar.Symbol,
             SessionDate: bar.SessionDate,
-            Open: bar.Open * dividendFactor / splitDivisor,
-            High: bar.High * dividendFactor / splitDivisor,
-            Low: bar.Low * dividendFactor / splitDivisor,
-            Close: bar.Close * dividendFactor / splitDivisor,
-            Volume: (long)Math.Round(bar.Volume * splitDivisor, MidpointRounding.AwayFromZero),
+            Open: adjustedBar.Open,
+            High: adjustedBar.High,
+            Low: adjustedBar.Low,
+            Close: adjustedBar.Close,
+            Volume: adjustedBar.Volume,
             Source: bar.Source,
             SequenceNumber: bar.SequenceNumber,
             PriceBasis: _outputPriceBasis);
@@ -271,6 +279,17 @@ internal static class CorporateActionContentHasher
 /// </summary>
 public interface ICorporateActionAdjustmentService
 {
+    /// <summary>Older implementations can only provide end-of-period restatements.</summary>
+    Task<CorporateActionAdjustmentPlan> PrepareResearchAsync(
+        IReadOnlyList<HistoricalBar> bars,
+        string ticker,
+        DateTimeOffset effectiveThroughUtc,
+        CorporateActionInformation information,
+        CancellationToken ct = default)
+        => information.RecordedThroughUtc is null
+            ? PrepareAsync(bars, ticker, effectiveThroughUtc, ct)
+            : throw new NotSupportedException("This adjuster cannot enforce a corporate-action record-time cutoff.");
+
     /// <summary>
     /// Prepares one immutable adjustment from complete price history and one captured action-query
     /// result at a caller-supplied economic cutoff. Implementations must override this method so

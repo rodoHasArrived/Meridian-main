@@ -116,4 +116,38 @@ describe("ExecutionJournalPanel", () => {
     expect(screen.queryByText("Refused AAPL attempt")).not.toBeInTheDocument();
     expect(getJournalOrder).not.toHaveBeenCalled();
   });
+
+  it("shows the strategy decision behind an order and says when there is none", async () => {
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      strategyDecision: {
+        decisionId: "sd1-abc", runId: "run-1", activationId: "a", sequence: 3, trigger: "trade", triggeredAt: recordedAt, triggerSymbol: "QQQ",
+        data: { source: "synthetic", sequence: 41, contentSha256: "d".repeat(64) },
+      },
+    }, refusal]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    const spy = await screen.findByRole("row", { name: /reused SPY/i });
+    fireEvent.click(within(spy).getByRole("button"));
+    expect(screen.getByText(/Strategy decision: trade in QQQ .*data from synthetic, content dddddddddddd · sd1-abc/)).toBeVisible();
+    fireEvent.click(within(screen.getByRole("row", { name: /reused AAPL/i })).getByRole("button"));
+    expect(screen.getByText("Strategy decision: Unattributed")).toBeVisible();
+  });
+
+  it.each([
+    [{ status: "disputed" as const, dispute: { field: "Price", sourceValue: "100", otherProvider: "POLYGON", otherValue: "102", differencePercent: 1.960784, tolerancePercent: 0.5 } },
+      /price disputed: 100, but POLYGON reported 102, 1.960784% apart against a 0.5% tolerance/],
+    [{ status: "within-tolerance" as const }, /within tolerance of the other providers compared/],
+    [{ status: "not-compared" as const }, /not compared with another provider/],
+  ])("says whether another provider disputed the decision's price: $status", async (agreement, expected) => {
+    vi.mocked(getJournal).mockResolvedValue([{
+      ...fill,
+      strategyDecision: {
+        decisionId: "sd1-abc", runId: "run-1", activationId: "a", sequence: 3, trigger: "trade", triggeredAt: recordedAt,
+        data: { source: "ALPACA", contentSha256: "d".repeat(64), agreement },
+      },
+    }]);
+    render(<ExecutionJournalPanel accountId={accountId} />);
+    fireEvent.click(within(await screen.findByRole("row", { name: /reused SPY/i })).getByRole("button"));
+    expect(screen.getByText(expected)).toBeVisible();
+  });
 });

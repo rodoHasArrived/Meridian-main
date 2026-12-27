@@ -106,7 +106,8 @@
     "docs/status/wpf-screen-development-tracker.json",
     "docs/status/wpf-screen-development-tracker.md",
     "src/Meridian.Ui/dashboard/src/lib/ui-api-routes.generated.ts",
-    "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts"
+    "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts",
+    "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts"
   ],
   "whole_trees": [
     "docs/generated/database",
@@ -361,14 +362,35 @@
         "generator": "build/scripts/generate-workspace-catalog-ts.py",
         "required": true
       },
+      "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts": {
+        "strategy": "regenerate",
+        "generator": "build/scripts/generate-panel-workspace-catalog-ts.py",
+        "required": true
+      },
       "docs/generated/configuration-schema.md": {
         "strategy": "regenerate",
         "generator": "build/scripts/docs/generate-configuration-reference.py",
         "required": true
       },
       "docs/reference/api-reference.md": {
-        "strategy": "manual",
-        "reason": "Resolve handwritten API guidance before regenerating the declared HTTP reference block."
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-endpoint-reference.py",
+        "required": true
+      },
+      "docs/reference/ledger-posting-close-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
+      },
+      "docs/reference/provider-acquisition-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
+      },
+      "docs/reference/reconciliation-api-authorization.md": {
+        "strategy": "generated-blocks",
+        "generator": "build/scripts/docs/render-route-authorization-reference.py",
+        "required": true
       },
       "database/manifest/contracts.json": {
         "strategy": "regenerate",
@@ -470,7 +492,8 @@
       "docs/status/wpf-screen-development-tracker.json",
       "docs/status/wpf-screen-development-tracker.md",
       "src/Meridian.Ui/dashboard/src/lib/ui-api-routes.generated.ts",
-      "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts"
+      "src/Meridian.Ui/dashboard/src/lib/workspace-catalog.generated.ts",
+      "src/Meridian.Ui/dashboard/src/lib/panel-workspace-catalog.generated.ts"
     ],
     "ci_trees": [
       "docs/reference/source-api",

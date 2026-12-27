@@ -86,4 +86,25 @@ public static class AccountingEconomicComponents
 
     /// <summary>Whether the id names a supported component.</summary>
     public static bool IsSupported(string? componentId) => Canonicalize(componentId) is not null;
+
+    public static decimal ResolveAmount(
+        string formulaId,
+        IReadOnlyDictionary<string, decimal>? economicComponents)
+    {
+        var canonical = AccountingEconomicComponents.Canonicalize(formulaId);
+        if (canonical is null || economicComponents is null)
+        {
+            return 0m;
+        }
+
+        foreach (var (key, amount) in economicComponents)
+        {
+            if (string.Equals(AccountingEconomicComponents.Canonicalize(key), canonical, StringComparison.Ordinal))
+            {
+                return amount;
+            }
+        }
+
+        return 0m;
+    }
 }

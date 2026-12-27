@@ -117,6 +117,27 @@ public sealed class DataQualitySourceAgreementPresentationTests
         presentation.Providers.Should().BeEmpty();
     }
 
+    [Fact]
+    public void BuildSourceAgreement_RetainsExactInputsAndSeparatesTriggerFromEventTimes()
+    {
+        var pair = new SourceAgreementInputs("Third", Now.AddTicks(-1), Now, "0.00003", "0.00004", "0.00001", "0.0001");
+        var difference = Agreement().Disagreements[0] with
+        {
+            Inputs = pair,
+            ObservedAt = Now.AddSeconds(1),
+            RelativeDifferencePercent = 25m,
+            AbsoluteDifference = 0.00001
+        };
+        var agreement = Agreement() with { Disagreements = [difference] };
+
+        var presentation = DataQualityPresentationService.BuildSourceAgreement("AAPL", agreement, Now);
+        var row = presentation.Disagreements.Single();
+        row.ObservedAtText.Should().Be("Trigger 21:10:01 UTC via Third");
+        row.ValuesText.Should().Contain("Alpaca 0.00003 at 2026-12-04T21:09:59.9999999Z")
+            .And.Contain("Polygon 0.00004").And.Contain("0.0001 ms apart");
+        row.DifferenceText.Should().Be("0.00001 (25%)");
+    }
+
     private static SourceAgreementResponse Agreement() => new(
         Symbol: "AAPL",
         UtcDate: new DateOnly(2026, 12, 4),

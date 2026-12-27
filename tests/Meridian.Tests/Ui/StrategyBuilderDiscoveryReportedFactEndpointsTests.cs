@@ -33,7 +33,7 @@ namespace Meridian.Tests.Ui;
 /// issuer link and CIK, admitted only from filings made before the screen date, and shown with the
 /// filing they came from. Every expectation is worked out from the synthetic filings written here.
 /// </summary>
-public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDisposable
+public sealed partial class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDisposable
 {
     private const string Base = "/api/workstation/strategy/builder";
     private const string Source = "synthetic-feed";
@@ -153,7 +153,8 @@ public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDispos
 
         result.Limitations.Should().Contain(l => l.Contains("admitted by filing date"))
             .And.Contain(l => l.Contains("not to a share class"))
-            .And.Contain(l => l.Contains("no valuation multiple"));
+            .And.Contain(l => l.Contains("the earnings yield is the only valuation ratio calculated"))
+            .And.NotContain(l => l.Contains("year earlier"), "limits of metrics the screen does not use are not listed");
     }
 
     [Fact]
@@ -345,11 +346,14 @@ public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDispos
 
     private sealed record FactSpec(EdgarXbrlFact Fact, EdgarFilingSummary Filing);
 
-    private static FactSpec Annual(string cik, string concept, decimal value, DateOnly start, DateOnly end, string form, string accession, DateOnly filed)
+    private static FactSpec Annual(string cik, string concept, decimal value, DateOnly start, DateOnly end, string form, string accession, DateOnly filed, string unit = "USD") =>
+        Fact(cik, concept, value, start, end, form, accession, filed, unit);
+
+    private static FactSpec Fact(string cik, string concept, decimal value, DateOnly? start, DateOnly end, string form, string accession, DateOnly filed, string unit)
     {
         var location = $"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json";
-        var fact = new EdgarXbrlFact(cik, "us-gaap", concept, "USD", value, null, start, end, end.Year,
-            end.DayNumber - start.DayNumber > 120 ? "FY" : "Q4", form, accession, filed, null)
+        var fact = new EdgarXbrlFact(cik, "us-gaap", concept, unit, value, null, start, end, end.Year,
+            start is null || end.DayNumber - start.Value.DayNumber > 120 ? "FY" : "Q4", form, accession, filed, null)
         {
             SourceSha256 = Digest,
             SourceLocation = location
@@ -362,10 +366,12 @@ public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDispos
         return new FactSpec(fact, filing);
     }
 
-    private async Task RetainAsync(string cik, params FactSpec[] specs)
+    private Task RetainAsync(string cik, params FactSpec[] specs) => RetainFilerAsync(cik, [], specs);
+
+    private async Task RetainFilerAsync(string cik, IReadOnlyList<string> tickers, params FactSpec[] specs)
     {
         var filer = new EdgarFilerRecord(cik, $"Filer {cik}", "operating", null, null, null, null, null, "1231", null, null, null, null, null,
-            null, null, null, null, [], [], [], [],
+            null, null, null, null, [], tickers, [], [],
             [.. specs.Select(s => s.Filing).DistinctBy(f => f.AccessionNumber)], DateTimeOffset.UtcNow)
         {
             HistoricalFilesComplete = true,
@@ -383,10 +389,10 @@ public sealed class StrategyBuilderDiscoveryReportedFactEndpointsTests : IDispos
         await _entities.LinkIssuerAsync(securityId, entity.EntityId, new DateOnly(2000, 1, 1), "test");
     }
 
-    private async Task WriteBarsAsync(string symbol)
+    private async Task WriteBarsAsync(string symbol, int? sessions = null)
     {
         var lines = new List<string>();
-        for (var i = 0; i < _sessions.Count; i++)
+        for (var i = 0; i < (sessions ?? _sessions.Count); i++)
         {
             var price = 20m + 0.1m * i;
             var bar = new HistoricalBar(symbol, _sessions[i], price, price, price, price, 5_000, Source, i + 1, PriceBasis: HistoricalPriceBasis.Raw);

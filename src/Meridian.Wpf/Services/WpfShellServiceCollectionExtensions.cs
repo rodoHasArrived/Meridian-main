@@ -64,6 +64,8 @@ public static class WpfShellServiceCollectionExtensions
         services.AddTransient<ShellRefreshCoordinator>();
         services.AddTransient<CommandPaletteViewModel>();
         services.AddTransient<OperatorInboxViewModel>();
+        services.AddSingleton<Meridian.Wpf.Services.IWorkstationPageReadinessApiClient, Meridian.Wpf.Services.WorkstationPageReadinessApiClient>();
+        services.AddTransient<PageReadinessViewModel>();
         services.AddTransient<WorkflowSummaryStripViewModel>();
         services.AddTransient<IPageContentFactory, PageContentFactory>();
         services.AddTransient<IShellNavigationCoordinator, ShellNavigationCoordinator>();

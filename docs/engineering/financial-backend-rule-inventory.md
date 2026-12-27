@@ -1,6 +1,6 @@
 # Financial backend rule inventory
 
-**Status:** in progress
+**Status:** every listed pair has a disposition; historical AssetOperations metadata is tracked in issue #4452
 **Owner:** Application, Financial Operations, Instruments, Portfolio Records, and Storage
 
 This inventory tracks the six local/PostgreSQL pairs in issue #2612. Shared rule owners do not
@@ -11,10 +11,10 @@ Contracts listed here describe coverage, not proof that every possible behavior 
 | --- | --- | --- |
 | FundStructure: `IFundStructureService`, including fund setup and scope reads | `FundStructureProjector`, `FundStructureCashFlowReadService`, `FundStructurePolicyService`, `OwnershipGraphValidation`, and `FundStructureCommandRules`. PostgreSQL reads are tenant-filtered before projection; local fund records pass through the migration gate. | `FundStructureScopeContractTests` and `FundStructureProjectionContractTests` exercise both services using a store double; `FundStructureScopePostgresTests` exercises the real store and strict tenant scope. Retain the unknown, inactive, conflicting and empty-scope regressions from #3330. |
 | FundAccount: `IFundAccountService`, `IAccountManagementService`, `IAccountQueryService` | `AccountOperationRules` owns status admission and sync-entry/margin normalization; `AccountReadinessAssembler`, readiness/reconciliation checks, statement validation, and closing-balance authority own the shared decisions. Local snapshot updates use a lock; PostgreSQL retains atomic store updates. A different margin snapshot is refused at an occupied effective time. Cross-account statement identities are refused. | `FundAccountServiceContractTests` has local and real-PostgreSQL runners for correlated sync, concurrent margin-time collisions, statement ownership and feed-evidence replay. PostgreSQL preserves frozen superseded line authority for new tracked deliveries; old rows with mutable source authority cannot prove it and fail closed. |
-| Banking: `IBankingService`, `IBankTransactionSource` | `PaymentCommandRules`, `OperationsOriginGuard`, and `PaymentBankEvidenceFactory`. The PostgreSQL store owns transactional compare-and-swap; local state uses its lock. | `BankingServiceContractTests` runs against local and PostgreSQL services with a store double, and `PostgresBankingIntegrityTests` exercises real PostgreSQL, including competing terminal decisions and concurrent evidence replay. A shared concurrent contract also checks conflicting evidence under one identity against both actual backends. Remaining transitions and interleavings require separate coverage. |
+| Banking: `IBankingService`, `IBankTransactionSource` | `PaymentCommandRules`, `OperationsOriginGuard`, and `PaymentBankEvidenceFactory`. The PostgreSQL store owns transactional compare-and-swap; local state uses its lock. | `BankingServiceContractTests` runs against local and PostgreSQL services with a store double, and `PostgresBankingIntegrityTests` exercises real PostgreSQL, including competing terminal decisions and concurrent evidence replay. A shared concurrent contract also checks conflicting evidence under one identity against both actual backends. `BankingServiceContractTests.Transitions` adds competing reviews of one payment, evidence that arrives while a payment is being approved, and unknown payments or evidence kinds, against both actual backends. |
 | MoneyMarketFund: `IMoneyMarketFundService`, `IMmfLiquidityService` | `MmfLiquidity` owns the inactive/override/WAM classification and `MmfSearchRules` owns reference filters and ordinal name/security-ID ordering before pagination. Each adapter materializes its own records. | `MmfLiquidityContractTests` exercises both backends, including real PostgreSQL and paginated ordering. |
-| DirectLending: `IDirectLendingService`, durable command/query services | Shared service support, amount precision, schedule and F# aggregate rules. Durable posting, remittance receipts and transaction boundaries remain backend-specific. | `DirectLendingPrecisionContractTests` exercises both backends with PostgreSQL persistence, including selected retry and missing-resource cases. New amendment events use a null effective date when the request provides none, rather than inventing one; retained events are unchanged. Remaining concurrency and error contracts are not fully inventoried. |
-| AssetOperations: `IAssetOperationsProjectionStore`, `IInstrumentPositionProjectionStore` | `InstrumentPositionProjectionRules` owns admission, semantic payload equality, identity, role and version decisions, and current-state/lineage hydration. Each store owns materialization and persistence. PostgreSQL retains position lineage separately from the mutable current position. | `InstrumentPositionProjectionStoreTests` covers selected shared admission, position and role transitions, historical economic-state cutoffs, same-day state revisions, and standalone lineage retention with real PostgreSQL. The forward migration backfills surviving lineage but cannot recover previously overwritten standalone lineage. Other history cases still require disposition. |
+| DirectLending: `IDirectLendingService`, durable command/query services | Shared service support, amount precision, schedule and F# aggregate rules. Durable posting, remittance receipts and transaction boundaries remain backend-specific. | `DirectLendingPrecisionContractTests` exercises both backends with PostgreSQL persistence, including selected retry and missing-resource cases. New amendment events use a null effective date when the request provides none, rather than inventing one; retained events are unchanged. `DirectLendingPrecisionContractTests.Concurrency` adds concurrent creation of one loan ID, creation without an ID, concurrent accrual retries, competing accruals for one date, and the servicing projections and history rebuild. |
+| AssetOperations: `IAssetOperationsProjectionStore`, `IInstrumentPositionProjectionStore` | `InstrumentPositionProjectionRules` owns admission, semantic payload equality, identity, role and version decisions, and current-state/lineage hydration. Each store owns materialization and persistence. PostgreSQL retains position lineage separately from the mutable current position. | `InstrumentPositionProjectionStoreTests` covers selected shared admission, position and role transitions, historical economic-state cutoffs, same-day state revisions, and standalone lineage retention with real PostgreSQL. The forward migration backfills surviving lineage but cannot recover previously overwritten standalone lineage. Other history cases have their disposition in issue #4452. |
 
 Bank transaction seeding remains separately implemented because it writes synthetic fixture records
 through different stores. Both use the same fixed random seed, transaction kinds, amount rounding,
@@ -39,12 +39,17 @@ combined service facade raises `DirectLendingCommandException`. The local servic
 exception. A local retry carrying a remittance claim fails closed because the local store cannot
 prove the durable receipt.
 
-This does not settle every command: creation uses a separate duplicate-loan check. New daily accruals
-still use the last-accrual-date guard; a retained retry returns the original accrual entry. The shared lifecycle
-matcher handles a committed request, but state-dependent checks may race a concurrent commit before
-the durable save; successful replay for every concurrent interleaving has not been established.
-These concurrency and error contracts, together with remaining servicing and projection paths, need
-independent characterization before declaring the DirectLending pair consolidated.
+Creation uses a separate duplicate-loan check. When two callers race to create one loan ID, one loan
+is kept and every other caller gets the same "already exists" validation error the local service
+returns. New daily accruals still use the last-accrual-date guard; a retained retry returns the
+original accrual entry. Competing accruals for one date book one entry. A losing caller gets either
+the date guard's validation error or `ConcurrencyConflict`, depending on whether it read the loan
+before or after the winner saved.
+
+The durable store saves in a serializable transaction. If PostgreSQL rolls one back because another
+request changed the loan first, nothing was saved. The service then replays the retained command when
+it is the same request, and otherwise reports `ConcurrencyConflict` (HTTP 409) instead of a raw
+database error. These contracts race real callers; they do not force every database interleaving.
 
 Concurrent full-principal restructuring retries and competing requests sharing one command ID are
 covered against both backends. The contracts verify one retained event, the resulting principal,
@@ -88,4 +93,6 @@ Source inspection does not establish Windows runtime coverage.
 Focused synthetic contracts have run against local services and isolated real PostgreSQL instances.
 The scope and counts for a particular change must be reported with that change; these tests do not
 prove live-provider behavior or substitute for production composition, concurrency, or Windows
-runtime validation. This inventory is not a completion claim while the dispositions above remain open.
+runtime validation. Every pair above has a disposition. The one behavior still
+unresolved, reconstructing overwritten AssetOperations role and position metadata, is tracked in issue
+#4452. Both implementations of each pair remain; this inventory does not claim they were merged into one.

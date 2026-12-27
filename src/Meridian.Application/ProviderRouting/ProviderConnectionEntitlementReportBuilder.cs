@@ -16,7 +16,8 @@ namespace Meridian.Application.ProviderRouting;
 /// Three statements are kept apart for every capability: the adapter declares it (this build has
 /// code for it), configuration would route it (a binding, a policy and a mode allow it), and the
 /// institution reported on it. An unreported flag stays unreported: it is never taken as
-/// "allowed" or "not blocked".
+/// "allowed" or "not blocked". For the reported-only facts (settlement, margin, financing, stock borrow, collateral) the
+/// report says whether the last read of each account carried them, and when.
 /// </remarks>
 public static class ProviderConnectionEntitlementReportBuilder
 {
@@ -26,6 +27,24 @@ public static class ProviderConnectionEntitlementReportBuilder
     public const string ReportedAllowed = "ReportedAllowed";
     public const string ReportedBlocked = "ReportedBlocked";
     public const string ReportedMixed = "ReportedMixed";
+
+    /// <summary>A reported-only fact was in the last retained read of every linked account.</summary>
+    public const string Reported = "Reported";
+
+    /// <summary>A reported-only fact was in the last retained read of some linked accounts, not all.</summary>
+    public const string ReportedForSome = "ReportedForSome";
+
+    /// <summary>The provider's adapters do not read the fact, so nothing about it can be reported.</summary>
+    public const string NotOffered = "NotOffered";
+
+    /// <summary>The vendor's last word on every kind of historical request made with this connection's key was an answer.</summary>
+    public const string VendorAnswered = "VendorAnswered";
+
+    /// <summary>The vendor's last word on every kind of historical request made with this connection's key was a refusal.</summary>
+    public const string VendorRefused = "VendorRefused";
+
+    /// <summary>The vendor last refused some kinds of historical request and answered others.</summary>
+    public const string VendorRefusedSome = "VendorRefusedSome";
 
     internal const string ScopeNote =
         "What the institution reported is read from the last retained account sync. It may have changed since, and nothing here contacts the institution.";
@@ -40,14 +59,20 @@ public static class ProviderConnectionEntitlementReportBuilder
     /// Builds one entitlement report per capability report. <paramref name="accountStates"/> must
     /// already be limited to the fund accounts the caller may see. A state that names no connection,
     /// or a connection outside <paramref name="capabilityReports"/>, is ignored.
+    /// <paramref name="historicalAccess"/> gives what the vendor last said to historical requests made
+    /// with a connection's own key; leave it out where the host keeps no such evidence.
     /// </summary>
     public static IReadOnlyList<ProviderConnectionEntitlementReportDto> Build(
         IReadOnlyList<ProviderConnectionCapabilityReportDto> capabilityReports,
         IReadOnlyList<BrokerReportedAccountStateDto> accountStates,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        TimeSpan staleAfter,
+        Func<ProviderConnectionCapabilityReportDto, IReadOnlyList<HistoricalAccessObservation>>? historicalAccess = null)
     {
         ArgumentNullException.ThrowIfNull(capabilityReports);
         ArgumentNullException.ThrowIfNull(accountStates);
+        if (staleAfter <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(staleAfter), "The staleness limit must be positive.");
 
         // Evidence is taken for a connection only when the sync named it. A link made before
         // connections were recorded names none; guessing one from the account number could attach
@@ -60,17 +85,23 @@ public static class ProviderConnectionEntitlementReportBuilder
         return capabilityReports
             .Select(report => BuildOne(
                 report,
-                statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
-                generatedAt))
+                // Account sync names routed connections. A manifest connection with the same identifier is another connection.
+                report.Source is null && statesByConnection.TryGetValue(report.ConnectionId, out var states) ? states : [],
+                generatedAt,
+                staleAfter,
+                report.Source is null ? historicalAccess?.Invoke(report) : null))
             .ToArray();
     }
 
     private static ProviderConnectionEntitlementReportDto BuildOne(
         ProviderConnectionCapabilityReportDto report,
         IReadOnlyList<BrokerReportedAccountStateDto> states,
-        DateTimeOffset generatedAt)
+        DateTimeOffset generatedAt,
+        TimeSpan staleAfter,
+        IReadOnlyList<HistoricalAccessObservation>? historicalAccess)
     {
         var accounts = new List<ProviderConnectionAccountEntitlementDto>();
+        var matchedStates = new List<BrokerReportedAccountStateDto>();
         var unmatched = new List<ProviderConnectionUnmatchedAccountDto>();
         foreach (var state in states
                      .OrderBy(static state => state.ExternalAccountId, StringComparer.OrdinalIgnoreCase)
@@ -82,6 +113,7 @@ public static class ProviderConnectionEntitlementReportBuilder
                 continue;
             }
 
+            matchedStates.Add(state);
             accounts.Add(new ProviderConnectionAccountEntitlementDto(
                 state.FundAccountId,
                 state.ExternalAccountId,
@@ -96,16 +128,29 @@ public static class ProviderConnectionEntitlementReportBuilder
                 state.OptionsApprovedLevel,
                 state.OptionsTradingLevel,
                 state.Restrictions ?? [],
-                ReadComplete: state.IsComplete));
+                ReadComplete: state.IsComplete)
+            {
+                Freshness = BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter)
+            });
         }
 
         var capabilities = report.Capabilities
-            .Select(row => BuildCapability(row, accounts))
+            .Select(row => BuildCapability(row, accounts, matchedStates, historicalAccess, generatedAt))
             .ToArray();
 
         var notes = new List<string> { ScopeNote, AuthorityNote };
+        // The other notes describe configuration; this one says connections are missing from the list itself.
+        if (report.Notes.Contains(ManifestConnectionReports.UnreadableNote))
+            notes.Add(ManifestConnectionReports.UnreadableNote);
         if (accounts.Count == 0)
             notes.Add(NoAccountNote);
+        var limitMinutes = Math.Max(1, (int)Math.Ceiling(staleAfter.TotalMinutes));
+        var stale = accounts.Count(static account => account.Freshness == BrokerObservationFreshnessDto.Stale);
+        if (stale > 0)
+        {
+            notes.Add(string.Create(CultureInfo.InvariantCulture,
+                $"{stale} of {accounts.Count} account {(accounts.Count == 1 ? "report" : "reports")} {(stale == 1 ? "is" : "are")} older than {limitMinutes} minutes, or dated in the future. What the institution reports now may differ; sync the account to find out."));
+        }
 
         return new ProviderConnectionEntitlementReportDto(
             report.ConnectionId,
@@ -119,12 +164,16 @@ public static class ProviderConnectionEntitlementReportBuilder
             accounts,
             unmatched,
             capabilities,
-            notes);
+            notes)
+        {
+            StaleAfterMinutes = limitMinutes,
+            Source = report.Source
+        };
     }
 
     /// <summary>
     /// Evidence is used for a connection only when the linked account's provider is the connection's
-    /// family and, where the connection names an account, it is that account.
+    /// family and, where the connection names accounts, it is one of them.
     /// </summary>
     private static string? MismatchReason(ProviderConnectionCapabilityReportDto report, BrokerReportedAccountStateDto state)
     {
@@ -134,6 +183,14 @@ public static class ProviderConnectionEntitlementReportBuilder
             && !ProviderIdentity.EqualsId(state.ProviderId, report.ProviderFamilyId))
         {
             return $"The linked account was synced through provider '{state.ProviderId}', but this connection belongs to provider family '{report.ProviderFamilyId}'.";
+        }
+
+        if (report.Accounts is { Count: > 0 } listed)
+        {
+            // Listed accounts are compared exactly, as account sync compares them.
+            return listed.Any(account => string.Equals(account.ExternalAccountId, state.ExternalAccountId?.Trim(), StringComparison.Ordinal))
+                ? null
+                : $"The linked account is '{state.ExternalAccountId}', which is not one of the {listed.Count} accounts listed on this connection.";
         }
 
         if (!string.IsNullOrWhiteSpace(report.ExternalAccountId) &&
@@ -147,15 +204,37 @@ public static class ProviderConnectionEntitlementReportBuilder
 
     private static ProviderConnectionCapabilityEntitlementDto BuildCapability(
         ProviderConnectionCapabilityRowDto row,
-        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts)
+        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts,
+        IReadOnlyList<BrokerReportedAccountStateDto> states,
+        IReadOnlyList<HistoricalAccessObservation>? historicalAccess,
+        DateTimeOffset now)
     {
         string entitlement;
         string reason;
         DateTimeOffset? lastAnswered = null;
+        var staleEvidence = false;
 
         if (row.Capability == nameof(ProviderCapabilityKind.OrderExecution))
         {
             (entitlement, reason) = DescribeTrading(accounts);
+            // Every linked account's flags enter the verdict, so one old report is enough to age it.
+            var stale = accounts
+                .Where(static account => account.Freshness == BrokerObservationFreshnessDto.Stale)
+                .Select(static account => $"'{account.ExternalAccountId}'")
+                .ToArray();
+            staleEvidence = stale.Length > 0;
+            reason += DescribeStale(stale);
+        }
+        else if (historicalAccess is not null
+            && Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var history) && ProviderHistoricalAccessVerdict.Covers(history))
+        {
+            (entitlement, reason, lastAnswered, staleEvidence) = ProviderHistoricalAccessVerdict.Describe(history, historicalAccess, now);
+        }
+        else if (Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var kind) && ProviderSafetyModes.IsReportedOnly(kind))
+        {
+            (entitlement, reason, lastAnswered, var stale) = DescribeReportedFact(row, kind, accounts, states);
+            staleEvidence = stale.Count > 0;
+            reason += DescribeStale(stale);
         }
         else if (IsAccountRead(row.Capability))
         {
@@ -183,7 +262,109 @@ public static class ProviderConnectionEntitlementReportBuilder
             entitlement,
             reason,
             lastAnswered,
-            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed);
+            Conflict: row.State == "Configured" && entitlement is ReportedBlocked or ReportedMixed or VendorRefused or VendorRefusedSome)
+        {
+            StaleEvidence = staleEvidence
+        };
+    }
+
+    private static string DescribeStale(IReadOnlyCollection<string> stale)
+        => stale.Count == 0
+            ? string.Empty
+            : $" The {(stale.Count == 1 ? "report for account" : "reports for accounts")} {string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} older than the sync's staleness limit or dated in the future, so this is what the institution last said and not what it says now.";
+
+    /// <summary>
+    /// Whether the last retained read of each linked account carried the fact. It says only that the
+    /// institution reported figures, never that there is a loan, a borrow or a right to one, and an
+    /// unreported figure is never described as zero.
+    /// </summary>
+    private static (string Entitlement, string Reason, DateTimeOffset? LastReported, IReadOnlyCollection<string> Stale) DescribeReportedFact(
+        ProviderConnectionCapabilityRowDto row,
+        ProviderCapabilityKind kind,
+        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts,
+        IReadOnlyList<BrokerReportedAccountStateDto> states)
+    {
+        if (row.Support is not (nameof(ProviderCapabilitySupportBasis.DeclaredByAdapter)
+            or nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType)))
+        {
+            return (NotOffered,
+                "This connection does not read it, so Meridian does not know what the institution holds. That is not a statement that there is none.",
+                null, []);
+        }
+
+        if (accounts.Count == 0)
+            return (NoAccountObserved, "No linked account that you may see has sync evidence naming this connection.", null, []);
+
+        var reported = new List<string>();
+        var unreported = new List<string>();
+        var stale = new List<string>();
+        DateTimeOffset? last = null;
+        for (var i = 0; i < accounts.Count; i++)
+        {
+            var account = accounts[i];
+            var figures = account.ReportedAt is null ? [] : ReportedFigures(kind, states[i]);
+            if (figures.Count == 0)
+            {
+                unreported.Add($"account '{account.ExternalAccountId}' ({(account.ReportedAt is null ? "no account evidence retained" : ReportedDetail(account))})");
+                continue;
+            }
+
+            reported.Add($"{string.Join(", ", figures)} on account '{account.ExternalAccountId}' ({ReportedDetail(account)})");
+            if (last is null || account.ReportedAt > last)
+                last = account.ReportedAt;
+            if (account.Freshness == BrokerObservationFreshnessDto.Stale)
+                stale.Add($"'{account.ExternalAccountId}'");
+        }
+
+        var missing = unreported.Count == 0
+            ? null
+            : $"The institution did not report it for {string.Join(", ", unreported)}; that is unknown, not zero.";
+        if (reported.Count == 0)
+            return (NotReported, missing!, null, []);
+
+        var known = $"The institution reported {string.Join("; ", reported)}.";
+        return missing is null
+            ? (Reported, known, last, stale)
+            : (ReportedForSome, $"{known} {missing}", last, stale);
+    }
+
+    private static IReadOnlyList<string> ReportedFigures(ProviderCapabilityKind kind, BrokerReportedAccountStateDto state)
+    {
+        var figures = new List<string>();
+        void Add(bool isReported, string name)
+        {
+            if (isReported)
+                figures.Add(name);
+        }
+
+        switch (kind)
+        {
+            case ProviderCapabilityKind.SettlementStatus:
+                Add(state.SettledCash is not null, "settled cash");
+                Add(state.UnsettledCash is not null, "unsettled cash");
+                break;
+            case ProviderCapabilityKind.MarginAndFinancing:
+                // An adapter can conclude "no loan" from the cash balance alone, so a zero loan by
+                // itself does not show that the institution reported on margin.
+                Add(state.MarginDebit is not null and not 0m, "a margin loan");
+                break;
+            case ProviderCapabilityKind.MarginRequirements:
+                Add(state.InitialMargin is not null, "initial margin");
+                Add(state.MaintenanceMargin is not null, "maintenance margin");
+                Add(state.ExcessLiquidity is not null, "excess liquidity");
+                break;
+            case ProviderCapabilityKind.SecuritiesBorrow:
+                Add(state.BorrowTermsReported, "stock-borrow terms");
+                break;
+            case ProviderCapabilityKind.BorrowAvailability:
+                Add(state.BorrowAvailabilityReported, "a quantity available to borrow");
+                break;
+            case ProviderCapabilityKind.CollateralHoldings:
+                Add(state.CollateralReported, "collateral against securities borrowed or lent");
+                break;
+        }
+
+        return figures;
     }
 
     private static bool IsAccountRead(string capability)

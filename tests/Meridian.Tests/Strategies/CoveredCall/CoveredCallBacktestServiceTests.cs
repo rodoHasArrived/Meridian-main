@@ -11,6 +11,7 @@ using Meridian.Domain.Events;
 using Meridian.Storage;
 using Meridian.Storage.Operations;
 using Meridian.Storage.Services;
+using Meridian.Strategies.Artifacts;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
@@ -473,25 +474,8 @@ public sealed class CoveredCallBacktestServiceTests
 
             completed.ParameterSet.Should().BeEquivalentTo(started.ParameterSet);
             completed.InputHashSha256.Should().Be(started.InputHashSha256);
-            completed.InputHashSha256.Should().Be(StrategyRunEntry.ComputeEvidenceBoundInputHash(
-                completed.StrategyId,
-                completed.StrategyName,
-                completed.RunType,
-                completed.DatasetReference,
-                completed.FeedReference,
-                completed.Engine,
-                completed.ParameterSet,
-                completed.ParentRunId,
-                completed.PortfolioId,
-                completed.LedgerReference,
-                completed.AuditReference,
-                completed.FundProfileId,
-                completed.OperatorAcceptanceCriteria,
-                completed.RetainedEvidenceReferences,
-                completed.AccountingRecordReferences,
-                completed.ApprovalReferences,
-                completed.PaperValidationReferences,
-                completed.GovernedReportReferences));
+            completed.StrategyArtifactId.Should().NotBeNull();
+            completed.InputHashSha256.Should().Be(StrategyRunEntry.ComputeArtifactBoundInputHash(completed));
             completed.ParameterSet.Should().NotContainKey(CoveredCallBacktestService.PersistedResultParameterKey);
             completed.ParameterSet.Should().NotContainKey("cagr");
             completed.ParameterSet.Should().NotContainKey("sharpe");
@@ -818,7 +802,8 @@ public sealed class CoveredCallBacktestServiceTests
             cache,
             NullLoggerFactory.Instance,
             timeProvider,
-            evidenceArtifactStore ?? CreateAuthorityStore());
+            evidenceArtifactStore ?? CreateAuthorityStore(),
+            strategyArtifacts: new StrategyArtifactRegistry(Path.Combine(dataRoot, "artifacts")));
     }
 
     private static CoveredCallBacktestOptions CreateOptions(string dataRoot) => new()

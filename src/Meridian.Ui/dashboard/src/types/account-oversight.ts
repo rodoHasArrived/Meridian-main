@@ -204,3 +204,20 @@ export interface CashForecastImpact {
   firstAffectedPeriod: ImpactPeriod | null; completeDependencies: number;
   requiresAccountingReview: true; canPost: false; canRecalculate: false;
 }
+
+export interface ReceiptLiquidity {
+  minimumCash: string; minimumCashDate: string; minimumAtOpening: boolean;
+  firstBreachDate: string | null; firstRecoveryDate: string | null; additionalFundingRequired: string;
+}
+export interface ReceiptDeferral {
+  expectedFlowId: string; versionId: string; receiptDate: string; amount: string;
+  deferred: ReceiptLiquidity; increase: string;
+}
+export interface ReceiptStress {
+  method: string; snapshotId: string; scope: AccountCashForecastScope; recordedAtUtc: string; through: string;
+  currencies: {
+    currency: string; reserve: string; baseline: ReceiptLiquidity; joint: ReceiptLiquidity;
+    jointIncrease: string; jointOnlyIncrease: boolean; baselineAtJointMinimum: string;
+    withheldAtJointMinimum: string; receipts: ReceiptDeferral[];
+  }[];
+}

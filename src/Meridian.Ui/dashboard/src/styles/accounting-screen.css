@@ -380,28 +380,6 @@
   text-transform: uppercase;
 }
 
-.accounting-journal-header-grid input,
-.accounting-journal-table input,
-.accounting-journal-table select {
-  min-width: 0;
-  min-height: 2.25rem;
-  width: 100%;
-  border: 1px solid var(--ws-border, #D2CDC3);
-  border-radius: var(--radius-button, 2px);
-  background: var(--ws-surface, #F8F7F3);
-  color: var(--ws-text, #20252B);
-  padding: 0 0.65rem;
-  font-size: 0.875rem;
-  outline: none;
-}
-
-.accounting-journal-header-grid input:focus,
-.accounting-journal-table input:focus,
-.accounting-journal-table select:focus {
-  border-color: var(--interaction-focus);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interaction-focus) 20%, transparent);
-}
-
 .accounting-journal-table-wrap {
   overflow: auto;
   border: 1px solid var(--ws-border, #D2CDC3);

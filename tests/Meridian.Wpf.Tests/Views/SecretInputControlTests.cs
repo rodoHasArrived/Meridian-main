@@ -81,7 +81,6 @@ public sealed class SecretInputControlTests
     [Theory]
     [InlineData(@"src\Meridian.Wpf\Views\ApiKeyDialog.xaml")]
     [InlineData(@"src\Meridian.Wpf\Views\CredentialManagementPage.xaml")]
-    [InlineData(@"src\Meridian.Wpf\Views\DataExportPage.xaml")]
     [InlineData(@"src\Meridian.Wpf\Views\StartupWindow.xaml")]
     public void CredentialEntrySources_ShouldUseSharedSecretInputControl(string relativePath)
     {

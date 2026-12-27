@@ -31,6 +31,8 @@ public static partial class ContractualCashFlowEngine
         if (stream.CouponAmounts is { Count: > 0 } amounts && (amounts.Count != periods.Count || amounts.Any(a => !periods.Any(p => p.PaymentDate == a.PaymentDate))))
             throw new ArgumentException("Explicit coupon amounts must name every coupon payment date exactly once.");
         var principal = (stream.PrincipalSchedule ?? []).GroupBy(p => p.PaymentDate).ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
+        var advances = (stream.Advances ?? []).ToDictionary(a => a.Date, a => a.Amount);
+        DateOnly? lastAdvance = advances.Count == 0 ? null : advances.Keys.Max();
         var notionals = (stream.NotionalSchedule ?? []).ToDictionary(p => p.EffectiveDate, p => p.Notional);
         var couponAmounts = (stream.CouponAmounts ?? []).ToDictionary(p => p.PaymentDate, p => p.Amount);
         var cashAccrued = periods.ToDictionary(p => p.Sequence, _ => 0m);
@@ -38,8 +40,9 @@ public static partial class ContractualCashFlowEngine
         var start = continuation ? request.ValuationDate : contract.IssueDate;
         var balance = continuation ? stream.OpeningBalance!.Value : stream.Principal;
         var timeline = periods.SelectMany(p => new[] { p.AccrualStart, p.AccrualEnd, p.PaymentDate })
-            .Concat(principal.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
+            .Concat(principal.Keys).Concat(advances.Keys).Concat(notionals.Keys).Concat((stream.RateSteps ?? []).Select(s => s.EffectiveDate))
             .Concat((stream.Resets ?? []).Select(s => s.ResetDate)).Concat((stream.SpreadSteps ?? []).Select(s => s.EffectiveDate))
+            .Concat((stream.BoundSteps ?? []).Select(s => s.EffectiveDate))
             .Concat(selected.Select(s => s.ExerciseDate))
             .Concat(assumptions.Where(p => p.Method == CashFlowPrepaymentMethod.Amount).Select(p => p.StartDate))
             .Concat(stream.OpeningBalanceDate is { } balanceDate ? new[] { balanceDate } : [])
@@ -131,6 +134,16 @@ public static partial class ContractualCashFlowEngine
                     balance -= repayment;
                 }
             }
+            var advanced = 0m;
+            if (advances.TryGetValue(date, out var advance))
+            {
+                // A calendar can move the final payment ahead of maturity; an advance on or after it
+                // would never be repaid.
+                if (date >= periods[^1].PaymentDate)
+                    throw Refuse("AdvanceAfterFinalPayment", "A principal advance falls on or after the final payment date and would never be repaid.");
+                advanced = advance;
+                balance += advance;
+            }
             var redeemed = 0m;
             var premium = 0m;
             if (selected.SingleOrDefault(e => e.ExerciseDate == date) is { } election)
@@ -195,17 +208,19 @@ public static partial class ContractualCashFlowEngine
                 scheduled += balance;
                 balance = 0;
             }
-            if (balance == 0 && (stream.ExchangesPrincipal && stream.NotionalSchedule is not { Count: > 0 } || redeemed > 0))
+            // A stream awaiting a later advance is unfunded, not repaid.
+            if (balance == 0 && !(lastAdvance > date) && (stream.ExchangesPrincipal && stream.NotionalSchedule is not { Count: > 0 } || redeemed > 0))
                 terminated = true;
             balance = Cash(balance);
             var period = periods.FirstOrDefault(p => p.PaymentDate == date || p.AccrualStart < date && p.AccrualEnd >= date);
             if (date >= request.ValuationDate && (request.Horizon is null || date <= request.Horizon)
-                && (cashInterest != 0 || capitalized != 0 || scheduled != 0 || prepayment != 0 || redeemed != 0 || opening != balance))
+                && (cashInterest != 0 || capitalized != 0 || scheduled != 0 || prepayment != 0 || redeemed != 0 || advanced != 0 || opening != balance))
             {
                 var periodId = period is null ? null : $"{stream.StreamId}:{period.UnadjustedStart:yyyy-MM-dd}/{period.UnadjustedEnd:yyyy-MM-dd}";
                 output.Add(new($"{stream.StreamId}:{date:yyyy-MM-dd}", stream.StreamId, periodId, date,
                     period?.AccrualStart, period?.AccrualEnd, Cash(opening), Cash(cashInterest), Cash(capitalized),
-                    Cash(scheduled), Cash(prepayment), Cash(redeemed), Cash(premium), Cash(penalty), balance, stream.Direction));
+                    Cash(scheduled), Cash(prepayment), Cash(redeemed), Cash(premium), Cash(penalty), balance, stream.Direction)
+                { AdvancedPrincipal = Cash(advanced) });
             }
             // The next accrual starts after movements effective on this boundary. A later
             // adjusted repayment cannot retroactively reduce its opening balance.
@@ -245,27 +260,34 @@ public static partial class ContractualCashFlowEngine
                     ?? throw Refuse("ForwardCurveMissing", "Future resets require an identified pinned forward curve.");
                 rate = CurveValue(curve, resetDate, false) + ScenarioShift(request.RateScenario);
             }
-            rate = BoundReference(stream, rate) + SpreadBpsOn(stream, date) / 10000m;
+            rate = BoundReference(stream, rate, date) + SpreadBpsOn(stream, date) / 10000m;
         }
         else
             rate = (stream.RateSteps ?? []).Where(r => r.EffectiveDate <= date).OrderBy(r => r.EffectiveDate).LastOrDefault()?.Rate
             ?? stream.FixedRate ?? throw Refuse("CouponRateMissing", "Fixed coupon rate is missing; zero is not a substitute.");
-        if (stream.Floor is { } floor)
+        var bounds = BoundsOn(stream, date);
+        if (bounds.Floor is { } floor)
             rate = decimal.Max(floor, rate);
-        if (stream.Cap is { } cap)
+        if (bounds.Cap is { } cap)
             rate = decimal.Min(cap, rate);
         return rate;
     }
 
     /// <summary>Applies the reference-rate floor, then cap, to the reference rate alone (before spread).</summary>
-    internal static decimal BoundReference(ContractualCashFlowStream stream, decimal reference)
+    internal static decimal BoundReference(ContractualCashFlowStream stream, decimal reference, DateOnly date)
     {
-        if (stream.ReferenceFloor is { } floor)
+        var bounds = BoundsOn(stream, date);
+        if (bounds.ReferenceFloor is { } floor)
             reference = decimal.Max(floor, reference);
-        if (stream.ReferenceCap is { } cap)
+        if (bounds.ReferenceCap is { } cap)
             reference = decimal.Min(cap, reference);
         return reference;
     }
+
+    /// <summary>The floors and caps in force on <paramref name="date"/>: the latest step dated on or before it, else the stream's own.</summary>
+    internal static ContractualBoundStep BoundsOn(ContractualCashFlowStream stream, DateOnly date)
+        => (stream.BoundSteps ?? []).Where(s => s.EffectiveDate <= date).OrderBy(s => s.EffectiveDate).LastOrDefault()
+            ?? new(DateOnly.MinValue, stream.Floor, stream.Cap, stream.ReferenceFloor, stream.ReferenceCap);
 
     /// <summary>The spread in basis points effective on <paramref name="date"/>: the latest step dated on or before it, else the base spread.</summary>
     internal static decimal SpreadBpsOn(ContractualCashFlowStream stream, DateOnly date)

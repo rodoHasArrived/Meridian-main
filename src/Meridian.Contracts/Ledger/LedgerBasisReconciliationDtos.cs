@@ -9,7 +9,11 @@ namespace Meridian.Contracts.Ledger;
 [JsonConverter(typeof(JsonStringEnumConverter<LedgerBasisReconciliationStatusDto>))]
 public enum LedgerBasisReconciliationStatusDto
 {
-    /// <summary>Every per-account difference is attributed to a shared or one-sided economic event.</summary>
+    /// <summary>
+    /// Every per-account difference is attributed to a shared or one-sided economic event, or to a
+    /// period close. An attributed difference may still need action: see
+    /// <see cref="LedgerBasisReconciliationDto.EventsAwaitingPosting"/>.
+    /// </summary>
     Explained = 0,
 
     /// <summary>At least one account carries a difference no retained economic-event identity explains.</summary>
@@ -36,13 +40,34 @@ public enum LedgerBasisDifferenceKindDto
     Classification = 1,
 
     /// <summary>
-    /// Only one book has posted this event by the cutoff. The retained postings cannot tell a
-    /// timing difference from an event the other basis never recognizes, so neither is assumed.
+    /// Only one book has an effective posting of this event by the cutoff, and the other book's
+    /// event-recognition declaration does not settle why. A timing difference and an event the other
+    /// basis never recognizes cannot be told apart, so neither is assumed.
     /// </summary>
     RecognitionOrTiming = 2,
 
     /// <summary>Postings that carry no economic-event identity; the residual is preserved, never forced to zero.</summary>
-    Unattributed = 3
+    Unattributed = 3,
+
+    /// <summary>
+    /// Period-close closing entries, and reversals of them. They move a book's own temporary balances
+    /// into equity when that book closes, so two books closed at different times differ by them without
+    /// any difference in recognition or measurement. They never change net assets.
+    /// </summary>
+    PeriodClose = 4,
+
+    /// <summary>
+    /// Only one book has an effective posting of this event, and the declaration of the other book for
+    /// the policy in force on the event's date does not name its type. That is read as outside the declared policy, but an omission may also be
+    /// an oversight, so clients name the event type for confirmation instead of presenting it as settled.
+    /// </summary>
+    NotRecognized = 5,
+
+    /// <summary>
+    /// Only one book has an effective posting of this event, and the declaration of the other book for
+    /// the policy in force on the event's date requires it: that book has yet to post it, or reversed it.
+    /// </summary>
+    AwaitingPosting = 6
 }
 
 /// <summary>Where a posting's economic-event identity came from.</summary>
@@ -96,6 +121,18 @@ public sealed record LedgerBasisDifferenceAttributionDto(
 {
     public IReadOnlyList<Guid> PrimaryJournalEntryIds { get; init; } = PrimaryJournalEntryIds ?? [];
     public IReadOnlyList<Guid> ComparisonJournalEntryIds { get; init; } = ComparisonJournalEntryIds ?? [];
+
+    /// <summary>For an event only one book carries, the source event type its postings retained, when unambiguous.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EventType { get; init; }
+
+    /// <summary>For an event only one book carries, the UTC date of its earliest original posting in either book.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AccountingDate { get; init; }
+
+    /// <summary>Why a <see cref="LedgerBasisDifferenceKindDto.RecognitionOrTiming"/> difference could not be settled.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnsettledReason { get; init; }
 }
 
 /// <summary>
@@ -137,8 +174,8 @@ public enum LedgerBasisBridgeSectionKindDto
 
 /// <summary>
 /// One statement section bridged from the primary book to the comparison book:
-/// <c>PrimaryTotal + Measurement + Classification + RecognitionOrTiming + UnexplainedResidual = ComparisonTotal</c>,
-/// exactly. Each step sums the per-account attributions of that kind, so the bridge explains the
+/// <c>PrimaryTotal + Measurement + Classification + RecognitionOrTiming + NotRecognized + AwaitingPosting
+/// + PeriodClose + UnexplainedResidual = ComparisonTotal</c>, exactly. Each step sums the per-account attributions of that kind, so the bridge explains the
 /// section with the same economic-event evidence as the account lines and never forces agreement.
 /// </summary>
 public sealed record LedgerBasisBridgeSectionDto(
@@ -151,6 +188,15 @@ public sealed record LedgerBasisBridgeSectionDto(
     decimal UnexplainedResidual,
     decimal ComparisonTotal)
 {
+    /// <summary>Events the other book's declared policy does not recognize.</summary>
+    public decimal NotRecognized { get; init; }
+
+    /// <summary>Events the other book's declared policy requires but that book does not carry.</summary>
+    public decimal AwaitingPosting { get; init; }
+
+    /// <summary>Closing entries one book has made and the other has not, or made at a different amount.</summary>
+    public decimal PeriodClose { get; init; }
+
     public decimal Difference => ComparisonTotal - PrimaryTotal;
 }
 
@@ -166,14 +212,14 @@ public sealed record LedgerEconomicEventBookPostingDto(
 {
     /// <summary>
     /// The journal this posting reverses, when it is a reversal of a journal in the same book's
-    /// population. Set by economic-event coverage; omitted when null so existing payloads are unchanged.
+    /// population. Omitted when null so existing payloads are unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ReversalOfJournalEntryId { get; init; }
 
     /// <summary>
-    /// The reversal that fully undid this posting by the cutoff. Set by economic-event coverage;
-    /// omitted when null so existing payloads are unchanged.
+    /// The reversal that undoes this posting as of the cutoff.
+    /// Omitted when null so existing payloads are unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? ReversedByJournalEntryId { get; init; }
@@ -181,7 +227,8 @@ public sealed record LedgerEconomicEventBookPostingDto(
 
 /// <summary>
 /// The book-specific postings that consumed one economic event. The event itself is recorded once;
-/// each book's posting keeps its own journal, source-event and policy identity.
+/// each book's posting keeps its own journal, source-event and policy identity. The posted flags state
+/// whether the book still carries an effective posting; a reversed posting stays listed with its link.
 /// </summary>
 public sealed record LedgerEconomicEventLineageDto(
     LedgerEconomicEventKeyKindDto EventKeyKind,
@@ -208,7 +255,7 @@ public sealed record LedgerBasisReconciliationDto(
     IReadOnlyList<LedgerEconomicEventLineageDto> EconomicEvents,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-basis-reconciliation-v1";
+    public const string MethodologyVersion = "ledger-basis-reconciliation-v2";
 
     public IReadOnlyList<LedgerBasisReconciliationLineDto> Lines { get; init; } = Lines ?? [];
     public IReadOnlyList<LedgerEconomicEventLineageDto> EconomicEvents { get; init; } = EconomicEvents ?? [];
@@ -224,5 +271,14 @@ public sealed record LedgerBasisReconciliationDto(
     public IReadOnlyList<LedgerBasisBridgeSectionDto> Bridge { get; init; } = [];
 
     public int AccountsWithDifference => Lines.Count(static line => line.Difference != 0m);
+
+    /// <summary>
+    /// Economic events one book carries and the other book's own declaration requires but it does not
+    /// carry. The amounts are attributed, but the difference is a missing posting, not methodology.
+    /// </summary>
+    public int EventsAwaitingPosting => Lines.SelectMany(static line => line.Attributions)
+        .Where(static attribution => attribution.Kind == LedgerBasisDifferenceKindDto.AwaitingPosting)
+        .Select(static attribution => (attribution.EventKeyKind, attribution.EventKey)).Distinct().Count();
+
     public int AccountsWithUnexplainedResidual => Lines.Count(static line => line.UnexplainedResidual != 0m);
 }

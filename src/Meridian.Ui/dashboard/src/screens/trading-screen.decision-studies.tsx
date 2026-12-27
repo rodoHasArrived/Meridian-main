@@ -8,14 +8,17 @@ import { postJson } from "@/lib/api";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { formatCurrency, formatRatioAsPercent } from "@/lib/format";
 
+import { economicStudies, EconomicResults, type Economics } from "./trading-screen.economics";
+
 type Review = { id: string; symbol: string; quantity: number; environment: string; evidenceVersion: string; expires: string };
 type Response = {
-  review?: Review | null;
+  review?: Review | null; receiptId?: string; historical?: boolean;
   portfolio: {
     scope: { scopeId: string; currency: string; latestKnowledge: string; validThrough: string; evidenceVersion: string };
     provider: string; reconciled: boolean; cash: number; equity: number; grossExposure: number; netExposure: number;
     holdings: { symbol: string; mark: number; quantity: number; marketValue: number; borrowRate?: number | null }[];
     rateSource?: string; annualRate?: number; liquiditySource?: string; usableCash?: number;
+    economics?: Economics;
     result?: {
       short?: { remainingNet: number; breakEvenAnnualRate: number; breakEvenCoverPrice: number };
       withdrawal?: { pnlChange: number; freeCashChange: number };
@@ -26,8 +29,9 @@ type Response = {
   };
 };
 
-type Field = [string, string, ("text" | "date" | "optional" | "percent" | "optionalPercent")?];
+type Field = [string, string, ("text" | "date" | "optional" | "percent" | "optionalPercent" | "authority")?];
 const studies: Record<string, { title: string; note: string; fields: Field[] }> = {
+  ...economicStudies,
   holdings: { title: "Portfolio reconstruction", note: "Compare cash and marked holdings with broker equity.", fields: [] },
   short: { title: "Short financing", note: "Compare holding through the target date with covering now. A provider rate takes precedence.",
     fields: [["symbol", "Short symbol", "text"], ["target", "Target price"], ["days", "Remaining days"], ["basis", "Day basis (360 or 365)"],
@@ -53,12 +57,18 @@ function buildInputs(kind: string, values: Record<string, string>) {
   for (const [name, label, type] of studies[kind].fields) {
     const raw = values[name]?.trim();
     if (!raw && (type === "optional" || type === "optionalPercent")) continue;
+    if (type === "authority") { fields[name] = raw ?? ""; continue; }
     if (!raw) throw new Error(`Enter ${label.toLowerCase()}.`);
     if (type === "text" || type === "date") fields[name] = raw;
     else {
       if (!Number.isFinite(Number(raw))) throw new Error(`Check ${label.toLowerCase()}.`);
       fields[name] = Number(raw) / (type === "percent" || type === "optionalPercent" ? 100 : 1);
     }
+  }
+  if (kind === "receipt") return fields;
+  if (kind in economicStudies) {
+    const { assumedSettledCash, ...terms } = fields;
+    return { economics: { ...(assumedSettledCash == null ? {} : { assumedSettledCash }), [kind]: terms } };
   }
   if (kind === "holdings") return {};
   if (kind === "questions") return { questions: [fields] };
@@ -82,7 +92,7 @@ export function DecisionStudies({ account, onAction }: { account: string; onActi
   const [armed, setArmed] = useState(false);
   const [expired, setExpired] = useState(false);
   const p = response?.portfolio;
-  const review = response?.review;
+  const review = kind in economicStudies ? null : response?.review;
   const result = p?.result;
   const money = (n: number) => formatCurrency(n, { currency: p?.scope.currency });
   function reset() {
@@ -101,7 +111,12 @@ export function DecisionStudies({ account, onAction }: { account: string; onActi
     setBusy(true);
     try {
       const assumptions = buildInputs(kind, values);
-      const data = await postJson<Response>(UI_API_ROUTES.WorkstationDecisionStudy, { fundAccountId: account, assumptions, refresh });
+      const body = { fundAccountId: account, assumptions, refresh };
+      const data = kind in economicStudies
+        ? await postJson<Response>(UI_API_ROUTES.WorkstationDecisionStudy, body, { allowDevelopmentFallback: false })
+        : await postJson<Response>(UI_API_ROUTES.WorkstationDecisionStudy, body);
+      if (kind in economicStudies && (!data.portfolio.economics || !data.receiptId || !!data.historical !== (kind === "receipt")))
+        throw new Error("The host did not return a verified comparison.");
       if (data.portfolio.scope.scopeId.toLowerCase() !== account.toLowerCase()) throw new Error("Account changed. Refresh the selected account.");
       setExpired(!(Date.parse(data.portfolio.scope.validThrough) > Date.now()));
       setResponse(data);
@@ -141,20 +156,20 @@ export function DecisionStudies({ account, onAction }: { account: string; onActi
                 {Object.entries(studies).map(([id, def]) => <option key={id} value={id}>{def.title}</option>)}
               </Select>
             </label>
-            <Button type="button" variant="outline" onClick={() => void evaluate(false)}>Use reconciled snapshot</Button>
-            <Button type="button" onClick={() => void evaluate(true)}>{busy ? "Working…" : "Refresh and evaluate"}</Button>
+            <Button type="button" variant="outline" onClick={() => void evaluate(false)}>{kind === "receipt" ? "Open receipt" : "Use reconciled snapshot"}</Button>
+            {kind !== "receipt" && <Button type="button" onClick={() => void evaluate(true)}>{busy ? "Working…" : "Refresh and evaluate"}</Button>}
           </div>
           <p className="text-xs text-muted-foreground">{studies[kind].note}</p>
           {studies[kind].fields.length > 0 && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {studies[kind].fields.map(([name, label, type]) => <label key={name} className="text-xs font-medium">{label}
-              <Input type={type === "date" || type === "text" ? type : "number"} step="any" value={values[name] ?? ""}
+              <Input type={type === "date" || type === "text" ? type : type === "authority" ? "text" : "number"} step="any" value={values[name] ?? ""}
                 onChange={e => { reset(); setValues({ ...values, [name]: e.target.value }); }} />
             </label>)}
           </div>}
         </fieldset>
         {message && <p role="status" className="text-sm font-medium">{message}</p>}
         {p && <div className="space-y-3 text-sm" aria-live="polite">
-          <p className={expired ? "text-warning" : "text-muted-foreground"}>{p.provider} · {expired ? "Expired — refresh required" : p.reconciled ? "Reconciled" : "Read-only observation"} · {p.scope.latestKnowledge}</p>
+          <p className={expired ? "text-warning" : "text-muted-foreground"}>{p.provider} · {response?.historical ? "Historical evidence" : expired ? "Expired — refresh required" : p.reconciled ? "Reconciled" : "Read-only observation"} · {p.scope.latestKnowledge}</p>
           <dl className="grid grid-cols-2 gap-3 border-y border-border py-3 md:grid-cols-4">
             {([["Equity", p.equity], ["Cash", p.cash], ["Gross exposure", p.grossExposure], ["Net exposure", p.netExposure]] as const)
               .map(([label, amount]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-mono">{money(amount)}</dd></div>)}
@@ -164,6 +179,7 @@ export function DecisionStudies({ account, onAction }: { account: string; onActi
           {result?.information?.map(q => <p key={q.id}>{q.id} · Net value of resolution <strong>{money(q.netResolutionValue)}</strong> · {q.changesDecision ? "Decision changes" : "Same decision"}</p>)}
           {result?.amendment && <p>Present value change {money(result.amendment.incrementalPvBeforeFee)} · Minimum fee <strong>{money(result.amendment.minimumUpfrontFee)}</strong> · Additional fee {money(result.amendment.additionalFeeNeeded)}</p>}
           {p.usableCash != null && <p>Usable cash {money(p.usableCash)} · {p.liquiditySource}</p>}
+          {p.economics && response?.receiptId && <EconomicResults report={p.economics} receiptId={response.receiptId} historical={!!response.historical} />}
           {result?.dependency && <p>Break-even backup price <strong>{money(result.dependency.breakEvenAnnualPrice)}</strong> · Annual benefit {money(result.dependency.annualNetBenefit)}</p>}
           <TechnicalDetails label={`Holdings and evidence (${p.holdings.length})`}>
             {p.holdings.map(h => <p className="font-mono" key={h.symbol}>{h.symbol} · {h.quantity} · Mark {money(h.mark)} · Value {money(h.marketValue)}</p>)}

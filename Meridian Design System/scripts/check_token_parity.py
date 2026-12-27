@@ -27,6 +27,10 @@ This is it, scoped to what is actually shared with the upstream app:
 
   python scripts/check_token_parity.py          # gate
   python scripts/check_token_parity.py --names  # names only, skip the value passes
+  6 WPF      When the package sits in the Meridian monorepo, every <Color> in the WPF
+             desktop's ThemeTokens.xaml is accounted for in tokens/wpf-token-map.json:
+             mapped to a package token whose light value it equals, recorded as a
+             divergence that still differs, or declared WPF-only with a reason.
 """
 import colorsys, json, pathlib, re, sys
 
@@ -110,6 +114,9 @@ def dark_blocks(text):
 # Auto-dark declarations that must NOT survive a forced light theme sit under this selector.
 AUTO_NOT_LIGHT = ':root:not([data-theme="light"])'
 UPSTREAM_INDEX = pathlib.Path("src/Meridian.Ui/dashboard/src/styles/index.css")
+WPF_TOKENS = pathlib.Path("src/Meridian.Wpf/Styles/ThemeTokens.xaml")
+WPF_MAP = ROOT / "tokens" / "wpf-token-map.json"
+XAML_COLOUR = re.compile(r'<Color x:Key="([A-Za-z0-9_]+)">\s*#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\s*</Color>')
 THEME_MIRRORS = {
     "--theme-bg-canvas": "--bg", "--theme-bg-light": "--bg-light",
     "--theme-bg-hover": "--bg-hover", "--theme-bg-active": "--bg-active",
@@ -355,6 +362,162 @@ def upstream_findings(manifest, files):
     return len(shared), out
 
 
+def split_args(text):
+    """Split a function's arguments on top-level commas."""
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    return parts + [text[start:].strip()]
+
+
+def rgba_of(value):
+    """A resolved CSS colour as (r, g, b, a) with 0-255 channels and 0-1 alpha, or None.
+
+    Reads the forms the token sheets use: hex, rgb()/rgba(), `transparent`, and a
+    two-colour `color-mix(in srgb, A P%, B)`, mixed premultiplied as CSS does.
+    """
+    v = norm(value)
+    if v == "transparent":
+        return (0.0, 0.0, 0.0, 0.0)
+    if re.fullmatch(r"#[0-9a-f]{6}([0-9a-f]{2})?", v):
+        alpha = int(v[7:9], 16) / 255 if len(v) == 9 else 1.0
+        return (float(int(v[1:3], 16)), float(int(v[3:5], 16)), float(int(v[5:7], 16)), alpha)
+    found = re.fullmatch(r"rgba?\((.*)\)", v)
+    if found:
+        parts = [part for part in re.split(r"[\s,/]+", found.group(1).strip()) if part]
+        try:
+            if len(parts) not in (3, 4) or any(part.endswith("%") for part in parts[:3]):
+                return None
+            alpha = 1.0
+            if len(parts) == 4:
+                alpha = float(parts[3][:-1]) / 100 if parts[3].endswith("%") else float(parts[3])
+            return (float(parts[0]), float(parts[1]), float(parts[2]), alpha)
+        except ValueError:
+            return None
+    found = re.fullmatch(r"color-mix\(in srgb\s*,(.*)\)", v)
+    if found:
+        args = split_args(found.group(1))
+        if len(args) != 2:
+            return None
+        colours, shares = [], []
+        for arg in args:
+            share = re.search(r"\s(\d*\.?\d+)%$", arg)
+            shares.append(float(share.group(1)) / 100 if share else None)
+            colours.append(rgba_of(arg[:share.start()] if share else arg))
+        if None in colours:
+            return None
+        if shares[0] is None and shares[1] is None:
+            shares = [0.5, 0.5]
+        elif shares[1] is None:
+            shares[1] = 1 - shares[0]
+        elif shares[0] is None:
+            shares[0] = 1 - shares[1]
+        if abs(shares[0] + shares[1] - 1) > 1e-9:
+            return None
+        alpha = sum(c[3] * w for c, w in zip(colours, shares))
+        if alpha == 0:
+            return (0.0, 0.0, 0.0, 0.0)
+        return tuple(sum(c[i] * c[3] * w for c, w in zip(colours, shares)) / alpha for i in range(3)) + (alpha,)
+    return None
+
+
+def xaml_rgba(digits):
+    """A XAML colour's hex digits (RRGGBB or AARRGGBB) as (r, g, b, a)."""
+    alpha = int(digits[:2], 16) / 255 if len(digits) == 8 else 1.0
+    rgb = digits[-6:]
+    return (float(int(rgb[0:2], 16)), float(int(rgb[2:4], 16)), float(int(rgb[4:6], 16)), alpha)
+
+
+def same_rgba(a, b, alpha=True):
+    """Equal to within the rounding an 8-bit channel costs."""
+    if alpha and abs(a[3] - b[3]) > 1.5 / 255:
+        return False
+    if a[3] == 0 and b[3] == 0:
+        return True
+    return all(abs(a[i] - b[i]) <= 0.75 for i in range(3))
+
+
+def show_rgba(c):
+    text = "#%02X%02X%02X" % tuple(round(x) for x in c[:3])
+    return text if c[3] >= 1 else f"{text} at {round(c[3] * 100)}%"
+
+
+def wpf_findings(mapping, xaml_text, files):
+    """Pass 6: every WPF <Color> is mapped and equal, a live divergence, or WPF-only."""
+    out = []
+    env = mode_envs([files[name] for name in CLOSURE])["light"]
+    xaml = {key: xaml_rgba(digits) for key, digits in XAML_COLOUR.findall(xaml_text)}
+    groups = {name: mapping.get(name) or {} for name in ("map", "divergences", "wpfOnly")}
+
+    def token_colour(key, token):
+        resolved = resolve_token(token, env) if isinstance(token, str) else None
+        if resolved is None:
+            out.append(f"WPF      {key} names {token}, which no token sheet resolves in light")
+            return None
+        colour = rgba_of(resolved)
+        if colour is None:
+            out.append(f"WPF      {key} names {token}, whose value ({resolved}) is not a comparable colour")
+        return colour
+
+    for key in sorted(xaml):
+        homes = [name for name, group in groups.items() if key in group]
+        if not homes:
+            out.append(f"WPF      {key} ({show_rgba(xaml[key])}) is in ThemeTokens.xaml but not in "
+                       "wpf-token-map.json — map it, record a divergence, or declare it wpfOnly")
+        elif len(homes) > 1:
+            out.append(f"WPF      {key} is listed under {' and '.join(homes)} — choose one")
+    for name, group in groups.items():
+        for key in sorted(group):
+            if key not in xaml:
+                out.append(f"WPF      {key} is listed under {name} but ThemeTokens.xaml has no such colour")
+
+    for key, entry in sorted(groups["map"].items()):
+        if key not in xaml:
+            continue
+        token, alpha = (entry.get("token"), entry.get("alpha")) if isinstance(entry, dict) else (entry, None)
+        colour = token_colour(key, token)
+        if colour is None:
+            continue
+        if alpha is not None:
+            # The desktop applies its own opacity to a package colour that has no tinted token.
+            colour = colour[:3] + (float(alpha),)
+        if not same_rgba(xaml[key], colour):
+            out.append(f"WPF      {key} is {show_rgba(xaml[key])} but {token} is {show_rgba(colour)}")
+
+    for key, entry in sorted(groups["divergences"].items()):
+        if key not in xaml:
+            continue
+        if not isinstance(entry, dict) or not str(entry.get("reason", "")).strip():
+            out.append(f"WPF      {key} is a recorded divergence without a reason")
+            continue
+        colour = token_colour(key, entry.get("token"))
+        if colour is not None and same_rgba(xaml[key], colour):
+            out.append(f"WPF      {key} is recorded as diverging from {entry['token']} but now equals it — "
+                       "move it to map")
+
+    for key, reason in sorted(groups["wpfOnly"].items()):
+        if not str(reason).strip():
+            out.append(f"WPF      {key} is declared wpfOnly without a reason")
+    return len(xaml), out
+
+
+def wpf_pass(files):
+    """Run pass 6 against the monorepo's XAML, or report that the desktop is absent."""
+    path = ROOT.parent / WPF_TOKENS
+    if not path.exists():
+        return None, []
+    if not WPF_MAP.exists():
+        return 0, [f"WPF      tokens/{WPF_MAP.name} is missing — the desktop palette cannot be checked"]
+    mapping = json.loads(WPF_MAP.read_text(encoding="utf-8"))
+    return wpf_findings(mapping, path.read_text(encoding="utf-8"), files)
+
+
 def token_value_findings(manifest, files):
     """Pass 3 checks computed aliases, not their syntactic spelling."""
     envs = mode_envs([files[name] for name in CLOSURE if name in files])
@@ -422,6 +585,8 @@ def main():
         value_findings += theme_findings(files)
     shared_count, upstream = (None, []) if names_only else upstream_findings(manifest, files)
     value_findings += upstream
+    wpf_count, wpf = (None, []) if names_only else wpf_pass(files)
+    value_findings += wpf
 
     print("── token parity ──")
     print(f"contract names : {len(contract)} across {len(tiers)} tiers "
@@ -433,6 +598,9 @@ def main():
         print("upstream       : " + (f"{shared_count} names shared with the workstation, "
               f"{len(manifest.get('upstreamValueDivergences', []))} recorded divergence group(s)"
               if shared_count is not None else "workstation not present (package used standalone)"))
+        print("wpf            : " + (f"{wpf_count} ThemeTokens.xaml colours checked against "
+              f"tokens/{WPF_MAP.name}" if wpf_count is not None
+              else "desktop not present (package used standalone)"))
     for line in findings + value_findings:
         print(line)
     total = len(findings) + len(value_findings)

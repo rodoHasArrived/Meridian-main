@@ -55,7 +55,7 @@ The refinement is grounded in what the repository actually contains today.
 | --- | --- | --- |
 | Central object | `src/Meridian.Reporting/ReportingContracts.cs` | `ReportingOutputManifest` keyed by `RunId`; the *run* is the central object |
 | Lifecycle | `ReportingRunStatus` | One enum: `Draft`, `InReview`, `Approved`, `Released`, `Failed` |
-| Approval | `ReportingApprovalAction`, `ReportingApprovalDecision` | `SubmitForReview`, `Approve`, `Release` |
+| Approval | `GovernedReportingState` (`ReportingGovernanceContracts.cs`), `ReportingGovernanceCoordinatorService` | `Draft`, `Validated`, `InReview`, `Approved`, `Released` |
 | Scope fragments | `ReportingOperationalScope`, `ReportingAccessScope`, `ReportingCertifiedSnapshotScope`, `ReportingAuthoritativeSourceCheckpoint`, `ReportingRunParametersDto` | Several partial scope carriers, no single contract |
 | Readiness / controls | `ReportingRunReadinessDto` (`src/Meridian.Contracts/Workstation/FundOperationsWorkspaceDtos.cs`) | `Status`, `Checks`, `BlockingReasons`, `CanGenerateDraft`, `CanGenerateFinal`, `EvidenceHash` |
 | Delivery | `ReportingDeliveryState` (`ReportingDistributionContracts.cs`) | Already separate: `Queued`, `Dispatching`, `RetryScheduled`, `Sent`, `Delivered`, `Blocked`, `Failed` |

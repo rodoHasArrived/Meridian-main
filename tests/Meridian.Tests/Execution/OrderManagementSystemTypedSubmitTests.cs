@@ -243,6 +243,22 @@ public sealed class OrderManagementSystemTypedSubmitTests : IDisposable
         bound.Metadata["correlationId"].Should().Be("risk-escalation-esc-1");
     }
 
+    [Fact]
+    public void Bind_ReleaseOfAReparkedRelease_StillNamesTheOriginalSubmitter()
+    {
+        // An order released once, escalated again and released a second time has two approvers
+        // and one submitter. The submitter key must carry the operator the order was first parked
+        // under, the same authority the resolver judges the release by.
+        var first = OrderSubmissionAuthority.ForEscalationRelease(Ticket(), "risk-approver", "risk-escalation-esc-1");
+        var second = OrderSubmissionAuthority.ForEscalationRelease(first, "second-approver", "risk-escalation-esc-2");
+
+        var bound = OrderAuthorityMetadata.Bind(LimitOrder(), second);
+
+        bound.Metadata!["actor"].Should().Be("second-approver");
+        bound.Metadata[RiskEscalationQueueService.SubmitterMetadataKey].Should().Be("ops");
+        OrderAuthorityResolver.Root(second).Should().BeSameAs(first.ReleasedFrom);
+    }
+
     private static OrderSubmissionAuthority Ticket() =>
         OrderSubmissionAuthority.ForOperatorTicket(
             "ops",

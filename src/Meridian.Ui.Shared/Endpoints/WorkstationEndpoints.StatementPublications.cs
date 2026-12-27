@@ -91,10 +91,10 @@ public static partial class WorkstationEndpoints
         if (account.AccountType != AccountTypeDto.Bank || !account.IsActive ||
             account.OperationalStatus != AccountOperationalStatusDto.Active ||
             string.IsNullOrWhiteSpace(owner.TenantId) || string.IsNullOrWhiteSpace(owner.CompanyId) ||
-            string.IsNullOrWhiteSpace(bankName) || !IsStatementSourceBoundToAccount(bankName, account.AccountCode, account))
+            string.IsNullOrWhiteSpace(bankName) || !ReconciliationWorkstationEndpoints.IsStatementSourceBoundToAccount(bankName, account.AccountCode, account))
             return false;
         if (account.FundId.HasValue)
-            return await RequireStatementReconciliationReportAccountOwnershipAsync(account.AccountId.ToString("D"), bankName,
+            return await ReconciliationWorkstationEndpoints.RequireStatementReconciliationReportAccountOwnershipAsync(account.AccountId.ToString("D"), bankName,
                 account.AccountCode, owner, context, account).ConfigureAwait(false) is null;
         return EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance) ||
             await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ManageDirectLending,

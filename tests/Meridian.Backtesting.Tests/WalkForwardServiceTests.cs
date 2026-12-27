@@ -70,6 +70,30 @@ public sealed class WalkForwardServiceTests
     }
 
     [Fact]
+    public void BuildWindows_Embargo_LeavesUnusedDaysBetweenTrainingAndTest()
+    {
+        var windows = WalkForwardService.BuildWindows(
+            new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 24), trainingDays: 5, testDays: 5, embargoDays: 2);
+
+        windows[0].Should().Be(new WalkForwardWindow(0,
+            new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 5),
+            new DateOnly(2024, 1, 8), new DateOnly(2024, 1, 12)));
+        windows.Should().OnlyContain(w => w.TestFrom.DayNumber == w.TrainTo.DayNumber + 3,
+            "two embargoed days separate every training window from its test window");
+        windows.Zip(windows.Skip(1)).Should().OnlyContain(pair => pair.Second.TestFrom > pair.First.TestTo,
+            "an embargo must not make test windows overlap");
+    }
+
+    [Fact]
+    public void BuildWindows_NegativeEmbargo_IsRejected()
+    {
+        var act = () => WalkForwardService.BuildWindows(
+            new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 20), trainingDays: 5, testDays: 5, embargoDays: -1);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void BuildWindows_TruncatesFinalTestWindowAtRangeEnd()
     {
         var windows = WalkForwardService.BuildWindows(

@@ -96,14 +96,14 @@ A later documentation refresh does not rerun their checks or promote their scope
 
 | Record | What it establishes |
 | --- | --- |
-| [4.3.0 release notes](RELEASE_NOTES_4.3.0.md) and [QA report](QA_REPORT_4.3.0.md) | The declared upstream release narrative and its recorded test scope. `release.json` names the applicable QA report. |
+| [4.4.0 release notes](RELEASE_NOTES_4.4.0.md) and [QA report](QA_REPORT_4.4.0.md); previous: [4.3.0 notes](RELEASE_NOTES_4.3.0.md) and [QA report](QA_REPORT_4.3.0.md) | The declared upstream release narrative and its recorded test scope. `release.json` names the applicable QA report. |
 | [4.3.0 integration/export audit](AUDIT_4_3_0.md) | The PR #3501 baseline and dated follow-up findings, source census, repairs, and integration boundaries. |
 | [Contract audit](CONTRACT_AUDIT.md) | The recorded public-prop review; it does not replace current declarations or executed regressions. |
 | [4.2.0 release notes](RELEASE_NOTES_4.2.0.md) and [QA report](QA_REPORT_4.2.0.md) | Earlier release behavior, repairs, and explicitly limited validation. |
 | [3.5.0 release notes](RELEASE_NOTES_3.5.0.md) and [QA report](QA_REPORT_3.5.md) | Earlier strategy-formation/template and tooling work. |
 | [3.3.1 release notes](RELEASE_NOTES_3.3.1.md), [3.2.0 release notes](RELEASE_NOTES_3.2.0.md), and [3.1.0 release notes](RELEASE_NOTES_3.1.0.md) | Earlier composition, operating-language, and coordinated-component changes. |
 | [Changelog](../CHANGELOG.md) and [earlier history index](changelog/README.md) | Version history and explicitly unreleased work, with original release-time counts. |
-| [Browser test plan](../tests/BROWSER_TEST_PLAN.md) and [4.3.0 accessibility run](../tests/A11Y_RUN_4.3.0.md) | Planned journeys versus the scope actually recorded. Current assistive-technology and browser claims require current evidence. |
+| [Browser test plan](../tests/BROWSER_TEST_PLAN.md) and [4.4.0 accessibility run](../tests/A11Y_RUN_4.4.0.md) | Planned journeys versus the scope actually recorded. Current assistive-technology and browser claims require current evidence. |
 
 For a new contribution or handoff, report the source revision, exact commands,
 outcomes, and meaningful gaps. Use [the test guide](../tests/README.md) to select

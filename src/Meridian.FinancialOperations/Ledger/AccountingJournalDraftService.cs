@@ -22,7 +22,11 @@ public sealed record AccountingJournalDraftLineRequest(
     decimal Credit,
     string? Description = null,
     IReadOnlyList<string>? EvidenceLinks = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    /// <summary>Configured chart account this line was resolved from, when its book has one.</summary>
+    public LedgerAccountChartReference? ChartAccount { get; init; }
+}
 
 public sealed record AccountingJournalDraftRequest(
     Guid AggregateId,
@@ -337,6 +341,7 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
         var totalDebits = 0m;
         var totalCredits = 0m;
         var description = request.Description?.Trim() ?? string.Empty;
+        var seenEvidenceLinks = evidenceLinks.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         for (var index = 0; index < request.Lines.Count; index++)
         {
@@ -347,12 +352,11 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
                 continue;
             }
 
-            foreach (var evidenceLink in NormalizeEvidenceLinks(line.EvidenceLinks))
+            // Consolidation drafts attach the whole source population to the header and to every line. The
+            // header links are already merged, so the shared list adds nothing.
+            if (!ReferenceEquals(line.EvidenceLinks, request.EvidenceLinks))
             {
-                if (!evidenceLinks.Contains(evidenceLink, StringComparer.OrdinalIgnoreCase))
-                {
-                    evidenceLinks.Add(evidenceLink);
-                }
+                evidenceLinks.AddRange(NormalizeEvidenceLinks(line.EvidenceLinks).Where(seenEvidenceLinks.Add));
             }
 
             if (line.Account is null)
@@ -395,7 +399,10 @@ public sealed class AccountingJournalDraftService : IAccountingJournalDraftServi
                 line.Debit,
                 line.Credit,
                 description,
-                ToLedgerLineDimensions(line.Dimensions)));
+                ToLedgerLineDimensions(line.Dimensions))
+            {
+                ChartAccount = line.ChartAccount
+            });
             lineDimensionScopes.Add((lineEntryId, line.Dimensions));
         }
 

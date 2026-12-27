@@ -1,10 +1,14 @@
 using FluentAssertions;
+using Meridian.Core.Config;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Meridian.Infrastructure.Resilience;
 using Meridian.ProviderSdk;
 using Meridian.Tests.TestHelpers;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
@@ -107,6 +111,52 @@ public sealed class IBMarketDataClientDiagnosticsTests
 /// </summary>
 public sealed class IBMarketDataClientRuntimeReconnectTests
 {
+    /// <summary>
+    /// The default build simulates streaming and opens no data socket, so the streaming half of
+    /// this check only has a client ID to read in the smoke and vendor builds.
+    /// </summary>
+    [Fact]
+    public async Task DefaultOptions_GiveEveryConnectionItsOwnClientId()
+    {
+        var options = new IBOptions();
+        var publisher = new TestMarketEventPublisher();
+        await using var data = new IBMarketDataClient(
+            publisher, new TradeDataCollector(publisher, null), new MarketDepthCollector(publisher), options: options);
+        await using var brokerage = new IBBrokerageGateway(options, NullLogger<IBBrokerageGateway>.Instance);
+        var factory = new ProviderFactory(new AppConfig(IB: options), Substitute.For<IProviderCredentialResolver>());
+        var backfill = factory.CreateIbBackfillProvider(options).Should().BeOfType<IBHistoricalDataProvider>().Subject;
+        using var dataServices = factory.CreateIbDataServicesConnection();
+
+        brokerage.ConnectionClientId.Should().Be(options.ClientId,
+            "TWS returns open orders only to the client ID that placed them");
+#if IBAPI_SMOKE
+        data.ConnectionClientId.Should().NotBeNull("the smoke build must exercise the live streaming client");
+#endif
+        var clientIds = new[] { brokerage.ConnectionClientId, data.ConnectionClientId, backfill.ConnectionClientId, dataServices.ClientId }
+            .Where(static id => id is not null).ToArray();
+        clientIds.Should().OnlyHaveUniqueItems().And.HaveCount(data.IsSimulation ? 3 : 4);
+    }
+
+    [Fact]
+    public async Task ConfiguredClientIds_ReachEachConnection()
+    {
+        var options = new IBOptions(Host: "10.0.0.5", Port: 4002, ClientIds: new IBClientIdOptions(21, 22, 23, 24));
+        var publisher = new TestMarketEventPublisher();
+        await using var data = new IBMarketDataClient(
+            publisher, new TradeDataCollector(publisher, null), new MarketDepthCollector(publisher), options: options);
+        await using var brokerage = new IBBrokerageGateway(options, NullLogger<IBBrokerageGateway>.Instance);
+        var factory = new ProviderFactory(new AppConfig(IB: options), Substitute.For<IProviderCredentialResolver>());
+        using var dataServices = factory.CreateIbDataServicesConnection();
+
+        brokerage.ConnectionClientId.Should().Be(21);
+        data.ConnectionClientId.Should().Be(data.IsSimulation ? null : 22);
+        factory.CreateIbBackfillProvider(options).Should().BeOfType<IBHistoricalDataProvider>()
+            .Which.ConnectionClientId.Should().Be(23);
+        dataServices.ClientId.Should().Be(24);
+        dataServices.Host.Should().Be("10.0.0.5");
+        dataServices.Port.Should().Be(4002);
+    }
+
     [Fact]
     public async Task RuntimeConnectionLoss_ReplaysEveryLiveSubscriptionInsideReconnectTransaction()
     {

@@ -80,20 +80,7 @@ public sealed partial class AccountingPostingCandidatePostService
     }
 
     private static LedgerJournalEntryWrite WithAccountBindingEvidence(LedgerJournalEntryWrite write, string? evidence)
-    {
-        if (evidence is null)
-            return write;
-        var entry = write.Entry;
-        var tags = new Dictionary<string, string>(entry.Metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase)
-        {
-            [ResolvedAccountsTag] = evidence
-        };
-        return write with
-        {
-            Entry = new JournalEntry(entry.JournalEntryId, entry.Timestamp, entry.Description,
-            entry.Lines, entry.Metadata with { Tags = tags })
-        };
-    }
+        => WithJournalTag(write, ResolvedAccountsTag, evidence);
 
     private static IReadOnlyList<PostingLineAccountBindingDto>? ReadRetainedAccountBindings(
         LedgerJournalEntryRecord record, out string? evidence)

@@ -15,7 +15,8 @@ import type {
   ProviderInstitutionConnection,
   ProviderInstitutionRelationship
 } from "@/types/provider-ownership.types";
-import { capabilityLabel, stateLabel } from "./settings-connection-capabilities-panel";
+import { capabilityLabel } from "@/lib/provider-capability-label";
+import { runtimePathLabel, runtimeStateLabel, stateLabel } from "./settings-connection-capabilities-panel";
 
 export interface InstitutionRelationshipPanelProps {
   displayName: string;
@@ -41,13 +42,21 @@ const outcomeLabel: Record<ProviderInstitutionBackupOutcome, string> = {
   PrimaryDoesNotOfferCapability: "Not used: the primary does not offer this",
   BackupDisabled: "Not used: the backup is disabled",
   BackupDoesNotOfferCapability: "Not used: the backup does not offer this",
-  BackupNotProductionReady: "Not used: the backup is not production ready"
+  BackupNotProductionReady: "Not used: the backup is not production ready",
+  PrimaryAccountUnavailable: "Not used: the primary cannot serve this account",
+  BackupAccountUnavailable: "Not used: the backup cannot serve this account"
 };
 
-/** Display names by lower-cased connection identifier. */
+/** Display names by connection key. */
 type ConnectionNames = ReadonlyMap<string, string>;
 
 const sameId = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+
+/** A manifest connection and a routed one may share an identifier, so the source is part of the key. */
+const connectionKey = (id: string, source?: string | null) => `${source ?? ""}|${id.toLowerCase()}`;
+
+/** Whether the row is the routed connection with this identifier. */
+const isRouted = (row: ProviderInstitutionConnection, id: string) => !row.source && sameId(row.connectionId, id);
 
 function accountLabel(row: { externalAccountId: string | null; credentialEnvironment: string | null }): string {
   if (!row.externalAccountId) return "No account named";
@@ -58,15 +67,23 @@ function connectionColumns(selectedId: string): DenseDataTableColumn<ProviderIns
   return [
     { id: "connection", label: "Connection", rowHeader: true, render: row => <>
       {row.displayName}
-      {sameId(row.connectionId, selectedId) ? <span className="block font-normal text-muted-foreground">Selected above</span> : null}
+      {isRouted(row, selectedId) ? <span className="block font-normal text-muted-foreground">Selected above</span> : null}
+      {row.source ? <span className="block font-normal text-muted-foreground">Set up through an integration manifest</span> : null}
     </> },
     { id: "provider", label: "Provider", render: row => row.providerFamilyId },
     { id: "kind", label: "Type and mode", render: row => `${formatEnumLabel(row.connectionType)} · ${formatEnumLabel(row.connectionMode)}` },
     { id: "account", label: "Account", render: row => accountLabel(row) },
-    { id: "status", label: "Status", render: row => <>
+    { id: "status", label: "Status", render: row => row.source ? (row.enabled ? "Import active" : "Import not active") : <>
       {row.enabled ? "Enabled" : "Disabled"}
       <span className="block text-muted-foreground">{row.productionReady ? "Production ready" : "Not production ready"}</span>
-    </> }
+    </> },
+    { id: "runtime", label: "In this running host", render: row => row.runtime && row.runtime.length > 0
+      ? <ul className="grid gap-1">
+        {row.runtime.map(path => <li key={path.path} title={path.reason}>
+          {runtimePathLabel[path.path] ?? path.path}: <span className="font-medium">{runtimeStateLabel[path.state] ?? path.state}</span>
+        </li>)}
+      </ul>
+      : <span className="text-muted-foreground">Not reported</span> }
   ];
 }
 
@@ -83,8 +100,8 @@ function capabilityColumns(names: ConnectionNames): DenseDataTableColumn<Provide
       {row.sendsInstructions ? <span className="block font-normal text-muted-foreground">Sends instructions to the institution</span> : null}
     </> },
     { id: "sources", label: "By connection", render: row => <ul className="grid gap-1">
-      {row.sources.map(source => <li key={source.connectionId}>
-        <span className="font-medium">{names.get(source.connectionId.toLowerCase()) ?? source.connectionId}</span>
+      {row.sources.map(source => <li key={connectionKey(source.connectionId, source.source)}>
+        <span className="font-medium">{names.get(connectionKey(source.connectionId, source.source)) ?? source.connectionId}</span>
         {": "}{stateLabel[source.state] ?? source.state}
       </li>)}
     </ul> }
@@ -92,7 +109,7 @@ function capabilityColumns(names: ConnectionNames): DenseDataTableColumn<Provide
 }
 
 function backupColumns(names: ConnectionNames): DenseDataTableColumn<ProviderInstitutionBackup>[] {
-  const name = (id: string) => names.get(id.toLowerCase()) ?? id;
+  const name = (id: string) => names.get(connectionKey(id)) ?? id;
   return [
     { id: "capability", label: "Capability", rowHeader: true, render: row => capabilityLabel(row.capability) },
     { id: "pair", label: "Primary and backup", render: row => <>
@@ -143,13 +160,13 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
     const controller = new AbortController();
     setState("loading");
     load({ signal: controller.signal })
-      .then(relationships => {
+      .then(all => {
         if (controller.signal.aborted) return;
-        const match = relationships.find(candidate => candidate.connections.some(member => sameId(member.connectionId, connectionId))) ?? null;
+        const match = all.find(candidate => candidate.connections.some(member => isRouted(member, connectionId))) ?? null;
         setRelationship(match);
         setState(match ? "loaded" : "missing");
         // The field starts from what the server retains for this connection, never from an unsaved edit.
-        setDraft(match?.connections.find(member => sameId(member.connectionId, connectionId))?.statedInstitution ?? "");
+        setDraft(match?.connections.find(member => isRouted(member, connectionId))?.statedInstitution ?? "");
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
@@ -193,13 +210,13 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
   const stated = relationship?.institutionStated ?? false;
   // Connections that state no institution are not a group; only the selected one is shown.
   const members = relationship
-    ? stated ? relationship.connections : relationship.connections.filter(member => sameId(member.connectionId, connectionId))
+    ? stated ? relationship.connections : relationship.connections.filter(member => isRouted(member, connectionId))
     : [];
   const backups = relationship
     ? stated ? relationship.backups : relationship.backups.filter(backup => sameId(backup.primaryConnectionId, connectionId))
     : [];
-  const names = new Map((relationship?.connections ?? []).map(member => [member.connectionId.toLowerCase(), member.displayName]));
-  const retainedLabel = relationship?.connections.find(member => sameId(member.connectionId, connectionId))?.statedInstitution ?? "";
+  const names = new Map((relationship?.connections ?? []).map(member => [connectionKey(member.connectionId, member.source), member.displayName]));
+  const retainedLabel = relationship?.connections.find(member => isRouted(member, connectionId))?.statedInstitution ?? "";
   const unchanged = draft.trim() === retainedLabel;
 
   return (
@@ -240,7 +257,7 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
             ariaLabel={stated ? `Connections at ${relationship.institutionLabel}` : `${displayName} connection without an institution`}
             emptyText="No connections."
             rows={members}
-            getRowId={row => row.connectionId}
+            getRowId={row => connectionKey(row.connectionId, row.source)}
             getRowAriaLabel={row => row.displayName}
             columns={connectionColumns(connectionId)} />
 
@@ -270,7 +287,7 @@ export function InstitutionRelationshipPanel({ displayName, connection, onChange
               emptyText="No backups."
               rows={backups}
               getRowId={row => `${row.bindingId}|${row.backupConnectionId}|${backups.indexOf(row)}`}
-              getRowAriaLabel={row => `${capabilityLabel(row.capability)}: ${names.get(row.backupConnectionId.toLowerCase()) ?? row.backupConnectionId}`}
+              getRowAriaLabel={row => `${capabilityLabel(row.capability)}: ${names.get(connectionKey(row.backupConnectionId)) ?? row.backupConnectionId}`}
               columns={backupColumns(names)} />
             : <p className="text-muted-foreground">No binding here lists a backup connection.</p>}
 

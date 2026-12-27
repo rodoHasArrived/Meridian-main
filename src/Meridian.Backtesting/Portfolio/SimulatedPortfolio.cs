@@ -4,6 +4,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using CommissionAllocation = Meridian.FSharp.Ledger.CommissionAllocation;
 using FillAllocation = Meridian.FSharp.Ledger.FillAllocation;
+using LotReliefOrder = Meridian.FSharp.Ledger.LotReliefOrder;
+using LotReliefOrdering = Meridian.FSharp.Ledger.LotReliefOrdering;
 using TradeAccounting = Meridian.FSharp.Ledger.TradeAccounting;
 
 namespace Meridian.Backtesting.Portfolio;
@@ -67,6 +69,15 @@ internal sealed partial class SimulatedPortfolio
     }
     public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks => _ledgerIntegrityBreaks.AsReadOnly();
 
+    /// <summary>
+    /// Specific-identification closes relieved FIFO because they named no open lot, in close
+    /// order. Empty unless an account selects <see cref="LotSelectionMethod.SpecificId"/>.
+    /// </summary>
+    public IReadOnlyList<SpecificIdLotFallback> SpecificIdLotFallbacks =>
+        _accounts.Values.SelectMany(static account => account.SpecificIdFallbacks)
+            .OrderBy(static fallback => fallback.ClosedAt)
+            .ToArray();
+
     internal Func<string, DateTimeOffset, IReadOnlyList<JournalEvidenceReference>>? MarketDataEvidence { get; set; }
     internal Func<string, Guid?>? SecurityIdentity { get; set; }
     internal Func<string, DateTimeOffset, IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>>? MarketDataInputEvidence { get; set; }
@@ -109,8 +120,7 @@ internal sealed partial class SimulatedPortfolio
             : new Dictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)>(lotConventions, StringComparer.OrdinalIgnoreCase);
         foreach (var convention in _lotConventions.Values)
         {
-            if (convention.UnitKind is not (SecurityLotUnitKind.Shares or SecurityLotUnitKind.Units or SecurityLotUnitKind.FaceValue)
-                || convention.Multiplier != 1m)
+            if (!Meridian.Contracts.Backtesting.BacktestInstrumentSupport.CanPriceLot(convention.UnitKind, convention.Multiplier))
                 throw new NotSupportedException("The simulated portfolio requires share, fund-unit, or face-value pricing with multiplier 1.");
         }
         _defaultBrokerageAccountId = defaultBrokerageAccountId.Trim();
@@ -169,7 +179,7 @@ internal sealed partial class SimulatedPortfolio
         _lastPrices[symbol] = price;
         _priceVersion++;
         if (_cachedPositionsCore is not null)
-            _repricedSinceCachedPositions.Add(symbol);
+            _changedSinceCachedPositions.Add(symbol);
     }
 
     // ── Order fill processing ────────────────────────────────────────────────
@@ -191,7 +201,16 @@ internal sealed partial class SimulatedPortfolio
         var (newQty, cashImpact, projectedCash) = ProjectFill(account, fill, existingQty, account.Cash);
 
         var allocation = TradeAccounting.AllocateFill(existingQty, qty, commission, CommissionAllocation.Proportional);
+        var positionsViewCurrent = _cachedPositionsCore is not null && _cachedPositionsVersion == _stateVersion;
         _stateVersion++;
+        if (positionsViewCurrent && existingQty != 0 && newQty != 0 && _cachedPositionsCore!.ContainsKey(symbol))
+        {
+            // The symbol stays open in this account, so its key keeps its place in every account's
+            // position map and no other symbol's state changes: the aggregate view can re-mark this
+            // one symbol, as a price tick does, instead of being rebuilt. See SimulatedPortfolio.Views.
+            _cachedPositionsVersion = _stateVersion;
+            _changedSinceCachedPositions.Add(symbol);
+        }
         account.Cash = projectedCash;
         RecordUnsettledProceeds(account, fill, cashImpact);
         account.MarginBalance = account.Cash < 0m ? account.Cash : 0m;
@@ -1447,13 +1466,7 @@ internal sealed partial class SimulatedPortfolio
         {
             var metadata = fillMetadata with { ActivityType = activity };
             if (posting.Kind is SecurityTradePostingKind.CloseLong or SecurityTradePostingKind.CoverShort)
-            {
-                var tags = new Dictionary<string, string>(metadata.Tags ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
-                foreach (var tag in retainedInputs.ToTags())
-                    tags[tag.Key] = tag.Value;
-                tags["marketData.coverage"] = "conservative-position-history";
-                metadata = metadata with { Tags = tags };
-            }
+                metadata = SecurityTradePositionEvidence.WithPositionInputHistory(metadata, retainedInputs.Snapshot());
             return SecurityTradePositionEvidence.WithPostings(metadata, [posting], unit, multiplier);
         }
     }
@@ -1550,6 +1563,7 @@ internal sealed partial class SimulatedPortfolio
             return 0m;
 
         // Build an ordered sequence of lot nodes according to the selection method.
+        RecordSpecificIdFallback(account, symbol, lots, closeQty, targetLotId, closeFillId, closedAt);
         var ordered = OrderLots(lots, account.Rules.LotSelection, targetLotId);
         var consumption = LotConsumption.Consume(ordered, closeQty, static node => node.Value.Quantity);
         var relief = LotBasisRelief.Allocate(consumption.Slices,
@@ -1612,6 +1626,7 @@ internal sealed partial class SimulatedPortfolio
         if (!account.ShortLots.TryGetValue(symbol, out var lots))
             return (0m, coverQty * coverPrice);
 
+        RecordSpecificIdFallback(account, symbol, lots, coverQty, targetLotId, closeFillId, closedAt);
         var ordered = OrderLots(lots, account.Rules.LotSelection, targetLotId);
         var consumption = LotConsumption.Consume(ordered, coverQty, static node => node.Value.Quantity);
         var relief = LotBasisRelief.Allocate(consumption.Slices,
@@ -1709,7 +1724,8 @@ internal sealed partial class SimulatedPortfolio
     /// <summary>
     /// Returns lot nodes in the order they should be consumed for the given
     /// <see cref="LotSelectionMethod"/>. For SpecificId the nominated lot is moved first;
-    /// any remaining needed quantity falls back to FIFO.
+    /// any remaining needed quantity falls back to FIFO. A SpecificId close that names no open lot
+    /// is relieved wholly FIFO; <see cref="RecordSpecificIdFallback"/> records it for disclosure.
     /// </summary>
     private static IEnumerable<LinkedListNode<OpenLot>> OrderLots(
         LinkedList<OpenLot> lots,
@@ -1718,32 +1734,55 @@ internal sealed partial class SimulatedPortfolio
     {
         return method switch
         {
-            LotSelectionMethod.Lifo => IterateReverse(lots),
-            LotSelectionMethod.Hifo => lots.EnumerateNodes()
-                .OrderByDescending(n => n.Value.CostBasis() / n.Value.Quantity),
+            LotSelectionMethod.Lifo => InReliefOrder(lots, LotReliefOrder.Lifo),
+            LotSelectionMethod.Hifo => InReliefOrder(lots, LotReliefOrder.Hifo),
             LotSelectionMethod.SpecificId when targetLotId.HasValue =>
                 SpecificIdFirst(lots, targetLotId.Value),
-            _ => lots.EnumerateNodes(),   // Fifo + SpecificId fallback
+            _ => InReliefOrder(lots, LotReliefOrder.Fifo),   // Fifo + SpecificId fallback
         };
     }
 
-    private static IEnumerable<LinkedListNode<OpenLot>> IterateReverse(LinkedList<OpenLot> lots)
+    /// <summary>
+    /// Records a specific-identification close that <see cref="OrderLots"/> will relieve FIFO
+    /// because it names no open lot. The FIFO relief itself is unchanged; recording it lets the
+    /// result disclose that the lots relieved are not the lots the method promises. A close that
+    /// relieves every open lot (for example a delisting liquidation) is not recorded: with the whole
+    /// book relieved, which lot was named cannot change the lots or the basis relieved.
+    /// </summary>
+    private static void RecordSpecificIdFallback(
+        AccountState account,
+        string symbol,
+        LinkedList<OpenLot> lots,
+        decimal closeQty,
+        Guid? targetLotId,
+        Guid closeFillId,
+        DateTimeOffset closedAt)
     {
-        var node = lots.Last;
-        while (node is not null)
-        {
-            var prev = node.Previous;
-            yield return node;
-            node = prev;
-        }
+        if (account.Rules.LotSelection != LotSelectionMethod.SpecificId || lots.Count == 0)
+            return;
+        if (closeQty >= lots.Sum(static lot => lot.Quantity))
+            return;
+
+        SpecificIdFallbackReason? reason = targetLotId is not { } target
+            ? SpecificIdFallbackReason.NoTargetLotId
+            : lots.Any(lot => lot.LotId == target) ? null : SpecificIdFallbackReason.TargetLotNotOpen;
+        if (reason is { } fallback)
+            account.SpecificIdFallbacks.Add(new SpecificIdLotFallback(
+                account.Account.AccountId, symbol, closeFillId, closedAt, fallback));
     }
+
+    // Lot ids here are random per run, so ties resolve by opening time to keep runs repeatable.
+    private static IEnumerable<LinkedListNode<OpenLot>> InReliefOrder(LinkedList<OpenLot> lots, LotReliefOrder order) =>
+        LotReliefOrdering.ByOpeningTime(
+            lots.EnumerateNodes(), order, static node => node.Value.OpenedAt,
+            static node => node.Value.CostBasis() / node.Value.Quantity);
 
     private static IEnumerable<LinkedListNode<OpenLot>> SpecificIdFirst(LinkedList<OpenLot> lots, Guid targetLotId)
     {
         var target = lots.EnumerateNodes().FirstOrDefault(n => n.Value.LotId == targetLotId);
         if (target is not null)
             yield return target;
-        foreach (var node in lots.EnumerateNodes().Where(n => n.Value.LotId != targetLotId))
+        foreach (var node in InReliefOrder(lots, LotReliefOrder.Fifo).Where(n => n.Value.LotId != targetLotId))
             yield return node;
     }
 
@@ -1768,6 +1807,7 @@ internal sealed partial class SimulatedPortfolio
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<Guid, (decimal Amount, long Shares)> DividendEntitlements { get; } = new();
         public List<PendingSettlement> PendingSettlements { get; } = [];
+        public List<SpecificIdLotFallback> SpecificIdFallbacks { get; } = [];
         public decimal UnsettledProceeds => PendingSettlements.Sum(static pending => pending.Amount);
     }
 }

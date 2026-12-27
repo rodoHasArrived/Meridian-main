@@ -20,7 +20,7 @@
                 <TextBlock Text="Obligations"
                            Style="{StaticResource CardHeaderStyle}"
                            Margin="0,0,0,4" />
-                <TextBlock Text="What is expected, when, and whether the owning record shows it received or resolved: loan debt service, bond income, cash dividends and intercompany deadlines. Read-only: nothing is projected, reconciled, paid or posted here."
+                <TextBlock Text="What is expected, when, and whether the owning record shows it received or resolved: loan debt service, bond income, investor capital-call funding, cash dividends and intercompany deadlines. Read-only: nothing is projected, reconciled, paid or posted here."
                            Style="{StaticResource CardDescriptionStyle}"
                            TextWrapping="Wrap" />
                 <TextBlock Text="{Binding StatusText}"
@@ -51,7 +51,7 @@
                                   AutomationProperties.AutomationId="ObligationAgendaHorizon" />
                     </StackPanel>
                     <StackPanel Width="300" Margin="0,0,16,0">
-                        <TextBlock Text="Ledger book id (optional; needed for bond income and intercompany)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <TextBlock Text="Ledger book id (optional; needed for bond income, capital calls and intercompany)" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" Margin="0,0,0,4" TextWrapping="Wrap" />
                         <TextBox Text="{Binding LedgerBookIdText, UpdateSourceTrigger=PropertyChanged}"
                                  Style="{StaticResource FormTextBoxStyle}"
                                  AutomationProperties.Name="Agenda ledger book id"

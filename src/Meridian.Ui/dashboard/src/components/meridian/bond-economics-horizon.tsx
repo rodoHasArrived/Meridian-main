@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
 import { formatRatioAsPercent } from "@/lib/format";
 import type { BondAnalyticsResult, BondDecimal } from "@/types/bond-analytics.types";
+import { utcDayOfInstant } from "@/lib/local-date";
 
 function day(value: string | null | undefined): number | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -105,8 +106,8 @@ export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }
           <title>{flow.paymentDate}: projected interest {bondDecimalText(flow.interest)}; principal {bondDecimalText(flow.principal)} per 100 face</title>
         </g>;
         })}
-        <text x="100" y="352" fontSize="12" fill="currentColor">{new Date(start).toISOString().slice(0, 10)}</text>
-        <text x="840" y="352" textAnchor="end" fontSize="12" fill="currentColor">{new Date(end).toISOString().slice(0, 10)}</text>
+        <text x="100" y="352" fontSize="12" fill="currentColor">{utcDayOfInstant(start)}</text>
+        <text x="840" y="352" textAnchor="end" fontSize="12" fill="currentColor">{utcDayOfInstant(end)}</text>
         <text x="100" y="378" fontSize="12" fill="currentColor">● Issuer call · ▲ Holder put · ■ Maturity · ring = server-identified yield to worst</text>
       </svg>
     </div>

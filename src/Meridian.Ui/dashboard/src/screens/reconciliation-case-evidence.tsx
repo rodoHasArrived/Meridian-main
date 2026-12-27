@@ -110,6 +110,12 @@ function StatementAllocations({ heading, allocations, amountMeasure }: {
           {allocation.quantity !== null ? <CaseFact label="Quantity">{displayAmount(allocation.quantity, false, "units")} units</CaseFact> : null}
           <CaseFact label={amountMeasure ?? "Amount"}>{allocation.amount !== null ? `${displayAmount(allocation.amount, false, allocation.currency ?? undefined)} ${reconciliationUnitLabel(allocation.currency, "Value")}` : null}</CaseFact>
           {allocation.unitPrice != null ? <CaseFact label="Unit price">{displayAmount(allocation.unitPrice, false, allocation.currency ?? undefined)} {reconciliationUnitLabel(allocation.currency, "Value")}</CaseFact> : null}
+          {allocation.fxConversion ? <>
+            <CaseFact label="Before conversion">{displayAmount(allocation.fxConversion.sourceAmount, false, allocation.fxConversion.fromCurrency)} {allocation.fxConversion.fromCurrency}</CaseFact>
+            <CaseFact label="FX rate">{[`${allocation.fxConversion.rate} ${allocation.fxConversion.fromCurrency}→${allocation.fxConversion.toCurrency}`,
+              allocation.fxConversion.method, allocation.fxConversion.rateDate ? `quoted ${formatAccountingDate(allocation.fxConversion.rateDate)}` : "quote date not recorded"].filter(Boolean).join(" · ")}</CaseFact>
+            <CaseFact label="Rate source">{allocation.fxConversion.source}</CaseFact>
+          </> : null}
         </dl>
       </li>)}
     </ul>}
@@ -138,6 +144,13 @@ function BankComparison({ bank }: { bank: BankActivityMatchEvidence }) {
       <CaseFact label="Statement less bank">{displayAmount(bank.residual, true, bank.currency)}</CaseFact>
       <CaseFact label="Bank candidates">{bank.candidateCount}</CaseFact>
     </dl>
+    {!!bank.classifications?.length && <ul aria-label="Statement classifications" className="space-y-2 text-xs">
+      {bank.classifications.map(row => <li key={row.lineId}>
+        <p className="font-semibold">{row.category} · {row.reviewRequired ? "Review required" : "Suggested classification"}</p>
+        <p>Booked {formatAccountingDate(row.bookingDate)} · Value {formatAccountingDate(row.valueDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency}</p>
+        <p>{row.reason}</p>
+      </li>)}
+    </ul>}
     {bank.feed.length > 0 && <ul className="space-y-1 text-xs">
       {bank.feed.map(row => <li key={row.lineId}>
         {formatAccountingDate(row.bookingDate)} · {displayAmount(row.amount, false, bank.currency)} {bank.currency} · Revision {row.revision}
@@ -148,6 +161,7 @@ function BankComparison({ bank }: { bank: BankActivityMatchEvidence }) {
         <p>Rule {bank.rule} · Account {bank.accountId}</p>
         <p>Statement revision {bank.statementRevision} · Receipt {bank.statementReceiptId} · Batch {bank.statementBatchId}</p>
         {bank.statementLineIds.map(id => <p key={id}>Statement line {id}</p>)}
+        {bank.classifications?.map(row => <p key={row.lineId}>Classification rule {row.rule} · Line {row.lineId}</p>)}
         {bank.feed.map(row => <p key={row.lineId}>Bank line {row.lineId} · Batch {row.batchId} · Receipt {row.receiptId}</p>)}
         {bank.ledgerEntryIds.map(id => <p key={id}>Ledger entry {id}</p>)}
         <p>Evidence digest {bank.evidenceDigest}</p>

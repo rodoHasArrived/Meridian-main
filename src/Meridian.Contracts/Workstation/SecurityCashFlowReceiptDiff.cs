@@ -48,6 +48,13 @@ public sealed record SecurityCashFlowPeriodDiff(
     public IReadOnlyList<SecurityAccrualWindow> AfterAccruals { get; init; } = [];
     public IReadOnlyList<SecurityInterestChange> InterestChanges { get; init; } = [];
     public decimal CumulativePrincipalDelta { get; init; }
+
+    // Preserve the decimal deltas for independent checks in clients that parse JSON numbers as doubles.
+    [JsonNumberHandling(JsonNumberHandling.WriteAsString)]
+    public decimal ExactInterestDelta => InterestDelta;
+
+    [JsonNumberHandling(JsonNumberHandling.WriteAsString)]
+    public decimal ExactPrincipalDelta => PrincipalDelta;
 }
 
 /// <summary>Distinct retained row bounds. Missing endpoints are never inferred from another row.</summary>
@@ -243,7 +250,11 @@ public static class SecurityCashFlowReceiptDiffCalculator
         // through the owning reader before denominating a leg schedule in the instrument currency.
         if (projection.TermsUsed?.HasLegs == true || projection.LegSchedules is { Count: > 0 })
         {
-            var legs = StructuredCashFlowTermsResolver.Resolve(security).Legs;
+            IReadOnlyList<StructuredCashFlowLeg>? legs;
+            try
+            { legs = StructuredCashFlowTermsResolver.Resolve(security).Legs; }
+            catch (SecurityScheduleValidationException exception)
+            { return $"The {side} retained schedule is invalid. {exception.Message}"; }
             if (legs is not { Count: 1 } || (!string.IsNullOrWhiteSpace(legs[0].Currency) && !Same(legs[0].Currency, security.Currency)))
                 return $"The {side} leg currency cannot be established as the instrument currency.";
         }

@@ -136,20 +136,20 @@ public sealed class SecurityAssetClassTermsUpgraderTests
     public void TryGetPendingUpgrade_ReportsTheDeclaredAndCurrentVersions()
     {
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("StructuredCredit", Json(V1Text), out var declared, out var current).Should().BeTrue();
-        (declared, current).Should().Be((1, 6));
+        (declared, current).Should().Be((1, 7));
 
         // An untagged payload is not the flat codec by declaration, so nothing is pending for it
         // (ADR-024 amendment 2026-11-13 step 5: the family is never inferred by shape).
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("StructuredCredit", Json(UnstampedText), out _, out _).Should().BeFalse();
         var declaredUnversioned = UnstampedText.Replace("\"schemaVersion\":1,", "\"schemaVersion\":1,\"termsFormat\":\"flat\",", StringComparison.Ordinal);
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("StructuredCredit", Json(declaredUnversioned), out declared, out current).Should().BeTrue();
-        (declared, current).Should().Be((1, 6));
+        (declared, current).Should().Be((1, 7));
 
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("MBS", Json(V1Text), out declared, out current).Should().BeTrue("an alias reads as its class");
-        (declared, current).Should().Be((1, 6));
+        (declared, current).Should().Be((1, 7));
 
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("StructuredCredit", Json(V2Text), out declared, out current).Should().BeTrue();
-        (declared, current).Should().Be((2, 6));
+        (declared, current).Should().Be((2, 7));
 
         SecurityAssetClassTermsUpgrader.TryGetPendingUpgrade("Bond", Json(V1Text), out _, out current).Should().BeTrue();
         current.Should().Be(5);
@@ -477,7 +477,7 @@ public sealed class SecurityAssetClassTermsUpgraderTests
     [Fact]
     public void GetReadsTermsThrough_ResolvesThroughTheCatalog()
     {
-        SecurityAssetClassCatalog.GetReadsTermsThrough("StructuredCredit").Should().Be(6);
+        SecurityAssetClassCatalog.GetReadsTermsThrough("StructuredCredit").Should().Be(7);
         SecurityAssetClassCatalog.GetReadsTermsThrough("Bond").Should().Be(5);
         SecurityAssetClassCatalog.GetReadsTermsThrough("CertificateOfDeposit").Should().Be(6);
         SecurityAssetClassCatalog.GetReadsTermsThrough("Swap").Should().Be(4);
@@ -611,9 +611,9 @@ public sealed class SecurityAssetClassTermsUpgraderTests
     [Fact]
     public void ReadsTermsThrough_IsTheReadableVersionAboveTheWriteVersion_AndTheWriteVersionOtherwise()
     {
-        StructuredCredit.ReadsTermsThrough.Should().Be(6);
-        (StructuredCredit with { ReadableTermsVersion = null }).ReadsTermsThrough.Should().Be(6);
-        (StructuredCredit with { ReadableTermsVersion = 1 }).ReadsTermsThrough.Should().Be(6, "a node always reads what it writes");
+        StructuredCredit.ReadsTermsThrough.Should().Be(7);
+        (StructuredCredit with { ReadableTermsVersion = null }).ReadsTermsThrough.Should().Be(7);
+        (StructuredCredit with { ReadableTermsVersion = 1 }).ReadsTermsThrough.Should().Be(7, "a node always reads what it writes");
         var expanding = StructuredCredit with { ReadableTermsVersion = 7 };
         expanding.ReadsTermsThrough.Should().Be(7);
         (expanding with { TermsVersion = 7 }).ReadsTermsThrough
@@ -623,8 +623,8 @@ public sealed class SecurityAssetClassTermsUpgraderTests
     [Fact]
     public void GetTermsVersion_ResolvesThroughTheCatalog()
     {
-        SecurityAssetClassCatalog.GetTermsVersion("StructuredCredit").Should().Be(6);
-        SecurityAssetClassCatalog.GetTermsVersion(" mbs ").Should().Be(6);
+        SecurityAssetClassCatalog.GetTermsVersion("StructuredCredit").Should().Be(7);
+        SecurityAssetClassCatalog.GetTermsVersion(" mbs ").Should().Be(7);
         SecurityAssetClassCatalog.GetTermsVersion(null).Should().Be(1);
         SecurityAssetClassCatalog.GetTermsVersion("Nope").Should().Be(1);
 

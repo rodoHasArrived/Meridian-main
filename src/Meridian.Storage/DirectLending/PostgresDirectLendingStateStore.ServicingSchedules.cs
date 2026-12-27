@@ -130,9 +130,9 @@ public sealed partial class PostgresDirectLendingStateStore
         }
     }
 
-    private async Task<IReadOnlyList<RateResetDto>> LoadRateResetHistoryCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RateResetDto>>> LoadRateResetHistoryCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -147,18 +147,14 @@ public sealed partial class PostgresDirectLendingStateStore
                    all_in_rate,
                    source_ref,
                    fixing_id,
-                   fixing_revision
+                   fixing_revision,
+                   loan_id
             from {Qualified("loan_rate_reset_projection")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by effective_date;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<RateResetDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new RateResetDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 10,
+            static reader => new RateResetDto(
                 DateOnly.FromDateTime(reader.GetDateTime(0)),
                 reader.GetString(2),
                 reader.GetDecimal(4),
@@ -170,15 +166,12 @@ public sealed partial class PostgresDirectLendingStateStore
                 FixingObservationDate = reader.IsDBNull(3) ? null : DateOnly.FromDateTime(reader.GetDateTime(3)),
                 FixingId = reader.IsDBNull(8) ? null : reader.GetGuid(8),
                 FixingRevision = reader.IsDBNull(9) ? null : reader.GetInt32(9)
-            });
-        }
-
-        return results;
+            }, ct).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<PikCapitalizationDto>> LoadPikCapitalizationsCoreAsync(
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<PikCapitalizationDto>>> LoadPikCapitalizationsCoreAsync(
         NpgsqlConnection connection,
-        Guid loanId,
+        IReadOnlyCollection<Guid> loanIds,
         CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -188,25 +181,18 @@ public sealed partial class PostgresDirectLendingStateStore
                    period_start,
                    period_end,
                    amount,
-                   recorded_at
+                   recorded_at,
+                   loan_id
             from {Qualified("loan_pik_capitalization_projection")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by capitalization_date;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<PikCapitalizationDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new PikCapitalizationDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 5,
+            static reader => new PikCapitalizationDto(
                 DateOnly.FromDateTime(reader.GetDateTime(0)),
                 DateOnly.FromDateTime(reader.GetDateTime(1)),
                 DateOnly.FromDateTime(reader.GetDateTime(2)),
                 reader.GetDecimal(3),
-                new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero)));
-        }
-
-        return results;
+                new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero)), ct).ConfigureAwait(false);
     }
 }

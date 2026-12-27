@@ -1,6 +1,7 @@
 import { RangeCoverageHeatmap } from "@/components/charts/RangeCoverageHeatmap";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import type { BackfillExecutionHistoryResponse } from "@/types";
+import { TimeText } from "@/components/ui/time-text";
 
 export function BackfillCoverageChart({ history }: { history: BackfillExecutionHistoryResponse }) {
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
@@ -12,7 +13,7 @@ export function BackfillCoverageChart({ history }: { history: BackfillExecutionH
   }));
   return <section aria-label="Backfill coverage evidence" className="space-y-3 border-t border-border pt-4">
     <h3 className="text-sm font-semibold">Backfill coverage evidence</h3>
-    <p className="text-xs text-muted-foreground">Retained execution status by requested date range · as of {history.timestamp}. A completed execution does not by itself verify every market-data session in that range.</p>
+    <p className="text-xs text-muted-foreground">Retained execution status by requested date range · as of <TimeText value={history.timestamp} precision="second" />. A completed execution does not by itself verify every market-data session in that range.</p>
     {cells.length === 0 ? <p role="status" className="text-sm text-muted-foreground">No retained dated backfill executions are available.</p> : <>
       <RangeCoverageHeatmap cells={cells} label="Backfill execution states by requested date range" />
       <p className="text-xs text-muted-foreground">Showing {cells.length} of {history.total} retained executions. {history.executions.length - valid.length} loaded execution(s) have no usable date range.</p>

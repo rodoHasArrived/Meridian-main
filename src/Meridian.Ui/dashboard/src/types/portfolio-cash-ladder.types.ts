@@ -59,7 +59,18 @@ export interface PortfolioCashLiquidity {
   additionalFundingRequired: string;
 }
 
+export interface PortfolioCashLiquidityEpisode {
+  startDate: string;
+  startsAtOpening: boolean;
+  minimumCashDate: string;
+  minimumAtOpening: boolean;
+  minimumCash: string;
+  additionalFundingRequired: string;
+  recoveryDate?: string | null;
+}
+
 export interface PortfolioCashLadder {
+  liquidityEpisodes?: PortfolioCashLiquidityEpisode[] | null;
   isDecisionReady?: boolean;
   blockingReasons?: string[];
   liquidity?: PortfolioCashLiquidity | null;

@@ -45,6 +45,8 @@ public sealed record FamilyOfficeOwnershipGraphResponseDto(
 
 /// <summary>
 /// Consolidated family balance sheet with evidence fields retained for operator review.
+/// Every total is in <paramref name="BaseCurrency"/>. Account balances held in another currency are
+/// not converted; they are listed in <paramref name="OtherCurrencyBalances"/> and left out of the totals.
 /// </summary>
 public sealed record FamilyBalanceSheetDto(
     string FamilyOfficeId,
@@ -65,7 +67,19 @@ public sealed record FamilyBalanceSheetDto(
     string EvidenceCompleteness,
     string ReconciliationStatus,
     string? LastReviewedBy,
-    DateTimeOffset? LastReviewedAtUtc);
+    DateTimeOffset? LastReviewedAtUtc,
+    IReadOnlyList<FamilyCurrencyBalanceDto>? OtherCurrencyBalances = null);
+
+/// <summary>
+/// Household balances held in one currency other than the family's base currency, in that currency.
+/// </summary>
+public sealed record FamilyCurrencyBalanceDto(
+    string Currency,
+    int AccountCount,
+    decimal CashAndEquivalents,
+    decimal MarketableSecurities,
+    decimal AccruedIncome,
+    decimal Liabilities);
 
 /// <summary>
 /// Legal, trust, fund, household, or operating entity in the family office structure.
@@ -131,6 +145,11 @@ public sealed record FamilyAccountSummaryDto(
     string? LastReviewedBy,
     DateTimeOffset? LastReviewedAtUtc);
 
+/// <summary>
+/// One household security holding. Cost and gain are <see langword="null"/> when the source retained
+/// neither, and the net-worth share is <see langword="null"/> when the holding is not in the family's
+/// base currency or the base-currency total is not positive. Unknown is not zero.
+/// </summary>
 public sealed record FamilyAssetSummaryDto(
     string AssetId,
     string EntityId,
@@ -141,9 +160,9 @@ public sealed record FamilyAssetSummaryDto(
     string Currency,
     decimal Quantity,
     decimal MarketValue,
-    decimal CostBasis,
-    decimal UnrealizedGainLoss,
-    decimal PercentOfNetWorth,
+    decimal? CostBasis,
+    decimal? UnrealizedGainLoss,
+    decimal? PercentOfNetWorth,
     string SourceSystem,
     string? SourceDocumentId,
     DateOnly AsOfDate,

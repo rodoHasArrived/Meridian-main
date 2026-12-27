@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Meridian.Application.Composition;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.AssetOperations;
+using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
@@ -9,6 +11,7 @@ using Meridian.DataIntegration.Credentials;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Identity;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Reporting;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
@@ -29,6 +32,60 @@ namespace Meridian.Tests.Ui;
 [Collection("Sequential")]
 public sealed class WorkstationServiceCollectionExtensionsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StandaloneStrategyCatalog_ComposesOnceAndKeepsTheHostDesigner(bool supplyDesigner)
+    {
+        var services = new ServiceCollection();
+        var supplied = supplyDesigner ? new StrategyDesignService() : null;
+        if (supplied is not null)
+            services.AddSingleton(supplied);
+
+        services.AddWorkstationStrategyDefinitions().AddWorkstationStrategyDefinitions();
+        using var host = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var designer = host.GetServices<StrategyDesignService>().Should().ContainSingle().Which;
+        if (supplied is not null)
+            designer.Should().BeSameAs(supplied);
+        host.GetServices<IStrategyEngineDefinitionProvider>().Should().HaveCount(3);
+        host.GetServices<StrategyEngineRegistry>().Should().ContainSingle().Which
+            .GetExact("options-payoff", "1").Should().NotBeNull();
+        host.GetServices<StrategyEngineValidationService>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("reporting")]
+    [InlineData("dated")]
+    [InlineData("late-accounts")]
+    [InlineData("custom")]
+    public async Task AccountingPreview_OptionalHoldingsRespectHostComposition(string host)
+    {
+        var services = CreateMinimalWorkstationServices();
+        var custom = Substitute.For<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            services.AddSingleton(custom);
+        if (host != "reporting")
+        {
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>());
+            services.AddSingleton(Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader>());
+            services.AddSingleton(Substitute.For<IBondWorkflowService>());
+        }
+        services.AddWorkstationSharedServices();
+        if (host == "late-accounts")
+            services.AddSingleton(Substitute.For<IAccountQueryService>());
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<ISecurityMasterAccountingEventSourceAdapter>()
+            .Should().BeOfType<SecurityMasterAccountingEventSourceAdapter>();
+        var source = provider.GetService<IAccountBondHoldingsSource>();
+        if (host == "custom")
+            source.Should().BeSameAs(custom);
+        else if (host == "late-accounts")
+            source.Should().BeOfType<AccountBondHoldingsSource>();
+        else
+            source.Should().BeNull();
+    }
+
     [Fact]
     public async Task ExecutionWorkflows_ReadOnlyCompositionRemainsDormantWithoutGateway()
     {
@@ -569,6 +626,53 @@ public sealed class WorkstationServiceCollectionExtensionsTests
             {
                 // A leftover temp directory must not fail the test run.
             }
+        }
+    }
+
+    [Fact]
+    public async Task AddWorkstationSharedServices_HoldsAStrategyRunToTheBudgetTheEngineTracks()
+    {
+        using var environment = new Meridian.Tests.Application.Composition.EnvironmentVariableScope(
+            "ASPNETCORE_ENVIRONMENT",
+            "Test");
+        var services = CreateMinimalWorkstationServices();
+        var snapshotRoot = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(snapshotRoot, "risk-rules.json")));
+        services.AddSingleton<Meridian.Execution.Models.IPortfolioState>(
+            new Meridian.Execution.Services.PaperTradingPortfolio(100_000m));
+        services.AddSingleton<Meridian.Execution.Sdk.IOrderManager>(sp =>
+            new Meridian.Execution.OrderManagementSystem(
+                new Meridian.Execution.PaperTradingGateway(
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.PaperTradingGateway>.Instance),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Execution.OrderManagementSystem>.Instance,
+                riskValidator: sp.GetRequiredService<Meridian.Execution.IRiskValidator>()));
+        services.AddWorkstationSharedServices();
+
+        try
+        {
+            await using var provider = services.BuildServiceProvider();
+            var tracker = new Meridian.Strategies.Live.StrategyRunBudgetTracker(new(MaxGrossNotional: 1_000m, MaxLoss: 100m));
+            tracker.MarkRead();
+            provider.GetRequiredService<Meridian.Strategies.Live.StrategyRunBudgetRegistry>().Track("run-1", tracker);
+            var validator = provider.GetRequiredService<Meridian.Execution.IRiskValidator>();
+            Task<Meridian.Execution.RiskValidationResult> CheckAsync(decimal quantity) => validator.ValidateOrderAsync(
+                new Meridian.Execution.Sdk.OrderRequest
+                {
+                    Symbol = "AAPL",
+                    Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                    Type = Meridian.Execution.Sdk.OrderType.Limit,
+                    Quantity = quantity,
+                    LimitPrice = 100m,
+                    Metadata = new Dictionary<string, string> { ["runId"] = "run-1" }
+                });
+
+            (await CheckAsync(10m)).IsApproved.Should().BeTrue();
+            (await CheckAsync(11m)).Violations.Should().ContainSingle().Which.Code.Should().Be("SLEEVE_BUDGET_EXHAUSTED");
+        }
+        finally
+        {
+            if (Directory.Exists(snapshotRoot))
+                Directory.Delete(snapshotRoot, recursive: true);
         }
     }
 

@@ -200,7 +200,7 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
 
 </>},{id:"currency",label:"Currency",exportValue:row=>row.source.currency ?? "Currency not retained",render:row=><span className={row.currencyMissing ? "text-xs text-warning" : "text-xs text-muted-foreground"}>{row.currencyLabel}</span>},{id:"effective",label:"Effective",exportValue: row => row.source.effectiveDate,render: row => <>
 {row.effectiveDate}
-</>},{id:"reference",label:"Reference",exportValue: row => row.source.externalRef,render: row => <>
+</>},{id:"transfer",label:"Direction and account",exportValue: row => row.transferTermsLabel,render: row => <span className="text-xs">{row.transferTermsLabel}</span>},{id:"reference",label:"Reference",exportValue: row => row.source.externalRef,render: row => <>
 {row.externalRef}
 </>},{id:"requested",label:"Requested by",exportValue: row => row.initiatedByLabel,render: row => <>
 <div className="text-xs">{row.initiatedByLabel}</div>
@@ -279,6 +279,7 @@ function PaymentDecisionReceiptPanel({ receipt }: { receipt: PaymentDecisionRece
         fields={[
           { label: "Decision", value: receipt.decision, kind: "text" },
           { label: "Amount", value: `${receipt.amount} ${receipt.currencyLabel}`, kind: "number" },
+          { label: "Direction and account", value: receipt.transferTerms, kind: "text" },
           { label: "Initiated by", value: receipt.initiatedBy, kind: "text" },
           { label: "Decided by", value: receipt.decidedBy, kind: "text" },
           { label: "Decided at", value: decidedAt, kind: "text" },

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -13,6 +14,7 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
     private readonly LifecycleSupervisorConfiguration _configuration;
     private readonly LifecycleSupervisorPipeServer _pipeServer;
     private readonly LifecycleDatabaseController _database;
+    private readonly LifecycleSupervisorMetrics _metrics;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
     private readonly object _gate = new();
     private readonly object _logGate = new();
@@ -45,12 +47,16 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
     {
         _configuration = configuration;
         _database = new LifecycleDatabaseController(configuration);
+        _metrics = new LifecycleSupervisorMetrics(configuration.MetricsPath, AppendSupervisorLog);
         _latestReceipt = LoadLatestSessionReceipt();
         _pipeServer = new LifecycleSupervisorPipeServer(
             configuration.PipeName,
             HandleCommandAsync,
             HandleHostStatus);
     }
+
+    /// <summary>Persists the shutdown capability. Tests replace it where DPAPI does not exist.</summary>
+    internal Action<string, string> WriteProtectedSecret { get; init; } = LifecycleProtectedSecretStore.Write;
 
     public async Task<int> RunAsync(bool openBrowser, string? requestId, CancellationToken ct)
     {
@@ -197,6 +203,7 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         _readinessGatePersisted = false;
         _latestStartupOutcomeReceipt = null;
         AppendSupervisorLog($"Startup session {_sessionId} began.");
+        _metrics.Increment(_metrics.SessionStarts);
         var preflight = LifecycleSupervisorPreflight.Evaluate(_configuration);
         if (!preflight.Success)
             throw new LifecycleStartupBlockedException(preflight.Message);
@@ -206,7 +213,7 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         _httpPort = _configuration.Manifest.HttpPort ?? ReserveLoopbackPort();
         _bootstrapToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         _shutdownToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        LifecycleProtectedSecretStore.Write(_configuration.SecretPath, _shutdownToken);
+        WriteProtectedSecret(_configuration.SecretPath, _shutdownToken);
         _message = "Starting dedicated runtime dependencies.";
 
         _databaseIdentity = await _database.StartAsync(ct).ConfigureAwait(false);
@@ -380,6 +387,9 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         var databaseForced = false;
         var hostOutcome = LifecycleShutdownOutcome.Succeeded;
         var databaseOutcome = LifecycleShutdownOutcome.Succeeded;
+        var hostExitedUnexpectedly = action == SupervisorAction.HostExited && _hostProcess is { HasExited: true };
+        if (hostExitedUnexpectedly)
+            ReportUnexpectedHostExit(_hostProcess!);
 
         if (_hostProcess is { HasExited: false })
         {
@@ -431,7 +441,9 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             databaseOutcome = LifecycleShutdownOutcome.Failed;
-            _message = $"Database shutdown failed ({ex.GetType().Name}).";
+            var databaseMessage = $"Database shutdown failed ({ex.GetType().Name}).";
+            // Keep the cause of a crash or failed startup; the database failure is a consequence.
+            _message = hostExitedUnexpectedly || _startupFailed ? $"{_message} {databaseMessage}" : databaseMessage;
         }
 
         var hostReceipt = LoadHostReceipt();
@@ -444,6 +456,11 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         if (_startupFailed)
             hostOutcome = LifecycleShutdownOutcome.Failed;
         var outcome = CombineOutcome(hostOutcome, databaseOutcome);
+        if (hostForced)
+            _metrics.Increment(_metrics.ForcedHostKills);
+        if (databaseForced)
+            _metrics.Increment(_metrics.ForcedDatabaseStops);
+        int? hostExitCode = _hostProcess is { HasExited: true } ? _hostProcess.ExitCode : null;
         var receipt = new LifecycleSessionReceiptDto
         {
             SessionId = _sessionId,
@@ -454,6 +471,8 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
             DatabaseOutcome = databaseOutcome,
             HostForced = hostForced,
             DatabaseForced = databaseForced,
+            HostExitCode = hostExitCode,
+            HostExitDescription = hostExitCode is { } code ? HostExitDescription.For(code) : null,
             Message = _message
         };
         try
@@ -465,6 +484,26 @@ internal sealed class LifecycleSupervisorRuntime : IAsyncDisposable
         {
             ResetSessionState();
         }
+    }
+
+    private void ReportUnexpectedHostExit(Process host)
+    {
+        var startedAt = _hostIdentity?.StartedAtUtc ?? _startedAtUtc ?? DateTimeOffset.UtcNow;
+        var uptime = new DateTimeOffset(host.ExitTime.ToUniversalTime()) - startedAt;
+        RuntimeLifecycleSnapshotDto? lastLifecycle;
+        lock (_gate)
+            lastLifecycle = _hostLifecycle;
+        var description = HostExitDescription.For(host.ExitCode);
+        var message =
+            $"Meridian host exited unexpectedly with exit code {host.ExitCode}" +
+            $"{(description is null ? string.Empty : $" ({description})")} " +
+            $"after {Math.Max(0, uptime.TotalSeconds).ToString("F1", CultureInfo.InvariantCulture)} seconds. " +
+            $"Last reported readiness: {lastLifecycle?.Readiness.ToString() ?? "unavailable"} " +
+            $"(state {lastLifecycle?.State.ToString() ?? "unavailable"}).";
+        AppendSupervisorLog(message);
+        // A failed startup already has its own cause and was reported with it.
+        _message = _startupFailed ? $"{_message} {message}" : message;
+        _metrics.Increment(_metrics.UnexpectedHostExits);
     }
 
     private async Task<bool> RequestHttpFallbackShutdownAsync(CancellationToken ct)

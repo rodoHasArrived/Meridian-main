@@ -18,9 +18,6 @@
     <!-- Monitoring and Metrics -->
     <PackageReference Include="prometheus-net" />
 
-    <!-- Resilience -->
-    <PackageReference Include="Polly" />
-
     <!-- ASP.NET Core (for web dashboard) -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
 
@@ -31,12 +28,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Meridian.FSharp.Pricing\Meridian.FSharp.Pricing.fsproj" />
     <ProjectReference Include="../Meridian.Storage.Accounting/Meridian.Storage.Accounting.csproj" />
     <ProjectReference Include="..\Meridian.Infrastructure\Meridian.Infrastructure.csproj" />
     <ProjectReference Include="..\Meridian.Storage\Meridian.Storage.csproj" />
     <ProjectReference Include="..\Meridian.Core\Meridian.Core.csproj" />
     <ProjectReference Include="..\Meridian.Domain\Meridian.Domain.csproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
+    <ProjectReference Include="..\Meridian.Contracts.Workflows\Meridian.Contracts.Workflows.csproj" />
     <ProjectReference Include="..\Meridian.Workflow\Meridian.Workflow.csproj" />
     <ProjectReference Include="..\Meridian.DataIntegration\Meridian.DataIntegration.csproj" />
     <ProjectReference Include="..\Meridian.Entities\Meridian.Entities.csproj" />

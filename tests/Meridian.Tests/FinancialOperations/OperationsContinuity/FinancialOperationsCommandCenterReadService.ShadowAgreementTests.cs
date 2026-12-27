@@ -41,7 +41,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
 
         var result = await ReadShadowScoped(CreateShadowService(workflow, () => guard), workflow);
 
-        result.CloseReadiness!.Contributors.Should().HaveCount(7)
+        result.CloseReadiness!.Contributors.Should().HaveCount(8)
             .And.Contain(c => c.ContributorId == "shadow-agreement" && c.Status == "Ready");
         result.CloseReadiness.Blockers.Should().BeEmpty();
         result.IsReadyToComplete.Should().BeTrue();
@@ -126,7 +126,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         OperationsContinuityWorkflowDto workflow, Func<IBookOfRecordGuard?> guardFactory)
         => new(new StubOperationsContinuityWorkflowService(workflow), new StubCloseCalendarService(ReadyCalendar(workflow)),
             new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
-            CreateClosePlanService(workflow), CreateSubjectSource(), bookOfRecordGuardFactory: guardFactory);
+            CreateClosePlanService(workflow), CreateSubjectSource(), bookOfRecordGuardFactory: guardFactory, coverage: ReadyCoverage());
 
     private static Task<FinancialOperationsCommandCenterDto> ReadShadowScoped(
         FinancialOperationsCommandCenterReadService service, OperationsContinuityWorkflowDto workflow)

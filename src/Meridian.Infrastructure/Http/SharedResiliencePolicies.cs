@@ -18,13 +18,30 @@ public static class SharedResiliencePolicies
     /// </summary>
     public static readonly HttpRequestOptionsKey<bool> ProviderOwnsRetries = new("Meridian.ProviderOwnsRetries");
 
+    /// <summary>
+    /// Opts one request into the shared retry even though its HTTP method can change server state.
+    /// Set it only where sending the request twice has the same effect as sending it once (a
+    /// read-only query that uses POST, a client-credentials token call), and state the reason at
+    /// the call site. Never set it on an order or payment submission: a lost response there does
+    /// not prove the first attempt was refused.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<bool> RetryIsRepeatSafe = new("Meridian.RetryIsRepeatSafe");
+
     private static readonly IAsyncPolicy<HttpResponseMessage> NoRetry = Policy.NoOpAsync<HttpResponseMessage>();
 
     private static IAsyncPolicy<HttpResponseMessage> SelectRetryPolicy(
         HttpRequestMessage request, IAsyncPolicy<HttpResponseMessage> retryPolicy) =>
-        request.Options.TryGetValue(ProviderOwnsRetries, out var providerOwnsRetries) && providerOwnsRetries
+        IsSet(request, ProviderOwnsRetries) || !(IsReadOnly(request.Method) || IsSet(request, RetryIsRepeatSafe))
             ? NoRetry
             : retryPolicy;
+
+    // PUT and DELETE are idempotent by definition but still change state, and a repeat can report a
+    // different result (a DELETE that succeeded answers 404 the second time), so they are not retried.
+    private static bool IsReadOnly(HttpMethod method) =>
+        method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options || method == HttpMethod.Trace;
+
+    private static bool IsSet(HttpRequestMessage request, HttpRequestOptionsKey<bool> key) =>
+        request.Options.TryGetValue(key, out var value) && value;
 
     /// <summary>
     /// Default timeout for HTTP requests.
@@ -42,8 +59,15 @@ public static class SharedResiliencePolicies
     public static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
+    /// How long a circuit breaker stays open when no other duration is given. Tracked clients
+    /// always use this value, so status reporting can state when a pause ends.
+    /// </summary>
+    public static readonly TimeSpan DefaultBreakDuration = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Adds standard resilience policies (retry with exponential backoff, circuit breaker)
-    /// to an HttpClient builder.
+    /// to an HttpClient builder. Only read-only methods are retried, unless a request sets
+    /// <see cref="RetryIsRepeatSafe"/>; the circuit breaker observes every request.
     /// </summary>
     public static IHttpClientBuilder AddSharedResiliencePolicy(this IHttpClientBuilder builder)
     {
@@ -71,6 +95,8 @@ public static class SharedResiliencePolicies
     /// <summary>
     /// Creates a retry policy with exponential backoff for transient HTTP errors.
     /// Handles 429 Too Many Requests, 5xx server errors, and network failures.
+    /// The policy itself does not look at the HTTP method: attach it through the builder
+    /// extensions here, which exclude requests that can change state.
     /// </summary>
     /// <param name="retryCount">Number of retry attempts (default: 3).</param>
     public static IAsyncPolicy<HttpResponseMessage> GetRetryPolicy(int retryCount = 3)
@@ -103,7 +129,7 @@ public static class SharedResiliencePolicies
         string? breakerName = null,
         Action<string, string, string?>? onStateChanged = null)
     {
-        var duration = breakDuration ?? TimeSpan.FromSeconds(30);
+        var duration = breakDuration ?? DefaultBreakDuration;
         var name = breakerName ?? "HttpCircuitBreaker";
 
         return HttpPolicyExtensions

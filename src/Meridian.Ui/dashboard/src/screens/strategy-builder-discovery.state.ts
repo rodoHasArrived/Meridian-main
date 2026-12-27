@@ -37,6 +37,7 @@ import type {
 } from "@/types";
 import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
 import {
+  comparedFundamentals,
   createCriterionDraft,
   createDiscoveryForm,
   createRankDraft,
@@ -183,7 +184,8 @@ export function useStrategyBuilderDiscovery(seam: DiscoverySeam) {
 
   const compare = useCallback(() => {
     if (!resultRequest || selected.length < 2) return;
-    const request = { symbols: selected, asOf: resultRequest.asOf, window: 252, priceBasis: resultRequest.priceBasis, barSource: resultRequest.barSource };
+    const fundamentals = comparedFundamentals(resultRequest);
+    const request = { symbols: selected, asOf: resultRequest.asOf, window: 252, priceBasis: resultRequest.priceBasis, barSource: resultRequest.barSource, ...(fundamentals.length > 0 ? { fundamentals } : {}) };
     void run("comparing", async () => {
       const response = await compareStrategyBuilderDiscoveryCandidates(request);
       if (response.error) setNotice({ tone: "danger", text: response.error });

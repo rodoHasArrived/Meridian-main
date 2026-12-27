@@ -1,4 +1,5 @@
 import type { DesignSystemSeverity } from "@/design-system/status";
+import { formatDecimal } from "@/lib/format";
 import type {
   SetupAssistantPlanDto,
   SetupCapabilityDto,
@@ -74,7 +75,9 @@ export function buildSetupAssistantViewModel(plan: SetupAssistantPlanDto): Setup
   if (activeSteps.length > 0) {
     parts.push(`${activeSteps.length} setup ${activeSteps.length === 1 ? "step remains" : "steps remain"}.`);
   } else if (deferredSteps.length === 0) {
-    parts.push("No setup steps remain for your selection.");
+    parts.push(readyCount === selectedCapabilities.length && readyCount > 0
+      ? "No setup steps remain for your selection."
+      : "The host listed no further steps. Inspect prerequisites for outstanding checks or approvals.");
   }
   if (deferredSteps.length > 0) {
     parts.push(`${deferredSteps.length} deferred.`);
@@ -114,6 +117,24 @@ export function addCapabilityRequest(plan: SetupAssistantPlanDto, capabilityId: 
   return { profileId: null, additionalCapabilityIds: [...additional], deferredPrerequisiteIds: null };
 }
 
+/**
+ * True when the operator added this capability themselves and their goal does not already include
+ * it, so removing it changes the plan. A goal's own capabilities change only by choosing another goal.
+ */
+export function canRemoveCapability(plan: SetupAssistantPlanDto, capabilityId: string): boolean {
+  const goal = plan.profiles.find((profile) => profile.id === plan.selectedProfileId);
+  return plan.additionalCapabilityIds.includes(capabilityId) && !goal?.capabilityIds.includes(capabilityId);
+}
+
+/** Request that drops one added capability. Host configuration and stored data are untouched. */
+export function removeCapabilityRequest(plan: SetupAssistantPlanDto, capabilityId: string): UpdateSetupAssistantProgressRequestDto {
+  return {
+    profileId: null,
+    additionalCapabilityIds: plan.additionalCapabilityIds.filter((id) => id !== capabilityId),
+    deferredPrerequisiteIds: null
+  };
+}
+
 export function selectProfileRequest(profileId: string): UpdateSetupAssistantProgressRequestDto {
   return { profileId, additionalCapabilityIds: null, deferredPrerequisiteIds: null };
 }
@@ -121,5 +142,5 @@ export function selectProfileRequest(profileId: string): UpdateSetupAssistantPro
 export function formatFreeSpace(bytes: number | null): string {
   if (bytes === null || bytes < 0) return "unknown";
   const gib = bytes / 1024 ** 3;
-  return gib >= 1 ? `${gib.toFixed(1)} GiB free` : `${Math.round(bytes / 1024 ** 2)} MiB free`;
+  return gib >= 1 ? `${formatDecimal(gib, 1)} GiB free` : `${Math.round(bytes / 1024 ** 2)} MiB free`;
 }

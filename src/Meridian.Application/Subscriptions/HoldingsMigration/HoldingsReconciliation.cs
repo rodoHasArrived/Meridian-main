@@ -15,13 +15,13 @@ public sealed record HoldingsReconciliationSide(string Label, string? AccountId,
 /// </summary>
 public static class HoldingsReconciler
 {
-    public static HoldingsReconciliationReport Reconcile(HoldingsReconciliationSide source, HoldingsReconciliationSide destination)
+    public static HoldingsReconciliationReport Reconcile(HoldingsReconciliationSide source, HoldingsReconciliationSide destination, ExchangeIdentityMap? identities = null)
     {
+        identities ??= ExchangeIdentityMap.SourceOnly;
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
-        var notes = new List<string>
+        var notes = new List<string>(identities.Notes())
         {
-            "Instrument identities are compared within one identifier type and currency; no cross-identifier crosswalk is applied.",
             "Market values are observations and are compared only when both sides state every position's value; they do not affect the status."
         };
         var datesComparable = source.AsOfDate is not null && source.AsOfDate == destination.AsOfDate;
@@ -30,21 +30,27 @@ public static class HoldingsReconciler
         if (!string.Equals(source.AccountId, destination.AccountId, StringComparison.Ordinal))
             notes.Add($"External account ids differ ('{source.AccountId}' vs '{destination.AccountId}'); confirm both denote the same account.");
 
-        var sourceInstruments = source.Totals.Instruments.ToDictionary(i => i.InstrumentKey, StringComparer.Ordinal);
-        var destinationInstruments = destination.Totals.Instruments.ToDictionary(i => i.InstrumentKey, StringComparer.Ordinal);
+        var sourceInstruments = ExchangePosition.Group(source.Totals, identities, source.AsOfDate ?? default);
+        var destinationInstruments = ExchangePosition.Group(destination.Totals, identities, destination.AsOfDate ?? default);
         var quantityBreaks = new List<HoldingsQuantityBreak>();
         var matched = 0;
         foreach (var key in sourceInstruments.Keys.Union(destinationInstruments.Keys, StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             var left = sourceInstruments.GetValueOrDefault(key);
             var right = destinationInstruments.GetValueOrDefault(key);
-            if (left is not null && right is not null && left.Quantity == right.Quantity)
+            var repeated = ExchangePosition.RepeatNote(("source", left), ("destination", right));
+            if (repeated is null && left is not null && right is not null && left.Quantity == right.Quantity)
             {
                 matched++;
                 continue;
             }
             quantityBreaks.Add(new HoldingsQuantityBreak(key, left?.Quantity, right?.Quantity,
-                left is not null && right is not null ? right.Quantity - left.Quantity : null));
+                repeated is null && left is not null && right is not null ? right.Quantity - left.Quantity : null)
+            {
+                Note = repeated,
+                SourceKeys = !identities.UsesSecurityMaster ? null : (left?.SourceKeys ?? []).Concat(right?.SourceKeys ?? [])
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
+            });
         }
 
         var monetary = new List<HoldingsMonetaryBreak>();
@@ -97,7 +103,8 @@ public static class HoldingsReconciler
 
         var countsMatch = source.Totals.PositionRecords == destination.Totals.PositionRecords
             && source.Totals.CashRecords == destination.Totals.CashRecords;
-        var hasBreaks = quantityBreaks.Count > 0 || monetary.Any(m => m.Measure != "CostBasis" || m.Difference is not null);
+        unverified |= quantityBreaks.Any(b => b.Note is not null);
+        var hasBreaks = quantityBreaks.Any(b => b.Note is null) || monetary.Any(m => m.Measure != "CostBasis" || m.Difference is not null);
         if (countsMatch && hasBreaks)
             notes.Add("Record counts match but values differ; matching counts are not evidence of a complete migration.");
         var status = !datesComparable ? HoldingsReconciliationStatus.NotComparable
@@ -105,7 +112,11 @@ public static class HoldingsReconciler
             : unverified ? HoldingsReconciliationStatus.NotComparable
             : HoldingsReconciliationStatus.Reconciled;
         return new HoldingsReconciliationReport(source.Label, destination.Label, source.AsOfDate, destination.AsOfDate,
-            status, countsMatch, matched, quantityBreaks, monetary, notes);
+            status, countsMatch, matched, quantityBreaks, monetary, notes)
+        {
+            IdentityBasis = identities.Basis,
+            Identities = identities.Lines
+        };
     }
 
     /// <summary>Control totals of an account-import snapshot (broker or file), ticker-keyed in native currency.</summary>

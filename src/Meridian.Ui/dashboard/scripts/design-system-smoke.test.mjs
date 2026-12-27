@@ -114,6 +114,22 @@ test("new smoke-only support stays scoped to six GET identities without inventin
   assert.equal(readOnlySmokeResponse("/api/workstation/tables/other-table/views"), null);
 });
 
+test("the synthetic operator can sign in read-only and holds no permission", () => {
+  const response = readOnlySmokeResponse("/api/auth/me", "GET");
+  assert.equal(response.headers["x-meridian-dev-fixture"], "true");
+  assert.match(response.smokeFixture.limitation, /authentication is not exercised/);
+  assert.deepEqual(response.body.permissionNames, []);
+  assert.equal(readOnlySmokeResponse("/api/auth/me", "POST"), null);
+  assert.equal(readOnlySmokeResponse("/api/auth/me/extra", "GET"), null);
+});
+
+test("the investigations list the shell reads on every page load is empty and read-only", () => {
+  const endpoint = "/api/workstation/operator/investigations";
+  assert.deepEqual(readOnlySmokeResponse(endpoint, "GET")?.body, []);
+  assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
+  assert.equal(readOnlySmokeResponse(endpoint + "/inv-1", "GET"), null);
+});
+
 test("command-palette symbol support is limited to its exact read-only query", () => {
   const endpoint = "/api/symbols/search?query=portfolio";
   const response = readOnlySmokeResponse(endpoint, "GET");

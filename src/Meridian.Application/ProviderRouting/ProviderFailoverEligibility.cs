@@ -37,7 +37,10 @@ public enum ProviderBackupOutcome : byte
     DifferentEnvironment = 9,
 
     /// <inheritdoc cref="PrimaryInstitutionNotStated"/>
-    DifferentOwner = 10
+    DifferentOwner = 10,
+
+    /// <summary>The binding names one account and the backup does not list it, or has it turned off.</summary>
+    BackupAccountUnavailable = 11
 }
 
 /// <summary>The policy decision for one backup listed on a binding.</summary>
@@ -116,6 +119,12 @@ public static class ProviderFailoverEligibility
             {
                 results.Add(new(id, ProviderBackupOutcome.ExcludedByPolicyFamilyList,
                     $"The policy for '{policy.Capability}' lists the provider families it permits, and '{id}' is not in one of them."));
+                continue;
+            }
+
+            if (backup is not null && ProviderBindingAccounts.RefusalFor(binding, backup) is { } accountRefusal)
+            {
+                results.Add(new(id, ProviderBackupOutcome.BackupAccountUnavailable, accountRefusal));
                 continue;
             }
 

@@ -11,6 +11,8 @@ last_reviewed: 2026-11-12
 
 # src/Meridian.Reporting
 
+The certified path declares its exact files through `ReportingArtifactDeclaration`. Rendering and compatibility downloads share physical format metadata. The [reporting guide](../../docs/architecture/modularity-reporting.md) lists the formats and release checks for each path.
+
 New reconciliation receipt creation rejects reserved W14 preparer-assertion references in ordinary
 approval fields. Historical receipt validation preserves the retained classification and bytes;
 opaque reference text does not authenticate an independent reviewer.
@@ -28,6 +30,10 @@ snapshot. An annual run can bind a fiscal close receipt using `fiscalYearCloseRe
 Use `comparisonPeriodId` on a final period run to include an earlier hard close from the same
 book. Certification requires that the comparative journal population match the current opening
 history. The pack retains the comparative snapshot and identifies its period in both exports.
+Automatic paper fills are selected and placed by trade date (`JournalAccountingDate`), as in the close snapshot,
+so a fill at 2027-01-01T00:30Z with trade date 2026-12-31 is December activity and part of January's opening.
+Dataset rows and `gl-detail.csv` still show when it occurred. A population with such a fill retains
+`PlacesFillsByTradeDate`; one retained without it replays by timestamp, exactly as it was certified.
 When a run declares `bookFxSettlementSetId`, all required retained journal legs must verify
 before certification. The XLSX and Parquet artifacts carry the same statement rows and controls.
 

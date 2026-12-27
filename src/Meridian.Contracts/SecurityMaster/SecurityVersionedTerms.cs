@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Meridian.Contracts.SecurityMaster;
@@ -128,8 +129,8 @@ public static class SecurityVersionedTerms
     /// whose value is not an object, and a container that is not an object, read as
     /// <see cref="ScheduleConventionTerms.Empty"/>. Members match exactly by name; strings are read only
     /// from string tokens and keep blanks; booleans only from <c>true</c> or <c>false</c>; the lag only
-    /// from a number that fits an <see cref="int"/>; dates through the current culture's
-    /// <see cref="DateOnly.TryParse(string?, out DateOnly)"/>; calendars from the string items of an
+    /// from a number that fits an <see cref="int"/>. ISO dates use the Gregorian calendar, while
+    /// legacy date spellings use the current culture. Calendars come from the string items of an
     /// array, dropping whitespace-only ids without trimming the rest.
     /// </summary>
     public static ScheduleConventionTerms ReadScheduleConventions(JsonElement container, string key)
@@ -336,11 +337,18 @@ public static class SecurityVersionedTerms
             ? number
             : null;
 
-    // The current culture, deliberately: it is how every stored row has been read.
     internal static DateOnly? ReadOptionalDate(JsonElement block, string member)
-        => block.TryGetProperty(member, out var value) && value.ValueKind == JsonValueKind.String && DateOnly.TryParse(value.GetString(), out var date)
-            ? date
-            : null;
+    {
+        if (!block.TryGetProperty(member, out var value) || value.ValueKind != JsonValueKind.String)
+            return null;
+
+        // Canonical JSON dates use Gregorian years even on a host with another
+        // calendar. Keep the existing culture-specific reader for non-ISO rows.
+        var raw = value.GetString()!.Trim();
+        if (raw.Length == 10 && raw[4] == '-' && raw[7] == '-')
+            return DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var iso) ? iso : null;
+        return DateOnly.TryParse(raw, out var date) ? date : null;
+    }
 
     internal static IReadOnlyList<string> ReadCalendars(JsonElement block, string member)
     {

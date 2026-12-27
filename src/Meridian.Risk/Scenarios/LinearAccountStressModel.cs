@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
+using Meridian.FSharp.Risk;
 
 namespace Meridian.Risk.Scenarios;
 
@@ -225,25 +226,25 @@ public static partial class LinearAccountStressModel
                 var change = overrides.TryGetValue(position.Symbol.Trim(), out var symbolChange)
                     ? symbolChange
                     : scenario.EquityPriceChangePercent;
-                var stressed = value.Value * (1m + change / 100m);
-                var delta = stressed - value.Value;
+                var result = PortfolioRisk.Linear(value.Value, change, rate);
+                var stressed = result.Stressed;
+                var delta = result.Change;
                 linearChange += delta;
                 netLinear += value.Value;
                 grossBaseline += Math.Abs(value.Value);
                 grossStressed += Math.Abs(stressed);
-                decimal? positionMaintenance = null;
+                var positionMaintenance = result.StressedMaintenance;
                 if (value.Value > 0m && rate.HasValue)
                 {
                     // Headroom this long contributes under the scenario: its value change less its stressed maintenance.
                     longLinearValue += value.Value;
-                    longHeadroomSensitivity += delta - stressed * rate.Value;
+                    longHeadroomSensitivity += delta - positionMaintenance!.Value;
                 }
 
                 if (rate.HasValue)
                 {
-                    weightedLinear += Math.Abs(value.Value) * rate.Value;
-                    maintenanceBaseline += Math.Abs(value.Value) * rate.Value;
-                    positionMaintenance = Math.Abs(stressed) * rate.Value;
+                    weightedLinear += result.Maintenance!.Value;
+                    maintenanceBaseline += result.Maintenance.Value;
                     maintenanceStressed += positionMaintenance;
                 }
 
@@ -291,7 +292,7 @@ public static partial class LinearAccountStressModel
         var headroomStressed = maintenanceStressed.HasValue ? stressedEquity - maintenanceStressed.Value : (decimal?)null;
 
         var financing = EvaluateFinancing(baseline, scenario, headroomStressed, warnings);
-        var reverse = SolveUniformMove(headroomBaseline, netLinear, weightedLinear, linearCount);
+        var reverse = PortfolioRisk.Reverse(headroomBaseline, netLinear, weightedLinear, linearCount);
         var cure = SolveCure(headroomStressed, financing, scenario, longLinearValue, longHeadroomSensitivity);
         if (overrides.Count > 0 && linearCount > 0)
             warnings.Add("The reverse-stress move is uniform across linear positions and ignores this scenario's symbol overrides.");
@@ -517,27 +518,6 @@ public static partial class LinearAccountStressModel
         return Math.Ceiling(value * scale) / scale;
     }
 
-    private static ReverseOutcome SolveUniformMove(decimal? headroomBaseline, decimal netLinear, decimal weightedLinear, int linearCount)
-    {
-        if (headroomBaseline is not { } h0)
-            return new ReverseOutcome("HeadroomUnavailable", null);
-        if (h0 < 0m)
-            return new ReverseOutcome("AlreadyBelowModeledMaintenance", null);
-        if (linearCount == 0)
-            return new ReverseOutcome("NoLinearExposure", null);
-        if (h0 == 0m)
-            return new ReverseOutcome("AtModeledMaintenance", 0m);
-
-        var slope = netLinear - weightedLinear;
-        if (slope == 0m)
-            return new ReverseOutcome("NoBreachFromUniformMove", null);
-
-        var move = -h0 / slope;
-        if (move <= -1m)
-            return new ReverseOutcome("NoBreachBeforePricesReachZero", null);
-        return new ReverseOutcome(move < 0m ? "BreachOnUniformFall" : "BreachOnUniformRise", move);
-    }
-
     private static void ValidatePriceChange(List<string> errors, string label, string what, decimal value)
     {
         if (value <= -100m)
@@ -574,5 +554,4 @@ public static partial class LinearAccountStressModel
 
     internal sealed record FinancingOutcome(decimal? Loan, decimal? BaseCost, decimal? StressedCost, decimal? MaximumRate);
 
-    private sealed record ReverseOutcome(string Status, decimal? Change);
 }

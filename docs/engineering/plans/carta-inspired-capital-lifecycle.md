@@ -87,6 +87,19 @@ Funding requires actual retained banking rows from the same database used by led
 classified with `TransactionType = "CapitalCallFunding"`. Rows must be non-voided and positive;
 uploading an evidence link alone does not create a banking row or establish cash receipt.
 
+A row can come from a reviewed observation, below, or from a bank reconciliation case. In the second
+route the statement line and an independent bank feed must agree, and saving the case's linked draft
+retains that line. Its reference has kind `bank-statement-movement-v1` and names the bank account. The
+journal's authority then carries the same `CashFinancialAccountId`, and posting requires its cash line
+to use that account. Reviewed observations keep the fund-level cash account. Both routes share the
+same journal approval, posting checks and one-use rule for bank rows. The case route adds no document
+review, because two independent bank sources already agree.
+
+The two routes share no bank identity, so posting refuses funding whose legal entity, currency, amount
+and transaction, booking or value date match funding already posted through the other route. A lock per entity and
+currency makes concurrent postings take turns. The case and the journal workbench show the same reason
+earlier.
+
 The reviewed source is one UTF-8 JSON object, for example:
 
 ```json
@@ -226,6 +239,34 @@ distributions per unit (`distributionId,exDate,amountPerUnit`). Regression scena
 `accounting-screen.capital-liquidity.test.tsx`. Out of scope: reading the inputs from the
 commitment register, dealing register or bank feeds (the panel takes pasted inputs), issuing calls,
 posting payables, FX translation, notice-period or gate modelling, and WPF parity.
+
+## Retained unit register (2026-12-22)
+
+The previews above take pasted inputs and keep nothing. The unit register keeps a share class's
+dealings, distributions and statements, and supplies the units and prior orders itself. Operator
+steps are in the [investor unit register guide](../../operators/investor-unit-register.md).
+
+| Concern | Contract |
+| --- | --- |
+| Authority | The register owns units. The ledger owns money. `FundUnitRegisterService.TieOutAsync` compares them by fund event and adjusts neither. |
+| Scope | Tenant, company, entity, fund and currency come from the ledger book named by `ledgerBookId`, under the existing private-capital permission checks. |
+| Pricing | `FundDealingStrikeCalculator`, `FundUnitDistributionCalculator` and `FundInvestorUnitStatementBuilder`, unchanged. `FundUnitRegisterState` adds ordering, correction and review rules only. |
+| Storage | Append-only events of kind `fund-unit-register-event` in the existing `IPrivateCapitalRecordStore` (file or PostgreSQL). No migration. Each event carries the digest of the one before it. That detects an altered event or a gap, but not removal of the newest events. |
+| Concurrency | Every command carries a command ID and the expected revision. A repeated command returns the current register; a stale one is refused. |
+| Approval | Proposed activity has no effect. Approval needs a different operator and prices the proposal again; a different input digest is refused. |
+| Duplicates | An order ID deals once per ledger book, and a cash receipt reference pays for one order per ledger book. |
+| Corrections | A correction names the approved activity it replaces and keeps its date. Later activity is not repriced; it is flagged while its own inputs would give different figures. A withdrawal takes an activity out of effect without a replacement. |
+| History | `asOf` selects the ownership date and `knownAt` the events recorded by then. |
+| Statements | Retained as built. Reading one rebuilds the period from today's register and lists who differs. |
+
+Routes sit under `/api/ledger/private-capital/unit-registers`. Rolling back the application leaves
+the events unread and changes no other record.
+
+Accounting assumptions for review: single class, single currency, forward pricing on net assets
+before the orders, six-decimal units and prices, half-even rounding, distributions as payables from
+the record date, and no fees or equalisation. Receipt references are operator statements; the
+register does not verify them against the bank feed. Synthetic tests are not accounting or regulatory
+certification. WPF parity, distribution tie-out, payment tracking and report-pack publication remain open.
 
 ## Later capability candidates
 

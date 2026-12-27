@@ -1,18 +1,31 @@
-import type { StatementToleranceRules } from "@/types/statement-tolerance-profiles";
+import type {
+  StatementToleranceInForcePeriod,
+  StatementTolerancePendingRevision,
+  StatementToleranceRules
+} from "@/types/statement-tolerance-profiles";
 
 /**
  * Editor fields as typed text. Settlement windows accept a number of days or a value with a unit
- * (`5m`, `2h`, `1d`); a blank basis-point allowance means none.
+ * (`5m`, `2h`, `1d`); a blank basis-point allowance means none. A blank candidate date window means
+ * the default of 2 business days, and a blank absorbed variance cap means no limit.
  */
 export interface CashRuleForm { ruleId: string; absolute: string; basisPoints: string; window: string }
-export interface PositionRuleForm { ruleId: string; quantity: string; marketValue: string; price: string }
+export interface PositionRuleForm { ruleId: string; quantity: string; marketValue: string; valueBasisPoints: string; price: string }
 export interface TransactionRuleForm { ruleId: string; amount: string; window: string; price: string }
 
 export interface ToleranceProfileForm {
   cash: CashRuleForm[];
   position: PositionRuleForm[];
   transaction: TransactionRuleForm[];
+  candidateDateWindowDays: string;
+  absorbedVarianceCap: string;
 }
+
+/** The rule lists in the editor (the profile-wide settings are single fields). */
+export type ToleranceRuleListKey = "cash" | "position" | "transaction";
+
+/** Business days used when a profile leaves the candidate date window blank. */
+export const DEFAULT_CANDIDATE_DATE_WINDOW_DAYS = 2;
 
 export type ToleranceProfileFormResult =
   | { ok: true; rules: StatementToleranceRules }
@@ -62,6 +75,7 @@ export function formFromRules(rules: StatementToleranceRules): ToleranceProfileF
       ruleId: rule.ruleId,
       quantity: text(rule.quantityTolerance),
       marketValue: text(rule.marketValueTolerance),
+      valueBasisPoints: rule.basisPointMarketValueTolerance == null ? "" : text(rule.basisPointMarketValueTolerance),
       price: text(rule.priceTolerance)
     })),
     transaction: rules.transactionRules.map(rule => ({
@@ -69,7 +83,9 @@ export function formFromRules(rules: StatementToleranceRules): ToleranceProfileF
       amount: text(rule.absoluteCashTolerance),
       window: formatSettlementWindow(rule.settlementDateToleranceDays),
       price: text(rule.priceTolerance)
-    }))
+    })),
+    candidateDateWindowDays: rules.candidateDateWindowDays == null ? "" : text(rules.candidateDateWindowDays),
+    absorbedVarianceCap: rules.absorbedVarianceCap == null ? "" : text(rules.absorbedVarianceCap)
   };
 }
 
@@ -78,7 +94,7 @@ export function emptyCashRule(index: number): CashRuleForm {
 }
 
 export function emptyPositionRule(index: number): PositionRuleForm {
-  return { ruleId: `position-${index}`, quantity: "0", marketValue: "0", price: "0" };
+  return { ruleId: `position-${index}`, quantity: "0", marketValue: "0", valueBasisPoints: "", price: "0" };
 }
 
 export function emptyTransactionRule(index: number): TransactionRuleForm {
@@ -97,6 +113,24 @@ function windowDays(raw: string, label: string, problems: string[]): number {
   const value = parseSettlementWindow(raw);
   if (!Number.isFinite(value)) problems.push(`${label}: enter days, or a value such as 5m, 2h or 1d.`);
   else if (value > 31) problems.push(`${label}: at most 31 days.`);
+  return value;
+}
+
+function candidateWindow(raw: string, problems: string[]): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value < 0 || value > 31)
+    problems.push("Candidate date window: enter a whole number of business days from 0 to 31, or leave it blank for the default of 2.");
+  return value;
+}
+
+function varianceCap(raw: string, problems: string[]): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value)) problems.push("Absorbed variance cap: enter an amount, or leave it blank for no limit.");
+  else if (value < 0) problems.push("Absorbed variance cap: cannot be negative.");
   return value;
 }
 
@@ -134,10 +168,13 @@ export function rulesFromForm(form: ToleranceProfileForm): ToleranceProfileFormR
     }),
     positionRules: form.position.map(rule => {
       const label = `Position rule "${rule.ruleId.trim()}"`;
+      const bps = rule.valueBasisPoints.trim() === "" ? null : amount(rule.valueBasisPoints, `${label} value basis points`, problems);
+      if (bps != null && bps > 10_000) problems.push(`${label} value basis points: at most 10000 (100% of the expected value).`);
       return {
         ruleId: rule.ruleId.trim(),
         quantityTolerance: amount(rule.quantity, `${label} quantity`, problems),
         marketValueTolerance: amount(rule.marketValue, `${label} market value`, problems),
+        basisPointMarketValueTolerance: bps,
         priceTolerance: amount(rule.price, `${label} price`, problems)
       };
     }),
@@ -149,7 +186,9 @@ export function rulesFromForm(form: ToleranceProfileForm): ToleranceProfileFormR
         settlementDateToleranceDays: windowDays(rule.window, `${label} settlement window`, problems),
         priceTolerance: amount(rule.price, `${label} price`, problems)
       };
-    })
+    }),
+    candidateDateWindowDays: candidateWindow(form.candidateDateWindowDays, problems),
+    absorbedVarianceCap: varianceCap(form.absorbedVarianceCap, problems)
   };
   return problems.length > 0 ? { ok: false, problems } : { ok: true, rules };
 }
@@ -171,13 +210,59 @@ const SETTING_LABELS: Record<string, string> = {
   settlementDateToleranceDays: "settlement window",
   quantityTolerance: "quantity",
   marketValueTolerance: "market value",
+  basisPointMarketValueTolerance: "market value basis points",
   priceTolerance: "price"
 };
+
+/** A candidate date window in words; null is the default. */
+export function describeCandidateWindow(value?: number | null): string {
+  return value == null
+    ? `default (${DEFAULT_CANDIDATE_DATE_WINDOW_DAYS} business days)`
+    : `${text(value)} business ${value === 1 ? "day" : "days"}`;
+}
+
+/** An absorbed variance cap in words; null is no limit. */
+export function describeVarianceCap(value?: number | null): string {
+  return value == null ? "no limit" : text(value);
+}
+
+/** Profile-wide settings arrive as `Matching` changes on rule id `profile`. */
+const PROFILE_SETTINGS: Record<string, { label: string; show: (value?: number | null) => string }> = {
+  candidateDateWindowDays: {
+    label: "Candidate date window",
+    show: describeCandidateWindow
+  },
+  absorbedVarianceCap: {
+    label: "Absorbed variance cap",
+    show: describeVarianceCap
+  }
+};
+
+/** The date an approval without one gets (yyyy-mm-dd): never before the version it builds on starts. */
+export function defaultEffectiveFrom(pending: StatementTolerancePendingRevision, today: string): string {
+  const fromHost = pending.defaultEffectiveFrom;
+  return fromHost && fromHost > today ? fromHost : today;
+}
+
+/**
+ * The versions an effective date replaces: the one in force on that date and every later one. Each
+ * carries what the pending loosening changes in it.
+ */
+export function periodsReplacedFrom(pending: StatementTolerancePendingRevision, effectiveFrom: string): StatementToleranceInForcePeriod[] {
+  const periods = pending.inForcePeriods ?? [];
+  return periods.filter((_, index) => {
+    const next = periods[index + 1]?.from;
+    return next == null || next > effectiveFrom;
+  });
+}
 
 /** One line describing a change from the host's preview. */
 export function describeChange(change: {
   category: string; ruleId: string; setting: string; before?: number | null; after?: number | null; direction: string;
 }): string {
+  const profileSetting = change.ruleId === "profile" ? PROFILE_SETTINGS[change.setting] : undefined;
+  if (profileSetting)
+    return `${profileSetting.label}: ${profileSetting.show(change.before)} → ${profileSetting.show(change.after)} (${change.direction.toLowerCase()}).`;
   if (change.direction === "Added") return `${change.category} rule "${change.ruleId}" added (another way for rows to match).`;
   if (change.direction === "Removed") return `${change.category} rule "${change.ruleId}" removed.`;
   const label = SETTING_LABELS[change.setting] ?? change.setting;

@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Meridian.QuantScript.Api;
 using Meridian.QuantScript.Plotting;
+using Meridian.QuantScript.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -69,7 +71,9 @@ public sealed class WorkerSandboxTests
                 try { client.Connect("127.0.0.1", {{((IPEndPoint)listener.LocalEndpoint).Port}}); }
                 catch (System.Net.Sockets.SocketException) { Print("network denied"); }
                 """);
-            result.Success.Should().BeTrue($"{result.RuntimeError} {string.Join(" ", result.CompilationErrors.Select(e => e.Message))}");
+            result.Success.Should().BeTrue(
+                $"{result.RuntimeError} {string.Join(" ", result.CompilationErrors.Select(e => e.Message))} " +
+                $"diagnostics: {string.Join(" | ", result.RuntimeDiagnostics.Select(d => d.Message))}");
             result.ConsoleOutput.Should().Contain("vault denied").And.Contain("network denied");
             result.ConsoleOutput.Should().Contain("selected").And.Contain("write denied");
             File.ReadAllText(Path.Combine(root.FullName, "market.jsonl")).Should().Be("selected");
@@ -78,6 +82,39 @@ public sealed class WorkerSandboxTests
         finally
         {
             root.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task SandboxLaunch_SurvivesTheExitOfTheThreadThatRequestedIt()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/bwrap"))
+            return;
+
+        // --die-with-parent arms PR_SET_PDEATHSIG in bwrap, and Linux fires it when the thread
+        // that forked bwrap exits. The requesting thread here outlives bwrap's startup and then
+        // exits while the sandbox is still running, as a retiring thread-pool thread would.
+        Process? sandbox = null;
+        var requester = new Thread(() =>
+        {
+            var startInfo = new ProcessStartInfo("/usr/bin/bwrap") { UseShellExecute = false };
+            foreach (var argument in new[]
+                     {
+                         "--unshare-user", "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/",
+                         "--", "/bin/sleep", "2"
+                     })
+                startInfo.ArgumentList.Add(argument);
+            sandbox = LinuxWorkerSandbox.LaunchAsync(() => Process.Start(startInfo)!).GetAwaiter().GetResult();
+            Thread.Sleep(TimeSpan.FromMilliseconds(500));
+        });
+        requester.Start();
+        requester.Join();
+
+        using (sandbox)
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await sandbox!.WaitForExitAsync(deadline.Token);
+            sandbox.ExitCode.Should().Be(0, "the sandbox must die with the host process, not with the requesting thread");
         }
     }
 

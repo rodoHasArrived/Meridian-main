@@ -1,4 +1,5 @@
 using System.Text;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Contracts.Api;
@@ -385,6 +386,7 @@ public sealed class StatusEndpointHandlers
         // Pull current values into the registry before collecting it.
         PrometheusMetrics.UpdateFromSnapshot();
         PrometheusMetrics.UpdatePipelineMetrics(_pipelineProvider());
+        ProviderFeedMetrics.Default.Update(StreamingProviderActivation.ReadFeeds(), DateTimeOffset.UtcNow);
         if (_diskSpaceProvider is { } diskSpace)
             PrometheusMetrics.UpdateDiskMetrics(diskSpace());
 

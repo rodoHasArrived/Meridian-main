@@ -133,6 +133,9 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
     {
         if (period.LedgerBookId is not { } bookId || bookId == Guid.Empty)
             throw new LedgerValidationException("A retained ledger book is required for a balance checkpoint.");
+        // Deliberately an instant, not the period's accounting dates: the checkpoint only saves work for an
+        // as-of-instant read, which must return the same balances with and without it. A December fill that
+        // occurred after midnight UTC is outside the cutoff and stays in the tail read after the checkpoint.
         var cutoff = new DateTimeOffset(period.EndDate.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero).AddTicks(-9);
         var watermark = await ReadBalanceWatermarkAsync(connection, transaction, ct).ConfigureAwait(false);
         var rows = await ReadBalanceRowsAsync(connection, transaction, bookId, cutoff, watermark, null, ct)

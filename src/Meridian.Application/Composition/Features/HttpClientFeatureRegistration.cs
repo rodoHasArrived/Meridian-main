@@ -25,7 +25,13 @@ internal sealed class HttpClientFeatureRegistration : IServiceFeatureRegistratio
                     _ => CircuitBreakerState.Closed
                 };
 
-                statusService?.RecordStateTransition(name, circuitBreakerState, error);
+                statusService?.RecordStateTransition(
+                    name,
+                    circuitBreakerState,
+                    error,
+                    breakDuration: circuitBreakerState == CircuitBreakerState.Open
+                        ? SharedResiliencePolicies.DefaultBreakDuration
+                        : null);
             };
         });
 

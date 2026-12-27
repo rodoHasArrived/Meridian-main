@@ -1,6 +1,6 @@
 import { OrderLedgerPostings } from "@/components/meridian/order-ledger-postings";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getJournal, getJournalOrder, getJournalSummary, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
+import { getJournal, getJournalOrder, getJournalSummary, type JournalDecisionAgreement, type JournalOrder, type JournalSummary } from "@/lib/api/execution-workflows.api";
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import { formatCurrencyAmount, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,23 @@ function JournalAmounts({ summary }: { summary: JournalSummary }) {
       This operational check cannot establish settlement or verify ledger postings.
     </details> : <p className="text-xs text-muted-foreground">Fill cash flow to FIFO reconciliation is unavailable for this window.</p>}
   </>;
+}
+
+function describeAgreement(agreement?: JournalDecisionAgreement | null) {
+  if (!agreement) return "";
+  if (agreement.status === "within-tolerance") return " · within tolerance of the other providers compared";
+  if (agreement.status !== "disputed") return " · not compared with another provider";
+  const dispute = agreement.dispute;
+  if (!dispute) return " · price disputed by another provider";
+  const difference = dispute.differencePercent == null ? "" : `, ${dispute.differencePercent}% apart${dispute.tolerancePercent == null ? "" : ` against a ${dispute.tolerancePercent}% tolerance`}`;
+  return ` · price disputed: ${dispute.sourceValue}, but ${dispute.otherProvider} reported ${dispute.otherValue}${difference}`;
+}
+
+function describeDecision({ strategyDecision: decision }: JournalOrder) {
+  if (!decision) return "Unattributed";
+  const data = decision.data
+    ? ` · data from ${decision.data.source ?? "an unnamed provider"}, content ${decision.data.contentSha256.slice(0, 12)}${describeAgreement(decision.data.agreement)}` : "";
+  return `${decision.trigger}${decision.triggerSymbol ? ` in ${decision.triggerSymbol}` : ""} at ${formatTimestamp(new Date(decision.triggeredAt))}${data} · ${decision.decisionId}`;
 }
 
 export function ExecutionJournalPanel({ accountId }: { accountId?: string | null }) {
@@ -119,6 +136,6 @@ export function ExecutionJournalPanel({ accountId }: { accountId?: string | null
         ]}
       />
       {!loading && !error && visibleOrders.length === 0 ? <p className="text-xs">No retained orders match these filters. This does not establish complete historical coverage.</p> : null}
-      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4><p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
+      {detail ? <section aria-label={`Order ${detail.orderId} history`} className="border-t border-border pt-3"><h4 className="text-sm font-semibold">Order evidence: {detail.orderId}</h4><p className="break-all text-xs">Scope: {detail.scope} · Run: {detail.runId ?? "Unattributed"}</p><p className="break-all text-xs">Strategy decision: {describeDecision(detail)}</p><ol className="mt-2 space-y-2 text-xs">{detail.events.map((event) => <li key={event.eventId}><strong>{event.kind}</strong> · {formatTimestamp(new Date(event.recordedAt))}{event.report ? <p>Broker identity {event.report.gatewayOrderId ?? "unknown"}; predecessor {event.report.replacesOrderId ?? "none"}; cumulative fill {event.report.filledQuantity}; price {event.report.fillPrice ?? "unknown"}; commission {money(event.report.commission)}; fees {money(event.report.fees)}</p> : null}{event.activityFill ? <p>Provider fill {event.activityFill.fillId}: {event.activityFill.quantity} at {event.activityFill.price}; commission {money(event.activityFill.commission)}</p> : null}{event.detail ? <p>{event.detail}</p> : null}</li>)}</ol><OrderLedgerPostings order={detail} /></section> : null}
   </section>;
 }

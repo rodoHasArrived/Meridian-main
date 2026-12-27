@@ -1,3 +1,4 @@
+using System.Data;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Storage.SecurityMaster;
@@ -82,16 +83,14 @@ public sealed partial class PostgresSecurityMasterStore
             }
         }
 
-        var results = new List<SecurityProjectionRecord>(candidateIds.Count);
-        foreach (var securityId in candidateIds.Order())
+        if (candidateIds.Count == 0)
         {
-            var projection = await GetProjectionCoreAsync(connection, securityId, ct).ConfigureAwait(false);
-            if (projection is not null)
-            {
-                results.Add(projection);
-            }
+            return Array.Empty<SecurityProjectionRecord>();
         }
 
+        await using var snapshot = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
+        var results = await ReadOrderedProjectionsAsync(connection, snapshot, candidateIds.Order().ToArray(), ct).ConfigureAwait(false);
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
         return results;
     }
 }

@@ -145,6 +145,20 @@ public sealed class QualityMonitoringPublisherTests
         sut.SamplesDropped.Should().Be(0);
     }
 
+    [Fact]
+    public async Task FullSampleBuffer_CountsEveryDiscardedSample()
+    {
+        await using var quality = new DataQualityMonitoringService();
+        var sut = new QualityMonitoringPublisher(new RecordingPublisher(), quality, sampleCapacity: 1);
+
+        for (var i = 1; i <= 5_000; i++)
+            sut.TryPublish(CreateTradeEvent("SPY", sequence: i));
+        await sut.DisposeAsync();
+
+        sut.SamplesDropped.Should().BePositive();
+        (sut.TradesObserved + sut.SamplesDropped).Should().Be(5_000);
+    }
+
     private static MarketEvent CreateTradeEvent(string symbol, long sequence)
     {
         var now = DateTimeOffset.UtcNow;

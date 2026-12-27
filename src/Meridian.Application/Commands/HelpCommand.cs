@@ -343,7 +343,8 @@ FIRST-TIME SETUP:
     --wizard                Interactive configuration wizard (step-by-step)
     --auto-config           Auto-configure from environment variables
     --setup-readiness       Which capabilities this installation can run and what to configure next
-                            (--setup-profile <id>, --setup-capabilities <id,id>, --json); read-only
+                            (--setup-profile <id>, --setup-capabilities <id,id>,
+                            --setup-page </accounting>, --json); read-only
     --feature-capabilities  Which workstation feature switches are on, which surfaces honour them, and
                             the setup readiness each feature depends on (--json); read-only
     --provider-capabilities Provider capabilities by instrument type, with credential presence
@@ -435,6 +436,7 @@ COMMANDS:
     --error-codes           Show error code reference guide
     --check-schemas         Check stored data schema compatibility
     --fund-tenant-backfill  Review/apply retained fund tenant evidence (--action preview|apply)
+    --verify-ledger-audit   Check the ledger audit chain of a restored database, then exit
     --wal-repair            Scan WAL files for corruption and rewrite only valid records
                             (every workload; --workload collector|backfill for one)
     --simulate-feed         Emit a synthetic event for smoke testing

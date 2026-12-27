@@ -83,7 +83,7 @@ public sealed class PortfolioStatePositionTracker : IPositionTracker
         // per-unit quote while the P&L is money, so an option's P&L must be divided back by its
         // multiplier or the recovered mark is inflated by it. A flat position has no meaningful
         // mark, so fall back to the average cost basis.
-        var multiplier = position.ContractMultiplier > 0m ? position.ContractMultiplier : 1m;
+        var multiplier = ContractSizing.MultiplierOrOne(position.ContractMultiplier);
         var marketPrice = quantity == 0m
             ? position.AverageCostBasis
             : position.AverageCostBasis + (position.UnrealizedPnl / (quantity * multiplier));

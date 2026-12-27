@@ -4,7 +4,69 @@ Semver from here forward: **MAJOR** = breaking component API or token removal ·
 **MINOR** = new components/tokens/templates, behavior changes with compatible APIs ·
 **PATCH** = fixes with no API surface change.
 
-## [Unreleased] — work after 4.3.0
+## [Unreleased] — work after 4.4.0
+
+### Changed
+- **WPF desktop palette follows the package for the 13 colours previously recorded as
+  divergences.** `src/Meridian.Wpf/Styles/ThemeTokens.xaml` now uses the package's light values
+  for the chart border and plot area, the five dimmed accents, the modal scrim, the sidebar
+  active indicator, the status-bar and masthead dividers, and the two quieter masthead text
+  colours. `tokens/wpf-token-map.json` maps all 13 and records no divergences, so
+  `check_token_parity.py` now fails if any of them drifts again. No package token changed.
+
+## [4.4.0] — 2026-12-22 (stable)
+
+Minor release: no token removed, no component API broken. Narrative in
+`docs/RELEASE_NOTES_4.4.0.md`; what was run on this tree in `docs/QA_REPORT_4.4.0.md` and
+`tests/A11Y_RUN_4.4.0.md`.
+
+### Fixed — specimen mount check counts framed content (2026-12-22)
+
+- **`tests/conformance-rules.js`** — the `mounted` card assertion counted only the outer document's
+  text, so `guidelines/dark-mode-validation.card.html`, which draws each theme in its own frame,
+  was reported as rendering nothing. Visible text inside a card's own same-origin frames now counts;
+  an empty frame still fails. Regression cases added to `tests/conformance-card-regression.mjs`.
+
+### Changed — package workflow runs when a native consumer's palette changes (2026-12-21)
+
+- `.github/workflows/design-system-package.yml` now also triggers on
+  `src/Meridian.Wpf/Styles/ThemeTokens.xaml`, `src/Meridian.Ui.Services/Services/ColorPalette.cs`
+  and `src/Meridian.Ui/dashboard/src/styles/**`, so a change to those files alone runs the
+  parity and contrast checks that hold them to the tokens.
+- `release-governance` runs `scripts/check_token_parity.py` as its own step and puts its
+  findings in the job summary. The workflow stays path-filtered and not required.
+
+### Added — WPF desktop palette is checked against the tokens (2026-12-21)
+
+- `tokens/wpf-token-map.json` accounts for all 141 colours in
+  `src/Meridian.Wpf/Styles/ThemeTokens.xaml`: 70 mapped to a package token, 13 recorded
+  as divergences with the token they should follow, 58 declared desktop-only.
+- `scripts/check_token_parity.py` gains pass 6 (`WPF`), run when the package sits in
+  the monorepo. A mapped colour must equal its token's resolved light value, a recorded
+  divergence must still differ, and a colour added to or removed from the XAML must be
+  added to or removed from the map.
+- No colour changed. The 13 divergences (the 80% `*Dim` shades, masthead and status-bar
+  dividers, masthead secondary text, the modal scrim, chart plot and frame, the sidebar
+  active indicator) are listed for a later desktop visual pass.
+
+### Fixed — one text per mirrored guide, stale entry points (2026-12-21)
+
+- **`PATTERNS.md`** · **`guidelines/PATTERNS.md`** — one text in both copies. The root copy still
+  recommended retired exports (`Modal`, `DenseDataTable`, `FilteredDataTable`, `ExpandableDataTable`,
+  `Gauge`) and removed templates; the guidelines copy lacked the browser-workstation header, loaded-position
+  table, financial scanning aid and decision-chart evidence sections. The merged text carries the current
+  component names and all of those sections.
+- **`BRAND_GUIDELINES.md`** · **`ICONOGRAPHY.md`** and their `guidelines/` copies — one text each, on the
+  4.3.0 palette, with the Meridian Field paragraph and both the symbol and tile marks listed.
+- **`scripts/check_design_system_governance.py`** — new `mirror` rule: a guide present at the root and
+  under `guidelines/` must be byte-identical.
+- **`SKILL.md`** — no longer states the 3.1.0 census (224 exports, 7 + 21 templates); it routes to the
+  generated census and to the native workstations for production UI.
+- **`github.md`** — records this folder as the canonical line and lists what holds each native
+  consumer in step, replacing the open 2.0.0-versus-4.3.0 question.
+- Removed the frozen pre-restyle `src/Meridian.Ui/dashboard/src/styles/index.css` copy inside the
+  package, which no script read and the export already excluded; last tracked at `151dd36b`.
+- No public export, token, or generated runtime changed.
 
 ### Documentation — contributor and consumer refresh (2026-12-10)
 

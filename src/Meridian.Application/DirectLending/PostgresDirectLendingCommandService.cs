@@ -9,6 +9,7 @@ using Meridian.Storage.DirectLending;
 using Meridian.Storage.Ledger;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
+using Npgsql;
 
 namespace Meridian.Application.DirectLending;
 
@@ -77,7 +78,7 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         var existing = await _stateStore.LoadAsync(loanId, ct).ConfigureAwait(false);
         if (existing is not null)
         {
-            return DirectLendingCommandResult<LoanContractDetailDto>.Failure(DirectLendingErrorCode.Validation, $"Loan '{loanId}' already exists.");
+            return LoanAlreadyExists(loanId);
         }
 
         var decision = DirectLendingAggregateInterop.CreateLoan(loanId, request, DateTimeOffset.UtcNow);
@@ -93,18 +94,27 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             request.Terms
         });
 
-        await SaveAsync(
-            loanId,
-            expectedVersion: 0,
-            nextVersion: 1,
-            contract,
-            servicing,
-            eventType: "loan.created",
-            effectiveDate: request.EffectiveDate,
-            payload,
-            metadata,
-            ct: ct,
-            persistenceBatch: null).ConfigureAwait(false);
+        try
+        {
+            await SaveAsync(
+                loanId,
+                expectedVersion: 0,
+                nextVersion: 1,
+                contract,
+                servicing,
+                eventType: "loan.created",
+                effectiveDate: request.EffectiveDate,
+                payload,
+                metadata,
+                ct: ct,
+                persistenceBatch: null).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PostgresException or DirectLendingCommandException)
+        {
+            if (await LostCreationRaceAsync(ex, loanId, ct).ConfigureAwait(false))
+                return LoanAlreadyExists(loanId);
+            throw;
+        }
 
         return DirectLendingCommandResult<LoanContractDetailDto>.Success(contract);
     }
@@ -175,6 +185,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         var replay = await TryReplayCommittedContractCommandAsync(loanId, "loan.activated", request, metadata, ct).ConfigureAwait(false);
         if (replay is not null)
             return replay;
+
+        if (DirectLendingServiceSupport.EnsureCanActivate(stored.Contract.Status) is { } activationError)
+            return new DirectLendingCommandResult<LoanContractDetailDto>(null, activationError);
 
         var decision = DirectLendingAggregateInterop.ActivateLoan(stored.Contract, stored.Servicing, request);
         var contract = decision.Contract;
@@ -734,9 +747,11 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
     public async Task<DirectLendingCommandResult<JournalEntryDto>> PostJournalAsync(Guid journalEntryId, CancellationToken ct = default)
     {
         var entry = await _operationsStore.MarkJournalPostedAsync(journalEntryId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-        return entry is null
-            ? DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.NotFound, $"Journal '{journalEntryId}' was not found.")
-            : DirectLendingCommandResult<JournalEntryDto>.Success(entry);
+        if (entry is null)
+            return DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.NotFound, $"Journal '{journalEntryId}' was not found.");
+        return entry.Status == JournalEntryStatus.Posted
+            ? DirectLendingCommandResult<JournalEntryDto>.Success(entry)
+            : DirectLendingCommandResult<JournalEntryDto>.Failure(DirectLendingErrorCode.Conflict, $"Journal '{journalEntryId}' is {entry.Status} and cannot be posted.");
     }
 
     public Task<DirectLendingCommandResult<ReconciliationRunDto>> ReconcileAsync(Guid loanId, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default)
@@ -1105,6 +1120,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingServiceSupport.ValidateCollateral(request.Description, request.EstimatedValue) is { } collateralError)
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, collateralError);
+
         var collateral = new CollateralDto(
             Guid.NewGuid(),
             request.CollateralType,
@@ -1207,6 +1225,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
 
+        if (DirectLendingServiceSupport.ValidateCollateralValue(request.NewEstimatedValue) is { } collateralError)
+            return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.Validation, collateralError);
+
         var existing = stored.Servicing.Collateral ?? [];
         if (existing.Count == 0 || existing.All(c => c.CollateralId != request.CollateralId))
         {
@@ -1261,6 +1282,9 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         {
             return DirectLendingCommandResult<LoanServicingStateDto>.Failure(DirectLendingErrorCode.NotFound, $"Loan '{loanId}' was not found.");
         }
+
+        if (DirectLendingServiceSupport.ValidateStatusTransition(stored.Contract.Status, stored.Servicing, request) is { } transitionError)
+            return new DirectLendingCommandResult<LoanServicingStateDto>(null, transitionError);
 
         var contract = stored.Contract with { Status = request.NewStatus };
         var servicing = AddRevision(
@@ -1356,7 +1380,7 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         }
 
         var validationError = DirectLendingServiceSupport.ValidateRestructuringRequest(
-            request, stored.Servicing.Balances.PrincipalOutstanding);
+            request, stored.Servicing.Balances.PrincipalOutstanding, stored.Contract.CurrentTermsVersion);
         if (validationError is not null)
         {
             return new DirectLendingCommandResult<LoanContractDetailDto>(null, validationError);
@@ -1650,7 +1674,8 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
         {
             var days = nextDue.DayNumber - dueDate.DayNumber;
             var denominator = contract.CurrentTerms.DayCountBasis == DayCountBasis.Act365F ? 365m : 360m;
-            var interestAmount = Math.Round(servicing.Balances.PrincipalOutstanding * annualRate * days / denominator, 2, MidpointRounding.AwayFromZero);
+            var interestAmount = Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(
+                servicing.Balances.PrincipalOutstanding * annualRate * days / denominator, contract.CurrentTerms.BaseCurrency.ToString());
             results.Add(new ProjectedCashFlowDto(
                 Guid.NewGuid(),
                 projectionRunId,
@@ -1716,28 +1741,39 @@ public sealed partial class PostgresDirectLendingCommandService : IDirectLending
             eventMetadata,
             ct).ConfigureAwait(false);
 
-        await _stateStore.SaveAsync(
-            loanId,
-            expectedVersion,
-            nextVersion,
-            contract,
-            servicing,
-            eventType,
-            _options.CurrentEventSchemaVersion,
-            effectiveDate,
-            payload,
-            eventMetadata,
-            DirectLendingServiceSupport.WithOutbox(
+        try
+        {
+            await _stateStore.SaveAsync(
                 loanId,
-                eventId,
+                expectedVersion,
+                nextVersion,
+                contract,
+                servicing,
                 eventType,
+                _options.CurrentEventSchemaVersion,
                 effectiveDate,
-                servicing.ServicingRevision,
+                payload,
                 eventMetadata,
-                persistenceBatch),
-            ledgerJournalEntries,
-            eventId,
-            ct).ConfigureAwait(false);
+                DirectLendingServiceSupport.WithOutbox(
+                    loanId,
+                    eventId,
+                    eventType,
+                    effectiveDate,
+                    servicing.ServicingRevision,
+                    eventMetadata,
+                    persistenceBatch),
+                ledgerJournalEntries,
+                eventId,
+                ct).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.SerializationFailure)
+        {
+            // PostgreSQL rolled the transaction back because another caller changed the loan first.
+            // Nothing was saved, so this is the same refusal as a failed version check.
+            throw new DirectLendingCommandException(new DirectLendingCommandError(
+                DirectLendingErrorCode.ConcurrencyConflict,
+                $"Loan '{loanId}' was changed by another request. Reload it and try again."));
+        }
 
         // The authoritative state/event/ledger/outbox transaction above is the command commit
         // boundary. Asset-operations projection is deliberately dispatched by the durable

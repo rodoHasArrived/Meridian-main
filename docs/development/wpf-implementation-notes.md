@@ -59,7 +59,7 @@ Content Frame
 └── WPF Frame → page navigation
 ```
 
-**Workspace-aware navigation** — `ResolveWorkspaceIdForPage()` maps a page tag to its home workspace so that clicking a sidebar item or executing a command palette entry also activates the correct workspace session state. `WorkspacePrimaryNavList`, `WorkspaceSecondaryNavList`, `WorkspaceOverflowNavList`, and `RelatedWorkflowNavList` all dispatch through the same `NavigateToPageCommand` contract when the operator changes selection.
+**Workspace-aware navigation** — `ShellNavigationCatalog.InferWorkspaceIdForPageTag()` maps a page tag to its home workspace so that clicking a sidebar item or executing a command palette entry also activates the correct workspace session state. `WorkspacePrimaryNavList`, `WorkspaceSecondaryNavList`, `WorkspaceOverflowNavList`, and `RelatedWorkflowNavList` all dispatch through the same `NavigateToPageCommand` contract when the operator changes selection.
 
 **Desktop shell MVVM seam** — shell-owned route and pane orchestration now lives under `src/Meridian.Wpf/Shell/`. `IShellRouteRegistry` projects `ShellNavigationCatalog` into route metadata, `IPageContentFactory` preserves existing `NavigationService.CreatePageContent()` behavior for docked pages, `IShellNavigationCoordinator` bridges explicit route/pane state back to the retained frame navigation service, and `PaneHostViewModel` owns pane layout, active-pane, and dropped-page assignments. `MainPage` remains the compatibility shell while its split-pane code-behind is limited to frame/content wiring.
 `Shell/Root` owns launch/deep-link and drop routing, `Shell/Session` owns workspace/window restore and persistence, `Shell/Refresh` owns cancellable shell context refresh scheduling, and `Shell/ViewModels` owns command-palette, operator-inbox, and workflow-summary presentation state. `MainWindow` should compose these services and forward WPF lifecycle events; it should not own JSON persistence, workspace-session decisions, file-drop routing, or launch-argument workflow logic directly.
@@ -115,7 +115,7 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Export Presets readiness** — `ExportPresetsPage` now binds save/delete actions to `ExportPresetsViewModel` commands instead of page click handlers. The view model owns preset-library state, empty-state copy, save-readiness title/detail text, status visibility, and built-in preset delete gating so reporting operators see whether a preset can be saved or removed before acting, without adding service calls, timers, or persistence writes.
 
-**Data Export quick-export and schedule readiness** — `DataExportPage` now shows compact readiness strips before the Quick Export and Scheduled Exports controls. `DataExportViewModel` owns export command enablement, selected-symbol count, date-scope copy, format/compression guidance, schedule toggle state, schedule destination validation, schedule action enablement, validation recovery, and progress state so invalid quick exports or scheduled export setups are disabled before an operator queues work, without adding service calls, timers, or persistence writes.
+**Data Export** — `DataExportPage` exports recorded trades and quotes through the shared `AnalysisExportService` and lists only results the host returned. `DataExportViewModel` has no WPF dependency, so `tests/Meridian.Tests/Ui/DataExportViewModelTests.cs` covers it on every platform. The page offers no database, webhook or schedule control because no service backs them; Lean export opens `LeanIntegrationPage`.
 
 **Data Sampling readiness** — `DataSamplingPage` now binds symbol add, sample generation, and preset save actions to `DataSamplingViewModel` commands instead of page click handlers. The view model owns sample readiness title/detail text, symbol-scope copy, validation state, command enablement, and retained recent-sample state, so invalid sample requests are explained before launch without adding service calls, timers, or persistence writes.
 
@@ -141,9 +141,13 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Trading Hours session briefing** — `TradingHoursPage` now turns the current market calendar state into a compact desk handoff beside the exchange status card. `TradingHoursViewModel` projects live-risk, pre-market staging, after-hours review, and closed-planning copy from the existing calendar status response or local fallback calculation, and the holiday card shows explicit missing-calendar or unavailable-calendar guidance instead of a blank table, without adding a service call, timer, or persistence write.
 
+**Live view polling** — `OrderBookViewModel` and `LiveDataViewerViewModel` poll through `SingleFlightRefresh` (`Meridian.Ui.Services`). A timer tick is skipped while a refresh is in flight; only a symbol change, deactivation, or the 10-second limit cancels one, so a server slower than the tick still delivers.
+
 **Order Book order-flow posture** — `OrderBookPage` now places a compact posture strip between the page hero and depth ladder. `OrderBookViewModel` owns the selected symbol, selected depth level, depth-level options, and posture projection so the header selectors bind directly to VM state while the already-loaded ladder and recent-trade window continue to drive spread, cumulative-delta, tape-readiness, and bid/ask pressure copy without adding another polling path or changing the allocation-sensitive heatmap render loop.
 
 **Position Blotter empty-state reset** — `PositionBlotterPage` now replaces a blank grid with a focused empty-state card when no rows are displayed. Filter/search misses explain that hidden rows can be restored with `Reset Filters`, while truly empty snapshots keep reset disabled and leave `Refresh` as the recovery action.
+
+**Position Blotter in-place refresh** — the 5-second refresh no longer rebuilds the grid. Rows are matched by a stable key, only changed values notify, and selection, collapsed groups, focus, and scroll position are kept. The rows are one virtualized list of group headers and positions, so the page creates visuals only for what is on screen. The refresh stops while the page is hidden or its docked tab is not selected, and returning reads again at once. A failed read keeps the last rows under a stale-data notice and disables close and upsize until a read succeeds; a 401 or 403 clears the rows. A row hidden by a filter is deselected. The matching logic is in `Meridian.Ui.Services` (`KeyedCollectionSync`, `PositionBlotterRowKeys`) and is tested in `Meridian.Ui.Tests`, which also runs on Linux.
 
 **Provider Health posture briefing** — `ProviderHealthPage` now places a compact briefing card ahead of the streaming and backfill provider grids. `ProviderHealthViewModel` projects stale snapshots, offline streaming sessions, mixed provider states, blocked backfill coverage, and ready posture from already-loaded provider counts so the page exposes one next handoff, a target surface, and automation IDs without adding another polling path.
 
@@ -159,7 +163,7 @@ The shell applies the shared inbox payload as soon as the endpoint returns, befo
 
 **Data Quality symbol search recovery** — `DataQualityPage` now distinguishes an empty monitored-symbol library from a symbol-filter search miss. The `Quality by Symbol` panel shows the active filter scope, search-miss copy, and a `Clear Filter` recovery action backed by `DataQualityViewModel` in-memory filtering, so operators can recover without refreshing or leaving the page.
 
-**Data Browser filter recovery** — `DataBrowserPage` now refreshes its retained market-data window as search, data-type, venue, time-period, and date filters change. `DataBrowserViewModel` owns the time-period options, selected period, derived date range, scope copy, and `Reset Filters` command, so operators can scope the retained rows from the toolbar and recover hidden rows without leaving the page or issuing another backend request.
+**Data Browser stored files** — `DataBrowserPage` lists the market-data files stored on the host. `StoredFileCatalogClient` (`Meridian.Ui.Services`) reads them from `POST /api/workstation/data/query`, the route the browser's Data query page uses, so the same permission applies. The page never shows generated rows: a failed read empties the list and gives the reason, an uncounted file reads "Not counted", and a list cut at 10,000 files, or at a lower host row limit, says so. `DataBrowserViewModel` owns the filters, sort, paging, export and `Reset Filters` command over the loaded list. Saved filters are restored before the read starts, so a slow host does not overwrite what the operator types.
 
 **Storage preview scope strip** — `StoragePage` now annotates the live file-structure preview with a bound scope strip that shows the selected root, naming convention, and compression mode. `StorageViewModel.RefreshPreview()` normalizes relative Windows and POSIX-style preview roots, updates the sample tree, and exposes automation IDs for the preview scope, guidance, tree, estimate, and selector controls without adding another storage scan or persistence write.
 
@@ -406,9 +410,6 @@ Parameter passing follows the standard MVVM drill-in pattern: `NavigationService
 | `MessagingService` | Inter-component messaging bus |
 | `FirstRunService` | Setup wizard gating |
 | `WorkspaceService` | Workspace + session state persistence (re-export of shared base) |
-| `BackgroundTaskSchedulerService` | Scheduled background execution |
-| `OfflineTrackingPersistenceService` | Offline mode data tracking |
-| `PendingOperationsQueueService` | Offline operation queue |
 
 ### Shared services (from `Meridian.Ui.Services`)
 
@@ -551,9 +552,9 @@ Style resources in `Meridian.Wpf/Styles/`:
 
 | File | Contains |
 | --- | --- |
-| `ThemeTokens.xaml` | Semantic color tokens (`ConsoleTextPrimaryBrush`, `InfoColorBrush`, etc.) |
-| `ThemeSurfaces.xaml` | Surface-level brushes (`ShellWindowBackgroundBrush`, `ShellRailBackgroundBrush`) |
-| `ThemeControls.xaml` | Control styles (`NavItemStyle`, `CardStyle`, `PrimaryButtonStyle`, etc.) |
+| `ThemeTokens.xaml` | Semantic color tokens (`ConsoleTextPrimaryBrush`, `InfoColorBrush`, `ShellWindowBackgroundBrush`, etc.) |
+| `ThemeSurfaces.xaml` | Panel and surface styles (`CardStyle`, etc.) |
+| `ThemeControls.xaml` | Control styles (`PrimaryButtonStyle`, etc.). Shell navigation items use `ShellNavItemStyle`, declared in `Views/ShellRailControl.xaml` |
 | `ThemeTypography.xaml` | Text styles (`PageTitleStyle`, `CardHeaderStyle`, `CardDescriptionStyle`) |
 | `AppStyles.xaml` | Root merge dictionary |
 | `Animations.xaml` | Shared transition animations |
@@ -572,7 +573,7 @@ Shell implementation now shares descriptor-driven infrastructure:
 - `WorkspaceShellPageBase<TStateProvider, TViewModel>` owns dock restore/save, fallback content, and pane opening
 - `WorkspaceShellViewModelBase` carries shell command state
 - `IWorkspaceShellStateProvider` and `WorkspaceShellState` translate active run, operating-context, and preset state into declarative default panes
-- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts across `Trading`, `Portfolio`, `Accounting`, `Reporting`, `Strategy`, `Data`, and `Settings`
+- `ShellNavigationCatalog.Workspaces.cs` is the source of truth for default panes and preset layouts of `Portfolio`, `Accounting`, `Reporting`, and `Strategy`. The feature modules under `Features/Trading`, `Features/Data`, and `Features/Settings` own theirs
 
 ### `StrategyWorkspaceShellPage` (`Views/StrategyWorkspaceShellPage.xaml`)
 
@@ -615,7 +616,7 @@ Replay and collection-session review stay on their owning Data and Accounting pa
 **Data composition**:
 
 1. `DataWorkspaceShellSnapshotService` loads provider catalog/status, backfill health, resumable checkpoints, execution history, schedules, storage stats/health, active and recent collection sessions, persisted export jobs, and notification history.
-2. `DataWorkspaceShellPresentationService` adapts the retained `DataOperationsWorkspacePresentationBuilder` projection into immutable shell presentation state.
+2. `DataWorkspaceShellPresentationService` adapts the `DataWorkspacePresentationBuilder` projection into immutable shell presentation state.
 3. `DataWorkspaceShellViewModel` owns loading/error states, command group, hero state, queue state, recent operations, summary values, and action resolution for retry, context switching, navigation commands, and dock-pane opens.
 4. `DataWorkspaceShellPage.xaml.cs` forwards view-model action requests to `NavigationService` or `OpenWorkspacePage` and applies WPF-only visual resources such as tone brushes and queue-state visibility.
 
@@ -675,7 +676,7 @@ make desktop-test
 1. **Register new shell pages** by adding one `ShellNavigationCatalog` entry; add a workspace pane definition only if the page belongs in a default dock layout
 2. **Add command palette entry** in `CommandPaletteService.RegisterDefaultCommands()` — include workspace label in the `pageTag` argument so `BuildNavigationDescription` resolves correctly
 3. **Follow MVVM patterns** — all data logic in ViewModels; code-behind restricted to UI event wiring and shell-specific visual concerns
-4. **Event cleanup** — always unsubscribe in `OnPageUnloaded` / `OnNavigatedFrom`
+4. **Event cleanup** — always unsubscribe in the page's `Unloaded` handler (`OnPageUnloaded`)
 5. **Use shared contracts** — workstation read models live in `Meridian.Contracts.Workstation`; never duplicate DTO types in the WPF project
 
 ---

@@ -17,12 +17,15 @@ internal sealed class BankActivityAssignment
     private readonly HashSet<Guid> _claimed = [];
     private readonly HashSet<Guid> _contested = [];
     private readonly StatementBankActivity _bank;
-    private readonly int _days;
+    private readonly BankActivityWindow _window;
 
-    public BankActivityAssignment(StatementBankActivity bank, StatementToleranceProfile profile, DateOnly start, DateOnly end)
+    /// <param name="calendar">The calendar the ledger matcher measured settlement windows on; null replays
+    /// revisions before v7, which counted calendar days.</param>
+    public BankActivityAssignment(StatementBankActivity bank, StatementToleranceProfile profile, DateOnly start, DateOnly end,
+        IAccountingCalendar? calendar)
     {
         _bank = bank;
-        _days = profile.TransactionRules.Select(r => Math.Abs(r.SettlementDateTolerance.Days)).DefaultIfEmpty().Max();
+        _window = new(profile.TransactionRules.Select(r => Math.Abs(r.SettlementDateTolerance.Days)).DefaultIfEmpty().Max(), calendar);
         // A value date inside the window cannot move a different period's cash
         // into this reconciliation, even when the payment identifier agrees.
         foreach (var row in bank.Movements.Where(m => m.Date < start || m.Date > end))
@@ -59,8 +62,7 @@ internal sealed class BankActivityAssignment
     private IEnumerable<BookedBankActivity> Remaining() => Unallocated().Where(r => !Contested(r.LineId));
 
     private bool InWindow(BankStatementMovement m, BookedBankActivity r) =>
-        Math.Abs(m.Date.DayNumber - r.Date.DayNumber) <= _days ||
-        Math.Abs(m.ValueDate.DayNumber - r.Date.DayNumber) <= _days;
+        _window.Contains(m.Date, r.Date) || _window.Contains(m.ValueDate, r.Date);
 
     private void Identity(string rule, Func<BankStatementMovement, string?> select, StringComparer comparer)
     {
@@ -96,7 +98,7 @@ internal sealed class BankActivityAssignment
         {
             if (!index.TryGetValue(bucket(movement.Amount), out var dates))
                 continue;
-            var pool = dates.Candidates(movement, _days, split ? ReconciliationMatchKernel.MaxSplitSearchCandidates : 1,
+            var pool = dates.Candidates(movement, _window, split ? ReconciliationMatchKernel.MaxSplitSearchCandidates : 1,
                 out var count);
             if (count == 0)
                 continue;

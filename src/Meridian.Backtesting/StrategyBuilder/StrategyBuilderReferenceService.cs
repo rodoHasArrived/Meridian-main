@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -47,6 +48,13 @@ public sealed record StrategyBuilderInstrumentCard(
     IReadOnlyList<string> UnsupportedActions)
 {
     internal IReadOnlyList<StrategyBuilderSecurityTermInput> VersionedInputs { get; init; } = [];
+
+    /// <summary>
+    /// Uncancelled corporate actions on record, announced or confirmed, other than cash distributions
+    /// and renames: each may change what one share is, so a per-share amount reported for an earlier
+    /// period may not be on the basis of a later price.
+    /// </summary>
+    internal IReadOnlyList<(DateOnly ExDate, string Type)> ShareBasisActions { get; init; } = [];
 
     /// <summary>Security Master identifier.</summary>
     public Guid? SecurityId { get; init; }
@@ -115,12 +123,6 @@ public sealed record StrategyBuilderReferenceResult(
 /// </remarks>
 public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService? securityMaster)
 {
-    /// <summary>Asset classes whose positions are plain share counts, which is what the engine can hold.</summary>
-    private static readonly HashSet<string> ShareLikeAssetClasses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Equity", "InvestmentFund", "Fund", "Etf", "DepositaryReceipt"
-    };
-
     private static readonly HashSet<string> CashDistributionTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital
@@ -132,6 +134,14 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
         CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital,
         CorporateActionEventTypes.StockSplit, CorporateActionEventTypes.ReverseStockSplit,
         CorporateActionEventTypes.MergerAbsorption, CorporateActionEventTypes.SymbolChange, CorporateActionEventTypes.NameChange
+    };
+
+    /// <summary>Action types that leave what one share represents unchanged.</summary>
+    private static readonly HashSet<string> ShareBasisNeutralActionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital,
+        CorporateActionEventTypes.CapitalGainsDistribution, CorporateActionEventTypes.SymbolChange, CorporateActionEventTypes.NameChange,
+        CorporateActionEventTypes.ConsentSolicitation
     };
 
     /// <summary>True when a Security Master is configured and answering.</summary>
@@ -190,10 +200,18 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
 
             if (card.Status == StrategyBuilderInstrumentStatus.Inactive)
                 diagnostics.Add(Warning(path, $"'{symbol}' ({card.DisplayName}) is recorded as inactive in the Security Master."));
-            if (card.AssetClass is { } assetClass && !ShareLikeAssetClasses.Contains(assetClass))
+            if (card.AssetClass is { } assetClass)
             {
-                diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
-                    $"'{symbol}' is a {assetClass}. The backtest engine holds plain share positions only, so contracts with a multiplier or face value cannot be traded by a definition."));
+                var support = BacktestInstrumentSupport.ForSecurity(
+                    assetClass, detail.AssetSpecificTerms, detail.Currency, detail.Status == SecurityStatusDto.Active);
+                if (support.For(BacktestPaths.StrategyDefinition) is { State: BacktestSupportState.Unsupported } refused)
+                {
+                    var alternative = support.For(BacktestPaths.NativeReplay).State == BacktestSupportState.Unsupported
+                        ? "No other backtest can price it either."
+                        : "A coded strategy on the native engine can replay it.";
+                    diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
+                        $"'{symbol}' is recorded as {assetClass}. {refused.Reason} {alternative}"));
+                }
             }
 
             if (card.Currency is { } currency && !currency.Equals("USD", StringComparison.OrdinalIgnoreCase))
@@ -297,9 +315,9 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
         }
 
         // The same eligibility the engine applies: the effective, uncancelled, confirmed action.
-        var actions = CorporateActionEffectiveStateProjector
-            .ProjectEffectiveActions(
-                await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc)
+        var effective = CorporateActionEffectiveStateProjector.ProjectEffectiveActions(
+            await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc);
+        var actions = effective
             .Where(action => action.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
             .ToArray();
         var distributions = actions
@@ -325,6 +343,13 @@ public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService?
             unsupported)
         {
             VersionedInputs = versionedInputs,
+            ShareBasisActions =
+            [
+                .. effective
+                    .Where(action => !ShareBasisNeutralActionTypes.Contains(action.EventType))
+                    .OrderBy(action => action.ExDate)
+                    .Select(action => (action.ExDate, action.EventType))
+            ],
             SecurityId = detail.SecurityId,
             DisplayName = detail.DisplayName,
             AssetClass = detail.AssetClass,

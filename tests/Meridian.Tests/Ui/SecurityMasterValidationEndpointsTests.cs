@@ -140,6 +140,43 @@ public sealed class SecurityMasterValidationEndpointsTests
             asOfUtc);
     }
 
+    [Theory]
+    [InlineData(UserPermission.ViewTrades, HttpStatusCode.Forbidden)]
+    [InlineData(UserPermission.ViewSecurityMaster, HttpStatusCode.OK)]
+    [InlineData(UserPermission.ModifySecurityMaster, HttpStatusCode.OK)]
+    public async Task RecordedBatch_EnforcesSecurityMasterReadPermission(UserPermission permission, HttpStatusCode status)
+    {
+        var query = Substitute.For<ContractsSecurityMasterQueryService, IRecordedIdentifierBatchReader>();
+        var reader = (IRecordedIdentifierBatchReader)query;
+        var at = new DateTimeOffset(2026, 5, 20, 13, 45, 0, TimeSpan.Zero);
+        var request = new RecordedIdentifierBatchRequest(at, [new(SecurityIdentifierKind.Ticker, "SYNTH")]);
+        reader.ResolveRecordedIdentifiersAsync(Arg.Any<RecordedIdentifierBatchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new RecordedIdentifierBatch(at, at, [new(request.Identifiers[0], RecordedIdentifierStatus.NoMatch, [], null)]));
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityValidationService>(), permission, query);
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.SecurityMasterResolveRecorded, request);
+
+        response.StatusCode.Should().Be(status);
+        if (status == HttpStatusCode.OK)
+        {
+            var batch = await response.Content.ReadFromJsonAsync<RecordedIdentifierBatch>();
+            batch!.Results.Should().ContainSingle(r => r.Status == RecordedIdentifierStatus.NoMatch);
+        }
+        else
+            await reader.DidNotReceiveWithAnyArgs().ResolveRecordedIdentifiersAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task RecordedBatch_NoReader_RefusesFallbackToLatestProjection()
+    {
+        await using var app = await CreateAppAsync(Substitute.For<ISecurityValidationService>());
+        var request = new RecordedIdentifierBatchRequest(DateTimeOffset.UtcNow, [new(SecurityIdentifierKind.Ticker, "SYNTH")]);
+
+        using var response = await app.GetTestClient().PostAsJsonAsync(UiApiRoutes.SecurityMasterResolveRecorded, request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
     private static async Task<WebApplication> CreateAppAsync(
         ISecurityValidationService validationService,
         UserPermission permissions = UserPermission.ModifySecurityMaster,

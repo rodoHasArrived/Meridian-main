@@ -43,8 +43,8 @@ public sealed class SecurityMasterTickerRotationPostgresTests : IClassFixture<Se
         var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var oldTicker = $"ABC{suffix}";
         var newTicker = $"XYZ{suffix}";
-        var listedAt = DateTimeOffset.UtcNow.AddDays(-30);
-        var renamedAt = DateTimeOffset.UtcNow.AddDays(-10);
+        var listedAt = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-30));
+        var renamedAt = listedAt.AddDays(20);
         var securityId = Guid.NewGuid();
 
         await service.CreateAsync(new CreateSecurityRequest(
@@ -89,8 +89,28 @@ public sealed class SecurityMasterTickerRotationPostgresTests : IClassFixture<Se
         (await Resolve(store, oldTicker, DateTimeOffset.UtcNow)).Should().BeNull(
             "the old ticker no longer names the security today");
 
+        // A -> B -> A -> C must not extend the first A over the B interval, even in the
+        // latest normalized index, which is rebuilt from the entire identifier list.
+        var returnedAt = renamedAt.AddDays(3);
+        var finalAt = renamedAt.AddDays(6);
+        var finalTicker = $"END{suffix}";
+        await tickerChanges.RecordAsync(new RecordTickerChangeRequest(
+            securityId, newTicker, oldTicker, returnedAt, "symbology-steward", null));
+        var current = await tickerChanges.RecordAsync(new RecordTickerChangeRequest(
+            securityId, oldTicker, finalTicker, finalAt, "symbology-steward", null));
+
+        current.Version.Should().Be(4);
+        current.Identifiers.Where(i => i.Value == oldTicker).OrderBy(i => i.ValidFrom)
+            .Select(i => i.ValidTo).Should().Equal(renamedAt, finalAt);
+        (await Resolve(store, oldTicker, renamedAt)).Should().BeNull();
+        (await Resolve(store, newTicker, renamedAt))?.SecurityId.Should().Be(securityId);
+        (await Resolve(store, oldTicker, returnedAt))?.SecurityId.Should().Be(securityId);
+        (await Resolve(store, newTicker, returnedAt)).Should().BeNull();
+        (await Resolve(store, oldTicker, finalAt)).Should().BeNull();
+        (await Resolve(store, finalTicker, finalAt))?.SecurityId.Should().Be(securityId);
+
         var history = await eventStore.LoadAsync(securityId);
-        history.Select(evt => evt.EventType).Should().ContainInOrder("SecurityCreated", "TermsAmended");
+        history.Select(evt => evt.EventType).Should().Equal("SecurityCreated", "TermsAmended", "TermsAmended", "TermsAmended");
     }
 
     private static Task<SecurityProjectionRecord?> Resolve(PostgresSecurityMasterStore store, string ticker, DateTimeOffset asOf)

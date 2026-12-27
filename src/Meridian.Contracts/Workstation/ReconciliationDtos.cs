@@ -118,6 +118,13 @@ public sealed record ReconciliationRunSummary(
     /// Kept outside the positional constructor so persisted legacy payloads remain readable.
     /// </summary>
     public Guid? BankEntityId { get; init; }
+    /// <summary>
+    /// True when the projection resolved the bank entity on every row using declared
+    /// check metadata. Older snapshots require the historical check ID mapping.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasExplicitCheckScopes { get; init; }
+
     public bool StrictHistoricalPreview { get; init; }
     public int UnsupportedHistoricalPreviewCount { get; init; }
 }
@@ -172,6 +179,13 @@ public sealed record ReconciliationBreakDto(
     /// when the current variance, category, or reason changes. Legacy records may omit it.
     /// </summary>
     public DateTimeOffset? FirstObservedAt { get; init; }
+
+    /// <summary>
+    /// Original observation when continuity carried an earlier time into this row.
+    /// A late match can separate the two episodes. Older rows preserve their recorded age.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? SourceFirstObservedAt { get; init; }
 
     /// <summary>
     /// Canonical identity used to carry first-observation continuity across retries. The identity
@@ -272,7 +286,22 @@ public sealed record AccrualInputSnapshotDto(
     int? PaymentFrequencyPerYear,
     decimal? PriorFactor,
     decimal? CurrentFactor,
-    string SourceHash);
+    string SourceHash)
+{
+    /// <summary>Null on snapshots retained before versioned input identity.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InputVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SecurityVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PositionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PositionVersion { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RateUnit? CouponRateUnit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Currency { get; init; }
+}
 
 /// <summary>
 /// Result of a Security Master accrual calculation.
@@ -656,6 +685,14 @@ public sealed record ReconciliationBreakQueueItem(
     /// </summary>
     public string? FundProfileId { get; init; }
 
+    /// <summary>
+    /// When the queue first stored this case. The queue sets it; a supplied value is ignored.
+    /// <see cref="DetectedAt"/> may instead be a business date or a source event time. Null means unknown:
+    /// the case was stored before this time was kept.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAt { get; init; }
+
     /// <summary>Durable source comparison, distinct from case resolution and approval.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationBreakLineageDto? Lineage { get; init; }
@@ -686,6 +723,10 @@ public sealed record ReconciliationBreakQueueItem(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReconciliationAdjustmentReview? AdjustmentReview { get; init; }
 
+    /// <summary>Scoped detail-read preview. Never accepted from a client as journal evidence.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Reconciliation.BankJournalProposal? BankProposal { get; init; }
+
     /// <summary>Retained decision, separate from the immutable automatic comparison.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StatementManualMatchGroupDto? ManualMatchGroup { get; init; }
@@ -700,13 +741,19 @@ public sealed record ReconciliationAdjustmentReview(
     IReadOnlyList<ReconciliationAdjustmentLine> Lines,
     string? ProjectedCashResidual,
     string Currency,
-    string? BlockedReason);
+    string? BlockedReason)
+{
+    /// <summary>The other account's case that the same journal corrects, when it records a bank transfer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TransferBreakId { get; init; }
+}
 
 public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
 
 /// <summary>
 /// Prepares the adjusting journal that corrects a reconciliation break. The amount defaults to the
-/// break's absolute variance. The result is a workbench draft: it is never approved or posted here.
+/// break's absolute variance. A bank case needs the fingerprint of the proposal the operator reviewed,
+/// and takes its terms from that proposal. The result is a workbench draft: it is never approved or posted here.
 /// </summary>
 public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string BreakId,
@@ -718,7 +765,9 @@ public sealed record PrepareReconciliationBreakAdjustmentRequest(
     string CreditAccountPath,
     string Reason,
     decimal? Amount = null,
-    string? EntityId = null);
+    string? EntityId = null,
+    string? ProposalFingerprint = null,
+    string? SettlementId = null);
 
 /// <summary>The prepared draft and the break as linked to it.</summary>
 public sealed record ReconciliationBreakAdjustmentResult(
@@ -1182,13 +1231,25 @@ public sealed record ReconciliationCalibrationSummaryDto(
     IReadOnlyList<ReconciliationCalibrationProfileSummaryDto> Profiles)
 {
     public int BreakCountTrend { get; init; }
+
+    /// <summary>
+    /// Share of statement rows the matcher accepted without an operator, across the statement runs in scope
+    /// (reconciliation-011). Breaks an operator resolved are not counted as automatic. Zero, with
+    /// <see cref="AutoMatchRateMeasured"/> false, when no statement run in scope has rows.
+    /// </summary>
     public decimal AutoMatchRate { get; init; }
+
+    /// <summary>False when no statement run in scope has rows, so <see cref="AutoMatchRate"/> means nothing.</summary>
+    public bool AutoMatchRateMeasured { get; init; }
+
+    /// <summary>The measurement behind <see cref="AutoMatchRate"/>.</summary>
+    public ReconciliationAutoMatchMeasureDto? AutoMatch { get; init; }
     public decimal T0ClosureRate { get; init; }
     public int BreakCountAlertThreshold { get; init; } = 25;
     public decimal AutoMatchRateAlertThreshold { get; init; } = 0.85m;
     public decimal T0ClosureRateAlertThreshold { get; init; } = 0.90m;
     public bool BreakCountAlertTriggered => ActiveBreakCount >= BreakCountAlertThreshold;
-    public bool AutoMatchRateAlertTriggered => AutoMatchRate < AutoMatchRateAlertThreshold;
+    public bool AutoMatchRateAlertTriggered => AutoMatchRateMeasured && AutoMatchRate < AutoMatchRateAlertThreshold;
     public bool T0ClosureRateAlertTriggered => T0ClosureRate < T0ClosureRateAlertThreshold;
 
     /// <summary>
@@ -1197,6 +1258,24 @@ public sealed record ReconciliationCalibrationSummaryDto(
     /// grouped under <c>Unassigned</c>.
     /// </summary>
     public IReadOnlyList<ReconciliationRootCauseSummaryDto> RootCauses { get; init; } = [];
+}
+
+/// <summary>
+/// Statement rows matched automatically across the statement runs in scope. A row an operator matched by
+/// hand, or whose break was resolved, is not automatic.
+/// </summary>
+public sealed record ReconciliationAutoMatchMeasureDto(
+    int RunCount,
+    int StatementItemCount,
+    int AutoMatchedItemCount)
+{
+    /// <summary>Runs left out because their retained match evidence is missing or failed verification.</summary>
+    public int UnavailableRunCount { get; init; }
+
+    /// <summary>Automatic rows over statement rows, to four places; null when there are no rows.</summary>
+    public decimal? Rate => StatementItemCount <= 0
+        ? null
+        : decimal.Round((decimal)Math.Min(AutoMatchedItemCount, StatementItemCount) / StatementItemCount, 4);
 }
 
 /// <summary>

@@ -47,7 +47,10 @@ describe("ExecutionAuditTrace", () => {
     await user.keyboard("{Enter}");
     expect(fill).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("heading", { name: "Record fill · Fill fill-1" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Inspect related event audit-order: Shared correlation" }));
+    const related = screen.getByRole("button", { name: "Inspect related event audit-order: Shared correlation" });
+    expect(related).toHaveAttribute("data-design-system-component", "Button");
+    related.focus();
+    await user.keyboard("{Enter}");
     expect(screen.getByRole("heading", { name: "Submit · Order order-1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Inspect related event audit-unrelated/ })).not.toBeInTheDocument();
   });

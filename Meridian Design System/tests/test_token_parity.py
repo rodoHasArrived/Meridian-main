@@ -105,5 +105,70 @@ class TokenParityGraphTests(unittest.TestCase):
         self.assertEqual("color-mix(in srgb, #000000 10%, transparent)", parity.resolve_token("--alias", env))
 
 
+class WpfTokenMapTests(unittest.TestCase):
+    SHEETS = {name: "" for name in parity.CLOSURE}
+    SHEETS["colors.css"] = (
+        ":root { --dim-mix:#000000; --green:#2E7655; --focus:#2D6FB3; "
+        "--green-dim:color-mix(in srgb, var(--green) 75%, var(--dim-mix)); "
+        "--green-a10:color-mix(in srgb, var(--green) 10%, transparent); "
+        "--scrim:rgba(17, 23, 29, 0.52); }")
+
+    def findings(self, mapping, colours):
+        xaml = "".join(f'<Color x:Key="{key}">{value}</Color>' for key, value in colours.items())
+        return parity.wpf_findings(mapping, xaml, self.SHEETS)[1]
+
+    def test_mapped_opaque_tinted_and_desktop_opacity_colours_pass(self):
+        mapping = {"map": {"Green": "--green", "GreenTint": "--green-a10",
+                           "FocusTint": {"token": "--focus", "alpha": 0.2}},
+                   "divergences": {"GreenDim": {"token": "--green-dim", "reason": "80% shade"}},
+                   "wpfOnly": {"Ticker": "desktop only"}}
+        colours = {"Green": "#2E7655", "GreenTint": "#1A2E7655", "FocusTint": "#332D6FB3",
+                   "GreenDim": "#255E44", "Ticker": "#0A0A12"}
+        self.assertEqual([], self.findings(mapping, colours))
+
+    def test_a_mapped_colour_that_differs_in_colour_or_opacity_fails(self):
+        mapping = {"map": {"Green": "--green", "GreenTint": "--green-a10"}}
+        found = self.findings(mapping, {"Green": "#2E7755", "GreenTint": "#332E7655"})
+        self.assertTrue(any("Green is #2E7755 but --green is #2E7655" in line for line in found))
+        self.assertTrue(any(line.startswith("WPF      GreenTint is") for line in found))
+        self.assertEqual(2, len(found))
+
+    def test_an_unlisted_or_doubly_listed_or_vanished_colour_fails(self):
+        mapping = {"map": {"Green": "--green", "Gone": "--green"}, "wpfOnly": {"Green": "also here"}}
+        found = self.findings(mapping, {"Green": "#2E7655", "New": "#123456"})
+        self.assertTrue(any("New (#123456) is in ThemeTokens.xaml but not in" in line for line in found))
+        self.assertTrue(any("Green is listed under map and wpfOnly" in line for line in found))
+        self.assertTrue(any("Gone is listed under map but ThemeTokens.xaml has no such colour" in line for line in found))
+
+    def test_a_divergence_cannot_outlive_the_difference_or_lack_a_reason(self):
+        mapping = {"divergences": {"GreenDim": {"token": "--green-dim", "reason": "80% shade"},
+                                   "Scrim": {"token": "--scrim", "reason": " "}}}
+        found = self.findings(mapping, {"GreenDim": "#235940", "Scrim": "#80000000"})
+        self.assertTrue(any("GreenDim is recorded as diverging from --green-dim but now equals it" in line for line in found))
+        self.assertTrue(any("Scrim is a recorded divergence without a reason" in line for line in found))
+
+    def test_an_unknown_token_or_an_empty_wpf_only_reason_fails(self):
+        mapping = {"map": {"Green": "--no-such-token"}, "wpfOnly": {"Ticker": ""}}
+        found = self.findings(mapping, {"Green": "#2E7655", "Ticker": "#0A0A12"})
+        self.assertTrue(any("Green names --no-such-token" in line for line in found))
+        self.assertTrue(any("Ticker is declared wpfOnly without a reason" in line for line in found))
+
+    def test_the_pass_is_skipped_when_the_desktop_is_not_present(self):
+        original = parity.WPF_TOKENS
+        parity.WPF_TOKENS = Path("no/such/ThemeTokens.xaml")
+        try:
+            self.assertEqual((None, []), parity.wpf_pass(self.SHEETS))
+        finally:
+            parity.WPF_TOKENS = original
+
+    def test_the_committed_map_accounts_for_the_desktop_palette(self):
+        if not (ROOT.parent / parity.WPF_TOKENS).exists():
+            self.skipTest("package used standalone")
+        files = {name: (ROOT / "tokens" / name).read_text(encoding="utf-8") for name in parity.CLOSURE}
+        count, found = parity.wpf_pass(files)
+        self.assertEqual([], found)
+        self.assertGreater(count, 100)
+
+
 if __name__ == "__main__":
     unittest.main()

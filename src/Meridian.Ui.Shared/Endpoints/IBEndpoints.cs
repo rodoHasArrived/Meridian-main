@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Core.Config;
 using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
 using Meridian.Ui.Shared.Services;
@@ -35,6 +36,8 @@ public static class IBEndpoints
             var clientPortalReady = clientPortalConfig is { Enabled: true }
                 && Uri.TryCreate(clientPortalConfig.BaseUrl, UriKind.Absolute, out var baseUri)
                 && (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps);
+            // An absent IB section still connects with the defaults, so report those assignments.
+            var clientIds = (socketConfig ?? new IBOptions()).ResolveClientIds();
             var isIBApiAvailable = buildMode is "smoke" or "vendor";
 
             return Results.Json(new
@@ -52,6 +55,14 @@ public static class IBEndpoints
                 {
                     configured = socketConfig is not null,
                     ready = socketReady,
+                    clientIds = new
+                    {
+                        brokerage = clientIds.Brokerage,
+                        data = clientIds.Data,
+                        backfill = clientIds.Backfill,
+                        dataServices = clientIds.DataServices
+                    },
+                    clientIdConflicts = clientIds.DescribeConflicts()
                 },
                 clientPortal = new
                 {

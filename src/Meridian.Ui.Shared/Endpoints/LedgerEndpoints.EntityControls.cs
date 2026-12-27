@@ -139,6 +139,8 @@ public static partial class LedgerEndpoints
             { return Results.Json(await service.TransitionAsync(request, actor, context.RequestAborted), options); }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Meridian.Ledger.LedgerValidationException) { return Results.Conflict(new { error = ex.Message }); }
         }).RequireWorkstationTenantCompanyScope().RequireFundScopedWriteTenant().RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        MapEntityMasterLinkEndpoints(app, options);
     }
 
     private static async Task<bool> HasControlBookAccessAsync(Guid bookId, HttpContext context)

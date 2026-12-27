@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePolledRead } from "@/hooks/use-polled-read";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
+import { getMonitoringAlerts } from "@/lib/api/live-limits.api";
 import { getExecutionNotifications, type ExecutionNotification } from "@/lib/api/execution-workflows.api";
 import { isApiError } from "@/lib/api-errors";
 import { usePriceAlerts } from "@/lib/price-alerts/service";
@@ -22,6 +24,7 @@ import type { NotificationEnvelope } from "@/lib/notification-center/types";
 import type { OperatorInbox, SystemOverviewResponse } from "@/types";
 
 const DEFAULT_INBOX_POLL_INTERVAL_MS = 60_000;
+const MONITORING_ALERT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_INBOX_REQUEST_TIMEOUT_MS = 15_000;
 
 export interface UseNotificationCenterOptions {
@@ -57,6 +60,8 @@ interface ScopedInboxState {
 export function useNotificationCenter(options: UseNotificationCenterOptions): NotificationCenterApi {
   const { overview, fundAccountId, fetchInbox = getOperatorInbox, storage, pollIntervalMs = DEFAULT_INBOX_POLL_INTERVAL_MS } = options;
   const priceAlerts = usePriceAlerts();
+  // Past alerts stay true when a later poll fails, so the last list is kept until access is refused.
+  const { data: monitoringAlerts } = usePolledRead(getMonitoringAlerts, MONITORING_ALERT_POLL_INTERVAL_MS);
   const [execution, setExecution] = useState<ExecutionNotification[]>([]);
   useEffect(() => {
     setExecution([]);
@@ -179,10 +184,12 @@ export function useNotificationCenter(options: UseNotificationCenterOptions): No
         execution: execution.filter((item) => item.accountId.toLowerCase() === fundAccountId?.toLowerCase()),
         inbox: inbox?.items ?? [],
         systemEvents: overview?.recentEvents ?? [],
+        // A host from before this list existed answers with an object.
+        monitoringAlerts: Array.isArray(monitoringAlerts) ? monitoringAlerts : [],
         priceTriggers: priceAlerts.state.triggers,
         readState
       }),
-    [execution, fundAccountId, inbox, overview, priceAlerts.state.triggers, readState]
+    [execution, fundAccountId, inbox, monitoringAlerts, overview, priceAlerts.state.triggers, readState]
   );
 
   const findEnvelope = useCallback(

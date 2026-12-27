@@ -27,10 +27,32 @@ type FillAllocation =
 
 [<RequireQualifiedAccess>]
 module TradeAccounting =
+    /// Pro rata for a validated partial quantity. Keep multiplication before
+    /// division to retain the precision of previously recorded relief slices.
+    let PartialBasis (amount: decimal, quantity: decimal, available: decimal) =
+        amount * quantity / available
+
     /// Take the last slice exactly so repeated pro-rata allocation conserves the
     /// original amount, including any remainder at decimal precision.
     let AllocateSlice (amount: decimal, quantity: decimal, available: decimal) =
-        if quantity = available then amount else amount * quantity / available
+        if quantity = available then amount else PartialBasis(amount, quantity, available)
+
+    /// The caller has already checked every planned quantity is positive.
+    let MatchesAvailability (quantity: decimal, available: decimal, closes: bool) =
+        if closes then quantity = available else quantity < available
+
+    /// Preserve the order of decimal operations used in retained parcels. When that
+    /// order would lose basis, use the exact remainder or reject the unrepresentable plan.
+    let FinalPoolParcel (last: decimal, target: decimal, beforeLast: decimal) =
+        let candidate =
+            if last > System.Decimal.MaxValue - target then target - beforeLast
+            else last + target - (beforeLast + last)
+        if beforeLast + candidate = target then candidate
+        else
+            let residual = target - beforeLast
+            if beforeLast + residual <> target then
+                invalidOp "Pooled basis cannot be conserved at decimal precision."
+            residual
 
     /// Split the execution before any lots, cash or journals are changed. Decimal
     /// quantities retain fractional units, including fractional short covers.

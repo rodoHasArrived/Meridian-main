@@ -1,23 +1,9 @@
-using System.Globalization;
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Meridian.Contracts.Integrity;
-using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.PortfolioRecords.FundAccounts;
-using Meridian.Application.SecurityMaster;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.FundStructure;
-using Meridian.Contracts.Ledger;
-using Meridian.Contracts.SecurityMaster;
-using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
-using Meridian.Reporting;
-using Meridian.Storage.Export;
-using Meridian.Storage.Ledger;
-using Meridian.Strategies.Interfaces;
+using Meridian.Storage.FundAccounts;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 
@@ -27,37 +13,20 @@ public sealed partial class FundOperationsWorkspaceReadService
 {
 
     private async Task<IReadOnlyList<StrategyRunEntry>> LoadRunsAsync(
-        string fundProfileId,
-        CancellationToken ct)
+        WorkspaceReadContext context, CancellationToken ct)
     {
-        var runs = new List<StrategyRunEntry>();
-        await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
-        {
-            if (string.Equals(run.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase))
-            {
-                runs.Add(run);
-            }
-        }
-
-        return runs
-            .OrderByDescending(static run => run.StartedAt)
-            .ThenByDescending(static run => run.RunId, StringComparer.Ordinal)
+        var runs = await LoadFundScopedRunsAsync(context.RunScope, ct).ConfigureAwait(false);
+        return runs.Where(run => string.Equals(run.FundProfileId, context.FundProfileId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }
 
-    private async Task<IReadOnlyList<StrategyRunEntry>> LoadFundScopedRunsAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<StrategyRunEntry>> LoadFundScopedRunsAsync(
+        StrategyRunReadScope scope, CancellationToken ct)
     {
-        var runs = new List<StrategyRunEntry>();
-        await foreach (var run in _strategyRepository.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(run.FundProfileId))
-            {
-                runs.Add(run);
-            }
-        }
-
-        return runs
+        var runs = await _strategyRepository.QueryVisibleRunsAsync(
+            new StrategyRunRepositoryQuery(Limit: 0), scope, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return runs.Where(static run => !string.IsNullOrWhiteSpace(run.FundProfileId))
             .OrderByDescending(static run => run.StartedAt)
             .ThenByDescending(static run => run.RunId, StringComparer.Ordinal)
             .ToArray();
@@ -145,9 +114,10 @@ public sealed partial class FundOperationsWorkspaceReadService
                 StructureLabel: BuildStructureLabel(account),
                 WorkflowLabel: BuildWorkflowLabel(account),
                 ReportedPendingSettlement: TreasuryCashBasis.ReportedSettlement(latestSnapshot),
-                BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency));
+                BalanceCurrency: latestSnapshot is null ? null : TreasuryCashBasis.NormalizeCurrency(latestSnapshot.Currency),
+                IsTestBalance: IsTestBalance(latestSnapshot));
 
-            projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId,
+            projections.Add(new AccountWorkspaceProjection(summary, latestSnapshot, account.FundId, account.EffectiveFrom,
                 reconciliationRuns, reconciliationResults));
         }
 
@@ -156,6 +126,9 @@ public sealed partial class FundOperationsWorkspaceReadService
             .ThenBy(projection => projection.Summary.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    private static bool IsTestBalance(AccountBalanceSnapshotDto? snapshot)
+        => string.Equals(snapshot?.Source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase);
 
     private Task<IReadOnlyList<BankAccountSnapshot>> GetBankSnapshotsAsync(Guid fundId, CancellationToken ct)
         => ReadFundBankSnapshotsAsync(_fundAccountService, fundId, ct);
@@ -180,9 +153,10 @@ public sealed partial class FundOperationsWorkspaceReadService
             var latestSnapshot = await fundAccountService
                 .GetLatestBalanceSnapshotAsync(account.AccountId, ct)
                 .ConfigureAwait(false);
-            var bankLines = await fundAccountService
-                .GetBankStatementLinesAsync(account.AccountId, ct: ct)
+            var evidence = await fundAccountService
+                .GetBankStatementEvidenceAsync(account.AccountId, new BankStatementEvidenceScope.Latest(), ct)
                 .ConfigureAwait(false);
+            var bankLines = evidence.Lines;
             var latestLine = BankStatementClosingBalanceAuthority.SelectLatestLine(bankLines, account.BaseCurrency);
 
             snapshots.Add(new BankAccountSnapshot(
@@ -194,7 +168,7 @@ public sealed partial class FundOperationsWorkspaceReadService
                 CurrentBalance: latestSnapshot?.CashBalance ?? BankStatementClosingBalanceAuthority.SelectClosingBalance(bankLines, account.BaseCurrency),
                 PendingSettlement: latestSnapshot?.PendingSettlement ?? 0m,
                 LastStatementDate: BankStatementClosingBalanceAuthority.LatestStatementDate(bankLines),
-                StatementLineCount: bankLines.Count,
+                StatementLineCount: evidence.RetainedLineCount ?? bankLines.Count,
                 LatestTransactionType: latestLine?.TransactionType,
                 LatestTransactionAmount: latestLine?.Amount));
         }
@@ -250,6 +224,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        var scope = await TreasuryAccountScope.ResolveAsync(accounts, brokerageSync, ct).ConfigureAwait(false);
+        accounts = scope.Counted;
         var cashBasis = TreasuryCashBasis.Build(accounts, currency);
         decimal? financing = 0m;
         var realized = 0m;
@@ -260,15 +236,12 @@ public sealed partial class FundOperationsWorkspaceReadService
         var netExposure = 0m;
         var totalEquity = 0m;
         var contributingRunCount = 0;
+        var runScope = ReportingCurrencyScope.Split(
+            portfolios.OfType<PortfolioSummary>(), currency, static portfolio => portfolio.LedgerCurrency);
 
-        foreach (var portfolio in portfolios)
+        foreach (var portfolio in runScope.IncludedOrUndeclared)
         {
             ct.ThrowIfCancellationRequested();
-            if (portfolio is null)
-            {
-                continue;
-            }
-
             contributingRunCount++;
             financing = financing is { } total && portfolio.Financing is { } runFinancing ? total + runFinancing : null;
             realized += portfolio.RealizedPnl;
@@ -294,19 +267,20 @@ public sealed partial class FundOperationsWorkspaceReadService
                     ? "No financing costs have been recorded for the current fund scope."
                     : $"Financing costs total {financing:C2} across linked runs."
         };
+        highlights.AddRange(scope.Notes);
         highlights.AddRange(cashBasis.Highlights);
+        if (runScope.DescribeExcluded("Run equity", static portfolio => portfolio.TotalEquity) is { } excludedRuns)
+        {
+            highlights.Add(excludedRuns);
+        }
 
         // A null margin position list means the host has no retained broker sync reader.
         TreasuryMarginBasisResult? marginBasis = null;
         if (brokerageSync is not null)
         {
             var marginAccounts = new List<TreasuryMarginAccount>();
-            foreach (var account in accounts.Where(static account => TreasuryMarginBasis.CanCarryMargin(account.AccountType)))
-            {
-                ct.ThrowIfCancellationRequested();
-                var state = await brokerageSync.GetReportedAccountStateAsync(account.AccountId, ct).ConfigureAwait(false);
-                marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, state));
-            }
+            foreach (var account in scope.MarginAccounts)
+                marginAccounts.Add(new TreasuryMarginAccount(account.AccountId, account.BaseCurrency, scope.States.GetValueOrDefault(account.AccountId)));
 
             marginBasis = TreasuryMarginBasis.Build(marginAccounts, currency);
             highlights.AddRange(marginBasis.Highlights);

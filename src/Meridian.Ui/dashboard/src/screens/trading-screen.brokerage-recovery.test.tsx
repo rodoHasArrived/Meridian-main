@@ -49,6 +49,41 @@ describe("BrokerageRecoveryPanel", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it("lists each retained order awaiting broker evidence with its unconfirmed quantity and open question", () => {
+    render(panel(readiness({
+      brokerageRecovery: {
+        ...recovery, status: "Blocked", detail: "Retained orders still require authoritative broker recovery.",
+        blockingReasons: ["Retained orders still require authoritative broker recovery."],
+        ordersAwaitingBrokerEvidence: [
+          { orderId: "ord-lost-response", brokerOrderId: null, symbol: "AAPL", side: "Buy", quantity: 10, filledQuantity: 0, unconfirmedQuantity: 10, lastKnownStatus: "PendingNew", uncertainty: "SubmissionOutcome", detail: "The order was sent and no acknowledgement was retained.", strategyId: "mean-reversion", runId: "run-7", createdAt: "2026-10-05T15:29:00Z", lastUpdatedAt: null },
+          { orderId: "ord-partial", brokerOrderId: "brk-88", symbol: "MSFT", side: "Sell", quantity: 250, filledQuantity: 100, unconfirmedQuantity: 150, lastKnownStatus: "PartiallyFilled", uncertainty: "WorkingOrderUnverified", detail: "Fills may have occurred that are not booked here.", strategyId: null, runId: null, createdAt: "2026-10-05T15:20:00Z", lastUpdatedAt: "2026-10-05T15:21:00Z" }
+        ]
+      }
+    })));
+
+    const table = screen.getByRole("table", { name: "Orders awaiting broker evidence" });
+    const lost = within(table).getByText("ord-lost-response").closest("tr")!;
+    expect(lost).toHaveTextContent("Submission not confirmed");
+    expect(lost).toHaveTextContent("No acknowledgement retained");
+    expect(lost).toHaveTextContent("10 / 10");
+    expect(lost).toHaveTextContent("mean-reversion · run-7");
+    const partial = within(table).getByText("ord-partial").closest("tr")!;
+    expect(partial).toHaveTextContent("brk-88");
+    expect(partial).toHaveTextContent("150 / 250");
+    expect(partial).toHaveTextContent("Not verified since retained");
+    expect(partial).toHaveTextContent("Manual");
+    expect(screen.getByRole("status", { name: "Brokerage recovery readiness" })).toHaveTextContent("Live trading blocked");
+  });
+
+  it("distinguishes no orders awaiting evidence from an order book that could not be read", () => {
+    const { unmount } = render(panel(readiness({ brokerageRecovery: { ...recovery, ordersAwaitingBrokerEvidence: [] } })));
+    expect(screen.getByText("No retained order is waiting for broker evidence.")).toBeInTheDocument();
+    unmount();
+
+    render(panel(readiness({ brokerageRecovery: { ...recovery, ordersAwaitingBrokerEvidence: null } })));
+    expect(screen.getByText("Retained orders could not be read. An empty list does not mean none are waiting.")).toBeInTheDocument();
+  });
+
   it.each(["isComplete", "isFresh", "isConsistent"] as const)("blocks %s evidence even with a Ready server label", (field) => {
     render(panel(readiness({ brokerageRecovery: { ...recovery, portfolio: { ...recovery.portfolio!, [field]: false } } })));
     expect(screen.getByRole("status", { name: "Brokerage recovery readiness" })).toHaveTextContent("Live trading blocked");

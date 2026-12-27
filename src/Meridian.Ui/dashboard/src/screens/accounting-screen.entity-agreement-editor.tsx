@@ -11,6 +11,7 @@ import type { AgreementDetail, AgreementList, AgreementRevision } from "@/types/
 import type { AccountingArrangementPartyMapping, AccountingArrangementRecord, AccountingArrangementTemplate, EntityOperationScope, IntercompanyAccountingArrangement } from "@/types/entity-operations";
 import { effectiveUtc, MutationFeedback, newIdentity, OperationError, OperationField, today, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 import { AgreementPartyAccounts } from "./accounting-screen.entity-party-accounts";
+import { TimeText } from "@/components/ui/time-text";
 
 const templates: AccountingArrangementTemplate[] = ["Loan", "CostRecharge", "ManagementFee", "ExpenseShare", "CashSweep", "Guarantee", "Manual", "LoanInterest"];
 const emptyParty = (entityId = ""): AccountingArrangementPartyMapping => ({ entityId, ledgerBookId: "", receivableAccountNodeId: "", payableAccountNodeId: "", settlementAccountNodeId: null, revenueAccountNodeId: null, expenseAccountNodeId: null });
@@ -108,6 +109,6 @@ function CanonicalTerms({ revision, entityName }: { revision: AgreementRevision;
   return <section className="space-y-2 rounded border border-border bg-muted/20 p-3" aria-label="Pinned legal terms"><h5 className="text-sm font-semibold">Approved legal version {revision.agreementVersion} · {terms.code}</h5>
     <p className="text-sm">{entityName(terms.partyOneId)} ({terms.partyOneRole}) ↔ {entityName(terms.partyTwoId)} ({terms.partyTwoRole}) · {terms.currency}</p>
     <p className="text-xs">Legal window {terms.effectiveFrom} → {terms.effectiveTo ?? "Open"} (exclusive) · {terms.terms?.scheduleDescription ?? "No settlement cadence specified"} · {terms.terms?.settlementDays == null ? "No due-day policy specified" : `${terms.terms.settlementDays} calendar days`}</p>
-    <p className="break-all font-mono text-xs">Approved payload {revision.payloadHash}</p><p className="text-xs">Approved by {revision.approver} · {revision.approvedAtUtc} · {terms.evidence?.length ?? 0} canonical evidence references</p>
+    <p className="break-all font-mono text-xs">Approved payload {revision.payloadHash}</p><p className="text-xs">Approved by {revision.approver} · <TimeText value={revision.approvedAtUtc} precision="second" /> · {terms.evidence?.length ?? 0} canonical evidence references</p>
   </section>;
 }

@@ -83,6 +83,10 @@ public sealed record TradeExecutedEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BrokerActivityId { get; init; }
 
+    /// <summary>Set only while a broker fill is posted. The lot book retains it, not the handoff.</summary>
+    [JsonIgnore]
+    internal BrokerFillLedgerScope? LedgerScope { get; init; }
+
     internal TradeExecutedEvent FreezeFees() => this with
     {
         MarketDataEvidence = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(MarketDataEvidence),
@@ -137,7 +141,7 @@ public sealed record TradeExecutedEvent(
     public decimal GrossValue =>
         FilledQuantity * (UsesFaceValuePercentageOfPar
             ? FillPrice / 100m
-            : FillPrice * (ContractMultiplier > 0m ? ContractMultiplier : 1m));
+            : FillPrice * ContractSizing.MultiplierOrOne(ContractMultiplier));
 }
 
 /// <summary>A separately identified source fee; commission is not repeated here.</summary>

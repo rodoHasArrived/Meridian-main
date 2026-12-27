@@ -139,6 +139,10 @@ gh workflow run targeted-test.yml --ref <branch> -f mode=dotnet-filtered -f dotn
 - `src/Meridian.Infrastructure/` - provider and integration adapters
 - `src/Meridian.Storage/` - WAL, archival, packaging, and durability paths
 - `src/Meridian.Execution/`, `src/Meridian.Risk/` - order routing and pre-trade controls
+- `src/Meridian.Ledger/`, `src/Meridian.FSharp.Ledger/`, `src/Meridian.FinancialOperations/` - ledger, posting, and
+  accounting operations
+- `src/Meridian.Application/DirectLending/`, `src/Meridian.FSharp.DirectLending.Aggregates/` - direct lending
+  services and F# aggregates (there is no `Meridian.Lending` project)
 - `tests/` - regression and subsystem coverage
 
 ## Quality Guardrails

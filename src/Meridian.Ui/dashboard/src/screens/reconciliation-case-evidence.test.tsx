@@ -38,11 +38,36 @@ const retainedMatch: RetainedStatementCaseEvidence = {
 };
 
 describe("retained reconciliation case evidence", () => {
+  it("shows the original amount and the rate behind a converted allocation only", () => {
+    const [source] = retainedMatch.match.sourceAllocations;
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, sourceAllocations: [{ ...source, amount: "1085",
+      fxConversion: { fromCurrency: "EUR", toCurrency: "USD", sourceAmount: "1000", rate: "1.085", rateDate: "2026-11-19", method: "direct", source: "fx-rates.json sha256:abc" } }] } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    const records = within(screen.getByRole("region", { name: "Statement records" }));
+    expect(records.getByText(/^1,000(\.0+)? EUR$/)).toBeVisible();
+    expect(records.getByText(/1\.085 EUR→USD · direct · quoted/)).toBeVisible();
+    expect(records.getByText("fx-rates.json sha256:abc")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Ledger records" })).queryByText("FX rate")).toBeNull();
+  });
+
+  it("shows the rate and says its source is not available when the provider stated none", () => {
+    const [source] = retainedMatch.match.sourceAllocations;
+    const statementEvidence = { ...retainedMatch, match: { ...retainedMatch.match, sourceAllocations: [{ ...source, amount: "1100",
+      fxConversion: { fromCurrency: "EUR", toCurrency: "USD", sourceAmount: "1000", rate: "1.1", rateDate: null, method: null, source: null } }] } };
+    render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
+    const records = within(screen.getByRole("region", { name: "Statement records" }));
+    expect(records.getByText("1.1 EUR→USD · quote date not recorded")).toBeVisible();
+    expect(records.getByText("Rate source").nextElementSibling).toHaveTextContent("Not available");
+  });
+
   it("keeps the signed bank difference separate from the journal residual and exposes line and receipt IDs", async () => {
     const bankActivity = {
       rule: "bank-transaction-id-v1", status: "AmountConflict", candidateCount: 1, accountId: "operating",
       currency: "USD", statementReceiptId: "statement-receipt", statementBatchId: "statement-batch", statementRevision: 2,
       statementLineIds: ["line-s"], ledgerEntryIds: ["entry-a"], evidenceDigest: "evidence-digest",
+      classifications: [{ lineId: "line-s", bookingDate: "2026-11-19", valueDate: "2026-11-20",
+        amount: "-9007199254740992.123456", category: "Bank fee", rule: "bank-class-uncorroborated-v1",
+        reviewRequired: true, reason: "The statement and bank amounts disagree." }],
       statementTotal: "-9007199254740992.123456", feedTotal: "-9007199254740992.123455", residual: "-0.000001",
       feed: [{ receiptId: "feed-receipt", batchId: "feed-batch", lineId: "line-b", revision: 3,
         bookingDate: "2026-11-20", amount: "-9007199254740992.123455" }]
@@ -51,10 +76,15 @@ describe("retained reconciliation case evidence", () => {
     render(<MemoryRouter><ReconciliationCaseEvidence item={{ ...item, statementEvidence }} /></MemoryRouter>);
     const comparison = within(screen.getByRole("region", { name: "Bank activity at reconciliation" }));
     expect(comparison.getByText(/Amounts disagree/)).toBeVisible();
+    const categories = within(comparison.getByRole("list", { name: "Statement classifications" }));
+    expect(categories.getByText("Bank fee · Review required")).toBeVisible();
+    expect(categories.getByText(/9,007,199,254,740,992\.123456/)).toBeVisible();
+    expect(categories.getByText("The statement and bank amounts disagree.")).toBeVisible();
     expect(comparison.getByText(/0\.000001/)).toBeVisible();
     expect(comparison.getAllByText(/9,007,199,254,740,992\.123455/)).toHaveLength(2);
     expect(comparison.getByText(/Bank line line-b/)).not.toBeVisible();
     await userEvent.click(comparison.getByText("Bank and ledger identifiers"));
+    expect(comparison.getByText(/bank-class-uncorroborated-v1/)).toHaveTextContent("line-s");
     expect(comparison.getByText(/Bank line line-b/)).toHaveTextContent("feed-receipt");
     expect(comparison.getByText(/Statement revision 2/)).toHaveTextContent("statement-receipt");
     expect(comparison.getByText("Ledger entry entry-a")).toBeVisible();

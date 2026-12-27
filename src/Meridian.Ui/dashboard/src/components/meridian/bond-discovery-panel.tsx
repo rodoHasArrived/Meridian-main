@@ -8,6 +8,7 @@ import { describeApiError } from "@/lib/api-errors";
 import { bondDiscoveryListingKey, discoverProviderBonds, stageBondDiscoveryCandidate, type BondDiscoveryCandidate, type BondDiscoveryResult } from "@/lib/api/bond-discovery.api";
 import type { DataUploadPreviewResult } from "@/types";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface BondDiscoveryPanelProps {
   api?: { discover?: typeof discoverProviderBonds; stage?: typeof stageBondDiscoveryCandidate };
@@ -85,7 +86,7 @@ export function BondDiscoveryPanel({ api = {} }: BondDiscoveryPanelProps) {
     </form>
     {error ? <StatusBanner role="alert" tone="danger" title={<span className="text-foreground">{error}</span>} /> : null}
     {result ? <>
-      <p className="text-xs text-muted-foreground">{result.providerLabel} · Observed {result.observedAtUtc}</p>
+      <p className="text-xs text-muted-foreground">{result.providerLabel} · Observed <TimeText value={result.observedAtUtc} precision="second" /></p>
       {!result.available ? <StatusBanner tone="warning" title={<span className="text-foreground">Provider bond lookup unavailable</span>} detail={result.unavailableReason ?? "No configured bond discovery provider is available."} /> : null}
       {result.available && !result.candidates.length ? <p role="status">No bond candidates returned. Check the query or retry provider lookup.</p> : null}
       {!result.canStage ? <StatusBanner tone="warning" title={<span className="text-foreground">Candidate staging requires Modify Security Master permission.</span>} /> : null}

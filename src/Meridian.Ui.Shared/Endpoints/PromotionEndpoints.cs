@@ -49,6 +49,56 @@ public static class PromotionEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope();
 
+        group.MapPost("/readiness", async (PromotionApprovalRequest request, HttpContext context) =>
+        {
+            if (TryAuthorizePromotionRead(context) is { } authorizationFailure)
+                return authorizationFailure;
+
+            var service = context.RequestServices.GetService<PromotionService>();
+            if (service is null)
+                return Results.Problem("Promotion service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+
+            if (string.IsNullOrWhiteSpace(request.RunId))
+                return Results.BadRequest(new { error = "Enter the run to check." });
+
+            // A live target's checks disclose facts about the run's fund account (its broker
+            // connection, its overrides, its paper review). Only someone who could make the
+            // approval may read them, and nobody else is told that nothing would refuse it.
+            var scope = ResolveStrategyRunScope(context);
+            var authorityScope = await service.GetPromotionAuthorityScopeAsync(request.RunId, scope, context.RequestAborted)
+                .ConfigureAwait(false);
+            if (authorityScope.TargetsLive &&
+                (!HasPromotionMutationPermission(context) || !IsHumanReviewer(context) ||
+                 authorityScope.FundAccountId is not { } account ||
+                 !await CanAuthorizeAccountAsync(context, account).ConfigureAwait(false)))
+                return EndpointHelpers.Forbidden();
+
+            // The approval records the authenticated actor, whatever the body says; check the same.
+            var draft = EndpointAuthorization.TryResolveActor(context, out var actor)
+                ? request with { ApprovedBy = actor }
+                : request;
+            var readiness = await service.PreviewApprovalAsync(
+                    draft,
+                    scope,
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+
+            return readiness.Found
+                ? Results.Json(readiness, jsonOptions)
+                : Results.Json(readiness, jsonOptions, statusCode: StatusCodes.Status404NotFound);
+        })
+        .WithName("PreviewPromotionApprovalReadiness")
+        .DeclareNonMutating("Runs the approval checks over a draft and reports them; PreviewApprovalAsync reserves no decision, writes no audit entry and creates no run.")
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<PromotionApprovalReadiness>(200)
+        .Produces(400)
+        .Produces(401)
+        .Produces(403)
+        .Produces<PromotionApprovalReadiness>(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
         group.MapPost("/approve", async (PromotionApprovalRequest request, HttpContext context) =>
         {
             if (TryAuthorizePromotionMutation(context, jsonOptions) is { } authorizationFailure)
@@ -172,6 +222,58 @@ public static class PromotionEndpoints
         .Produces(501)
         .RequireWorkstationTenantCompanyScope();
 
+        group.MapGet("/runs/{runId}/walk-forward-reports", async (string runId, HttpContext context) =>
+        {
+            var reports = context.RequestServices.GetService<WalkForwardReportService>();
+            if (reports is null)
+                return Results.Problem("Walk-forward reports are not registered.", statusCode: StatusCodes.Status501NotImplemented);
+
+            var list = await reports.ListAsync(runId, ResolveStrategyRunScope(context), context.RequestAborted).ConfigureAwait(false);
+            return list is null
+                ? Results.NotFound(new { error = $"Run '{runId}' was not found." })
+                : Results.Json(list, jsonOptions);
+        })
+        .WithName("GetWalkForwardReports").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<WalkForwardReportList>(200)
+        .Produces(401)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope();
+
+        group.MapPost("/runs/{runId}/walk-forward-reports", async (
+            string runId,
+            CreateWalkForwardReportRequest request,
+            HttpContext context) =>
+        {
+            if (TryAuthorizePromotionMutation(context, jsonOptions) is { } authorizationFailure)
+                return authorizationFailure;
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+
+            var reports = context.RequestServices.GetService<WalkForwardReportService>();
+            if (reports is null)
+                return Results.Problem("Walk-forward reports are not registered.", statusCode: StatusCodes.Status501NotImplemented);
+
+            var result = await reports.CreateAsync(
+                    runId, request?.Windows, actor, ResolveStrategyRunScope(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            return result switch
+            {
+                { Report: { } report } => Results.Json(report, jsonOptions, statusCode: StatusCodes.Status201Created),
+                { Refusal: { } refusal } => Results.BadRequest(new { error = refusal }),
+                _ => Results.NotFound(new { error = $"Run '{runId}' was not found." })
+            };
+        })
+        .WithName("CreateWalkForwardReport").RequirePermission(UserPermission.ManageStrategies)
+        .Produces<RetainedWalkForwardReport>(201)
+        .Produces(400)
+        .Produces(401)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
         group.MapPost("/runs/{runId}/walk-forward-evidence", async (
             string runId,
             RecordWalkForwardEvidenceRequest request,
@@ -184,32 +286,23 @@ public static class PromotionEndpoints
             if (service is null)
                 return Results.Problem("Promotion service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
 
-            if (request is null)
-                return Results.BadRequest(new { error = "Walk-forward evidence payload is required." });
+            // The report was derived here from retained runs. Typed figures or a free-text pointer
+            // to a report prove nothing about this run, so neither is accepted.
+            if (string.IsNullOrWhiteSpace(request?.ReportId))
+                return Results.BadRequest(new { error = "Walk-forward evidence requires the id of a retained walk-forward report." });
 
-            var evidence = new StrategyRunWalkForwardEvidence(
-                OutOfSampleSharpeRatio: request.OutOfSampleSharpeRatio,
-                OutOfSampleMaxDrawdownPercent: request.OutOfSampleMaxDrawdownPercent,
-                DegradationRatio: request.DegradationRatio,
-                WindowCount: request.WindowCount,
-                RecordedAt: DateTimeOffset.UtcNow,
-                SourceReference: string.IsNullOrWhiteSpace(request.SourceReference) ? null : request.SourceReference.Trim());
-
-            // Reject values outside their mathematical domain (non-finite numbers, negative
-            // drawdown magnitudes) — they would pass the promotion policy's threshold
-            // comparisons and let fabricated evidence clear the live-promotion gate.
-            if (evidence.Validate() is { } validationError)
-                return Results.BadRequest(new { error = validationError });
-
-            var updated = await service.RecordWalkForwardEvidenceAsync(
+            var result = await service.RecordWalkForwardEvidenceAsync(
                     runId,
-                    evidence,
+                    request.ReportId.Trim(),
                     ResolveStrategyRunScope(context),
                     context.RequestAborted)
                 .ConfigureAwait(false);
-            return updated is null
-                ? Results.NotFound(new { error = $"Run '{runId}' was not found." })
-                : Results.Json(updated.WalkForwardEvidence, jsonOptions, statusCode: StatusCodes.Status201Created);
+            return result switch
+            {
+                { Evidence: { } evidence } => Results.Json(evidence, jsonOptions, statusCode: StatusCodes.Status201Created),
+                { Refusal: { } refusal } => Results.BadRequest(new { error = refusal }),
+                _ => Results.NotFound(new { error = $"Run '{runId}' was not found." })
+            };
         })
         .WithName("RecordWalkForwardEvidence").RequirePermission(UserPermission.ManageStrategies)
         .Produces<StrategyRunWalkForwardEvidence>(201)

@@ -6,9 +6,11 @@ using Meridian.Contracts.Operations;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Ledger;
 using static Meridian.Contracts.Text.TextPrimitives;
@@ -36,6 +38,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
     private readonly IControlledCloseAuthorizationStore? _controlledCloseAuthorizations;
     private readonly Meridian.FinancialOperations.Intercompany.IntercompanyLedgerPostingAuthority? _intercompanyPostingAuthority;
     private readonly IConsolidationFxAuthority? _intercompanyFxAuthority;
+    private readonly FundUnitRegisterService? _unitRegister;
     private readonly Meridian.Application.FundStructure.LifecycleLedgerPostingAuthority? _lifecycleCloseAuthority;
 
     public ManualJournalEntryWorkbenchService(
@@ -59,7 +62,11 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         IControlledCloseAuthorizationStore? controlledCloseAuthorizations = null,
         Meridian.Application.FundStructure.LifecycleLedgerPostingAuthority? lifecycleCloseAuthority = null,
         Meridian.FinancialOperations.Intercompany.IntercompanyLedgerPostingAuthority? intercompanyPostingAuthority = null,
-        IConsolidationFxAuthority? intercompanyFxAuthority = null)
+        IConsolidationFxAuthority? intercompanyFxAuthority = null,
+        FundUnitRegisterService? unitRegister = null,
+        IAccountQueryService? accountQueries = null,
+        Func<IAccountQueryService?>? accountQueriesFactory = null,
+        Func<IStatementClassificationDraftGuard?>? classificationGuard = null)
     {
         _draftStore = draftStore ?? throw new ArgumentNullException(nameof(draftStore));
         _configurationService = configurationService ?? throw new ArgumentNullException(nameof(configurationService));
@@ -74,10 +81,13 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         _lifecycleCloseAuthority = lifecycleCloseAuthority;
         _intercompanyPostingAuthority = intercompanyPostingAuthority;
         _intercompanyFxAuthority = intercompanyFxAuthority;
+        _unitRegister = unitRegister;
         _mutationRecovery = mutationRecovery ?? DefaultMutationRecoveryFor(draftStore);
         _recurringStore = recurringStore;
         _consolidationGuard = consolidationGuard;
         _assetEvidenceArtifacts = evidenceArtifacts;
+        _classificationGuard = classificationGuard;
+        _accountQueries = new(() => accountQueries ?? accountQueriesFactory?.Invoke());
         _assetCandidatePosting = new(() => assetCandidatePosting ?? assetCandidatePostingFactory?.Invoke());
         _assetAccountingSource = new(() => assetAccountingSource ?? assetAccountingSourceFactory?.Invoke());
     }
@@ -131,7 +141,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         var audit = await _auditStore.ListAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
         var bankTransactions = await ListBankTransactionsAsync(ct).ConfigureAwait(false);
         var posted = await BuildPostedPrivateCapitalActivityProjectionAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
-        var reportPackWorkflowRecords = _reportPackWorkflowService?.ListRecords(200) ?? [];
+        var reportPackWorkflowRecords = ListFundReportPacks(normalizedFundProfileId, normalizedTenantId, normalizedCompanyId);
         var privateCapitalActivity = PrivateCapitalActivityProjectionBuilder.Build(
             new PrivateCapitalActivityProjectionInput(
                 normalizedFundProfileId,
@@ -168,7 +178,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         var audit = await _auditStore.ListAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
         var bankTransactions = await ListBankTransactionsAsync(ct).ConfigureAwait(false);
         var posted = await BuildPostedPrivateCapitalActivityProjectionAsync(normalizedFundProfileId, ledgerBookId, ct, normalizedTenantId, normalizedCompanyId).ConfigureAwait(false);
-        var reportPackWorkflowRecords = _reportPackWorkflowService?.ListRecords(200) ?? [];
+        var reportPackWorkflowRecords = ListFundReportPacks(normalizedFundProfileId, normalizedTenantId, normalizedCompanyId);
         return PrivateCapitalActivityProjectionBuilder.Build(
             new PrivateCapitalActivityProjectionInput(
                 normalizedFundProfileId,
@@ -179,6 +189,19 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 posted,
                 reportPackWorkflowRecords));
     }
+
+    /// <summary>
+    /// Every report pack for the fund, limited to the tenant and company when the caller supplies them.
+    /// Fund ids are not unique across tenants, and a cap across funds could drop the fund's own packs.
+    /// </summary>
+    private IReadOnlyList<ReportPackWorkflowRecordDto> ListFundReportPacks(
+        string fundProfileId,
+        string? tenantId,
+        string? companyId) =>
+        (_reportPackWorkflowService?.ListRecordsForFundProfile(fundProfileId) ?? [])
+            .Where(record => (tenantId is null || string.Equals(record.TenantId, tenantId, StringComparison.Ordinal))
+                && (companyId is null || string.Equals(record.CompanyId, companyId, StringComparison.Ordinal)))
+            .ToArray();
 
     private async Task<PostedPrivateCapitalActivityProjection?> BuildPostedPrivateCapitalActivityProjectionAsync(
         string fundProfileId,
@@ -328,6 +351,12 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Reconciliation fee evidence requires server-authorized preparation from retained source observations.");
         EnsureAssetAccountingSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
         EnsureOpeningBalanceSaveAuthority(request.Draft, existing, trustedAutomatedIntake);
+        EnsureClassificationSaveAuthority(request, existing, trustedAutomatedIntake);
+        // The case may link its rejected journal to another open item. The server then states the source facts again.
+        var relinked = trustedAutomatedIntake && existing is { Status: ManualJournalEntryStatusDto.Rejected, BankMovement: { SettlementId: not null } rejected } &&
+            request.Draft.BankMovement is { SettlementId: not null } movement && movement.FinancialAccountId == rejected.FinancialAccountId &&
+            string.Equals(movement.ExternalTransactionId, rejected.ExternalTransactionId, StringComparison.OrdinalIgnoreCase) &&
+            request.Draft.ReconciliationBreakId == existing.ReconciliationBreakId;
         var normalizedDraft = await NormalizeAndValidateAsync(request.Draft with
         {
             TenantId = requestedTenantId,
@@ -360,7 +389,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 ? request.Draft.IntercompanyAccrualEvidenceJson : existing?.IntercompanyAccrualEvidenceJson,
             IntercompanyAccrualEvidenceDigest = trustedAutomatedIntake && CanReplaceAccrualEvidence(existing)
                 ? request.Draft.IntercompanyAccrualEvidenceDigest : existing?.IntercompanyAccrualEvidenceDigest,
-            PrivateCapitalAuthorityJson = existing is null
+            PrivateCapitalAuthorityJson = existing is null || relinked
                 ? (trustedAutomatedIntake ? request.Draft.PrivateCapitalAuthorityJson : null)
                 : existing.PrivateCapitalAuthorityJson,
             DistributionDeclarationJson = existing is null
@@ -370,9 +399,16 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             ReconciliationBreakId = existing is null
                 ? (trustedAutomatedIntake ? NormalizeOptional(request.Draft.ReconciliationBreakId) : null)
                 : existing.ReconciliationBreakId,
-            TreasuryContext = existing is not null &&
+            // What the first reviewer saw and attached stays with the journal.
+            EvidenceAttachments = relinked ? existing!.EvidenceAttachments : request.Draft.EvidenceAttachments,
+            LifecycleTransitions = relinked ? existing!.LifecycleTransitions : request.Draft.LifecycleTransitions,
+            BankMovement = existing is null || relinked
+                ? (trustedAutomatedIntake ? request.Draft.BankMovement : null)
+                : existing.BankMovement,
+            TreasuryContext = existing is not null && !relinked &&
                 (existing.PrivateCapitalAuthorityJson is not null ||
                  DistributionDeclarationDraftProducer.IsDeclarationDraft(existing) ||
+                 FundUnitCapitalJournals.IsRegisterKey(existing.TreasuryContext?.IdempotencyKey) ||
                  existing.RequiresRecurringJournalEvidence || existing.RecurringJournalEvidenceJson is not null ||
                  RecurringJournalEvidenceGuard.IsRecurring(existing.TreasuryContext?.IdempotencyKey) ||
                  existing.RequiresValuationMarkEvidence || existing.ValuationMarkEvidenceJson is not null ||
@@ -419,6 +455,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             RequiresConsolidationEvidence = (existing is not null && IsConsolidationDraft(existing)) ||
                 IsConsolidationDraft(request.Draft)
         }, allowIncomplete: true, ct).ConfigureAwait(false);
+        await ValidateStatementAccountingAsync(normalizedDraft, ct).ConfigureAwait(false);
         normalizedDraft = await RetainIntercompanyFxForSaveAsync(normalizedDraft, ct).ConfigureAwait(false);
         EnsureRequestedLedgerBookMatchesDraft(request.LedgerBookId, normalizedDraft);
         if (existing is not null)
@@ -464,6 +501,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             PreparedBy = RequireText(request.Actor, nameof(request.Actor)),
             EvidenceLinks = MergeEvidenceLinks(normalizedDraft.EvidenceLinks, request.EvidenceLinks)
         };
+        if (relinked)
+            saved = saved with
+            {
+                EvidenceLinks = MergeEvidenceLinks(existing!.EvidenceLinks, saved.EvidenceLinks),
+                LifecycleTransitions = [.. existing.LifecycleTransitions, new($"manual-je-transition-{Guid.NewGuid():N}", existing.Status, saved.Status,
+                    JournalEntryLifecycleActionDto.Relink, saved.PreparedBy, now,
+                    $"Now settles {saved.BankMovement!.SettlementId}. The rejected version settled {existing.BankMovement!.SettlementId}.",
+                    NormalizeOptional(request.CorrelationId))]
+            };
         saved = ClearManualJournalReviewMetadataForEditableDraft(saved);
 
         await PersistMutationAsync([saved], ["manual-je.save-draft"], request.Actor, request.CorrelationId,
@@ -522,6 +568,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             // A read-only validation request is not authority to invent a policy or source receipt.
             PrivateCapitalAuthorityJson = existing?.PrivateCapitalAuthorityJson,
             PriorPeriodAdjustmentSource = existing?.PriorPeriodAdjustmentSource,
+            BankMovement = existing?.BankMovement,
             DistributionDeclarationJson = existing?.DistributionDeclarationJson,
             RecurringJournalEvidenceJson = existing?.RecurringJournalEvidenceJson,
             RecurringJournalEvidenceDigest = existing?.RecurringJournalEvidenceDigest,
@@ -793,7 +840,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 ct,
                 item => item with { ApprovedAtUtc = now, ApprovedBy = RequireText(request.Actor, nameof(request.Actor)) }).ConfigureAwait(false),
             JournalEntryLifecycleActionDto.Reject => await ApplyStatusTransitionAsync(
-                RequireStatus(validated, ManualJournalEntryStatusDto.Submitted, request.Action),
+                RequireRejectable(validated),
                 RequireApprovalLifecycleEvidence(RequireLifecycleDecisionNotes(request), validated),
                 ManualJournalEntryStatusDto.Rejected,
                 "manual-je.reject",
@@ -1258,6 +1305,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             AddMetadataTag(tags, "externalTransactionId", correction.FeeTransactionId);
             AddMetadataTag(tags, "threeWayFeeEconomicKey", correction.EconomicKey);
         }
+        AddBankMovementTags(tags, draft);
         AddMetadataTag(tags, "securityMasterProvenance", securityLineage?.Provenance);
         AddMetadataTag(tags, "securityMasterLineage", securityLineage?.Lineage);
         if (securityLineage?.PerLine is { } perLine)
@@ -1299,7 +1347,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             SettlementReference: NormalizeOptional(postingCommand.TreasuryContext?.SettlementReference),
             Tags: tags,
             EvidenceReferences: recurringSources.Concat(evidenceLinks.Where(link => !recurringSources.Any(source => source.Uri == link))
-                .Select(link => new JournalEvidenceReference(
+                .Select(link => ClassificationEvidence.IsLink(link)
+                    ? ClassificationEvidence.Reference(link, recordedAtUtc, draft.PostedBy ?? "manual-journal-entry-workbench")
+                    : new JournalEvidenceReference(
                 EvidenceId: link,
                 Uri: link,
                 Kind: ClassifyManualPostingEvidence(link).ToString(),
@@ -1745,6 +1795,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         {
             JournalEntryId = correctionId,
             ThreeWayFeeCorrection = null,
+            BankMovement = null,
             Status = ManualJournalEntryStatusDto.Draft,
             Memo = string.IsNullOrWhiteSpace(request.Notes)
                 ? $"{(reverseSides ? "Reversal" : "Rebook")} for journal entry {posted.JournalEntryId:D}"
@@ -1803,6 +1854,17 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = Meridian.FinancialOperations.Ledger.Exchange.JournalFileStaging.CorrectionIdentity(posted.JournalEntryId, correctionId) }
             };
         }
+        if (FundUnitCapitalJournals.IsRegisterKey(posted.TreasuryContext?.IdempotencyKey))
+        {
+            // The clone would otherwise reuse the posted journal's identity for different content.
+            correction = correction with
+            {
+                TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
+                { IdempotencyKey = FundUnitCapitalJournals.CorrectionKey(posted.JournalEntryId, correctionId) }
+            };
+        }
+        if (posted.ReconciliationBreakId is not null)
+            correction = WithBreakCorrectionIdentity(correction);
         if (posted.ThreeWayFeeCorrection is not null)
             correction = correction with
             {
@@ -1818,6 +1880,15 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = IntercompanyAccrualEvidenceGuard.CorrectionKey(posted.JournalEntryId, correctionId) }
             };
         }
+        if (Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService.IsSettlementKey(posted.TreasuryContext?.IdempotencyKey))
+        {
+            // The clone would otherwise reuse the posted settlement's posting identity for different content.
+            correction = correction with
+            {
+                TreasuryContext = (correction.TreasuryContext ?? new TreasuryLedgerContextDto()) with
+                { IdempotencyKey = Meridian.FinancialOperations.Intercompany.IntercompanySettlementDraftService.CorrectionKey(posted.JournalEntryId, correctionId) }
+            };
+        }
         if (posted.RecurringJournalEvidenceJson is { } recurringJson)
         {
             var evidence = RecurringJournalEvidenceGuard.Deserialize(recurringJson)
@@ -1828,6 +1899,8 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 { IdempotencyKey = RecurringJournalEvidenceGuard.CorrectionKey(evidence.OccurrenceKey, correctionId) }
             };
         }
+        if (ClassificationEvidence.IsProtected(posted))
+            correction = CorrectStatementDraft(posted, correction);
         correction = await NormalizeAndValidateAsync(correction, allowIncomplete: false, ct,
             prospectiveOpeningCorrectionParent: openingCorrection ? corrected : null).ConfigureAwait(false);
         if (correction.ValidationIssues.Any(static issue => issue.Severity == AccountingConfigurationValidationSeverityDto.Critical))

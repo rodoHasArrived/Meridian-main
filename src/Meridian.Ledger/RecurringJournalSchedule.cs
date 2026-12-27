@@ -33,7 +33,8 @@ public sealed record RecurringJournalSchedule
         TimeOnly? postingTime = null,
         DateOnly? endsOn = null,
         LedgerLineDimensionSet? dimensions = null,
-        string? description = null)
+        string? description = null,
+        bool monthEnd = false)
     {
         if (string.IsNullOrWhiteSpace(scheduleId))
             throw new ArgumentException("Recurring journal schedule identifier must not be null or whitespace.", nameof(scheduleId));
@@ -44,6 +45,9 @@ public sealed record RecurringJournalSchedule
             throw new ArgumentException("Recurring journal schedule must record its author.", nameof(createdBy));
         if (endsOn is { } end && end < anchorDate)
             throw new ArgumentException("Recurring journal schedule end date must not precede its anchor date.", nameof(endsOn));
+
+        if (monthEnd && (cadence is RecurringJournalCadence.Daily or RecurringJournalCadence.Weekly || anchorDate.AddDays(1).Day != 1))
+            throw new ArgumentException("A month-end recurring schedule needs a monthly or longer cadence and a month-end anchor date.", nameof(monthEnd));
 
         ScheduleId = scheduleId.Trim();
         TemplateId = templateId.Trim();
@@ -59,6 +63,7 @@ public sealed record RecurringJournalSchedule
         EndsOn = endsOn;
         Dimensions = dimensions;
         Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+        MonthEnd = monthEnd;
     }
 
     public string ScheduleId { get; }
@@ -85,13 +90,19 @@ public sealed record RecurringJournalSchedule
 
     public string? Description { get; }
 
+    /// <summary>
+    /// True when every occurrence falls on the last day of its month. Without it a schedule anchored
+    /// on 30 November steps to 30 December and never reaches a 31-day month's end.
+    /// </summary>
+    public bool MonthEnd { get; }
+
     /// <summary>The effective date of the zero-based occurrence <paramref name="occurrenceIndex"/>.</summary>
     public DateOnly EffectiveDateFor(int occurrenceIndex)
     {
         if (occurrenceIndex < 0)
             throw new ArgumentOutOfRangeException(nameof(occurrenceIndex), occurrenceIndex, "Occurrence index must be non-negative.");
 
-        return Cadence switch
+        var date = Cadence switch
         {
             RecurringJournalCadence.Daily => AnchorDate.AddDays(occurrenceIndex),
             RecurringJournalCadence.Weekly => AnchorDate.AddDays(7 * occurrenceIndex),
@@ -101,6 +112,7 @@ public sealed record RecurringJournalSchedule
             RecurringJournalCadence.Annually => AnchorDate.AddYears(occurrenceIndex),
             _ => throw new ArgumentOutOfRangeException(nameof(occurrenceIndex)),
         };
+        return MonthEnd ? new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month)) : date;
     }
 
     /// <summary>The UTC posting instant for the zero-based occurrence <paramref name="occurrenceIndex"/>.</summary>

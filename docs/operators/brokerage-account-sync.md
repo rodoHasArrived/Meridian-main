@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-21
+**Reviewed:** 2026-12-25
 
 Use this guide to connect a broker or bank account, attach it to a Meridian fund account, pull its
 positions, cash and activity, and judge whether the result is current. It also explains what the
@@ -118,15 +118,51 @@ binding requires evidence from the adapter. This includes a limitation for named
 bridge connections whose endpoint does not attest to an environment.
 
 An invalid fund account or broker account returns `400` with "Fund account or brokerage account
-link is invalid." The browser workstation shows link status under **Portfolio → Brokerage sync**.
-It does not create links yet, so link and run through the API, or use the **Brokerage recovery**
-panel described in [Alpaca account portfolio recovery](provider-onboarding-alpaca.md#account-portfolio-recovery).
+link is invalid."
+
+#### Link and sync in the browser
+
+Open **Portfolio → Brokerage sync**.
+
+1. Choose **Link a broker account**. Meridian asks each signed-in broker for its accounts, so
+   nothing is listed until you choose this. A broker that does not answer is missing from the list.
+2. Choose the broker account, then the fund account. The list marks each broker account **PAPER**,
+   **LIVE** or **Environment unknown**. The environment comes from the account's connection and
+   needs `ManageCredentials` to read. Without it, the environment stays unknown and is not guessed.
+   Alpaca can identify one account by number or UUID. The link is saved under the name the connection
+   uses, shown as **Saved under** when it differs from the number listed. An existing link counts as a
+   link to the same account whichever of the two names it uses. If the page says the existing link
+   uses another name, choose **Sync now** first, and link again only if that sync is refused.
+3. Review the link. You must confirm before linking when
+   - the broker account is already linked to another fund account you can see;
+   - the fund account already has a link, because a new link starts a new activity history;
+   - an existing link could not be checked, or the environment is unknown.
+4. Choose **Link PAPER account and sync** or **Link LIVE account and sync**. Meridian saves the link
+   once and runs the first sync. If the environment was unknown, or the saved link differs from what
+   you reviewed, it stops after linking. Check the environment shown, then choose **Run first sync**.
+5. Read the result. Broker sign-in, account access, portfolio, activity, positions and cash
+   transactions are separate lines. **Not received** and **Unknown** never mean zero.
+
+A link is never repeated automatically. If the outcome is unknown, choose **List accounts again** to
+see the current link before you try again.
+
+To refresh a linked account, select it on the same page and choose **Sync now**. A linked account
+that has never synced is not in the account list yet. Choose the same two accounts in the link steps
+and use **Sync now** there.
+
+Listing unlinked accounts needs `AdminMaintenance`. Linking and syncing need `ViewTrades`,
+`ExecuteTrades` or `ManageOrders` on the account, and `AdminMaintenance` or `ManageDirectLending`.
+The page names the permission you lack.
+
+The page's account list shows Alpaca by default. After linking another provider, choose
+**Open this account** in the result to see its data. The **Brokerage recovery** panel in
+[Alpaca account portfolio recovery](provider-onboarding-alpaca.md#account-portfolio-recovery) remains available.
 
 The WPF desktop workstation shows sync health for the selected account on **Portfolio → Fund
 accounts**: `Healthy`, `Stale`, `Degraded`, `Failed` or `Unlinked`. A failed, stale or unlinked
 account replaces the page's next-action prompt with a sync gap. The desktop reads status from the
-in-process `BrokeragePortfolioSyncService` and has no link or run command, so link and sync
-through the API in both clients.
+in-process `BrokeragePortfolioSyncService` and has no link or run command, so link and sync in the
+browser or through the API.
 
 ### 3. Run a sync
 
@@ -135,12 +171,15 @@ through the API in both clients.
 | `POST` | `/api/fund-accounts/{accountId}/brokerage-sync/run` | Pull a snapshot now. |
 | `POST` | `/api/plaid/items/{itemId}/sync` | Sync a Plaid item. |
 
+In the browser, use **Sync now** as described above.
+
 A brokerage run answers with the sync status even when the provider read fails. **Read the
 `health` field and warnings, not the HTTP status.** A run:
 
 - retains the raw snapshot with its scope;
 - rebuilds the projection, and carries the last good state forward if the portfolio or activity read failed;
 - appends activity history and captures accounting position history;
+- records the loan figure of each new account report;
 - records a shared balance only when this attempt supplied cash and equity in one recognized
   currency. Buying power cannot substitute for cash. The source is
   `brokerage-sync:{provider}:{scope}:disjoint-components-v2` with the external account as its
@@ -159,8 +198,11 @@ environment from the credentials, or has expired consent. Provider or parse fail
 | `GET` | `/api/fund-accounts/{accountId}/brokerage-sync/activity` | Orders, fills and cash activity (`404` until a projection exists) |
 | `GET` | `/api/portfolio/broker-reported-accounts` | What each linked broker last reported, from retained views. No broker is contacted. |
 | `GET` | `/api/portfolio/broker-financing-capacity` | Each linked account's reported borrowing, cash and margin room, with borrowing totalled per environment and currency. Retained views only. |
+| `GET` | `/api/portfolio/broker-account-changes` | What changed in each linked account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained evidence only. |
+| `GET` | `/api/portfolio/margin-loan-history` | The loan each linked account last reported on each recorded day. Missing days stay missing. No rate, average or total. |
 | `GET` | `/api/fund-accounts/{accountId}/cash-flow` | Native amounts and retained transactions by UTC posting date. |
 | `GET` | `/api/fund-accounts/{accountId}/performance` | Cash-adjusted change and labeled return conventions where comparable. |
+| `GET` | `/api/fund-accounts/{accountId}/value-bridge` | What moved the account's value between two recorded balance dates, in one currency. |
 
 ### Read borrowing and margin room across accounts
 
@@ -195,6 +237,98 @@ them. Views retained before this change show them as not reported until the next
 This read places no order, changes no limit and posts nothing. A margin deficit shown here is the
 broker's last report, not a margin call notice.
 
+### Read what changed at a broker between syncs
+
+`GET /api/portfolio/broker-account-changes` (trade-view permission and a company scope) compares each
+linked account's retained broker reports, one with the next, and lists what differed. The browser
+shows it on **Margin Control Center** as **What changed at your brokers between syncs**.
+
+Each sync that reads an account report adds it to a history kept for the account's current link. A
+new entry is kept only when something tracked differs from the entry before it; a balance that
+merely moves is not history here. Tracked items:
+
+| Item | Reported as |
+| --- | --- |
+| Trading, account and transfer blocks; short selling | More restrictive, less restrictive, now reported, or no longer reported |
+| Approved and trading options levels | More restrictive when the level falls, less restrictive when it rises |
+| Restrictions | More restrictive when one is added, less restrictive when one is gone |
+| Account status, margin type, reporting currency | Changed. The direction is the broker's vocabulary and is not judged |
+| Equity, cash, settled cash, buying power, initial margin, maintenance margin, excess liquidity | Now reported or no longer reported. Amounts are not compared |
+| Margin borrowing | Borrowing started, borrowing ended, or no longer reported |
+| Maintenance requirement | Below maintenance, or back above it, on the same headroom figure as the borrowing read. A shortfall is listed even when the earlier report gave no comparable figure; two figures on different bases are never compared |
+
+Read it with these rules:
+
+- **A change lies between two reports.** Each row gives the last report that still showed the earlier
+  value and the first report that showed the later one. The change happened at the broker between
+  those times. A value that changed and changed back between two syncs was never seen.
+- **No longer reported is not allowed, not blocked, repaid or zero.** A block flag the next report
+  omits, or a loan the broker's figures can no longer show, is listed as no longer reported and
+  flagged for reading.
+- **A failed sync is not a change.** A sync that retained no account report adds nothing. A report
+  that repeats or predates one already compared, or is dated more than five minutes ahead of its own
+  sync, adds nothing either.
+- **A read the broker did not certify complete cannot lift anything.** A "not blocked" or "enabled"
+  value in such a read may have been filled in by the adapter. A block or restriction that
+  disappears in one is listed as no longer reported and flagged, not as less restrictive. The first
+  certified read afterwards lists each such value as now reported. A new block in an uncertified
+  read is still listed as more restrictive.
+- **Amounts are those of the last report before the change.** A loan that grew from 5,000 to 50,000
+  and was then repaid reads "showed 50,000.00 borrowed".
+- **A long list is cut to the newest 250 changed reports**, and the panel and the response say how
+  many there are in all.
+- **History that cannot be read is unknown.** The account is listed with "History could not be
+  read", the response counts it, and the next sync leaves the file as it is so it can be recovered.
+- **History starts at the first sync after this read was added**, and again when a link is replaced.
+  The replaced link's history file stays on disk under
+  `account-condition-history/<fund account>/` and is not shown. Up to 200 conditions are kept per
+  link; when older ones are dropped the account says so.
+
+The flag marks a row for reading. It blocks nothing and authorizes nothing: order admission and the
+risk rules apply their own checks and do not read this history.
+
+### Read recorded loan balances
+
+Each sync that reads a new account report saves the loan figure in it. **Margin Control Center** shows
+the result as **Recorded loan balances**: the latest loan with its notes and report time, the first
+recorded day, how many days have a report and the longest gap between reports. When some reports had no
+loan figure, it also says how many days had one. When one broker account is linked to two fund accounts,
+each row names its fund account. Choose **Show** to list an account's days.
+
+`GET /api/portfolio/margin-loan-history` (trade-view permission and a company scope) returns the same
+figures. Optional `from` and `to` are `yyyy-MM-dd`; the default is the last 92 days and the most is 366.
+
+| Shown | Meaning |
+| --- | --- |
+| `0.00` | The broker's figures showed no loan |
+| No loan figure | A report arrived without a usable loan figure |
+| No report | No report was saved that day |
+| Unknown | Part of the record could not be read, so the day cannot be judged |
+
+Read it with these rules:
+
+- **There is no borrowing rate.** The broker's charge does not say which days it covers, and a rate
+  needs a loan balance for each of those days.
+- **A figure is the last report that day, not a closing balance.** Days are UTC dates, so an evening
+  sync can fall on the next date.
+- **Only syncs add days.** This record starts no sync of its own. An account that is not synced has a gap.
+- **Short sales can hide a loan.** Alpaca and Interactive Brokers loans come from net cash, and cash
+  from short sales raises it. The account and the day say so when the report had a short market value,
+  or gave none. The Interactive Brokers account summary gives none, even when the sync reads short positions.
+- **Cash in another currency can hide a loan.** Interactive Brokers gives one net cash figure in the base
+  currency, so cash in one currency can hide a debt in another. When net cash is not negative, Meridian
+  shows no loan figure for it.
+- **Accounts are not added together.** One broker account can be linked to two fund accounts.
+- **A failed, repeated, older or future-dated report adds nothing.** Future-dated means more than five
+  minutes ahead of its own sync.
+
+The record is kept in `margin-loan-history/<fund account>/<link>/<yyyy-MM>.jsonl` under the brokerage
+sync folder, one line per report. Lines are never rewritten. A damaged line stays in place, later
+reports are still added, and the page says that part of the record is unknown. Writers take a lock per
+link across all months. A late report for an earlier month cannot backfill the history after a newer
+report has been recorded. Replacing a link starts
+a new record; the old one stays on disk and is not shown.
+
 ### Review the selected account
 
 In **Portfolio → Brokerage sync**, select an account and choose **Review sync and cash flow**.
@@ -221,6 +355,48 @@ access. A refused section stays unavailable without hiding the other authorized 
    An isolated account view cannot establish household uniqueness. Affected currency totals are
    withheld. Cash and equity from paper and live environments also stay out of a combined total.
    Individual account observations remain visible. No ownership or allocation is inferred.
+
+**Investment return** in the same review lists each return method, its basis, its period and why any
+is withheld. Dividends, interest, fees and withheld tax count in these returns. Deposits, withdrawals and
+**cash** transfers do not.
+
+- **A transfer of holdings is not cash.** It would look like a gain or loss. When the broker's activity
+  shows one on or between the balance dates (for Alpaca: `ACATS`, `JNLS` or `FOPT`), every return and the
+  explanation below are withheld. Choose dates that do not include it.
+- **Some brokers do not report such transfers.** A warning then says one cannot be ruled out. The same
+  warning appears for an activity type Meridian does not recognize, and for history kept before this check
+  was added. Sync the account to refresh that history. Compare the period with the broker statement.
+- A deposit, withdrawal or cash transfer dated on the same day as a balance is taken as already in that
+  balance. The return says when it relied on this.
+
+### Explain a change in value
+
+Choose **Explain the change in value** to see the opening value, each recorded cause and the closing
+value. The lines add up to the closing value exactly. Open a line to see its rows.
+
+| Line | What it holds |
+| --- | --- |
+| Deposits less withdrawals | Deposits, withdrawals and cash transfers |
+| Dividends and interest received | Dividends, and interest paid to the account |
+| Fees and interest charged | Fees and margin interest |
+| Capital gain distributions | Shown only when the broker recorded one. Not dividend income |
+| Return of capital | Shown only when the broker recorded one. Not income |
+| Withholding tax | Shown only when the broker recorded some. Tax, not income or a fee |
+| Other or unclassified cash | Cash with a broker type Meridian does not recognize, or whose broker records disagree |
+| Price movement and unrecorded activity | Everything the lines above do not explain. It is a remainder, not a measured price change |
+
+- Buying, selling or a merger for cash swaps cash for holdings, so it is not a line. These are listed under the last
+  line for reference, with quantity and price when the broker sent no cash amount. A commission on a
+  trade has no recorded currency, so it stays in the last line and a note says so. Trades not settled on either date also land there.
+- Each balance is treated as end of day in UTC, so cash dated on the opening date is not counted and cash
+  dated on the closing date is. A sync takes its balance when it runs, and some cash carries a date with no
+  time. A note counts the rows on each date, because the balance may not include them.
+- When cash is known to have posted after a balance was taken that day, the answer is withheld. Choose
+  another date.
+- Both dates need one recorded balance that states the holdings value. If a date has none, the answer
+  names the nearest recorded dates that keep the opening date before the closing date.
+- The answer is withheld in the same cases as performance: gaps in the activity read, more than one or
+  an unknown currency, two balances on one day, or a changed link.
 
 ### 5. Verify a historical window
 

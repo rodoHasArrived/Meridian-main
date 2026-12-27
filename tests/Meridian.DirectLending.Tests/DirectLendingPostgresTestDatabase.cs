@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Meridian.Application.Composition;
 using Meridian.Application.DirectLending;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.FundStructure;
@@ -47,7 +48,7 @@ internal sealed class DirectLendingPostgresTestDatabase : IAsyncDisposable
             CurrentEventSchemaVersion = 1
         };
 
-        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore);
+        Store = new PostgresDirectLendingStateStore(Options, _noOpLedgerJournalStore, new RetainedAuthorityFundScopeTenantAccessor());
         IndexFixingStore = new PostgresDirectLendingIndexFixingStore(Options);
         Rebuilder = new DirectLendingEventRebuilder();
         QueryService = new PostgresDirectLendingQueryService(Store, Store, Rebuilder);

@@ -69,6 +69,18 @@ describe("accounting integration panels", () => {
     expect(retained).toHaveTextContent("A comparison does not post an adjustment");
   });
 
+  it("explains a source the account does not have instead of showing it as covered", async () => {
+    api.runThreeWayReconciliation.mockResolvedValue({ ...result, status: "Matched", breakIds: [], sources: [{ ...result.sources[0],
+      source: "oms", coverageFailures: [], notApplicableReason: "Orders for this account fill at the broker." }] });
+    renderWithRouter(<ThreeWayAccountingPanel />);
+    await selectScope();
+    fireEvent.click(await screen.findByRole("button", { name: "Run three-way comparison" }));
+    const retained = await screen.findByLabelText("Retained three-way comparison");
+    expect(retained).toHaveTextContent("Not used for this account");
+    expect(retained).toHaveTextContent("Orders for this account fill at the broker.");
+    expect(retained).not.toHaveTextContent("Source coverage retained");
+  });
+
   it("offers the scope's fund accounts instead of a raw UUID box when the shell knows them (Phase 1)", async () => {
     api.runThreeWayReconciliation.mockResolvedValue(result);
     renderWithRouter(
@@ -137,6 +149,21 @@ describe("accounting integration panels", () => {
     expect(screen.getByText("No independent fee identity explains this cash difference")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Prepare fee adjustment draft" })).not.toBeInTheDocument();
     expect(api.prepareThreeWayAdjustment).not.toHaveBeenCalled();
+  });
+
+  it("shows an unbooked corporate action as a suggestion with no draft command", async () => {
+    api.runThreeWayReconciliation.mockResolvedValue({ ...result, accountingPeriodVersion: 7, adjustmentProposals: [{
+      checkId: "corporate-action:cash:div-1", status: "ManualReview", description: "Broker CashDividend has no posted journal",
+      amount: "12.00", currency: "USD", evidenceIds: ["broker-activity:div-1"], evidenceHash: ""
+    }] });
+    renderWithRouter(<ThreeWayAccountingPanel />);
+    await selectScope();
+    fireEvent.click(await screen.findByRole("button", { name: "Run three-way comparison" }));
+    const suggestion = await screen.findByLabelText("Suggested correction corporate-action:cash:div-1");
+    expect(suggestion).toHaveTextContent("Manual review");
+    expect(suggestion).toHaveTextContent("12.00 USD");
+    expect(suggestion).toHaveTextContent("broker-activity:div-1");
+    expect(within(suggestion).queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("activates only after explicit mapping review and revokes the retained exact version", async () => {

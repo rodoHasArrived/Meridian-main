@@ -19,7 +19,8 @@ public static class WorkerProcessLauncher
     internal static Process? Start(ProcessStartInfo startInfo, Func<ProcessStartInfo, Process?> start)
     {
         ApplyEnvironmentAllowlist(startInfo);
-        return start(startInfo);
+        using (ContainedProcess.EnterSpawnScope())
+            return start(startInfo);
     }
 
     public static void ApplyEnvironmentAllowlist(ProcessStartInfo startInfo)

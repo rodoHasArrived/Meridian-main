@@ -7,6 +7,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Storage.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Meridian.Contracts.Reconciliation;
 using Microsoft.AspNetCore.Builder;
@@ -23,6 +24,7 @@ public static partial class FundAccountEndpoints
     public static void MapFundAccountEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions)
     {
         MapThreeWayReconciliationEndpoints(app, jsonOptions);
+        MapMarginLoanHistory(app, jsonOptions);
         var group = app.MapGroup("/api/fund-accounts").WithTags("Fund Accounts");
 
         // The brokerage-sync READ routes are mapped on app rather than through this group. Their own
@@ -33,6 +35,7 @@ public static partial class FundAccountEndpoints
         // brokerage mutations stay in the group and keep the management-only gate.
         group.AddEndpointFilter(RequireFundAccountAccess);
         MapTreasuryEvidence(group, jsonOptions);
+        MapExternalLiabilities(app, jsonOptions);
 
         // ── Account CRUD ─────────────────────────────────────────────────────
 
@@ -365,6 +368,29 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
 
+        app.MapGet(Meridian.Contracts.Api.UiApiRoutes.PortfolioBrokerAccountChanges, async (HttpContext context) =>
+        {
+            if (!HasBrokerageSyncAccess(context))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var log = await sync.GetAccountChangeLogAsync(
+                    (fundAccountIds, ct) => ResolveAccessibleBrokerageFundAccountsAsync(fundAccountIds, context, ct),
+                    clock.GetUtcNow(),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return Results.Json(log, jsonOptions);
+        })
+        .WithName("GetBrokerAccountChanges").RequirePermission(UserPermission.ViewTrades)
+        .WithDescription("Returns what changed in each linked broker account's reported permissions, restrictions, reported figures and margin condition between retained syncs, newest first. Retained sync evidence only; no broker is contacted and nothing is authorized or blocked.")
+        .Produces<BrokerAccountChangeLogDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope();
+
         app.MapGet(Meridian.Contracts.Api.UiApiRoutes.ProviderRoutingConnectionEntitlements, async (HttpContext context) =>
         {
             // The report joins connection configuration with broker-reported account state, so the
@@ -389,11 +415,13 @@ public static partial class FundAccountEndpoints
                 .ConfigureAwait(false);
             var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
             var result = Meridian.Application.ProviderRouting.ProviderConnectionEntitlementReportBuilder.Build(
-                reports, states, clock.GetUtcNow());
+                reports, states, clock.GetUtcNow(), sync.StaleAfter,
+                report => Meridian.Application.ProviderRouting.ProviderHistoricalAccessVerdict.Read(
+                    Meridian.Infrastructure.Adapters.Core.ProviderHistoricalAccessLog.Shared, tenant.TenantId!, report.ProviderFamilyId, report.ConnectionId));
             return Results.Json(result, jsonOptions);
         })
         .WithName("GetProviderRoutingConnectionEntitlements").RequirePermission(UserPermission.ManageCredentials)
-        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions). Retained evidence only; no institution is contacted and nothing is authorized.")
+        .WithDescription("Returns, for each connection the tenant owns, what its adapter declares, what configuration would route, and what the institution last reported about the linked accounts (blocks, permissions), and whether the vendor last answered or refused historical requests made with the connection's own key. Retained evidence only; no institution is contacted and nothing is authorized.")
         .Produces<Meridian.Contracts.Api.ProviderConnectionEntitlementReportDto[]>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope();
@@ -427,7 +455,8 @@ public static partial class FundAccountEndpoints
             if (request is null)
                 return Results.Problem("Request body is required.", statusCode: StatusCodes.Status400BadRequest);
 
-            var link = await sync.LinkAccountAsync(accountId, request, context.RequestAborted).ConfigureAwait(false);
+            var link = await sync.LinkAccountAsync(accountId, request, context.RequestAborted,
+                HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId).ConfigureAwait(false);
             return link is null
                 ? Results.Problem("Fund account or brokerage account link is invalid.", statusCode: StatusCodes.Status400BadRequest)
                 : Results.Json(link, jsonOptions, statusCode: StatusCodes.Status201Created);
@@ -634,6 +663,26 @@ public static partial class FundAccountEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status501NotImplemented);
 
+        group.MapGet("/{accountId:guid}/value-bridge", async (Guid accountId, HttpContext context) =>
+        {
+            if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
+
+            var sync = ResolveBrokerageSyncService(context);
+            if (sync is null)
+                return BrokerageSyncUnavailable();
+
+            if (!TryReadCashWindow(context.Request.Query, out var from, out var to))
+                return Results.BadRequest("Use ordered UTC dates in yyyy-MM-dd format with a representable following day.");
+            var bridge = await sync.GetValueBridgeAsync(accountId, from, to, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(bridge, jsonOptions);
+        })
+        .WithName("GetAccountBrokerageValueBridge").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
+        .WithDescription("Explains the change in a linked account's value between two recorded balance dates from retained cash activity. No broker is contacted.")
+        .Produces<BrokerageValueBridgeDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status501NotImplemented);
+
         group.MapGet("/{accountId:guid}/cash-flow", async (Guid accountId, HttpContext context) =>
         {
             if (!await CanAccessFundAccountBrokerageSyncAsync(accountId, context).ConfigureAwait(false))
@@ -676,6 +725,8 @@ public static partial class FundAccountEndpoints
             if (string.Equals(source, BankBalanceEvidence.ValidatedPlaidSource, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(source, BankBalanceEvidence.ValidatedPlaidTestSource, StringComparison.OrdinalIgnoreCase))
                 return Results.Problem("This balance source is reserved for validated provider ingestion.", statusCode: StatusCodes.Status400BadRequest);
+            // Only provider ingestion can say when an institution updated a balance or when it was read.
+            request = request with { ProviderBalanceAt = null, FetchedAt = null };
 
             try
             {
@@ -916,8 +967,9 @@ public static partial class FundAccountEndpoints
                 var history = await query.GetBalanceTimelineAsync(accountId, null, reviewDate, ct).ConfigureAwait(false);
                 snapshot = BankBalanceEvidence.LatestEligibleSnapshot(history, reviewDate);
             }
-            var lines = await query.GetBankStatementLinesAsync(accountId, null, null, ct).ConfigureAwait(false);
-            return Results.Json(BankBalanceEvidence.Build(account, snapshot, lines, reviewDate), jsonOptions);
+            var evidence = await query.GetBankStatementEvidenceAsync(accountId,
+                new BankStatementEvidenceScope.Review(snapshot?.AsOfDate, reviewDate, account.BaseCurrency), ct).ConfigureAwait(false);
+            return Results.Json(BankBalanceEvidence.Build(account, snapshot, evidence.Lines, reviewDate), jsonOptions);
         })
         .WithName("GetFundAccountBankBalanceReview").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
         .Produces<BankBalanceReviewDto>(StatusCodes.Status200OK)

@@ -3,6 +3,17 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Meridian.Optimization;
 
+if (args is ["expected-shortfall"])
+{
+    Environment.ExitCode = ExpectedShortfallProbe.Run();
+    return;
+}
+if (args is ["expected-shortfall-diagnostics"])
+{
+    Environment.ExitCode = ExpectedShortfallProbe.RunDiagnostics();
+    return;
+}
+
 var firstTimer = Stopwatch.StartNew();
 var first = QuadraticMatrixAnalyzer.Analyze(new double[,] { { 2, 1 }, { 1, 2 } });
 firstTimer.Stop();

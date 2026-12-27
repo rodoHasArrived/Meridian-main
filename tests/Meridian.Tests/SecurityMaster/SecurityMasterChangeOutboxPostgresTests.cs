@@ -98,6 +98,87 @@ public sealed class SecurityMasterChangeOutboxPostgresTests : IClassFixture<Secu
         decision.RootElement.GetProperty("restatementRequired").GetBoolean().Should().BeTrue();
     }
 
+    [SecurityMasterDatabaseFact]
+    public async Task GovernedMerge_HoldsClaimUntilOwnerDecisionAndRefusesRewrites()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var securityId = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var consumer = $"routing-{Guid.NewGuid():N}";
+        await InsertGovernedChangeAsync(securityId, revision);
+
+        (await ClaimAllAsync(outbox, consumer)).Should().NotContain(row => row.SecurityId == securityId);
+        var decision = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = true });
+        var wrongRevision = JsonSerializer.Serialize(new { revisionId = Guid.NewGuid(), restatementRequired = true });
+        (await outbox.RecordRestatementDecisionAsync(securityId, 2, wrongRevision)).Should().BeFalse();
+        (await outbox.RecordRestatementDecisionAsync(securityId, 2, decision)).Should().BeTrue();
+        var change = (await ClaimAllAsync(outbox, consumer)).Single(row => row.SecurityId == securityId);
+        change.RestatementDecisionJson.Should().Contain(revision.ToString());
+        (await outbox.MarkProcessedAsync(consumer, [change.ChangeId])).Should().Be(1);
+
+        (await outbox.RecordRestatementDecisionAsync(securityId, 2, decision)).Should().BeTrue("a retry of the original decision is idempotent");
+        (await outbox.RecordRestatementDecisionAsync(securityId, 2, wrongRevision)).Should().BeFalse();
+        var conflicting = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = false });
+        (await outbox.RecordRestatementDecisionAsync(securityId, 2, conflicting)).Should().BeFalse();
+        (await outbox.ListAsync(securityId)).Single().RestatementDecisionJson.Should().Be(change.RestatementDecisionJson);
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task PreparedRouting_CannotBeReplacedOrClaimedBeforeFinalization()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var security = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        await InsertGovernedChangeAsync(security, revision);
+        var prepared = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = true, candidates = Array.Empty<Guid>() });
+        var different = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = false });
+        var final = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = true });
+
+        (await outbox.PrepareAsync(security, 2, prepared, default)).Should().BeTrue();
+        (await outbox.PrepareAsync(security, 2, prepared, default)).Should().BeTrue();
+        (await outbox.PrepareAsync(security, 2, different, default)).Should().BeFalse();
+        (await outbox.RecordRestatementDecisionAsync(security, 2, different)).Should().BeFalse();
+        (await ClaimAllAsync(outbox, $"pending-{Guid.NewGuid():N}")).Should().NotContain(r => r.SecurityId == security);
+        (await outbox.RecordRestatementDecisionAsync(security, 2, final)).Should().BeTrue();
+        (await outbox.FindPreparedAsync(security, revision, default)).Should().BeNull();
+        (await outbox.PrepareAsync(security, 2, different, default)).Should().BeFalse();
+    }
+
+    [SecurityMasterDatabaseFact]
+    public async Task Decision_JoinsUncommittedAppendAndRollsBackWithPublication()
+    {
+        var outbox = new PostgresSecurityMasterChangeOutbox(_fixture.Options);
+        var securityId = Guid.NewGuid();
+        var revision = Guid.NewGuid();
+        var decision = JsonSerializer.Serialize(new { revisionId = revision, restatementRequired = false });
+
+        async Task<bool> Publish(bool interrupt)
+        {
+            await InsertGovernedChangeAsync(securityId, revision);
+            (await outbox.RecordRestatementDecisionAsync(securityId, 2, decision)).Should().BeTrue();
+            if (interrupt)
+                throw new InvalidOperationException("transition interrupted");
+            return true;
+        }
+
+        var fail = () => PostgresSecurityMasterMutation.ExecuteAsync(_fixture.Options, securityId, () => Publish(true));
+        await fail.Should().ThrowAsync<InvalidOperationException>().WithMessage("transition interrupted");
+        (await outbox.ListAsync(securityId)).Should().BeEmpty();
+        await PostgresSecurityMasterMutation.ExecuteAsync(_fixture.Options, securityId, () => Publish(false));
+        (await outbox.ListAsync(securityId)).Single().RestatementDecisionJson.Should().Contain(revision.ToString());
+    }
+
+    private async Task InsertGovernedChangeAsync(Guid securityId, Guid revision)
+    {
+        var envelope = Envelope(securityId, 2) with { Metadata = JsonSerializer.SerializeToElement(new { approvedRevisionId = revision }) };
+        await PostgresSecurityMasterMutation.ExecuteAsync(_fixture.Options, securityId, async () =>
+        {
+            await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_fixture.Options, CancellationToken.None);
+            await PostgresSecurityMasterChangeOutbox.InsertAsync(lease.Connection, lease.Transaction!, _fixture.Options.Schema, envelope, CancellationToken.None);
+            return true;
+        });
+    }
+
     private static async Task<IReadOnlyList<SecurityMasterChangeRecord>> ClaimAllAsync(ISecurityMasterChangeOutbox outbox, string consumer)
         => await outbox.ClaimAsync(consumer, 10_000, TimeSpan.FromMinutes(5));
 

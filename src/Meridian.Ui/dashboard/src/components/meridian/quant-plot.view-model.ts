@@ -1,5 +1,6 @@
 import type { ChartEvidence, ChartMarkGeometry } from "@/components/charts/chart-evidence";
 import type { QuantPlot, QuantPlotBar, QuantPlotPoint, QuantPlotSeries } from "@/types";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 export const QUANT_PLOT_WIDTH = 480;
 export const QUANT_PLOT_HEIGHT = 220;
@@ -533,7 +534,7 @@ function buildHistogramRects(
     const y = chartYFor(bin.count, bounds);
     return {
       id: `bin-${index}`,
-      title: `${bin.lo.toFixed(2)} - ${bin.hi.toFixed(2)}: ${bin.count}`,
+      title: `${formatDecimal(bin.lo, 2)} - ${formatDecimal(bin.hi, 2)}: ${bin.count}`,
       x: PADDING_LEFT + (PLOT_WIDTH * index) / bins.length + 1,
       y,
       width: barWidth,
@@ -558,7 +559,7 @@ function buildCandles(bars: QuantPlotBar[], bounds: Bounds): QuantPlotCandleView
     const color = bullish ? "var(--chart-up)" : NEGATIVE_FILL;
     return {
       id: `${bar.date}-${index}`,
-      title: `${bar.date}  O ${bar.open.toFixed(2)}  H ${bar.high.toFixed(2)}  L ${bar.low.toFixed(2)}  C ${bar.close.toFixed(2)}`,
+      title: `${bar.date}  O ${formatDecimal(bar.open, 2)}  H ${formatDecimal(bar.high, 2)}  L ${formatDecimal(bar.low, 2)}  C ${formatDecimal(bar.close, 2)}`,
       wick: { x1: cx, y1: highY, x2: cx, y2: lowY, stroke: color, strokeWidth: 1, opacity: 0.7 },
       body: {
         x: cx - bodyWidth / 2,
@@ -592,7 +593,7 @@ function buildHeatmapViewModel(
     const normalized = range === 0 ? 0.5 : (value - bounds.min) / range;
     const cell = {
       id: `${rowIndex}-${columnIndex}`,
-      title: value.toFixed(4),
+      title: formatDecimal(value, 4),
       x: PADDING_LEFT + columnIndex * cellWidth,
       y: PADDING_TOP + rowIndex * cellHeight,
       width: Math.max(1, cellWidth - 0.5),
@@ -664,26 +665,26 @@ function formatTickValue(value: number): string {
   if (!Number.isFinite(value)) return "-";
   const abs = Math.abs(value);
   if (abs >= 1000) return value.toLocaleString(undefined, { maximumFractionDigits: 0 });
-  if (abs >= 1) return value.toFixed(2);
-  return value.toFixed(3);
+  if (abs >= 1) return formatDecimal(value, 2);
+  return formatDecimal(value, 3);
 }
 
 function buildLinePath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(points[0].y, 2)}`;
   for (let index = 1; index < points.length; index++) {
-    path += ` L ${points[index].x.toFixed(2)} ${points[index].y.toFixed(2)}`;
+    path += ` L ${formatFixed(points[index].x, 2)} ${formatFixed(points[index].y, 2)}`;
   }
   return path;
 }
 
 function buildAreaPath(points: { x: number; y: number }[], baselineY: number): string {
   if (points.length === 0) return "";
-  let path = `M ${points[0].x.toFixed(2)} ${baselineY.toFixed(2)}`;
+  let path = `M ${formatFixed(points[0].x, 2)} ${formatFixed(baselineY, 2)}`;
   for (const point of points) {
-    path += ` L ${point.x.toFixed(2)} ${point.y.toFixed(2)}`;
+    path += ` L ${formatFixed(point.x, 2)} ${formatFixed(point.y, 2)}`;
   }
-  path += ` L ${points[points.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} Z`;
+  path += ` L ${formatFixed(points[points.length - 1].x, 2)} ${formatFixed(baselineY, 2)} Z`;
   return path;
 }
 

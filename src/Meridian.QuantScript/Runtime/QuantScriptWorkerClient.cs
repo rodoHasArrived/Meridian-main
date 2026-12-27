@@ -73,75 +73,31 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 ex.Message);
         }
 
-        await using var parentToWorker = new AnonymousPipeServerStream(
-            PipeDirection.Out,
-            HandleInheritability.Inheritable);
-        await using var workerToParent = new AnonymousPipeServerStream(
-            PipeDirection.In,
-            HandleInheritability.Inheritable);
-
         var sandboxed = !options.TrustedLocalExecution;
-        ProcessStartInfo startInfo;
-        try
-        {
-            startInfo = WorkerLaunchResolver.CreateStartInfo(
-                options,
-                parentToWorker.GetClientHandleAsString(),
-                workerToParent.GetClientHandleAsString());
-            if (sandboxed)
-                startInfo = LinuxWorkerSandbox.Wrap(startInfo, options);
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException)
-        {
-            return new WorkerExecutionOutcome(
-                WorkerCompletionKind.WorkerUnavailable,
-                null,
-                0,
-                ex.Message);
-        }
-
         // Bubblewrap remains as the namespace supervisor alongside the worker.
         var processLimit = sandboxed ? checked(options.MaxWorkerProcessCount + 1) : options.MaxWorkerProcessCount;
         using var cgroup = new WorkerCgroup(logger);
-        ContainedProcess contained;
-        try
+        // Bubblewrap ties --die-with-parent to the forking thread, so a sandboxed launch runs on
+        // the long-lived launcher thread rather than a thread-pool thread that may retire mid-run.
+        // The whole spawn-locked region moves there, so the lock is entered and released on the
+        // thread that forks and the launcher never waits on a lock its caller holds.
+        var launch = sandboxed
+            ? await LinuxWorkerSandbox.LaunchAsync(
+                () => StartWorker(options, sandboxed, processLimit, cgroup, logger, DefaultStart)).ConfigureAwait(false)
+            : StartWorker(options, sandboxed, processLimit, cgroup, logger, DefaultStart);
+        await using var parentToWorker = launch.ParentToWorker;
+        await using var workerToParent = launch.WorkerToParent;
+        if (launch.Failure is not null)
         {
-            contained = ContainedProcess.Start(
-                startInfo,
-                new ContainedProcessLimits(
-                    options.MaxWorkerMemoryBytes,
-                    TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
-                    processLimit,
-                    !sandboxed && options.RequireHardResourceLimits));
-        }
-        catch (Exception ex)
-        {
-            return new WorkerExecutionOutcome(
-                WorkerCompletionKind.WorkerUnavailable,
-                null,
-                0,
-                $"Isolated worker containment could not be established: {ex.Message}");
+            if (launch.Contained is not null)
+                await launch.Contained.DisposeAsync().ConfigureAwait(false);
+            return launch.Failure;
         }
 
+        var contained = launch.Contained
+            ?? throw new InvalidOperationException("The worker launch returned neither a process nor a failure.");
         await using (contained)
         {
-            if (sandboxed && options.RequireHardResourceLimits)
-            {
-                try
-                {
-                    cgroup.Attach(contained.Process, options);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-                {
-                    logger.LogWarning(ex, "Could not establish the QuantScript worker cgroup");
-                    return new WorkerExecutionOutcome(WorkerCompletionKind.WorkerUnavailable, null, 0,
-                        "Kernel resource limits could not be established.");
-                }
-            }
-            contained.Process.StandardInput.Close();
-            parentToWorker.DisposeLocalCopyOfClientHandle();
-            workerToParent.DisposeLocalCopyOfClientHandle();
-
             var process = contained.Process;
             var baselineResources = contained.GetResourceSnapshot();
             var baselineWorkingSet = baselineResources.CurrentMemoryBytes;
@@ -202,9 +158,12 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
             try
             {
                 WorkerCompletionKind? resolvedCompletion = null;
+                string observer;
+                string? graceOutcome = null;
                 var first = await Task.WhenAny(protocolTask, terminal.Task).ConfigureAwait(false);
                 if (first == protocolTask)
                 {
+                    observer = "protocol-first";
                     try
                     {
                         result = await protocolTask.ConfigureAwait(false);
@@ -258,20 +217,46 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                         }
                     }
                 }
-                else if (await terminal.Task.ConfigureAwait(false) == WorkerCompletionKind.UnexpectedExit)
+                else
                 {
-                    // The response pipe can retain the final frame for a short interval after exit.
-                    try
+                    var terminalFirst = await terminal.Task.ConfigureAwait(false);
+                    if (terminalFirst != WorkerCompletionKind.UnexpectedExit)
                     {
-                        result = await protocolTask
-                            .WaitAsync(TimeSpan.FromMilliseconds(options.WorkerExitGraceMilliseconds))
-                            .ConfigureAwait(false);
-                        if (process.ExitCode == 0)
-                            resolvedCompletion = WorkerCompletionKind.Completed;
+                        observer = $"{terminalFirst}-first";
                     }
-                    catch (Exception ex) when (ex is WorkerProtocolException or IOException or TimeoutException)
+                    else
                     {
-                        protocolFailure = ex.Message;
+                        observer = "exit-first";
+                        // The response pipe can retain the final frame for a short interval after exit.
+                        // On a loaded host the exit notification can be observed well before the reader
+                        // drains that frame, so allow at least ExitFirstDrainGrace; the wait stays bounded
+                        // and never extends to the whole run deadline.
+                        var drainGrace = GetExitFirstDrainGrace(options);
+                        try
+                        {
+                            result = await protocolTask
+                                .WaitAsync(drainGrace)
+                                .ConfigureAwait(false);
+                            if (process.ExitCode == 0)
+                            {
+                                resolvedCompletion = WorkerCompletionKind.Completed;
+                            }
+                            else
+                            {
+                                graceOutcome = "a result frame arrived, but the worker exited non-zero";
+                            }
+                        }
+                        catch (TimeoutException)
+                        {
+                            graceOutcome = string.Create(
+                                System.Globalization.CultureInfo.InvariantCulture,
+                                $"no result frame or end-of-stream within the {drainGrace.TotalMilliseconds:0} ms exit grace");
+                        }
+                        catch (Exception ex) when (ex is WorkerProtocolException or IOException or JsonException)
+                        {
+                            graceOutcome = "the response stream failed or ended without a result";
+                            protocolFailure = ex.Message;
+                        }
                     }
                 }
 
@@ -293,6 +278,7 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                     }
                 }
 
+                int? exitCodeBeforeTermination = process.HasExited ? process.ExitCode : null;
                 if (completion != WorkerCompletionKind.Completed)
                 {
                     dataCts.Cancel();
@@ -313,9 +299,17 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
 
                 var stdout = await AwaitCaptureAsync(stdoutTask).ConfigureAwait(false);
                 var stderr = await AwaitCaptureAsync(stderrTask).ConfigureAwait(false);
-                var detail = completion == WorkerCompletionKind.MemoryLimitExceeded
-                    ? Volatile.Read(ref memoryLimitDetail) ?? protocolFailure ?? SelectDiagnosticDetail(stderr, stdout)
-                    : protocolFailure ?? SelectDiagnosticDetail(stderr, stdout);
+                var detail = BuildFailureDetail(
+                    completion == WorkerCompletionKind.MemoryLimitExceeded
+                        ? Volatile.Read(ref memoryLimitDetail)
+                        : null,
+                    protocolFailure,
+                    exitCodeBeforeTermination,
+                    process.HasExited ? process.ExitCode : null,
+                    observer,
+                    graceOutcome,
+                    stderr,
+                    stdout);
                 if (!string.IsNullOrWhiteSpace(detail))
                     logger.LogDebug("QuantScript worker diagnostic: {Detail}", detail);
                 return new WorkerExecutionOutcome(completion, null, peakMemoryBytes, detail);
@@ -334,6 +328,127 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
             }
         }
     }
+
+    private static ContainedProcess DefaultStart(ProcessStartInfo startInfo, ContainedProcessLimits limits)
+        => ContainedProcess.Start(startInfo, limits);
+
+    /// <summary>
+    /// Creates the protocol pipes and starts the contained worker. The pipe client handles are
+    /// inheritable, so the whole region runs under the process-wide spawn lock: no other spawn in
+    /// the host can inherit this worker's protocol handles. Every path out of the region, including
+    /// each failure, closes the parent's copies of both client handles; otherwise they would be
+    /// inherited by every later child and could hold back end-of-stream on the response pipe.
+    /// The caller owns the returned pipes and process and disposes them.
+    /// </summary>
+    internal static WorkerLaunch StartWorker(
+        QuantScriptOptions options,
+        bool sandboxed,
+        int processLimit,
+        WorkerCgroup cgroup,
+        ILogger logger,
+        Func<ProcessStartInfo, ContainedProcessLimits, ContainedProcess> start)
+    {
+        using var spawnScope = ContainedProcess.EnterSpawnScope();
+        var parentToWorker = new AnonymousPipeServerStream(
+            PipeDirection.Out,
+            HandleInheritability.Inheritable);
+        AnonymousPipeServerStream? workerToParent = null;
+        var handedOff = false;
+        try
+        {
+            workerToParent = new AnonymousPipeServerStream(
+                PipeDirection.In,
+                HandleInheritability.Inheritable);
+            try
+            {
+                ProcessStartInfo startInfo;
+                try
+                {
+                    startInfo = WorkerLaunchResolver.CreateStartInfo(
+                        options,
+                        parentToWorker.GetClientHandleAsString(),
+                        workerToParent.GetClientHandleAsString());
+                    if (sandboxed)
+                        startInfo = LinuxWorkerSandbox.Wrap(startInfo, options);
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    return HandOff(Unavailable(ex.Message), null);
+                }
+
+                ContainedProcess contained;
+                try
+                {
+                    contained = start(
+                        startInfo,
+                        new ContainedProcessLimits(
+                            options.MaxWorkerMemoryBytes,
+                            TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds),
+                            processLimit,
+                            !sandboxed && options.RequireHardResourceLimits));
+                }
+                catch (Exception ex)
+                {
+                    return HandOff(
+                        Unavailable($"Isolated worker containment could not be established: {ex.Message}"),
+                        null);
+                }
+
+                if (sandboxed && options.RequireHardResourceLimits)
+                {
+                    try
+                    {
+                        cgroup.Attach(contained.Process, options);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+                    {
+                        logger.LogWarning(ex, "Could not establish the QuantScript worker cgroup");
+                        return HandOff(Unavailable("Kernel resource limits could not be established."), contained);
+                    }
+                }
+
+                try
+                {
+                    contained.Process.StandardInput.Close();
+                }
+                catch
+                {
+                    contained.Dispose();
+                    throw;
+                }
+
+                return HandOff(null, contained);
+            }
+            finally
+            {
+                parentToWorker.DisposeLocalCopyOfClientHandle();
+                workerToParent.DisposeLocalCopyOfClientHandle();
+            }
+        }
+        finally
+        {
+            if (!handedOff)
+            {
+                workerToParent?.Dispose();
+                parentToWorker.Dispose();
+            }
+        }
+
+        WorkerLaunch HandOff(WorkerExecutionOutcome? failure, ContainedProcess? contained)
+        {
+            handedOff = true;
+            return new WorkerLaunch(failure, parentToWorker, workerToParent!, contained);
+        }
+
+        static WorkerExecutionOutcome Unavailable(string detail)
+            => new(WorkerCompletionKind.WorkerUnavailable, null, 0, detail);
+    }
+
+    internal sealed record WorkerLaunch(
+        WorkerExecutionOutcome? Failure,
+        AnonymousPipeServerStream ParentToWorker,
+        AnonymousPipeServerStream WorkerToParent,
+        ContainedProcess? Contained);
 
     private async Task<WorkerScriptRunResult> RunProtocolLoopAsync(
         QuantScriptWorkerChannel channel,
@@ -713,11 +828,86 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
         }
     }
 
-    private static string? SelectDiagnosticDetail(string stderr, string stdout)
+    /// <summary>The shortest wait for the result frame once the worker's exit was observed first.</summary>
+    internal static readonly TimeSpan ExitFirstDrainGrace = TimeSpan.FromSeconds(5);
+
+    private const int DiagnosticStreamTailLength = 2_048;
+
+    internal static TimeSpan GetExitFirstDrainGrace(QuantScriptOptions options)
     {
-        var detail = !string.IsNullOrWhiteSpace(stderr) ? stderr : stdout;
-        return string.IsNullOrWhiteSpace(detail) ? null : Truncate(detail.Trim(), 2_048);
+        var configured = TimeSpan.FromMilliseconds(options.WorkerExitGraceMilliseconds);
+        return configured > ExitFirstDrainGrace ? configured : ExitFirstDrainGrace;
     }
+
+    /// <summary>
+    /// Builds the diagnostic for a worker run that did not complete. Every available fact is kept:
+    /// the limit or protocol failure, the root process exit status (and whether the host had to
+    /// terminate it), which observer saw the end of the run first and how the exit grace ended, and
+    /// the bounded tails of stderr and stdout. One fact never hides another.
+    /// </summary>
+    internal static string BuildFailureDetail(
+        string? limitDetail,
+        string? protocolFailure,
+        int? exitCodeBeforeTermination,
+        int? exitCodeAfterTermination,
+        string observer,
+        string? graceOutcome,
+        string? stderr,
+        string? stdout)
+    {
+        var parts = new List<string>(7);
+        if (!string.IsNullOrWhiteSpace(limitDetail))
+            parts.Add(limitDetail.Trim());
+        if (!string.IsNullOrWhiteSpace(protocolFailure))
+            parts.Add(protocolFailure.Trim());
+
+        if (exitCodeBeforeTermination is { } exitCode)
+            parts.Add($"worker {DescribeExitCode(exitCode)}");
+        else if (exitCodeAfterTermination is { } terminatedCode)
+            parts.Add($"worker was still running and was terminated by the host ({DescribeExitCode(terminatedCode)})");
+        else
+            parts.Add("worker exit status unavailable");
+
+        parts.Add($"first observer: {observer}");
+        if (!string.IsNullOrWhiteSpace(graceOutcome))
+            parts.Add($"exit grace: {graceOutcome}");
+        if (!string.IsNullOrWhiteSpace(stderr))
+            parts.Add($"stderr: {Tail(stderr.Trim(), DiagnosticStreamTailLength)}");
+        if (!string.IsNullOrWhiteSpace(stdout))
+            parts.Add($"stdout: {Tail(stdout.Trim(), DiagnosticStreamTailLength)}");
+        return string.Join("; ", parts);
+    }
+
+    /// <summary>
+    /// Describes a process exit code. On Unix the runtime reports a child killed by signal n as
+    /// 128 + n, so those codes are decoded to the signal.
+    /// </summary>
+    internal static string DescribeExitCode(int exitCode)
+    {
+        if (OperatingSystem.IsWindows() || exitCode <= 128 || exitCode > 128 + 64)
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"exit code {exitCode}");
+
+        var signal = exitCode - 128;
+        var name = signal switch
+        {
+            1 => "SIGHUP",
+            2 => "SIGINT",
+            3 => "SIGQUIT",
+            6 => "SIGABRT",
+            7 => "SIGBUS",
+            9 => "SIGKILL",
+            11 => "SIGSEGV",
+            13 => "SIGPIPE",
+            15 => "SIGTERM",
+            _ => null
+        };
+        return name is null
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"exit code {exitCode} (signal {signal})")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"exit code {exitCode} (signal {signal}, {name})");
+    }
+
+    private static string Tail(string value, int maxLength)
+        => value.Length <= maxLength ? value : "..." + value[^maxLength..];
 
     private static string Truncate(string value, int maxLength)
         => value.Length <= maxLength ? value : value[..maxLength];

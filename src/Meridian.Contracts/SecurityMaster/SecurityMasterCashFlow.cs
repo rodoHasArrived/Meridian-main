@@ -378,6 +378,13 @@ public sealed record StructuredCashFlowProjectionDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SecurityCashFlowBlockerDto? Blocker { get; init; }
 
+    /// <summary>
+    /// The strip whose single leg the schedule pays; null for a security that receives both. A strip
+    /// schedule is analytical and never posts.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StructuredCreditStripKind? StripKind { get; init; }
+
     /// <summary>Calendar and kernel evidence for a declared projection; absent on legacy projections.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StructuredCashFlowScheduleEvidence? ScheduleEvidence { get; init; }
@@ -393,7 +400,24 @@ public sealed record StructuredCashFlowProjectionDto(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<StructuredCashFlowTermsPeriod>? TermsPeriods { get; init; }
+
+    /// <summary>
+    /// Evidence for calculated rows when a valid-time timeline was available. Null means
+    /// coverage was not assessed. Historical receipts do not acquire inferred evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StructuredCashFlowTermsCoverage? TermsCoverage { get; init; }
 }
+
+/// <summary>
+/// Dates used to select terms, measured before netting. A key earlier than the first retained
+/// valid-from uses the earliest terms as a fallback. A key is the accrual start when known,
+/// otherwise the unadjusted start or UTC payment date. Counts use legs instead of net rows.
+/// </summary>
+public sealed record StructuredCashFlowTermsCoverage(
+    DateTimeOffset FirstValidFrom,
+    DateOnly? EarliestRowKey,
+    int RowsBeforeFirstValidFrom);
 
 /// <summary>
 /// One ADR-034 valid-time period a period-correct schedule used: the economic event (by stream

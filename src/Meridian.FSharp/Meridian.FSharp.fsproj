@@ -51,12 +51,16 @@
     <Compile Include="Calculations/Imbalance.fs" />
     <Compile Include="Calculations/Aggregations.fs" />
     <Compile Include="Calculations/SecurityCalculations.fs" />
+    <Compile Include="Calculations/Completeness.fs" />
 
     <!-- Canonicalization layer: rule-heavy mapping logic -->
     <Compile Include="Canonicalization/MappingRules.fs" />
 
     <!-- Risk and promotion policy -->
     <Compile Include="Risk/RiskTypes.fs" />
+    <Compile Include="Risk/PortfolioRisk.fs" />
+    <Compile Include="Risk/Scenarios.fs" />
+    <Compile Include="Risk/HoldingScenarios.fs" />
     <Compile Include="Risk/OrderValuation.fs" />
     <Compile Include="Risk/RiskRules.fs" />
     <Compile Include="Risk/BracketRules.fs" />
@@ -69,8 +73,8 @@
     <Compile Include="Operations/ReportPackValidationRules.fs" />
     <Compile Include="Operations/SensitiveActionPolicy.fs" />
     <Compile Include="Operations/ProviderDegradationScoring.fs" />
+    <Compile Include="Operations/ProviderTrustScoring.fs" />
     <Compile Include="Operations/SecurityTermValidation.fs" />
-    <Compile Include="Operations/ApprovalWorkflowRules.fs" />
     <Compile Include="Operations/TradingReadinessRules.fs" />
 
     <!-- Pipeline layer: depends on all above -->
@@ -90,6 +94,7 @@
 
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
+    <ProjectReference Include="..\Meridian.FSharp.Pricing\Meridian.FSharp.Pricing.fsproj" />
     <ProjectReference Include="..\Meridian.Contracts\Meridian.Contracts.csproj" />
     <ProjectReference Include="..\Meridian.Identity\Meridian.Identity.csproj" />
     <ProjectReference Include="..\Meridian.Execution.Sdk\Meridian.Execution.Sdk.csproj" />

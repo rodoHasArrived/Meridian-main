@@ -83,7 +83,9 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
             // Tenant selection, like its latency and quality inputs, ignores family-wide health telemetry.
             var health = tenantId is null
                 ? await _healthSource.GetHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false)
-                : await _healthSource.GetConnectionHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false);
+                : candidate.ExternalAccountId is { } account
+                    ? await _healthSource.GetAccountHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, account, ct).ConfigureAwait(false)
+                    : await _healthSource.GetConnectionHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false);
 
             // Unknown health is neutral, never a perfect score.
             var healthScore = health.Score is { } measuredHealth ? Clamp01(measuredHealth / 100d) : 0.5d;
@@ -125,13 +127,16 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
             .ThenByDescending(static c => c.ScopeRank)
             .ThenBy(static c => c.Priority)
             .ThenBy(static c => c.ConnectionId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(static c => c.ExternalAccountId, StringComparer.Ordinal)
             .ToArray();
 
         // Scoring never promotes a same-institution backup over its healthy primary.
         var selected = rankedCandidates.FirstOrDefault(candidate => ProviderRouteEligibility.IsSelectable(candidate) &&
             !ProviderRouteEligibility.IsStandbyForHealthyPrimary(candidate, rankedCandidates));
         var gate = selected is null
-            ? rankedCandidates.Select(static c => c.PolicyGate).FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
+            // A candidate for another account is never the reason; the router reports why the route's own was refused.
+            ? rankedCandidates.Where(static c => !c.IsForAnotherAccount).Select(static c => c.PolicyGate)
+                .FirstOrDefault(static g => !string.IsNullOrWhiteSpace(g)) ?? routeResult.PolicyGate
             : null;
 
         return routeResult with

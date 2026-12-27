@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "connectorId": "example-fx-fixings",
+  "displayName": "Example Central Bank Fixings",
+  "connectorVersion": "1.0.0",
+  "transport": "rest",
+  "baseUrl": "https://api.example.org",
+  "rateLimit": {
+    "requests": 30,
+    "windowSeconds": 60,
+    "maxConcurrentRequests": 1
+  },
+  "fxFixings": {
+    "method": "GET",
+    "path": "/v1/fixings",
+    "query": {
+      "from": "{{startDate}}",
+      "to": "{{endDate}}",
+      "codes": "{{currencies}}"
+    },
+    "rowsPath": "$.fixings",
+    "fields": {
+      "date": "$.date",
+      "currency": "$.code",
+      "rate": "$.mid",
+      "units": "$.per"
+    },
+    "semantics": {
+      "baseCurrency": "PLN",
+      "quotation": "basePerCurrency",
+      "observation": "publishedFixing",
+      "description": "Daily average rate, set around noon local time",
+      "dateFormat": "yyyy-MM-dd",
+      "maxWindowDays": 93
+    }
+  }
+}

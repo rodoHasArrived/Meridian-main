@@ -37,7 +37,7 @@ public sealed partial class FinancialRecordExplorerReadService
         var savedViews = await LoadSavedViewsAsync(tenantId, ReportLineProvenanceExplorerId, systemViews, ct).ConfigureAwait(false);
         var explorer = BuildReportLineProvenanceExplorer(
             workflowService.ListAccessibleRecords(200, reportAccess),
-            _reportPackDeliveryService?.ListAttempts(500),
+            _reportPackDeliveryService?.ListAllAttempts(),
             savedViews: savedViews,
             accessContext: reportAccess);
         return ApplyExplorerQuery(explorer, query);
@@ -61,7 +61,10 @@ public sealed partial class FinancialRecordExplorerReadService
             .ToArray();
         // Unbound (null) context = the legacy tenant-level endpoint: sanitized attempts, matching the unfiltered records above.
         var attempts = accessContext is null
-            ? (deliveryAttempts ?? []).Select(ReportingDeliveryReadModelSecurity.SanitizeAttempt).ToArray()
+            ? (deliveryAttempts ?? [])
+                .Take(ReportingDeliveryReadModelSecurity.MaximumVisibleAttempts)
+                .Select(ReportingDeliveryReadModelSecurity.SanitizeAttempt)
+                .ToArray()
             : ReportingDeliveryReadModelSecurity.FilterVisibleAttempts(deliveryAttempts ?? [], accessContext, records);
         var rows = records
             .SelectMany(record => record.LineProvenance!

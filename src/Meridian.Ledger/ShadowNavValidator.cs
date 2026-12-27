@@ -27,6 +27,29 @@ public static class ShadowNavValidator
         ArgumentNullException.ThrowIfNull(actualLedger);
         ArgumentNullException.ThrowIfNull(shadowLedger);
 
+        return Validate(actualLedger, shadowLedger, actualLedgerKey, shadowLedgerKey, asOf, policy, chart, financialAccountId);
+    }
+
+    /// <summary>
+    /// Compares two independently kept ledger books, such as the fund's book and an administrator's
+    /// shadow book, at the same point in time.
+    /// </summary>
+    public static ShadowNavValidationReport Validate(
+        IReadOnlyLedger actualLedger,
+        IReadOnlyLedger shadowLedger,
+        LedgerBookKey actualLedgerKey,
+        LedgerBookKey shadowLedgerKey,
+        DateTimeOffset asOf,
+        ShadowNavValidationPolicy policy,
+        ChartOfAccounts? chart = null,
+        string? financialAccountId = null)
+    {
+        ArgumentNullException.ThrowIfNull(actualLedger);
+        ArgumentNullException.ThrowIfNull(shadowLedger);
+        ArgumentNullException.ThrowIfNull(actualLedgerKey);
+        ArgumentNullException.ThrowIfNull(shadowLedgerKey);
+        ArgumentNullException.ThrowIfNull(policy);
+
         var actualKey = actualLedgerKey.Normalize();
         var shadowKey = shadowLedgerKey.Normalize();
         var actualStatements = LedgerFinancialStatementBuilder.BuildAsOf(actualLedger, asOf, chart, financialAccountId);
@@ -34,8 +57,8 @@ public static class ShadowNavValidator
         var actualBalances = actualLedger.TrialBalanceAsOf(asOf, financialAccountId);
         var shadowBalances = shadowLedger.TrialBalanceAsOf(asOf, financialAccountId);
         var findings = BuildFindings(actualBalances, shadowBalances, policy.AccountTolerance);
-        var actualNav = actualStatements.TotalAssets - actualStatements.TotalLiabilities;
-        var shadowNav = shadowStatements.TotalAssets - shadowStatements.TotalLiabilities;
+        var actualNav = actualStatements.NetAssets;
+        var shadowNav = shadowStatements.NetAssets;
 
         return new ShadowNavValidationReport(
             actualKey,

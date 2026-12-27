@@ -1,5 +1,8 @@
 # Pricing benchmarks and invariants
 
+For options, portfolio analytics and shared order-book replay, see the
+[financial models and verification guide](financial-models.md).
+
 Run the pricing fixtures from the repository root with the pinned .NET SDK in Release mode.
 They use synthetic orders and prices. No live feed, credentials or database are required.
 

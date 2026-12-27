@@ -1,6 +1,7 @@
-using Meridian.Contracts.Workstation;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Workstation;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Reporting;
 
 namespace Meridian.Ui.Shared.Services;
@@ -145,7 +146,9 @@ public sealed partial class ReportingRunCommandService
             : string.IsNullOrWhiteSpace(request.JobId)
             ? BuildDefaultJobId(templateId, requestedAtUtc)
             : request.JobId.Trim());
-        var datasetRows = certified?.DatasetRows ?? ResolveDatasetRows(request, template, accessContext);
+        var (datasetRows, datasetWarning) = certified is null
+            ? ResolveDatasetRows(request, template, accessContext)
+            : (certified.DatasetRows, null);
         var datasetSourceEvidence = certified is null
             ? ResolveDatasetSourceEvidence(request, template)
             : new DatasetSourceEvidence(
@@ -176,7 +179,8 @@ public sealed partial class ReportingRunCommandService
                 AuthoritativeSource: certified?.AuthoritativeSource)
             {
                 DurableOperationId = operation?.RunId,
-                OperationRequestHash = operation?.RequestHash
+                OperationRequestHash = operation?.RequestHash,
+                DatasetWarning = datasetWarning
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -370,7 +374,7 @@ public sealed partial class ReportingRunCommandService
         {
             foreach (var grid in manifest.ReportWriterGrids)
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -396,7 +400,7 @@ public sealed partial class ReportingRunCommandService
 
         foreach (var artifact in manifest.Artifacts.Where(static artifact => artifact.StartsWith("report-writer://", StringComparison.OrdinalIgnoreCase)))
         {
-            var gridId = ExtractReportWriterGridId(artifact);
+            var gridId = ReportWriterGridValidation.ExtractGridId(artifact);
             if (gridId is null)
             {
                 continue;
@@ -405,7 +409,7 @@ public sealed partial class ReportingRunCommandService
             if (templateGrids.TryGetValue(gridId, out var grid))
             {
                 var dimensionCount = (grid.RowFields?.Count ?? 0) + (grid.ColumnFields?.Count ?? 0);
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId.Trim(),
                     string.IsNullOrWhiteSpace(grid.Title) ? grid.GridId.Trim() : grid.Title.Trim(),
@@ -421,7 +425,7 @@ public sealed partial class ReportingRunCommandService
                 continue;
             }
 
-            var generatedValidation = BuildGeneratedGridValidationSummary(gridId, manifest.RenderedReportWriterGrids);
+            var generatedValidation = ReportWriterGridValidation.Summarize(gridId, manifest.RenderedReportWriterGrids);
             yield return new WorkstationGeneratedReportWriterGridPayload(
                 gridId,
                 gridId,
@@ -435,82 +439,6 @@ public sealed partial class ReportingRunCommandService
                 generatedValidation.Warning,
                 generatedValidation.Failed);
         }
-    }
-
-    private static (string? Summary, int? Passed, int? Warning, int? Failed) BuildGeneratedGridValidationSummary(
-        string gridId,
-        System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
-    {
-        if (renderedGrids.IsDefaultOrEmpty)
-        {
-            return (null, null, null, null);
-        }
-
-        var renderedGrid = renderedGrids.FirstOrDefault(grid =>
-            string.Equals(grid.GridId, gridId, StringComparison.OrdinalIgnoreCase));
-        if (renderedGrid is null)
-        {
-            return (null, null, null, null);
-        }
-
-        var checks = ResolveReportWriterGridValidationChecks(renderedGrid);
-        if (checks.Count == 0)
-        {
-            return (null, null, null, null);
-        }
-
-        var passed = checks.Count(static check => string.Equals(check.Status, "Passed", StringComparison.OrdinalIgnoreCase));
-        var warning = checks.Count(static check => string.Equals(check.Status, "Warning", StringComparison.OrdinalIgnoreCase));
-        var failed = checks.Count - passed - warning;
-        var summary = failed > 0
-            ? $"{passed} passed / {checks.Count} checks, {failed} failed"
-            : warning > 0
-                ? $"{passed} passed / {checks.Count} checks, {warning} review"
-                : $"{passed} passed / {checks.Count} checks";
-        return (summary, passed, warning, failed);
-    }
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> ResolveReportWriterGridValidationChecks(
-        ReportWriterGridRenderDto grid) =>
-        grid.ValidationChecks is { Count: > 0 }
-            ? grid.ValidationChecks
-            :
-            [
-                new ReportWriterGridValidationCheckDto(
-                    "row-count",
-                    grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                    grid.Lineage is null
-                        ? $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                        : $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}."),
-                new ReportWriterGridValidationCheckDto(
-                    "column-dictionary",
-                    "Passed",
-                    $"Dictionary covers {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} rendered column(s)."),
-                new ReportWriterGridValidationCheckDto(
-                    "source-field-lineage",
-                    grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                    grid.Lineage is { SourceFields.Count: > 0 }
-                        ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} source field(s)."
-                        : "No source field lineage was retained with this grid."),
-                new ReportWriterGridValidationCheckDto(
-                    "warnings",
-                    grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                    grid.Warnings.Count == 0
-                        ? "No render warnings were retained."
-                        : $"{grid.Warnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-            ];
-
-    private static string? ExtractReportWriterGridId(string artifact)
-    {
-        const string marker = "/grids/";
-        var index = artifact.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        if (index < 0)
-        {
-            return null;
-        }
-
-        var gridId = artifact[(index + marker.Length)..].Trim();
-        return string.IsNullOrWhiteSpace(gridId) ? null : gridId;
     }
 
     private static string BuildDefaultJobId(string templateId, DateTimeOffset requestedAtUtc) =>
@@ -549,23 +477,23 @@ public sealed partial class ReportingRunCommandService
     private static int CountRemovedLines(ReportingOutputManifest manifest) =>
         manifest.ReportWriterGridDiffs.IsDefaultOrEmpty ? 0 : manifest.ReportWriterGridDiffs.Sum(static diff => diff.RemovedRowCount);
 
-    private IReadOnlyList<IReadOnlyDictionary<string, string>>? ResolveDatasetRows(
+    private (IReadOnlyList<IReadOnlyDictionary<string, string>>? Rows, string? Warning) ResolveDatasetRows(
         ReportingRunRequestDto request,
         ReportingTemplateMetadata template,
         ReportAccessQueryContext? accessContext)
     {
         if (request.DatasetRows is { Count: > 0 })
         {
-            return request.DatasetRows;
+            return (request.DatasetRows, null);
         }
 
         if (_datasetSourceService is null || template.ReportWriterGrids is not { Count: > 0 })
         {
-            return request.DatasetRows;
+            return (request.DatasetRows, null);
         }
 
-        var resolvedRows = _datasetSourceService.BuildDatasetRowsForSource(request.DatasetSourceId, accessContext);
-        return resolvedRows.Count == 0 ? request.DatasetRows : resolvedRows;
+        var dataset = _datasetSourceService.ResolveDataset(request.DatasetSourceId, accessContext);
+        return (dataset.Rows.Count == 0 ? request.DatasetRows : dataset.Rows, dataset.LimitWarning);
     }
 
     private DatasetSourceEvidence ResolveDatasetSourceEvidence(

@@ -6,6 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Serialization;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Strategies.Storage;
 
@@ -28,6 +29,8 @@ public sealed class StrategyRunStore : IStrategyRepository
     private const string ExpectedPreviousCaseRecordHashDataKey = "expectedPreviousCaseRecordHashSha256";
 
     private readonly Dictionary<string, StrategyRunEntry> _runsById = new(StringComparer.Ordinal);
+    // Projected from every retained event, not only the latest one, so a deferral cannot erase it.
+    private readonly Dictionary<string, StrategyRunActivationHistory> _activationHistoryByRunId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<StrategyRunEntry>> _runsByStrategy = new(StringComparer.Ordinal);
     private readonly List<StrategyRunEntry> _runsByLastUpdated = [];
     // These visibility-specific indexes let scoped queries merge only exact-scope and compatible
@@ -108,6 +111,25 @@ public sealed class StrategyRunStore : IStrategyRepository
         var normalized = NormalizeOperationalMetadata(SnapshotEntry(
             await ArchiveLedgerAsync(entry, ct).ConfigureAwait(false)));
         var snapshotJson = JsonSerializer.Serialize(normalized, StrategyRunPersistenceJson.Options);
+        if (snapshotJson.Length > OperationalCaseHistoryHashing.MaxDataValueLength
+            && normalized.Metrics?.EngineMetadata?.InputCoverage is { SecurityInputs: { Count: > 0 } rows } coverage)
+        {
+            // Preserve one digest of the complete observed population. A prefix of
+            // the rows would imply a different experiment and conceal omissions.
+            var summary = new Meridian.Contracts.SecurityMaster.OmittedReplaySecurityInputs(
+                coverage.SecurityInputsHash!, rows.Count, rows.Sum(r => (long)r.TickChanges.Count));
+            normalized = normalized with
+            {
+                Metrics = normalized.Metrics with
+                {
+                    EngineMetadata = normalized.Metrics.EngineMetadata with
+                    {
+                        InputCoverage = coverage with { SecurityInputs = null, OmittedSecurityInputs = summary }
+                    }
+                }
+            };
+            snapshotJson = JsonSerializer.Serialize(normalized, StrategyRunPersistenceJson.Options);
+        }
         if (snapshotJson.Length > OperationalCaseHistoryHashing.MaxDataValueLength)
         {
             throw new InvalidOperationException(
@@ -195,6 +217,17 @@ public sealed class StrategyRunStore : IStrategyRepository
         }
     }
 
+    /// <summary>
+    /// The verified outcome of a lifecycle event that must end the operation. Throws when the
+    /// event is not one that produces a terminal operation receipt.
+    /// </summary>
+    internal static VerifiedOperationOutcome RequireTerminalOutcome(
+        StrategyRunEntry entry,
+        StrategyRunLifecycleEventType eventType) =>
+        CreateLifecycleOutcome(entry, eventType)
+        ?? throw new InvalidOperationException(
+            $"Lifecycle event '{eventType}' did not produce a terminal operation receipt.");
+
     internal static VerifiedOperationOutcome? CreateLifecycleOutcome(
         StrategyRunEntry entry,
         StrategyRunLifecycleEventType eventType)
@@ -272,6 +305,17 @@ public sealed class StrategyRunStore : IStrategyRepository
                 ? entry.Metrics.Snapshots : [snapshot.FinalSnapshot]
             }
         };
+    }
+
+    /// <inheritdoc/>
+    public async Task<StrategyRunActivationHistory> GetActivationHistoryAsync(StrategyRunEntry run, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        await RefreshFromHistoryAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            return _activationHistoryByRunId.TryGetValue(run.RunId, out var history) ? history : run.ReadActivationHistory();
+        }
     }
 
     private async Task<StrategyRunEntry> ArchiveLedgerAsync(StrategyRunEntry entry, CancellationToken ct)
@@ -378,7 +422,7 @@ public sealed class StrategyRunStore : IStrategyRepository
     /// <inheritdoc/>
     public async Task<IReadOnlyList<StrategyRunEntry>> QueryVisibleRunsAsync(
         StrategyRunRepositoryQuery query,
-        StrategyRunRepositoryScope? scope,
+        StrategyRunReadScope? scope,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -537,12 +581,12 @@ public sealed class StrategyRunStore : IStrategyRepository
         var evidenceBoundInputHash = ComputeEvidenceBoundInputHash(entry);
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
-        var realismBoundInputHash = ComputeRealismBoundInputHash(entry);
-        if (entry.FundAccountId == Guid.Empty || ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
+        if (entry.FundAccountId == Guid.Empty || (RequiresCanonicalInputHash(entry) &&
             !string.Equals(entry.InputHashSha256, canonicalInputHash, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidDataException(
-                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account or strategy artifact.");
+                $"Strategy run history sequence {record.Sequence} retained an input hash that does not bind its account, strategy artifact or sealed dataset.");
         }
         if (!string.Equals(
                 entry.InputHashSha256,
@@ -901,16 +945,16 @@ public sealed class StrategyRunStore : IStrategyRepository
         var evidenceBoundInputHash = ComputeEvidenceBoundInputHash(entry);
         var v2InputHash = ComputeV2InputHash(entry);
         var legacyInputHash = ComputeLegacyInputHash(entry);
-        var realismBoundInputHash = ComputeRealismBoundInputHash(entry);
+        var realismBoundInputHash = StrategyRunEntry.ComputeRealismBoundInputHash(entry);
         if (entry.FundAccountId == Guid.Empty)
         {
             throw new ArgumentException("Strategy run fund account must not be empty.", nameof(entry));
         }
-        if ((entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null) &&
+        if (RequiresCanonicalInputHash(entry) &&
             !string.IsNullOrWhiteSpace(entry.InputHashSha256) &&
             !string.Equals(entry.InputHashSha256, inputHash, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException("Strategy run input hash does not bind its account or strategy artifact.", nameof(entry));
+            throw new ArgumentException("Strategy run input hash does not bind its account, strategy artifact or sealed dataset.", nameof(entry));
         }
         var matchesRealismBound =
             string.Equals(entry.InputHashSha256, realismBoundInputHash, StringComparison.OrdinalIgnoreCase);
@@ -1185,6 +1229,7 @@ public sealed class StrategyRunStore : IStrategyRepository
             !string.Equals(previous.FundProfileId, current.FundProfileId, StringComparison.Ordinal) ||
             previous.FundAccountId != current.FundAccountId ||
             !string.Equals(previous.StrategyArtifactId, current.StrategyArtifactId, StringComparison.Ordinal) ||
+            !string.Equals(previous.DatasetIdentity, current.DatasetIdentity, StringComparison.Ordinal) ||
             !EvidenceLoopEquals(previous, current);
         var inputHashChanged = !string.Equals(
             previous.InputHashSha256,
@@ -1333,15 +1378,15 @@ public sealed class StrategyRunStore : IStrategyRepository
         return string.Equals(previousWithoutEvidence, currentWithoutEvidence, StringComparison.Ordinal);
     }
 
+    // These bindings must be covered by the retained digest itself, so an older digest that omits
+    // them is refused rather than accepted as a compatible form.
+    private static bool RequiresCanonicalInputHash(StrategyRunEntry entry) =>
+        entry.FundAccountId.HasValue || entry.StrategyArtifactId is not null || entry.DatasetIdentity is not null || entry.Budget is not null;
+
     private static string ComputeCanonicalInputHash(StrategyRunEntry entry)
     {
-        if (entry.StrategyArtifactId is not null)
-            return StrategyRunEntry.ComputeArtifactBoundInputHash(entry);
-
-        if (entry.FundAccountId.HasValue)
-        {
-            return StrategyRunEntry.ComputeAccountBoundInputHash(entry);
-        }
+        if (RequiresCanonicalInputHash(entry))
+            return StrategyRunEntry.ComputeBoundInputHash(entry);
 
         return StrategyRunEntry.HasNonBlankEvidenceDeclarations(
             entry.OperatorAcceptanceCriteria,
@@ -1374,20 +1419,6 @@ public sealed class StrategyRunStore : IStrategyRepository
             entry.ApprovalReferences,
             entry.PaperValidationReferences,
             entry.GovernedReportReferences);
-
-    /// <summary>
-    /// Recomputes the v4 realism-bound hash from the entry's retained inputs. Returns
-    /// <see langword="null"/> when the entry carries no realism descriptor, so entries written
-    /// before realism was captured keep validating against the earlier schemes.
-    /// </summary>
-    /// <summary>
-    /// Recomputes the v4 realism-bound hash from the entry's retained inputs. Computed for every
-    /// entry, not only those carrying a realism descriptor: a caller may legitimately record a v4
-    /// digest with no realism captured, and refusing to recompute that case would reject the very
-    /// hash the recorder produced.
-    /// </summary>
-    private static string ComputeRealismBoundInputHash(StrategyRunEntry entry) =>
-        StrategyRunEntry.ComputeRealismBoundInputHash(entry);
 
     private static string ComputeV2InputHash(StrategyRunEntry entry) =>
         StrategyRunEntry.ComputeInputHash(
@@ -1643,6 +1674,9 @@ public sealed class StrategyRunStore : IStrategyRepository
             RemoveIndexedEntry(existing);
         }
 
+        _activationHistoryByRunId[entry.RunId] = existing is null
+            ? entry.ReadActivationHistory()
+            : entry.AdvanceActivationHistory(existing, _activationHistoryByRunId[entry.RunId]);
         _runsById[entry.RunId] = entry;
         InsertIndexedEntry(entry);
     }

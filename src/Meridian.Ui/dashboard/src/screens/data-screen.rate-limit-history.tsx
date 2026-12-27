@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { getJson } from "@/lib/api/http-client";
 import { formatUtcDate } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface RateLimitHistoryResponse {
   provider: string; periodHours: number; timestamp: string; isAvailable: boolean; message: string;
@@ -14,11 +15,11 @@ export interface RateLimitHistoryResponse {
 type HistoryRow = RateLimitHistoryResponse["history"][number] & { id: string };
 type DailyRollup = NonNullable<RateLimitHistoryResponse["dailyRollups"]>[number];
 const historyColumns: DenseDataTableColumn<HistoryRow>[] = [
-  { id: "timestamp", label: "Time (UTC)", className: "whitespace-nowrap font-mono text-xs", render: (row) => new Date(row.timestamp).toISOString() },
+  { id: "timestamp", label: "Time (UTC)", className: "whitespace-nowrap font-mono text-xs", render: (row) => <TimeText value={row.timestamp} precision="second" /> },
   { id: "event", label: "Event", render: (row) => `${row.eventType === "rotated" ? "Rotated" : "Rate limited"}${row.httpStatus ? ` (HTTP ${row.httpStatus})` : ""}` },
   { id: "requests", label: "Requests", render: (row) => row.requestsUsed },
   { id: "usage", label: "Usage", render: (row) => `${Math.round(row.usageRatio * 100)}%` },
-  { id: "reset", label: "Resets (UTC)", className: "whitespace-nowrap font-mono text-xs", render: (row) => row.resetAt ? new Date(row.resetAt).toISOString() : "Unknown" },
+  { id: "reset", label: "Resets (UTC)", className: "whitespace-nowrap font-mono text-xs", render: (row) => <TimeText value={row.resetAt} fallback="Unknown" precision="second" /> },
   { id: "next", label: "Next attempted provider", render: (row) => row.nextProvider ?? "Not yet observed" }
 ];
 const dailyColumns: DenseDataTableColumn<DailyRollup>[] = [

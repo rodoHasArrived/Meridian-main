@@ -20,7 +20,7 @@
     "valuesSharedSince": "4.3.0",
     "nameSurfaceRecordedAt": "2026-09-01",
     "nameSurfaceRecordedFromTree": "fa43d2e476a0",
-    "note": "131 contract names read off index.css at the tree above. Value parity is checked live against index.css whenever the package sits in the monorepo, across every name both sides declare (224 at the 4.3.0 integration), not only the 131 pinned here. ThemeTokens.xaml is listed as a source but is light-only XAML; its runtime twin ColorPalette.cs is held to it by scripts/check_contrast.py (runtime-palette)."
+    "note": "131 contract names read off index.css at the tree above. Value parity is checked live against index.css whenever the package sits in the monorepo, across every name both sides declare (224 at the 4.3.0 integration), not only the 131 pinned here. ThemeTokens.xaml is light-only XAML: each of its colours is held to a package token's light value, or recorded as a divergence or as desktop-only, by tokens/wpf-token-map.json (scripts/check_token_parity.py, pass 6). Its runtime twin ColorPalette.cs is held to it by scripts/check_contrast.py (runtime-palette)."
   },
   "aliasContract": [
     "--ws-page-bg",

@@ -77,6 +77,16 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         var conflictsBefore = await CountOpenConflictsAsync(ct).ConfigureAwait(false);
 
         var associations = await _provider.FetchTickerAssociationsAsync(ct).ConfigureAwait(false);
+        // Evaluate the full feed before a filer limit can hide a contradictory claim.
+        var conflictingTickers = associations.Where(a => !string.IsNullOrWhiteSpace(a.Ticker))
+            .GroupBy(a => a.Ticker.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => HasConflict(group.Select(a => EdgarIdentity.NormalizeCik(a.Cik)))
+                || HasConflict(group.Select(a => a.SeriesId)) || HasConflict(group.Select(a => a.ClassId)))
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static bool HasConflict(IEnumerable<string?> values) => values.Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any();
+
         var filers = await FetchFilersAsync(normalizedRequest, associations, ct).ConfigureAwait(false);
         var selectedCiks = SelectCiks(normalizedRequest, filers, associations);
 
@@ -112,6 +122,12 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         foreach (var association in associations.Where(a => !string.IsNullOrWhiteSpace(a.Ticker)))
         {
             ct.ThrowIfCancellationRequested();
+            if (conflictingTickers.Contains(association.Ticker.Trim()))
+            {
+                errors.Add($"{association.Cik}/{association.Ticker}: conflicting EDGAR ticker associations require review.");
+                securitiesSkipped++;
+                continue;
+            }
 
             try
             {
@@ -346,8 +362,12 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
         bool dryRun,
         CancellationToken ct)
     {
-        var existing = await ResolveExistingSecurityAsync(association, ct).ConfigureAwait(false);
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
+        var cik = EdgarIdentity.NormalizeCik(association.Cik);
+        if (cik.Length == 0)
+            throw new InvalidOperationException("EDGAR supplied an invalid issuer CIK.");
+
+        var existing = await ResolveExistingSecurityAsync(association, now, ct).ConfigureAwait(false);
         var filer = filersByCik.GetValueOrDefault(association.Cik);
         var snapshot = factSnapshots.GetValueOrDefault(association.Cik);
         var identifiers = BuildIdentifiers(association, now);
@@ -362,8 +382,10 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             return (SecurityWriteResult.Created, request.SecurityId);
         }
 
+        var active = existing.Identifiers.Where(id => ActiveAt(id, now)).ToArray();
+        await VerifyIdentityAsync(existing.SecurityId, active, association, cik, now, ct).ConfigureAwait(false);
         var identifiersToAdd = identifiers
-            .Where(candidate => !existing.Identifiers.Any(existingId => SameIdentifier(existingId, candidate)))
+            .Where(candidate => !active.Any(existingId => SameIdentifier(existingId, candidate)))
             .ToArray();
 
         // Issuer-level XBRL and ticker observations are evidence, not authority to overwrite
@@ -396,7 +418,7 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     }
 
     /// <summary>
-    /// Finds the security a ticker association updates. The ticker (EDGAR-sourced first) is the
+    /// Finds the security a ticker association updates. The canonical ticker is the
     /// security-level key. A CIK names the issuer, which can have several share classes, so a CIK match
     /// is used only for a record keyed by CIK alone: exactly one claimant (when the canonical resolver is
     /// composed) and no ticker of its own. Otherwise a new share-class ticker would be attached to a
@@ -404,44 +426,90 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     /// </summary>
     private async Task<SecurityDetailDto?> ResolveExistingSecurityAsync(
         EdgarTickerAssociation association,
+        DateTimeOffset now,
         CancellationToken ct)
     {
-        var byEdgarTicker = await _queryService.GetByIdentifierAsync(
-                SecurityIdentifierKind.Ticker,
-                association.Ticker,
-                SourceSystem,
-                ct)
-            .ConfigureAwait(false);
-        if (byEdgarTicker is not null)
-            return byEdgarTicker;
+        SecurityDetailDto? byTicker = null;
+        if (_resolver is not null)
+        {
+            // Feed provenance cannot break a tie between two claimants of a canonical ticker.
+            var resolution = await _resolver.ResolveCanonicalAsync(
+                new ResolveSecurityRequest(SecurityIdentifierKind.Ticker, association.Ticker, null, now, ActiveOnly: true), ct)
+                .ConfigureAwait(false);
+            if (resolution.Status == SecurityResolutionStatus.Resolved && resolution.SecurityId is { } id)
+                byTicker = await _queryService.GetByIdAsync(id, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Resolved ticker has no current security '{id:D}'.");
+            else if (resolution.Status != SecurityResolutionStatus.NotFound)
+                throw new InvalidOperationException($"EDGAR ticker ownership is {resolution.Status}. Review the canonical claims before ingest.");
+        }
+        else
+        {
+            byTicker = await _queryService.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, association.Ticker, null, ct).ConfigureAwait(false)
+                ?? await _queryService.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, association.Ticker, SourceSystem, ct).ConfigureAwait(false);
+        }
 
-        var byTicker = await _queryService.GetByIdentifierAsync(
-                SecurityIdentifierKind.Ticker,
-                association.Ticker,
-                provider: null,
-                ct)
-            .ConfigureAwait(false);
         if (byTicker is not null)
+        {
+            var ticker = new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, association.Ticker, true, now);
+            if (byTicker.Status != SecurityStatusDto.Active || !byTicker.Identifiers.Any(id => ActiveAt(id, now) && SameIdentifier(id, ticker)))
+                throw new InvalidOperationException($"Security '{byTicker.SecurityId:D}' no longer has that active ticker. Review the current claim.");
             return byTicker;
+        }
 
-        var byCik = await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.Cik, association.Cik, CikProvider, ct).ConfigureAwait(false);
+        var byCik = await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.Cik, association.Cik, CikProvider, now, ct).ConfigureAwait(false);
         if (byCik is not null)
             return byCik;
 
-        return await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.ProviderSymbol, association.Cik, LegacyCikProvider, ct)
+        return await ResolveCikOnlyRecordAsync(SecurityIdentifierKind.ProviderSymbol, association.Cik, LegacyCikProvider, now, ct)
             .ConfigureAwait(false);
+    }
+
+    // Resolve contradictions before an amendment, including during a dry run. An observed
+    // ticker cannot authorize a change of issuer or a move to a different fund series/class.
+    private async Task VerifyIdentityAsync(
+        Guid securityId,
+        IReadOnlyList<SecurityIdentifierDto> active,
+        EdgarTickerAssociation association,
+        string cik,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        foreach (var id in active)
+        {
+            var provider = id.Kind == SecurityIdentifierKind.ProviderSymbol ? id.Provider?.Trim() : null;
+            var conflict = id.Kind == SecurityIdentifierKind.Cik || string.Equals(provider, LegacyCikProvider, StringComparison.OrdinalIgnoreCase)
+                ? EdgarIdentity.NormalizeCik(id.Value) != cik
+                : string.Equals(provider, SeriesProvider, StringComparison.OrdinalIgnoreCase)
+                    ? Contradicts(id.Value, association.SeriesId)
+                    : string.Equals(provider, ClassProvider, StringComparison.OrdinalIgnoreCase) && Contradicts(id.Value, association.ClassId);
+            if (conflict)
+                throw new InvalidOperationException($"Security '{securityId:D}' has conflicting active {provider ?? "CIK"} '{id.Value}'. Review ticker reuse before ingest.");
+        }
+
+        if (_entityMaster is not null &&
+            await _entityMaster.GetIssuerAsync(securityId, DateOnly.FromDateTime(now.UtcDateTime), ct).ConfigureAwait(false) is { } link)
+        {
+            var issuer = await _entityMaster.FindByCikAsync(cik, ct).ConfigureAwait(false);
+            if (issuer?.EntityId != link.IssuerEntityId)
+                throw new InvalidOperationException($"Security '{securityId:D}' is linked to issuer '{link.IssuerEntityId:D}'. Verify issuer identity before ingesting CIK '{cik}'.");
+        }
+
+        static bool Contradicts(string existing, string? incoming)
+            => !string.IsNullOrWhiteSpace(incoming) && !string.Equals(existing.Trim(), incoming.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<SecurityDetailDto?> ResolveCikOnlyRecordAsync(
         SecurityIdentifierKind kind,
         string cik,
         string provider,
+        DateTimeOffset now,
         CancellationToken ct)
     {
+        SecurityDetailDto? candidate;
         if (_resolver is not null)
         {
             var resolution = await _resolver
-                .ResolveCanonicalAsync(new ResolveSecurityRequest(kind, cik, provider, AsOfUtc: null), ct)
+                .ResolveCanonicalAsync(new ResolveSecurityRequest(kind, cik, provider, now, ActiveOnly: true), ct)
                 .ConfigureAwait(false);
             if (resolution.Status != SecurityResolutionStatus.Resolved)
             {
@@ -455,11 +523,24 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
 
                 return null;
             }
+
+            // A fresh lookup by CIK could pick a different claimant after the resolution.
+            if (resolution.SecurityId is not { } resolvedId)
+                throw new InvalidOperationException("The resolved CIK lacks a security ID.");
+            candidate = await _queryService.GetByIdAsync(resolvedId, ct).ConfigureAwait(false);
+            if (candidate is null || candidate.SecurityId != resolvedId)
+                throw new InvalidOperationException("The resolved CIK no longer identifies the same security.");
+        }
+        else
+        {
+            candidate = await _queryService.GetByIdentifierAsync(kind, cik, provider, ct).ConfigureAwait(false);
+            if (candidate is null)
+                return null;
         }
 
-        var candidate = await _queryService.GetByIdentifierAsync(kind, cik, provider, ct).ConfigureAwait(false);
-        if (candidate is null)
-            return null;
+        var claim = new SecurityIdentifierDto(kind, cik, false, now, Provider: provider);
+        if (candidate.Status != SecurityStatusDto.Active || !candidate.Identifiers.Any(id => ActiveAt(id, now) && SameIdentifier(id, claim)))
+            throw new InvalidOperationException($"Security '{candidate.SecurityId:D}' no longer has that active CIK. Review the current claim.");
 
         // A record that already has a ticker is a specific share class; a different ticker of the same
         // issuer is a different security.
@@ -510,9 +591,9 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
             if (current?.IssuerEntityId == issuer.EntityId)
                 return false;
 
-            if (current is not null && current.ValidFrom >= today)
+            if (current is not null)
             {
-                // A link that started today cannot be superseded today; report it rather than guess.
+                // Another writer may have linked this security since the preflight.
                 errors.Add($"{association.Cik}/{association.Ticker}: security '{securityId:D}' is already linked to issuer '{current.IssuerEntityId:D}' from {current.ValidFrom:yyyy-MM-dd}; EDGAR names issuer '{issuer.EntityId:D}'.");
                 return false;
             }
@@ -654,10 +735,15 @@ public sealed class EdgarIngestOrchestrator : IEdgarIngestOrchestrator
     private static bool ShouldAmendCommonTerms(SecurityDetailDto existing, JsonElement commonTerms)
         => !string.Equals(existing.CommonTerms.GetRawText(), commonTerms.GetRawText(), StringComparison.Ordinal);
 
+    private static bool ActiveAt(SecurityIdentifierDto id, DateTimeOffset now)
+        => id.ValidFrom <= now && (id.ValidTo is null || id.ValidTo > now);
+
     private static bool SameIdentifier(SecurityIdentifierDto left, SecurityIdentifierDto right)
         => left.Kind == right.Kind
-           && string.Equals(left.Value, right.Value, StringComparison.OrdinalIgnoreCase)
-           && string.Equals(left.Provider ?? string.Empty, right.Provider ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+           && SecurityIdentifierNormalizer.GetIdentityScope(left) == SecurityIdentifierNormalizer.GetIdentityScope(right)
+           && (left.Kind == SecurityIdentifierKind.Cik
+               ? EdgarIdentity.NormalizeCik(left.Value) == EdgarIdentity.NormalizeCik(right.Value)
+               : SecurityIdentifierNormalizer.NormalizeValue(left.Kind, left.Value) == SecurityIdentifierNormalizer.NormalizeValue(right.Kind, right.Value));
 
     private static string BuildReason(
         EdgarTickerAssociation association,

@@ -1182,7 +1182,9 @@ public sealed partial class FileProviderCredentialStore : IScopedProviderCredent
         var hasError = !string.IsNullOrWhiteSpace(readResult?.LastError);
         var verificationRequired = readResult?.AuditMetadata.TryGetValue("verificationRequired", out var required) == true &&
             string.Equals(required, "true", StringComparison.OrdinalIgnoreCase);
-        var credentialState = missingFields.Length == descriptor.RequiredFields.Count
+        // Nothing entered at all is Missing. Counting against RequiredFields would call it Partial for
+        // providers that also list an optional field, and so report untouched providers as blocked.
+        var credentialState = presentFields.Length == 0
             ? ProviderCredentialStateDto.Missing
             : missingFields.Length > 0
                 ? ProviderCredentialStateDto.Partial

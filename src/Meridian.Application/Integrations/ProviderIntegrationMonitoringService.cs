@@ -9,9 +9,6 @@ namespace Meridian.Application.Integrations;
 /// </summary>
 public sealed class ProviderIntegrationMonitoringService
 {
-    private const int DefaultRecentRunLimit = 10;
-    private const int MaxRecentRunLimit = 50;
-
     private readonly IProviderIntegrationManifestStore store;
     private readonly ILogger<ProviderIntegrationMonitoringService> logger;
 
@@ -25,14 +22,14 @@ public sealed class ProviderIntegrationMonitoringService
 
     public async Task<ProviderIntegrationConnectionMonitorDto> GetConnectionMonitorAsync(
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await GetConnectionMonitorAsync(null, connectionId, recentRunLimit, ct).ConfigureAwait(false);
 
     public async Task<ProviderIntegrationConnectionMonitorDto> GetConnectionMonitorAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
@@ -43,7 +40,7 @@ public sealed class ProviderIntegrationMonitoringService
     private async Task<ProviderIntegrationConnectionMonitorDto> GetConnectionMonitorCoreAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
     {
         var evidence = await BuildConnectionSyncRunEvidenceAsync(
@@ -73,14 +70,14 @@ public sealed class ProviderIntegrationMonitoringService
 
     public async Task<ProviderIntegrationSyncRunHistoryDto> GetConnectionSyncRunsAsync(
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await GetConnectionSyncRunsAsync(null, connectionId, recentRunLimit, ct).ConfigureAwait(false);
 
     public async Task<ProviderIntegrationSyncRunHistoryDto> GetConnectionSyncRunsAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
@@ -91,7 +88,7 @@ public sealed class ProviderIntegrationMonitoringService
     private async Task<ProviderIntegrationSyncRunHistoryDto> GetConnectionSyncRunsCoreAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
     {
         var evidence = await BuildConnectionSyncRunEvidenceAsync(
@@ -124,7 +121,7 @@ public sealed class ProviderIntegrationMonitoringService
             ?? throw new KeyNotFoundException($"Provider integration manifest '{connection.ManifestId}' was not found.");
         var allSyncRuns = await scopedStore.ListSyncRunsAsync(connection.ConnectionId, ct).ConfigureAwait(false);
         var syncRuns = allSyncRuns
-            .Take(NormalizeLimit(recentRunLimit))
+            .Take(ProviderIntegrationRecentRunLimit.Normalize(recentRunLimit))
             .ToArray();
 
         var runEvidence = new List<ProviderIntegrationSyncRunEvidenceDto>(syncRuns.Length);
@@ -172,16 +169,6 @@ public sealed class ProviderIntegrationMonitoringService
             SourceSyncRunId = syncRun.SourceSyncRunId,
             ReplayMode = syncRun.ReplayMode
         };
-    }
-
-    private static int NormalizeLimit(int recentRunLimit)
-    {
-        if (recentRunLimit <= 0)
-        {
-            return DefaultRecentRunLimit;
-        }
-
-        return Math.Min(recentRunLimit, MaxRecentRunLimit);
     }
 
     private IProviderIntegrationManifestStore ResolveStore(string? tenantId)

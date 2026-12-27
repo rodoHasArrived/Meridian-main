@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { SecurityResearchLineage } from "@/components/meridian/security-research-lineage";
 import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
 import { TechnicalDetails } from "@/components/ui/technical-details";
+import { getImpactReportReferences, type SecurityImpactReportReferences, getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 import { TimeText } from "@/components/ui/time-text";
-import { getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 import { formatCount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { isOpaqueIdentifier } from "@/lib/identifiers";
 import { impactValueText, matchesImpactInstant } from "@/lib/security-impact-evidence";
@@ -55,7 +55,7 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
     if (receipt && receipt.books.completeness !== "Unavailable") inspected.current?.(receipt);
   }, [receipt]);
   if (error) return <p role="alert">{error}</p>;
-  if (!receipt) return <p role="status">Loading retained impact evidence…</p>;
+  if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
   const issues = [...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues];
   return <section aria-label="Retained edit impact" className="min-w-0 space-y-4 rounded border border-border p-3 text-sm">
     <div className="space-y-1">
@@ -71,7 +71,9 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
     {receipt.books.completeness === "Unavailable" && <p role="alert" className="text-danger">
       Approval requires ledger book coverage. Restore the lookup and refresh the impact preview before review.
     </p>}
+    <p className="font-medium">Accounting owns restatement decisions. This preview changes no reports or postings.</p>
     <SecurityImpactReview receipt={receipt} />
+    <ImpactEvidence key={receipt.contentSha256} receipt={receipt} />
     {issues.length > 0 && <ul aria-label="Coverage and calculation limitations" className="list-inside list-disc space-y-1">
       {issues.map((issue, index) => <li key={`${issue.code}:${index}`} className="break-words">{issue.reason}</li>)}
     </ul>}
@@ -91,8 +93,16 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
     </TechnicalDetails>
   </section>;
 }
+
+function projectionGap(value: SecurityImpactProjection | null) {
+  const projection = value?.projection;
+  if (projection?.blockedReason) return projection.blockedReason;
+  if (projection?.blocker) return projection.blocker.reason || projection.blocker.message || "Calculation blocked.";
+  return projection?.schedule?.length ? null : "No retained payments available. The difference is unknown.";
+}
+
 function Projection({ label, value }: { label: string; value: SecurityImpactProjection | null }) {
-  const reason = value?.projection.blockedReason || value?.projection.blocker?.message;
+  const reason = projectionGap(value);
   return <section className="min-w-0 space-y-1" aria-label={`${label} cash flows`}><h4 className="font-semibold">{label} cash flows</h4>
     {!value || reason ? <p>{reason ?? "No projection available. The change is unknown."}</p> : <>
       <p>{pluralizeCount(value.projection.schedule.length, "scheduled entry", { plural: "scheduled entries", localizeCount: true })}
@@ -104,4 +114,54 @@ function Projection({ label, value }: { label: string; value: SecurityImpactProj
       </TechnicalDetails>
     </>}
   </section>;
+}
+
+function ImpactEvidence({ receipt }: { receipt: SecurityImpactPreviewReceipt }) {
+  const [current, setCurrent] = useState<SecurityImpactReportReferences | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!receipt.fundProfileId) return;
+    const controller = new AbortController();
+    getImpactReportReferences(receipt.contentSha256, controller.signal).then(result => {
+      if (!controller.signal.aborted) setCurrent(result);
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [receipt.contentSha256, receipt.fundProfileId]);
+  const { reports, books } = receipt;
+  const ids = Array.isArray(reports.runIds) ? reports.runIds : [];
+  const usable = reports.completeness === "Complete" || reports.completeness === "Partial";
+  const references = new Set(usable ? ids.filter(id => typeof id === "string" && id.trim()) : []);
+  const uncertain = reports.completeness !== "Complete" || !Array.isArray(reports.runIds)
+    || references.size !== ids.length || reports.issues.length > 0;
+  const issues = [...books.issues, ...reports.issues, ...receipt.issues];
+  return <>
+    <section aria-label="Known affected report references" className="space-y-1">
+      <h4 className="font-semibold">Known affected report references</h4>
+      <p>Released reports: {reports.completeness}. A reference identifies a dependent run. Its values may be unchanged.</p>
+      {references.size > 0 ? <ul>{Array.from(references, id =>
+        <li className="break-all" key={id}>Run <code>{id}</code></li>)}</ul>
+        : <p>{uncertain ? "No verified run references available." : "No matching released runs in the checked scope."}</p>}
+      {current && current.lines.length > 0 && <>
+        <p className="font-medium">Current report lines in {receipt.fundProfileId} · Checked separately from retained runs</p>
+        <ul>{current.lines.map((line, index) => <li className="break-all" key={index}>
+          {line.period} · Report <code>{line.reportId}</code> v{line.version} · {line.lineKey} · Evidence <code>{line.evidenceId}</code>
+        </li>)}</ul>
+      </>}
+      {!current && !failed && receipt.fundProfileId && <p role="status">Checking current report lines…</p>}
+    </section>
+    <section aria-label="Unknown impact" className="space-y-1 rounded border border-border p-3">
+      <h4 className="font-semibold">Unknown impact</h4>
+      <ul className="list-disc space-y-1 pl-5">
+        {!receipt.fundProfileId && <li>Current report lines require a retained fund profile.</li>}
+        {failed && <li>Current report lines could not be verified. Reporting access is required.</li>}
+        {current?.unknownImpact.map(gap => <li key={gap}>{gap}</li>)}
+        {uncertain && <li>Released report coverage is incomplete. Check the current report lines.</li>}
+        {books.completeness !== "Complete" && <li>Additional books and accounting periods may be affected.</li>}
+        {!issues.some(issue => issue.code === "LotImpactUnverified") && <li>Exact live lot and cross-fund exposure is unverified.</li>}
+        {(projectionGap(receipt.before) || projectionGap(receipt.after)) &&
+          <li>Contractual cash-flow differences cannot be established from both schedules.</li>}
+        {issues.map((issue, index) => <li key={index}><strong>{issue.code}</strong> {issue.reason}</li>)}
+      </ul>
+    </section>
+  </>;
 }

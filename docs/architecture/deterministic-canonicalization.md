@@ -394,6 +394,9 @@ Freeform venue strings are normalized to [ISO 10383 MIC codes](https://www.iso20
 | IB | `"NYSE"` | `"XNYS"` |
 | IB | `"ARCA"` | `"ARCX"` |
 | IB | `"SMART"` | `null` (routing directive, not an exchange) |
+| NYSE | `"NYSE"` | `"XNYS"` |
+| NYSE | `"ARCA"` | `"ARCX"` |
+| NYSE | `"AMEX"` | `"XASE"` |
 
 **Polygon full exchange mapping** (all 19 codes from `config/venue-mapping.json`):
 
@@ -418,6 +421,10 @@ Freeform venue strings are normalized to [ISO 10383 MIC codes](https://www.iso20
 | 19 | LTSE | `LTSE` |
 
 Stored in `config/venue-mapping.json`, loaded at startup. `null` values in the JSON represent unmappable venues (e.g., IB `"SMART"` is a best-execution routing directive).
+
+**Mapping file changelog**
+
+- Version 3: added the `NYSE` provider section. Events from the NYSE feed previously had no `CanonicalVenue`.
 
 ### E. Timestamp Semantics
 
@@ -679,7 +686,7 @@ All items listed below were delivered as part of Phases 1–3.
 | `src/Meridian.Application/Pipeline/PersistentDedupLedger.cs` | Uses `EffectiveSymbol` for dedup key |
 | `src/Meridian.Application/Pipeline/DroppedEventAuditTrail.cs` | Uses `EffectiveSymbol` for audit trail grouping |
 | `config/condition-codes.json` | Provider condition code mapping table (version 1) |
-| `config/venue-mapping.json` | Raw venue to ISO 10383 MIC mapping (version 1) |
+| `config/venue-mapping.json` | Raw venue to ISO 10383 MIC mapping (version 3) |
 | `config/appsettings.sample.json` | Added `Canonicalization` section |
 | `tests/Meridian.Tests/DataIntegration/Canonicalization/EventCanonicalizerTests.cs` | 27 tests |
 | `tests/Meridian.Tests/DataIntegration/Canonicalization/CanonicalizingPublisherTests.cs` | Dual-write, pilot filtering, backpressure, quarantine, and metrics tests |

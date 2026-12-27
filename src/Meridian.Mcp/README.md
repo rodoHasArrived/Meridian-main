@@ -6,7 +6,7 @@ module_id: SRC-MCP
 path: src/Meridian.Mcp
 status: active
 owner_lane: Docs and Automation
-last_reviewed: 2026-12-07
+last_reviewed: 2026-12-24
 ---
 
 # src/Meridian.Mcp
@@ -22,6 +22,7 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 ## Key folders and files
 
 - `Meridian.Mcp.csproj` - minimal MCP host project.
+- `McpProfile.cs` and `McpServerComposition.cs` - the profile switch and what each profile registers.
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
 - `Tools/LedgerTools.cs`, `Tools/OperationsTools.cs`, `Tools/StrategyRunTools.cs`,
   `Tools/PaperSessionTools.cs`, `Tools/PortfolioTools.cs`, `Tools/CapabilityTools.cs` and
@@ -56,6 +57,27 @@ Never commit session tokens.
 re-verifies the run's append-only, hash-chained ledger journal from its first record and reports
 whether it is intact, the verified entry count, the head hash, the functional currency and the
 first broken record. It uses the same session flow and never opens journal files itself.
+
+## Profiles
+
+A server process offers one of two profiles:
+
+| Profile | Offers |
+|---|---|
+| `developer` (default) | Everything on this page. Existing client configurations keep this without a change. |
+| `analyst` | Only the read-only product tools: ledger, operations, capability, portfolio, strategy-run and paper-session reads. No repository tools (including the repository edit tools), no resources and no prompts, and no repository checkout is needed. |
+
+Choose it with `--profile analyst` or the environment variable `MDC_MCP_PROFILE=analyst`; the
+argument wins. A missing or unknown value stops the server instead of falling back to `developer`.
+The active profile is written to standard error at startup.
+
+```bash
+dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj -- --profile analyst
+```
+
+A profile decides what a client is offered. It grants nothing: every read still uses the signed-in
+operator's permissions. A new tool class joins `analyst` only when it is added to
+`McpServerComposition.ProductReadTools`; `McpProfileTests` checks both surfaces.
 
 ## Important workflows
 
@@ -192,11 +214,14 @@ and what the retained audit trail recorded. They use the same session client, cr
 |---|---|---|
 | What needs attention now (the list Today shows) | `get_operator_inbox` | none (`fundAccountId` optional) |
 | What this installation can do, why a capability is unavailable, and what to configure next (the Setup Assistant on Settings) | `get_setup_readiness` | none |
+| Why one workstation page is empty, refusing or limited on this host | `get_page_readiness` | `page` |
 | Which workstation feature switches are on, which surfaces honour each one, the desktop pages each hides and the setup readiness it depends on (a switch no surface reads changes nothing when off) | `get_feature_capabilities` | none |
 | Which reconciliation breaks are open, for whom, how large | `list_reconciliation_breaks` | none (`status`, `fundAccountId`, `ledgerBookId`, `team`, `assignee`, `counterparty` optional) |
-| One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` |
+| One break's measures, lineage, explanation, disposition and sign-offs | `get_reconciliation_break` | `breakId` (an identifier from the list or inbox; `taxonomy` is refused) |
 | Who assigned, reviewed, resolved or reopened a break, and why | `get_reconciliation_break_history` | `breakId` |
 | Why a fund account cannot close yet | `get_close_readiness` | `accountId` |
+| What the operator is investigating, the pages gathered and the figures kept for each question (personal working state, never a record) | `list_investigations` | none |
+| Whether the record behind each page of an investigation changed since the page was added, and what each kept figure was and is now | `get_investigation_changes` | `investigationId` (from `list_investigations`) |
 | Which security a ticker, name or identifier refers to | `search_security_master` | `query` (`take`, `activeOnly` optional) |
 | A security's classification and economic definition in force | `get_security_master_record` | `securityId` |
 | Whether a security's terms changed, when and by whom | `get_security_master_history` | `securityId` (`take` optional) |
@@ -214,7 +239,8 @@ same rules below.
 | Which execution gateway is selected and whether the broker is actually connected, not just configured | `get_execution_gateway_health` | none |
 | Which provider family implements streaming, history, search, corporate actions, options or brokerage for an instrument type (implementation support, not configuration or entitlement) | `get_provider_capability_matrix` | none (needs ManageProviders) |
 | Whether streaming, backfill, symbol search, corporate actions or an options chain for an instrument type works in this installation now (Available, Impaired, NotConfigured, Unsupported), which providers implement it and the next step for the closest one; flags workflows served only by synthetic data | `get_instrument_capability_availability` | none (`instrumentType` optional) |
-| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId`, `entity`, `assetClass` optional) |
+| Whether a symbol or asset class can be backtested, by a coded strategy, a Strategy Builder definition or canonical corporate-action replay, and what limits the result | `get_backtest_support` | none (`symbols` optional) |
+| Which asset classes are ready for pricing, corporate actions, accruals, valuation and accounting, and what blocks the rest | `get_multi_asset_coverage` | none (`fundAccountId` as a GUID, `entity`, `assetClass` optional) |
 
 #### Portfolio tool routing
 
@@ -264,7 +290,7 @@ company boundary, and check that every allowlisted route is a mapped GET endpoin
 
 | Tool | Answers |
 |---|---|
-| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, docs to read first, recommended skill and agent |
+| `route_task` | Best subsystem and task route for a task (optionally with the files it will touch): start projects, start paths and symbols, docs to read first, recommended skill and agent. It names a subsystem with no route when the task has no keyword or file of any one route |
 | `find_subsystem` | Subsystems whose keywords match a topic, with their projects and key contracts |
 | `find_entrypoints` | Curated entrypoints, contracts, related docs and catalogued symbols of one project |
 | `find_related_projects` | A project's references and its consumers from the dependency graph — check consumers before changing a shared contract |
@@ -299,6 +325,9 @@ operations reads.
 | Everything a reviewer reads before acting on a run | `get_strategy_run_review_packet` | `runId` (`fundAccountId` optional) |
 | Who reviewed this paper or live run, what they concluded, and whether that review still describes the run | `get_strategy_run_reviews` | `runId` (`maxAgeDays` optional) |
 | Which deployed runs need a reviewer now, and why | `get_strategy_run_review_queue` | none (`maxAgeDays`, `limit` optional) |
+| What a paper or live run has done so far, whether it is still running, and whether it is outside its research or past its loss tolerance | `get_strategy_run_monitoring` | `runId` (`asOf` optional) |
+| Which deployment configuration a paper or live run was approved under, and which drafts were written from a run | `get_strategy_run_deployment_drafts` | `runId` |
+| Whether a deployment draft can be cited by a promotion: its findings, capital beside the source run, and requested parameters | `get_strategy_deployment_draft` | `draftId` |
 
 A typical drift investigation: `list_strategy_runs` with `mode: "Paper,Live"` to find the deployed
 run, `compare_run_with_research` for its readings, then `get_strategy_revision_assessment` when the
@@ -309,6 +338,11 @@ A typical review round: `get_strategy_run_review_queue` to see which runs need a
 `get_strategy_run_reviews` on one of them for what the latest review read and what has changed
 since, then `compare_run_with_research` for the figures as they are now. The tools cannot record a
 review; that stays with a signed-in reviewer in the workstation.
+
+A typical deployment check: `get_strategy_run_deployment_drafts` on the backtest or paper run to
+list the drafts written from it, then `get_strategy_deployment_draft` for the findings that block a
+citation. A draft's planned capital, feed and schedule are a record for the approver and are not
+enforced; the tools cannot write, revise or withdraw a draft.
 
 Behavior an assistant can rely on, in addition to the operations-read guarantees:
 

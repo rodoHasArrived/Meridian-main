@@ -37,11 +37,19 @@ public sealed class SetupAssistantTests
         var plan = SetupAssistantPlanner.Build(MinimalEvidence(), SetupAssistantProgress.Empty with { ProfileId = "minimal-offline" }, Now);
 
         Capability(plan, "local-workspace").Status.Should().Be(SetupCapabilityStatus.Ready);
+        var marketData = Capability(plan, "market-data-collection");
+        marketData.Status.Should().Be(SetupCapabilityStatus.Ready);
+        marketData.UsesSyntheticData.Should().BeTrue("synthetic demonstration data must stay labelled");
+        marketData.Limitations.Should().Contain(item => item.Contains("synthetic", StringComparison.OrdinalIgnoreCase));
+        marketData.FirstUseRoute.Should().Be("/data");
+
+        // Every host refuses a backtest whose instruments Security Master does not know, so the
+        // database-free goal must not promise one.
         var research = Capability(plan, "historical-research");
-        research.Status.Should().Be(SetupCapabilityStatus.Ready);
-        research.UsesSyntheticData.Should().BeTrue("synthetic demonstration data must stay labelled");
-        research.Limitations.Should().Contain(item => item.Contains("synthetic", StringComparison.OrdinalIgnoreCase));
-        research.FirstUseRoute.Should().Be("/strategy");
+        research.IsSelected.Should().BeFalse();
+        research.Status.Should().Be(SetupCapabilityStatus.ConfigurationIncomplete);
+        research.StatusDetail.Should().Contain("Security Master database connection");
+        research.FirstUseRoute.Should().BeNull();
 
         var accounting = Capability(plan, "investment-accounting");
         accounting.Status.Should().Be(SetupCapabilityStatus.NotConfigured);
@@ -53,7 +61,7 @@ public sealed class SetupAssistantTests
         plan.Plan.Should().BeEmpty();
         plan.Capabilities.Where(item => item.Status == SetupCapabilityStatus.Ready)
             .Select(item => item.Id)
-            .Should().NotContain(["investment-accounting", "portfolio-records", "governed-reporting", "security-master", "live-execution"]);
+            .Should().NotContain(["historical-research", "investment-accounting", "portfolio-records", "governed-reporting", "security-master", "live-execution"]);
     }
 
     [Fact]
@@ -142,15 +150,22 @@ public sealed class SetupAssistantTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TradingProfile_NeverMarksLiveExecutionReady(bool liveRoutingEnabledInHost)
+    [InlineData(false, SetupCapabilityStatus.Ready)]
+    [InlineData(true, SetupCapabilityStatus.ConfigurationInvalid)]
+    public void TradingProfile_NeverMarksLiveExecutionReady(bool liveRoutingEnabledInHost, SetupCapabilityStatus paper)
     {
-        var evidence = MinimalEvidence() with { Brokerage = new SetupBrokerageEvidence("paper", liveRoutingEnabledInHost) };
+        var evidence = MinimalEvidence() with
+        {
+            Brokerage = SetupBrokerageEvidence.FromConfiguration(new BrokerageConfiguration
+            {
+                LiveExecutionEnabled = liveRoutingEnabledInHost,
+                BrokerFlows = { ["paper"] = new BrokerFlowFlags { PaperOrderFlowEnabled = true } }
+            })
+        };
 
         var plan = SetupAssistantPlanner.Build(evidence, SetupAssistantProgress.Empty with { ProfileId = "trading-execution" }, Now);
 
-        Capability(plan, "paper-execution").Status.Should().Be(SetupCapabilityStatus.Ready);
+        Capability(plan, "paper-execution").Status.Should().Be(paper);
         var live = Capability(plan, "live-execution");
         live.Status.Should().Be(SetupCapabilityStatus.RestrictedByAuthorization);
         live.FirstUseRoute.Should().BeNull();
@@ -469,7 +484,8 @@ public sealed class SetupAssistantTests
         [],
         new SetupSchemaEvidence(false, false, false),
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)),
+        PriceHistory: new SetupPriceHistoryEvidence(SetupPriceHistoryState.DailyBarsStored, 1, ["SPY"], ["synthetic"]));
 
     private static IReadOnlyList<RuntimeLifecycleCheckDto> HealthyChecks() =>
     [
@@ -520,7 +536,7 @@ public sealed class SetupAssistantTests
             config.CoreStore,
             provider,
             () => provider.GetService<BrokerageConfiguration>() is { } brokerage
-                ? new SetupBrokerageEvidence(brokerage.Gateway, brokerage.LiveExecutionEnabled)
+                ? SetupBrokerageEvidence.FromGateway(brokerage, provider.GetService<IExecutionGateway>())
                 : null,
             async (username, ct) =>
             {
@@ -534,6 +550,31 @@ public sealed class SetupAssistantTests
             readinessTimeout ?? TimeSpan.FromSeconds(5),
             TimeProvider.System,
             providers);
+    }
+
+    [Theory]
+    [InlineData(LifecycleCheckStatus.Failing, SetupUpgradeReadinessStatus.Blocked)]
+    [InlineData(LifecycleCheckStatus.Pending, SetupUpgradeReadinessStatus.NeedsAttention)]
+    [InlineData(null, SetupUpgradeReadinessStatus.NeedsAttention)]
+    public async Task Upgrade_HonorsTheHostDatabaseCheckEvenWithoutConfiguredLedgers(
+        LifecycleCheckStatus? status, SetupUpgradeReadinessStatus expected)
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(Upgrade_HonorsTheHostDatabaseCheckEvenWithoutConfiguredLedgers));
+        var (config, _) = await CreateConfigAsync(artifacts.RootPath, DataSourceKind.Synthetic);
+        await using var host = new ServiceCollection()
+            .AddSingleton(new Meridian.Storage.StorageOptions { RootPath = artifacts.RootPath })
+            .AddSingleton<IRuntimeReadinessService>(status is null
+                ? new HangingReadiness()
+                : new FakeReadiness([Check("postgresql", status.Value, "Password=synthetic-secret")]))
+            .BuildServiceProvider();
+        var service = new SetupUpgradeReadinessService(config.CoreStore, host,
+            () => new PersistenceStatusSnapshot(PersistenceStatusSnapshot.None, [], []),
+            _ => [], TimeSpan.FromMilliseconds(200), TimeProvider.System);
+
+        var result = await service.AssessAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        result.Status.Should().Be(expected);
+        JsonSerializer.Serialize(result).Should().NotContain("synthetic-secret");
     }
 
     private sealed class FakeReadiness(IReadOnlyList<RuntimeLifecycleCheckDto> checks) : IRuntimeReadinessService

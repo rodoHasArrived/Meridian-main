@@ -21,8 +21,13 @@ vi.mock("@/lib/csv", async importOriginal => ({
 // The broker borrowing panel loads on its own; see margin-control-center-screen.broker-financing.test.tsx.
 vi.mock("@/lib/api/provider-ownership.api", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/api/provider-ownership.api")>(),
-  getBrokerFinancingCapacity: vi.fn(() => new Promise(() => {}))
+  getBrokerFinancingCapacity: vi.fn(() => new Promise(() => {})),
+  // Likewise the broker change panel; see margin-control-center-screen.broker-changes.test.tsx.
+  getBrokerAccountChanges: vi.fn(() => new Promise(() => {}))
 }));
+
+// Likewise the recorded loan panel; see margin-control-center-screen.loan-history.test.tsx.
+vi.mock("@/lib/api/margin-loan-history.api", () => ({ getMarginLoanHistory: vi.fn(() => new Promise(() => {})) }));
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -252,6 +257,18 @@ describe("MarginControlCenterScreen", () => {
     expect(within(summary).getByText("EOD certification candidates").nextElementSibling).toHaveTextContent("2");
     expect(api.certifyMarginSnapshot).not.toHaveBeenCalled();
     expect((await axe(blockedCard)).violations).toEqual([]);
+  });
+
+  it("does not report zero accounts when the first read fails, and keeps a counted zero once read", async () => {
+    vi.mocked(api.getMarginControlCenter).mockRejectedValueOnce(new Error("Margin read model offline")).mockResolvedValue(center);
+    renderWithRouter(<MarginControlCenterScreen />);
+    expect(await screen.findByText("Margin read model offline")).toBeInTheDocument();
+    const summary = screen.getByLabelText("Margin control summary");
+    expect(within(summary).getAllByText(VALUE_STATE_LABELS.unavailable)).toHaveLength(5);
+
+    await userEvent.click(screen.getByRole("button", { name: /Retry/ }));
+    await waitFor(() => expect(within(summary).getByText("Accounts").nextElementSibling).toHaveTextContent(/^1$/));
+    expect(within(summary).getByText("Intraday provisional").nextElementSibling).toHaveTextContent(/^0$/);
   });
 
   it("does not offer certification for an already certified snapshot", async () => {

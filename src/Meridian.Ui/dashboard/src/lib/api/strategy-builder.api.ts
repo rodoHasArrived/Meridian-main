@@ -1,6 +1,7 @@
 // Strategy Builder endpoints: vocabulary, validation, saved definitions and research backtests
 // for strategies described as data. Re-exported through @/lib/api.
 import type {
+  StrategyBuilderBarVersions,
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
@@ -34,10 +35,16 @@ import type {
   StrategyBuilderPopulationScanRequest,
   StrategyBuilderPopulationScanResponse,
   StrategyBuilderPeriodResponse,
+  StrategyBuilderPlaceboRequest,
+  StrategyBuilderPlaceboResponse,
+  StrategyBuilderDecisiveDaysRequest,
+  StrategyBuilderDecisiveDaysResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
+  StrategyBuilderPublication,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
+  StrategyBuilderTrialSummary,
   StrategyBuilderResearchPopulation,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
@@ -48,6 +55,8 @@ import type {
   StrategyBuilderSignalScanRequest,
   StrategyBuilderSignalScanResponse,
   StrategyBuilderSweepRequest,
+  StrategyBuilderSweepExperiment,
+  StrategyBuilderSweepExperimentList,
   StrategyBuilderSweepResponse,
   StrategyBuilderThesis,
   StrategyBuilderUniverseScanRequest,
@@ -68,10 +77,13 @@ import {
   strategyBuilderPopulationEndpoint,
   strategyBuilderEvidenceEndpoint,
   strategyBuilderResearchEndpoint,
+  strategyBuilderBarVersionsEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
-  strategyBuilderThesisEndpoint
+  strategyBuilderSweepExperimentsEndpoint,
+  strategyBuilderThesisEndpoint,
+  strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
@@ -116,9 +128,53 @@ export async function deleteStrategyBuilderDefinition(definitionId: string, revi
  */
 export function runStrategyBuilderBacktest(
   request: StrategyBuilderBacktestRequest,
-  options: ApiRequestOptions = {}
+  options: CountedRunOptions = {}
 ): Promise<StrategyBuilderBacktestResponse> {
-  return postRun<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, request, options);
+  return postCountedRun<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, "backtest", request, options);
+}
+
+/**
+ * `countFor` names the saved definition a run is a variant of. The run then goes through the
+ * counted route, which tallies the distinct variants tried so a later sweep allows for them.
+ */
+export interface CountedRunOptions extends ApiRequestOptions {
+  countFor?: string | null;
+}
+
+/** How many distinct variants have been run against a saved definition. Rejects with a 404 `ApiError` when it is not saved. */
+export function getStrategyBuilderTrials(definitionId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderTrialSummary>(strategyBuilderTrialsEndpoint(definitionId), options);
+}
+
+/**
+ * Posts a run through the counted route when it belongs to a saved definition. When the service
+ * answers that the definition is no longer saved (deleted elsewhere), the research is run
+ * uncounted instead of being refused; the count beside the sweep then says counting has stopped.
+ */
+async function postCountedRun<T>(
+  path: string,
+  action: "backtest" | "sweep",
+  request: unknown,
+  { countFor, ...options }: CountedRunOptions
+): Promise<T> {
+  if (!countFor) return postRun<T>(path, request, options);
+  try {
+    return await postRun<T>(strategyBuilderTrialsEndpoint(countFor, action), request, options);
+  } catch (error) {
+    if (isSavedDefinitionMissing(error)) return postRun<T>(path, request, options);
+    throw error;
+  }
+}
+
+/**
+ * True only for the counted routes' own "definition not found" answer. Any other 404 (a route
+ * the host does not serve, a proxy fault) is a failure to report, not a reason to stop counting
+ * without saying so.
+ */
+export function isSavedDefinitionMissing(error: unknown): boolean {
+  if (!isApiError(error) || error.status !== 404) return false;
+  const message = parseObject(error.responseBody)?.error;
+  return typeof message === "string" && message.startsWith("The strategy definition was not found");
 }
 
 /** The response body of a backtest the service declined to run, or null for any other failure. */
@@ -133,9 +189,19 @@ export function readStrategyBuilderBacktestRefusal(error: unknown): StrategyBuil
  */
 export function runStrategyBuilderSweep(
   request: StrategyBuilderSweepRequest,
-  options: ApiRequestOptions = {}
+  options: CountedRunOptions = {}
 ): Promise<StrategyBuilderSweepResponse> {
-  return postRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, request, options);
+  return postCountedRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, "sweep", request, options);
+}
+
+/** The sweeps kept for a saved definition, newest first. Rejects with a 404 `ApiError` when the scope has neither the definition nor any sweep for it. */
+export function getStrategyBuilderSweepExperiments(definitionId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSweepExperimentList>(strategyBuilderSweepExperimentsEndpoint(definitionId), options);
+}
+
+/** One kept sweep with every cell and its assessments, as the sweep computed them. */
+export function getStrategyBuilderSweepExperiment(definitionId: string, experimentId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSweepExperiment>(strategyBuilderSweepExperimentsEndpoint(definitionId, experimentId), options);
 }
 
 export function runStrategyBuilderWalkForward(
@@ -151,6 +217,14 @@ export function runStrategyBuilderProviderSensitivity(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderProviderSensitivityResponse> {
   return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
+}
+
+/** Reruns one source's backtest once per disputed day, reading that day from another source. */
+export function runStrategyBuilderDecisiveDays(
+  request: StrategyBuilderDecisiveDaysRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDecisiveDaysResponse> {
+  return postRun<StrategyBuilderDecisiveDaysResponse>(STRATEGY_BUILDER_API_ENDPOINTS.decisiveDays, request, options);
 }
 
 export function runStrategyBuilderCostSensitivity(
@@ -202,6 +276,13 @@ export function getStrategyBuilderScanSymbols(from: string, to: string, options:
   return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
 }
 
+/** Sessions a source reported again with different values, and the version a run would read. */
+export function getStrategyBuilderBarVersions(
+  symbols: readonly string[], from: string, to: string, receivedThrough?: string, options: ApiRequestOptions = {}
+) {
+  return getJson<StrategyBuilderBarVersions>(strategyBuilderBarVersionsEndpoint(symbols, from, to, receivedThrough), options);
+}
+
 export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {
   return getJson<StrategyBuilderSavedScan[]>(STRATEGY_BUILDER_API_ENDPOINTS.savedScans, options);
 }
@@ -233,6 +314,14 @@ export function runStrategyBuilderCombination(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderCombinationResponse> {
   return postRun<StrategyBuilderCombinationResponse>(STRATEGY_BUILDER_API_ENDPOINTS.combination, request, options);
+}
+
+/** Compares one backtest's entry dates with random ones. Records nothing. */
+export function runStrategyBuilderPlacebo(
+  request: StrategyBuilderPlaceboRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPlaceboResponse> {
+  return postRun<StrategyBuilderPlaceboResponse>(STRATEGY_BUILDER_API_ENDPOINTS.placebo, request, options);
 }
 
 export function getStrategyBuilderDividends(options: ApiRequestOptions = {}) {
@@ -308,6 +397,24 @@ export function reproduceStrategyBuilderEvidence(
 ): Promise<StrategyBuilderEvidenceResult> {
   return evidenceWrite(() => postJson<StrategyBuilderEvidenceResult>(
     strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "reproduce"), undefined, options));
+}
+
+/** Whether a recorded backtest is in strategy history or can be added, with the facts to weigh first. */
+export function getStrategyBuilderPublication(definitionId: string, evidenceId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderPublication>(strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "strategy-run"), options);
+}
+
+/** Runs a recorded backtest again and, when it matches, adds it to strategy history. A refusal (404 or 409) is returned, not thrown. */
+export async function publishStrategyBuilderEvidence(
+  definitionId: string, evidenceId: string, options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPublication> {
+  try {
+    return await postJson<StrategyBuilderPublication>(strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "strategy-run"), undefined, options);
+  } catch (error) {
+    const body = isApiError(error) && (error.status === 404 || error.status === 409) ? parseObject(error.responseBody) : null;
+    if (body && (body.status === "Blocked" || body.status === "NotFound")) return body as unknown as StrategyBuilderPublication;
+    throw error;
+  }
 }
 
 async function evidenceWrite(send: () => Promise<StrategyBuilderEvidenceResult>): Promise<StrategyBuilderEvidenceResult> {

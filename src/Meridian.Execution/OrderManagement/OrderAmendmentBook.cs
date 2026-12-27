@@ -241,7 +241,7 @@ internal sealed class OrderAmendmentBook(IReadOnlyDictionary<string, OrderState>
         // total order value misranks them (90 filled: 100@$100 leaves $1,000, 200@$40 leaves $4,400).
         decimal? Remaining(OrderState outcome)
         {
-            var remaining = Math.Max(0m, outcome.Quantity - current.FilledQuantity);
+            var remaining = OrderQuantities.Unfilled(outcome.Quantity, current.FilledQuantity);
             var routed = outcome.RoutedNotional is { } notional && notional > 0m && outcome.Quantity > 0m
                 ? notional * remaining / outcome.Quantity
                 : (decimal?)null;

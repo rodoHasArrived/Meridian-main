@@ -61,7 +61,35 @@ public sealed record ContractualCashFlowStream(
     DateOnly? OpeningBalanceDate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceFloor = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ReferenceCap = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualSpreadStep>? SpreadSteps = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractualSpreadStep>? SpreadSteps = null)
+{
+    /// <summary>
+    /// Principal advanced after the issue date (for example delayed draws), in addition to
+    /// <c>Principal</c>, which is the balance on the issue date. Written only when stated, so contracts
+    /// without it keep the same serialized bytes and input hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ContractualPrincipalAdvance>? Advances { get; init; }
+
+    /// <summary>
+    /// Dated replacements of every floor and cap of an indexed stream. Written only when stated, so
+    /// contracts without it keep the same serialized bytes and input hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ContractualBoundStep>? BoundSteps { get; init; }
+}
+
+/// <summary>
+/// The complete set of rate bounds in force from <paramref name="EffectiveDate"/> (inclusive) until the
+/// next step. An absent bound no longer applies; nothing carries over from the previous set.
+/// </summary>
+public sealed record ContractualBoundStep(DateOnly EffectiveDate, decimal? Floor, decimal? Cap, decimal? ReferenceFloor, decimal? ReferenceCap);
+
+/// <summary>
+/// Principal advanced on <paramref name="Date"/>. It accrues interest from that date (inclusive) and
+/// raises the outstanding balance after any interest due that day is paid.
+/// </summary>
+public sealed record ContractualPrincipalAdvance(DateOnly Date, [property: JsonRequired] decimal Amount);
 
 /// <summary>
 /// A contractual spread over the reference rate effective from <paramref name="EffectiveDate"/>
@@ -178,8 +206,15 @@ public sealed record ContractualCashFlowEvent(
     decimal RedemptionPremium, decimal PrepaymentPenalty, decimal ClosingBalance,
     CashFlowLegDirection Direction)
 {
+    /// <summary>
+    /// Principal advanced on this date after issue; it flows against <see cref="Direction"/>. Zero, and
+    /// omitted from JSON, for every stream without dated advances, so earlier output hashes do not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public decimal AdvancedPrincipal { get; init; }
+
     public decimal NetCash => (Direction == CashFlowLegDirection.Pay ? -1m : 1m)
-        * (CashInterest + ScheduledPrincipal + ForecastPrepayment + RedeemedPrincipal + RedemptionPremium + PrepaymentPenalty);
+        * (CashInterest + ScheduledPrincipal + ForecastPrepayment + RedeemedPrincipal + RedemptionPremium + PrepaymentPenalty - AdvancedPrincipal);
 }
 public sealed record CashFlowCalendarSnapshot(
     string CalendarId, string ContentHash, DateOnly CoverageStart, DateOnly CoverageEnd,

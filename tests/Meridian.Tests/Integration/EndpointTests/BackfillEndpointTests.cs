@@ -44,7 +44,7 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
     public async Task ReceiptReadsAndCloneReviewEnforceTenantScope()
     {
         const string tenantId = "endpoint-test-tenant";
-        var coordinator = _fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.BackfillCoordinator>();
+        var coordinator = _fixture.Services.GetRequiredService<BackfillCoordinator>();
         var now = DateTimeOffset.UtcNow;
         var date = DateOnly.FromDateTime(now.UtcDateTime);
         var receipt = new ProviderProvenanceReceipt(1, Guid.NewGuid(), "HistoricalBars", "Explicit provider",
@@ -78,7 +78,7 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
         var batch = BackfillBatchRevision.Create("composite", "stooq", "daily", "SPY", "Daily",
             first, first.AddDays(2), HistoricalSessionEvidence.UsEquities, [first, first.AddDays(1), first.AddDays(2)],
             [first, first.AddDays(2)], [Sha256Digest.ComputeUtf8("fixture-bar-1"), Sha256Digest.ComputeUtf8("fixture-bar-2")]);
-        var store = _fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.BackfillCoordinator>().GetReceiptStore();
+        var store = _fixture.Services.GetRequiredService<BackfillCoordinator>().GetReceiptStore();
         var receipt = await store.Batches.PublishAsync(batch);
         var summary = BackfillBatchReceiptSummary.FromReceipt(receipt);
         var execution = new BackfillExecutionLog
@@ -131,7 +131,7 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
         var path = $"/api/backfill/executions/{execution.ExecutionId}/receipts/{revision.Receipt.RevisionId}";
         (await _client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var store = _fixture.Services.GetRequiredService<Meridian.Ui.Shared.Services.BackfillCoordinator>().GetReceiptStore();
+        var store = _fixture.Services.GetRequiredService<BackfillCoordinator>().GetReceiptStore();
         await store.Batches.PublishAsync(revision);
         var detail = await _client.GetFromJsonAsync<BackfillBatchReceipt>(path);
         detail!.ExpectedSessions.Should().BeNull();

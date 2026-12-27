@@ -29,10 +29,16 @@ public sealed record FundUnitMovement(
 /// </remarks>
 public static class FundUnitMovementRegister
 {
-    /// <summary>Returns the movements trimmed and ordered by dealing date then identifier.</summary>
+    /// <summary>
+    /// Returns the movements trimmed and ordered by dealing date then identifier. A list this method
+    /// already returned for the same currency is returned as it is: it cannot have changed since.
+    /// </summary>
     /// <exception cref="ArgumentException">The register is inconsistent.</exception>
     public static IReadOnlyList<FundUnitMovement> Normalize(IReadOnlyList<FundUnitMovement>? movements, string currency)
     {
+        if (movements is NormalizedMovements known && string.Equals(known.Currency, currency, StringComparison.Ordinal))
+            return known;
+
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var normalized = new List<FundUnitMovement>();
         foreach (var movement in movements ?? [])
@@ -78,16 +84,34 @@ public static class FundUnitMovementRegister
                 throw new ArgumentException($"Investor '{negative}' redeems more units than held at the close of {day.Key:yyyy-MM-dd}.", nameof(movements));
         }
 
-        return ordered;
+        return new NormalizedMovements(ordered, currency);
     }
 
     /// <summary>Units each investor holds at the close of <paramref name="asOf"/>, investors ordinal-ordered.</summary>
-    public static IReadOnlyDictionary<string, decimal> HoldingsAt(IReadOnlyList<FundUnitMovement> normalized, DateOnly asOf)
+    public static IReadOnlyDictionary<string, decimal> HoldingsAt(IReadOnlyList<FundUnitMovement> normalized, DateOnly asOf) =>
+        Fold(normalized, movement => movement.DealingDate <= asOf);
+
+    /// <summary>Units each investor holds before any dealing on <paramref name="date"/>, investors ordinal-ordered.</summary>
+    internal static IReadOnlyDictionary<string, decimal> HoldingsBefore(IReadOnlyList<FundUnitMovement> normalized, DateOnly date) =>
+        Fold(normalized, movement => movement.DealingDate < date);
+
+    private static SortedDictionary<string, decimal> Fold(IReadOnlyList<FundUnitMovement> normalized, Func<FundUnitMovement, bool> included)
     {
-        var holdings = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
-        foreach (var movement in normalized.Where(movement => movement.DealingDate <= asOf))
-            holdings[movement.InvestorId] = holdings.GetValueOrDefault(movement.InvestorId) + Signed(movement);
-        return holdings;
+        var holdings = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var movement in normalized)
+            if (included(movement))
+                holdings[movement.InvestorId] = holdings.GetValueOrDefault(movement.InvestorId) + Signed(movement);
+        return new SortedDictionary<string, decimal>(holdings, StringComparer.Ordinal);
+    }
+
+    // Never hands out its array, so holding one is proof that Normalize accepted these movements.
+    private sealed class NormalizedMovements(FundUnitMovement[] ordered, string currency) : IReadOnlyList<FundUnitMovement>
+    {
+        public string Currency { get; } = currency;
+        public int Count => ordered.Length;
+        public FundUnitMovement this[int index] => ordered[index];
+        public IEnumerator<FundUnitMovement> GetEnumerator() => ((IEnumerable<FundUnitMovement>)ordered).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     internal static decimal Signed(FundUnitMovement movement) =>

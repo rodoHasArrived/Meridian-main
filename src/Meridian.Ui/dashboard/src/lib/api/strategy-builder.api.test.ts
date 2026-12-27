@@ -9,7 +9,9 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint,
-  strategyBuilderThesisEndpoint
+  strategyBuilderSweepExperimentsEndpoint,
+  strategyBuilderThesisEndpoint,
+  strategyBuilderTrialsEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
 import type { StrategyDefinition } from "@/types";
 import {
@@ -21,7 +23,11 @@ import {
   getStrategyBuilderEvidence,
   getStrategyBuilderResearch,
   getStrategyBuilderSavedScans,
+  getStrategyBuilderBarVersions,
   getStrategyBuilderScanSymbols,
+  getStrategyBuilderSweepExperiment,
+  getStrategyBuilderSweepExperiments,
+  getStrategyBuilderTrials,
   importStrategyBuilderDividends,
   runStrategyBuilderPairStatistics,
   runStrategyBuilderSavedScan,
@@ -38,6 +44,8 @@ import {
   runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
   runStrategyBuilderPeriods,
+  runStrategyBuilderPlacebo,
+  runStrategyBuilderDecisiveDays,
   runStrategyBuilderProviderSensitivity,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
@@ -218,6 +226,15 @@ describe("research studies", () => {
     expect(sent(retry)).toEqual({ path, method: "POST", body: request });
   });
 
+  it("posts a disputed-day test and returns a refusal with its suggested tolerance", async () => {
+    const request = { backtest, baseSource: "ALPHA", otherSource: "BETA", priceToleranceBasisPoints: 10 };
+    const refusal = { validation, priceToleranceBasisPoints: 10, disputedDays: 118, toleranceForLimit: 42.17, error: "118 days are disputed at 10 bp." };
+    const fetchMock = respond(400, refusal);
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await runStrategyBuilderDecisiveDays(request)).toEqual(refusal);
+    expect(sent(fetchMock)).toEqual({ path: "/api/workstation/strategy/builder/provider-sensitivity/days", method: "POST", body: request });
+  });
+
   it("posts a cost sensitivity study with its slippage levels", async () => {
     const request = { backtest, slippageBasisPoints: [0, 5, 10] };
     const fetchMock = respond(200, { validation, runs: [], breakevenSlippageBasisPoints: 7.5, warnings: [] });
@@ -225,6 +242,21 @@ describe("research studies", () => {
     const result = await runStrategyBuilderCostSensitivity(request);
     expect(result.breakevenSlippageBasisPoints).toBe(7.5);
     expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, method: "POST", body: request });
+  });
+
+  it("posts a placebo study to its generated route and returns a refusal as an answer", async () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.placebo).toBe("/api/workstation/strategy/builder/placebo");
+
+    const request = { backtest, draws: 500, seed: 7 };
+    let fetchMock = respond(200, { validation, result: { tradesCompared: 12, pValue: 0.02, reading: "BeatsRandomTiming" } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPlacebo(request)).resolves.toMatchObject({ result: { tradesCompared: 12, reading: "BeatsRandomTiming" } });
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.placebo, method: "POST", body: request });
+
+    const refused = { validation, error: "A placebo comparison needs at least 10 closed trades; this run closed 3." };
+    fetchMock = respond(400, refused);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPlacebo({ backtest })).resolves.toEqual(refused);
   });
 
   it("posts a period study and a combination to their generated routes", async () => {
@@ -390,6 +422,18 @@ describe("scans", () => {
     await expect(getStrategyBuilderScanSymbols("2012-01-03", "2018-12-31")).resolves.toEqual(["PCG-PA", "PCG-PB"]);
     expect(call(fetchMock)[0]).toBe("/api/workstation/strategy/builder/scan/symbols?from=2012-01-03&to=2018-12-31");
   });
+
+  it("asks for the stored versions of the bars, at a cutoff when one is given", async () => {
+    const fetchMock = respond(200, { changedSessions: 0, bars: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getStrategyBuilderBarVersions(["PCG-PA", "PCG-PB"], "2012-01-03", "2018-12-31", "2026-12-20T09:30:00+00:00"))
+      .resolves.toEqual({ changedSessions: 0, bars: [] });
+    const url = new URL(call(fetchMock)[0], "http://host");
+    expect(url.pathname).toBe("/api/workstation/strategy/builder/bar-versions");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      symbols: "PCG-PA,PCG-PB", from: "2012-01-03", to: "2018-12-31", receivedThrough: "2026-12-20T09:30:00+00:00"
+    });
+  });
 });
 
 describe("saved scans", () => {
@@ -505,5 +549,92 @@ describe("retained research", () => {
     expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 409, responseBody: JSON.stringify({ status: "Recorded" }) }))).toBeNull();
     expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 500, responseBody: JSON.stringify({ status: "Refused" }) }))).toBeNull();
     expect(readStrategyBuilderEvidenceRefusal(new Error("offline"))).toBeNull();
+  });
+
+  it("sends a saved definition's runs through the counted routes, and plain runs through the uncounted ones", async () => {
+    const fetchMock = respond(200, { validation: { isRunnable: true, diagnostics: [] } });
+    vi.stubGlobal("fetch", fetchMock);
+    const backtest = { definition, from: "2024-01-01", to: "2024-12-31" };
+
+    await runStrategyBuilderSweep({ backtest, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" });
+    await runStrategyBuilderBacktest(backtest, { countFor: "weekly-dip" });
+    await runStrategyBuilderSweep({ backtest, parameters: [], objective: "NetPnl" }, { countFor: null });
+    await runStrategyBuilderBacktest(backtest);
+    await getStrategyBuilderTrials("weekly-dip");
+
+    expect((fetchMock.mock.calls as unknown as [RequestInfo | URL][]).map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials/sweep",
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials/backtest",
+      STRATEGY_BUILDER_API_ENDPOINTS.sweep,
+      STRATEGY_BUILDER_API_ENDPOINTS.runBacktest,
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/trials"
+    ]);
+    expect(strategyBuilderTrialsEndpoint("a/b", "sweep")).toContain("a%2Fb");
+  });
+
+  it("builds the kept-sweep routes from the generated templates and escapes both identifiers", () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.sweepExperiments).toBe("/api/workstation/strategy/builder/definitions/{definitionId}/research/sweeps");
+    expect(strategyBuilderSweepExperimentsEndpoint("weekly-dip")).toBe("/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps");
+    expect(strategyBuilderSweepExperimentsEndpoint("weekly dip", "20261224090000000-ab12cd34"))
+      .toBe("/api/workstation/strategy/builder/definitions/weekly%20dip/research/sweeps/20261224090000000-ab12cd34");
+    expect(strategyBuilderSweepExperimentsEndpoint("a/b", "../c")).toBe("/api/workstation/strategy/builder/definitions/a%2Fb/research/sweeps/..%2Fc");
+    expect(() => strategyBuilderSweepExperimentsEndpoint("weekly-dip", " ")).toThrow(/experimentId is required/);
+    expect(() => strategyBuilderSweepExperimentsEndpoint(" ")).toThrow(/definitionId is required/);
+  });
+
+  it("reads the kept sweeps of a definition and one of them with GET", async () => {
+    const list = { definitionId: "weekly-dip", experiments: [], unreadable: 1 };
+    const fetchMock = respond(200, list);
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getStrategyBuilderSweepExperiments("weekly-dip")).resolves.toEqual(list);
+    await getStrategyBuilderSweepExperiment("weekly-dip", "20261224090000000-ab12cd34");
+
+    const calls = fetchMock.mock.calls as unknown as [RequestInfo | URL, RequestInit | undefined][];
+    expect(calls.map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps",
+      "/api/workstation/strategy/builder/definitions/weekly-dip/research/sweeps/20261224090000000-ab12cd34"
+    ]);
+    expect(calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("rejects with the 404 when a definition has no kept sweeps in the scope", async () => {
+    vi.stubGlobal("fetch", respond(404, { error: "The strategy definition was not found." }));
+
+    await expect(getStrategyBuilderSweepExperiments("never-saved")).rejects.toMatchObject({ status: 404 });
+    await expect(getStrategyBuilderSweepExperiment("weekly-dip", "20261224090000000-ab12cd34")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("runs the research uncounted when the saved definition is gone, instead of refusing it", async () => {
+    const answers = [
+      new Response(JSON.stringify({ error: "The strategy definition was not found." }), { status: 404, headers: { "Content-Type": "application/json" } }),
+      new Response(JSON.stringify({ validation: { isRunnable: true, diagnostics: [] }, runs: [] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    ];
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => answers.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "deleted-elsewhere" });
+
+    expect(response.runs).toEqual([]);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/workstation/strategy/builder/definitions/deleted-elsewhere/research/trials/sweep",
+      STRATEGY_BUILDER_API_ENDPOINTS.sweep
+    ]);
+  });
+
+  it("reports a 404 that is not the definition-missing answer instead of dropping the count silently", async () => {
+    const fetchMock = respond(404, { error: "Not Found" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" }))
+      .rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry a counted run that failed for any other reason", async () => {
+    const fetchMock = respond(500, { error: "boom" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSweep({ backtest: { definition, from: "2024-01-01", to: "2024-12-31" }, parameters: [], objective: "NetPnl" }, { countFor: "weekly-dip" }))
+      .rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

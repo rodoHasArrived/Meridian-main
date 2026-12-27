@@ -69,7 +69,7 @@ internal static class ThreeWayFillSources
         foreach (var entry in accountJournals.Where(entry => entry.Metadata.ActivityType == TradeFillActivityType))
         {
             var tags = entry.Metadata.Tags;
-            var cash = entry.Lines.Where(line => IsCash(line.Account)).Sum(line => line.Debit - line.Credit);
+            var cash = entry.Lines.Where(line => LedgerCashAccounts.IsCash(line.Account)).Sum(line => line.Debit - line.Credit);
             if (entry.Metadata.FillId is not { } fillId || string.IsNullOrWhiteSpace(entry.Metadata.Symbol)
                 || tags is null || !tags.TryGetValue("quantity", out var quantityText)
                 || !decimal.TryParse(quantityText, System.Globalization.NumberStyles.Number,
@@ -119,7 +119,4 @@ internal static class ThreeWayFillSources
         => string.Equals(entry.Metadata.FinancialAccountId, financialAccountId, StringComparison.OrdinalIgnoreCase)
             || entry.Lines.Any(line => string.Equals(line.Account.FinancialAccountId ?? line.Dimensions?.AccountId,
                 financialAccountId, StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsCash(LedgerAccount account)
-        => account.AccountType == LedgerAccountType.Asset && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
 }

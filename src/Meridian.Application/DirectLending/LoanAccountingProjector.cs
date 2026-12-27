@@ -7,6 +7,8 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.DirectLending;
 using Meridian.Storage.Ledger;
+using PeriodPostingDecision = Meridian.FSharp.Ledger.PeriodPostingDecision;
+using PeriodRules = Meridian.FSharp.Ledger.PeriodRules;
 using SecurityMasterQueryService = Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService;
 
 namespace Meridian.Application.DirectLending;
@@ -56,7 +58,10 @@ public sealed class LoanAccountingProjector
         LedgerAdjustmentApprovalMetadataDto? adjustmentApproval = null)
     {
         var accountingDate = effectiveDate ?? contract.EffectiveDate;
-        var journalEntryId = Guid.NewGuid();
+        // Identity derives from the source event, so projecting the same event again gives the same
+        // journal and line ids.
+        var idempotencyKey = $"direct-lending:{loanId:N}:{eventType}:{sourceEventId:N}";
+        var journalEntryId = StableId(idempotencyKey);
         var timestamp = new DateTimeOffset(accountingDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var currency = contract.CurrentTerms.BaseCurrency.ToString();
         var lines = new List<LedgerEntry>();
@@ -102,7 +107,7 @@ public sealed class LoanAccountingProjector
             }
 
             lines.Add(new LedgerEntry(
-                Guid.NewGuid(),
+                StableId(FormattableString.Invariant($"{idempotencyKey}|line={lines.Count + 1}")),
                 journalEntryId,
                 timestamp,
                 account,
@@ -112,7 +117,7 @@ public sealed class LoanAccountingProjector
                 currency: new LedgerEntryCurrency(currency, currency, debit, credit, 1m)));
         }
 
-        foreach (var line in DirectLendingJournalLines.ForEvent(eventType, payload.RootElement, loanId.ToString("D")))
+        foreach (var line in DirectLendingJournalLines.ForEvent(eventType, payload.RootElement, loanId, journalEntryId, sourceEventId))
         {
             Add(DirectLendingJournalLines.RequiredRole(line), line.Debit, line.Credit);
         }
@@ -164,7 +169,6 @@ public sealed class LoanAccountingProjector
             lines = await ResolveConfiguredAccountsAsync(lines, period, configuredBook, currency, ct).ConfigureAwait(false);
         }
         var postingCommandId = metadata.CommandId.GetValueOrDefault(sourceEventId);
-        var idempotencyKey = $"direct-lending:{loanId:N}:{eventType}:{sourceEventId:N}";
         var sourceEvidence = new JournalEvidenceReference(
             $"direct-lending-event-{sourceEventId:N}",
             $"direct-lending://events/{sourceEventId:D}",
@@ -204,7 +208,7 @@ public sealed class LoanAccountingProjector
             throw new DirectLendingCommandException(
                 new DirectLendingCommandError(
                     DirectLendingErrorCode.Validation,
-                    $"Direct-lending ledger event '{eventType}' produced an unbalanced journal; the journal was not posted."));
+                    $"Direct-lending ledger event '{eventType}' produced an unbalanced journal; the journal was not posted. (journal entry '{journalEntryId:D}', loan '{loanId:D}', source event '{sourceEventId:D}')"));
         }
 
         return
@@ -263,7 +267,7 @@ public sealed class LoanAccountingProjector
     /// <summary>
     /// Reports whether a retained loan event requires a journal, using exactly the same amount
     /// validation and line projection as posting. Zero-value and non-accounting events have no
-    /// required journal; malformed or negative accounting amounts fail closed.
+    /// required journal; unknown event types and malformed or negative accounting amounts fail closed.
     /// </summary>
     public static bool HasAccountingImpact(string eventType, JsonElement payload)
         => DirectLendingJournalLines.ForEvent(eventType, payload, Guid.Empty.ToString("D")).Count > 0;
@@ -296,13 +300,13 @@ public sealed class LoanAccountingProjector
 
     private static bool IsPostableForKind(string status, LedgerPostingKindDto postingKind)
     {
-        if (string.Equals(status, "Open", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return postingKind == LedgerPostingKindDto.Adjustment &&
-               string.Equals(status, "SoftClosed", StringComparison.OrdinalIgnoreCase);
+        // Loan accounting has always matched status names in any case, and leaves approval evidence to
+        // LedgerPeriodPostingGuard when the entry is stored.
+        return PeriodRules.DecidePosting(
+            PeriodRules.NormalizeStatus(status),
+            isAdjustment: postingKind == LedgerPostingKindDto.Adjustment,
+            isClosingEntry: false,
+            isApproved: true) == PeriodPostingDecision.Allowed;
     }
 
     private List<LedgerEntry> ApplyLedgerScope(
@@ -363,7 +367,7 @@ public sealed class LoanAccountingProjector
                 owner.TenantId, owner.CompanyId, book.FundProfileId, book.LedgerBookId,
                 path, line.Account.AccountType.ToString(), mappingRevision,
                 line.Account.Symbol, line.Account.FinancialAccountId), ct).ConfigureAwait(false);
-            if (line.Account.Name == "Cash" && !node.AccountName.StartsWith("Cash", StringComparison.OrdinalIgnoreCase))
+            if (line.Account.Name == "Cash" && !LedgerCashAccounts.HasCashName(node.AccountName))
                 throw new LedgerValidationException("Configured loan cash account must retain the supported Cash account classification.");
             resolved.Add(new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp,
                 line.Account with { Name = node.AccountName }, line.Debit, line.Credit,
@@ -477,6 +481,9 @@ public sealed class LoanAccountingProjector
 
         return false;
     }
+
+    private static Guid StableId(string seed) =>
+        new(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8($"direct-lending-ledger-journal|{seed}").AsSpan(0, 16));
 
     private static bool TokenMatches(string? value, string symbol) =>
         string.Equals(NormalizeSymbol(value), symbol, StringComparison.OrdinalIgnoreCase);

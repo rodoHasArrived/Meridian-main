@@ -576,6 +576,35 @@ PR3 browser UI, PR4 WPF parity.
 - [x] Wire Submit/Approve through `OperationsContinuityWorkflowService`; confirm/add `SecurityMaster` matrix row.
 - [x] Map concurrency and revision-state conflicts to 409 in endpoint.
 
+### Recovering a publication decision
+
+Accounting Close owns the ledger lock status and any adjustment or reopening. Reporting
+owns the published report versions, changed lines and approval of each restatement.
+Security Master records a proposal against the committed security ID and stream version.
+The governed interval includes `governedFrom` and excludes `governedUntil` when present.
+A required decision with no report IDs calls for manual review. Recovery never posts,
+reopens a book, approves a report or infers a historical owner from the current stream head.
+
+To find incomplete work, run this read in the configured Security Master schema.
+
+```sql
+select security_id, stream_version, recorded_at,
+       restatement_decision ->> 'pendingRevisionId' as revision_id,
+       restatement_decision ? 'preparedDecision' as routing_saved
+from security_master_change_outbox
+where processed_at is null and restatement_decision ? 'pendingRevisionId'
+order by recorded_at, change_id;
+```
+
+For a stranded Approved revision, retry publication with its original approval and impact
+receipt. A saved decision resumes finalization without running the economic handlers
+or looking up current report candidates. Its report details stay in the pending record
+until the Published transition replaces them with the original window, required flag,
+revision ID and candidate report IDs. Without a saved decision, the normal publication
+checks still apply. Investigate conflicting evidence or missing rows against the event
+and approval before proceeding. Older rows without a revision marker stay unattributed.
+The strict impact-preview path rolls back the entire mutation on failure.
+
 ### Phase 3 — Propagation
 - [x] `ISecurityMasterRevisionPublishedHandler` + `SecurityProjectionRebuildHandler` (Order=10,
       per-security `SecurityMasterAggregateRebuilder.RebuildAsync(securityId)` upsert into

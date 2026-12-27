@@ -63,6 +63,8 @@ Normalized ETL extracts apply `FromDateUtc` and `ToDateUtc` as inclusive UTC cal
 dates to each stored event, including mixed-date and undated-file layouts. Gzip inputs
 remain gzip outputs. A bounded extract rejects records without a valid timestamp rather
 than copying evidence outside the requested range; unbounded extracts preserve the source bytes.
+ETL imports apply the same inclusive dates to each record's UTC timestamp. Records outside the range
+are counted but not stored, so a date-limited import refuses to delete its source files.
 Extracts and local directory deliveries are staged before guarded replacement, so narrower retries
 remove stale files and failed copies retain the previous output. Source/destination overlap is rejected;
 replacing an existing local extract requires `OverwriteIfExists`.
@@ -162,12 +164,9 @@ documented scope-out, not a production path. This does not certify PRD-002.
 
 `IScopedOAuthTokenVault` isolates tokens by the same four ownership dimensions as provider secrets.
 Scoped token records retain and validate their provider and ownership context; legacy token enumeration
-cannot return scoped tokens. `OAuthTokenRefreshService` accepts trusted `ownershipScope` for loading,
-saving, refresh rotation and deletion. Scoped services never claim or erase an unassigned legacy OAuth
-sidecar or interrupted `.migrated` artifact, but do restrict both to owner-only access on Unix.
-Scoped startup propagates permission failures and verifies the resulting mode before continuing.
-Host callers must supply
-authorized scope; the default service remains a legacy compatibility path.
+cannot return scoped tokens. The vault never claims or erases an unassigned legacy OAuth sidecar or
+interrupted `.migrated` artifact. Callers must supply authorized scope. No production caller uses the
+OAuth token vault today; the token records, ownership transfer and ADR-023 rules remain in place.
 
 ## Credential migration recovery
 
@@ -187,8 +186,9 @@ Deletion replaces the recovery generation with the sanitized vault. Mutations sh
 
 Plaintext credential files from earlier releases (`provider-credentials.json`, `.mdc/oauth_tokens.json`
 and interrupted `.migrated` snapshots) are no longer imported or erased by provider setup or OAuth
-callers. `RetainedCredentialFileAccess` only restricts their Unix permissions to the owner and refuses
-a failed or unverified permission change. Operators re-enter those credentials through the vault and
+callers. Provider setup calls `RetainedCredentialFileAccess` for `provider-credentials.json` and its
+snapshot: it only restricts their Unix permissions to the owner and refuses a failed or unverified
+change. Nothing restricts `.mdc/oauth_tokens.json`, so check its permissions by hand. Operators re-enter those credentials through the vault and
 remove the retained files manually.
 
 ## Purpose
@@ -253,6 +253,13 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `AccountingSystem/QuickBooks/QuickBooksOnlineProviderCredentialConnectionStore.cs` - QuickBooks Online connection metadata, refresh-token, and verification-state adapter backed by the provider credential vault.
 - `Filters/MarketEventFilter.cs` - provider-ingestion market-event filter for symbol,
   event-type, and processing-tier matching.
+- `Historical/TradeMinuteScanner.cs`, `Historical/TradeMinuteCache.cs` - the trades of a stored file as
+  minutes, from which every bar interval is built. Files the `{symbol}/{type}` layout names as another
+  event type are not opened. Files dated two or more UTC days ago are kept in memory until their length or
+  write time changes. To reuse minutes across restarts, set `MERIDIAN_CHART_PROJECTION_DIRECTORY`
+  to a private, trusted local directory outside the archive. This opt-in mode hashes the stored bytes
+  on every read, including memory hits. See the [workflow probe](../../docs/engineering/workflow-performance.md)
+  for the rebuild cost, retention and correction checks.
 - `Historical/HistoricalDataQueryService.cs` - JSONL-backed historical market-data query and
   OHLCV bar aggregation service used by CLI, diagnostics, simulation, and shared-data access
   adapters. File-date filtering and date-range discovery inspect paths relative to the configured
@@ -262,7 +269,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   is reached through a symbolic link below it is refused. The configured root itself may be a link.
   File read failures return `Success=false` with relative source paths in `FileFailures`;
   `IsPartial` identifies recovered records/bars that are incomplete. Caller cancellation propagates
-  during the only or final source file as well as between files.
+  during the only or final source file as well as between files. `Skip` and `Limit` count matching
+  records over all files. `HasMore` is false only when no records follow the page: a page that becomes
+  full at the end of a file reports true without opening the files after it, so the next page can be
+  empty. Files are read in order of path. When one fails partway, the records before that point are
+  returned and counted, with `Success=false`. Without a `Limit` every record is returned, so the HTTP
+  endpoint always sets one.
 - `Monitoring/BadTickFilter.cs`, `Monitoring/TickSizeValidator.cs`,
   `Monitoring/TimestampMonotonicityChecker.cs`, `Monitoring/ValidationMetrics.cs`,
   `Monitoring/ClockSkewEstimator.cs`, `Monitoring/SpreadMonitor.cs`,
@@ -361,6 +373,12 @@ owning file-backed historical-data query logic.
 
 `DataQualityReportGenerator` exports daily and weekly reports as JSON, CSV, HTML, or Markdown; CSV
 text cells use the Storage `SpreadsheetFormulaGuard` and HTML text values are HTML-encoded.
+
+`ProviderDiscrepancyHistory` saves differences between live providers to
+`{DataRoot}/_quality/provider-discrepancies/{UTC date}.ndjson`. About once a minute it writes one row
+per symbol, provider pair and field with a count and the largest difference; a crash can lose the
+last minute. Files are deleted after 30 days (`DiscrepancyHistoryDays`). They must not be named `.jsonl`: universe discovery, gap
+analysis and exports read every such file below the data root as market data.
 
 Provider data-quality validators, analyzers, freshness SLA monitoring, report generation,
 clock-skew estimation, spread monitoring, pipeline data-loss accounting, stored market-event schema

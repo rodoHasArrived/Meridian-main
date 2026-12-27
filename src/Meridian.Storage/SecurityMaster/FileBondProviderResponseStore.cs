@@ -1,3 +1,4 @@
+using Meridian.Core.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -45,7 +46,7 @@ public sealed class FileBondProviderResponseStore(string dataRoot) : IBondProvid
                 stream.Flush(flushToDisk: true);
             }
             try
-            { File.Move(temporary, path, overwrite: false); }
+            { ExclusiveFilePublisher.PublishNew(temporary, path); }
             catch (IOException) when (File.Exists(path)) { /* Another writer published the same content address. */ }
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

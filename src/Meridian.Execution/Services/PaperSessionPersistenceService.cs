@@ -53,6 +53,8 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     private int _initialised; // 0 = not yet, 1 = successfully published
     private int _disposed;
 
+    private readonly string _matchingModelVersion;
+
     public PaperSessionPersistenceService(
         ILogger<PaperSessionPersistenceService> logger,
         IPaperSessionStore? store = null,
@@ -60,11 +62,15 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         PaperFinancingPostingService? financing = null,
         ResolvePaperAccountCurrency? resolveAccountCurrency = null,
         TradeFillLedgerPostingContext? accountingContext = null,
-        PaperMatching.PaperTradingCostOptions? costOptions = null)
+        PaperMatching.PaperTradingCostOptions? costOptions = null,
+        Adapters.PaperTradingGatewayOptions? gatewayOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         // The paper gateways charge from the same host options, falling back to the same defaults.
         _costRates = PaperMatching.PaperCostRates.From(costOptions);
+        _matchingModelVersion = gatewayOptions?.ShareDisplayedLiquidity == true && (accountingContext ?? financing?.PostingContext)?.AccountingProtocolVersion != 2
+            ? PaperMatching.PaperOrderMatchingPolicy.SharedMatchingModelVersion
+            : PaperMatching.PaperOrderMatchingPolicy.MatchingModelVersion;
         _store = store;
         _auditTrail = auditTrail;
         _financing = financing;
@@ -378,7 +384,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 Symbols = request.Symbols?.ToList() ?? [],
                 // New sessions record the matching and cost policies in effect so promotion
                 // evidence can cite exactly which paper execution model produced them.
-                MatchingModelVersion = PaperMatching.PaperOrderMatchingPolicy.MatchingModelVersion,
+                MatchingModelVersion = _matchingModelVersion,
                 CostModelVersion = PaperMatching.PaperTradingCostModel.CostModelVersion,
                 CostRates = _costRates,
                 AccountingContext = _accountingContext,
@@ -684,41 +690,6 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Converts a lightweight <see cref="ExecutionFill"/> into an <see cref="ExecutionReport"/>
-    /// and records it against the session via <see cref="RecordFillAsync"/>.
-    /// </summary>
-    public async Task RecordPaperFillAsync(
-        string sessionId,
-        ExecutionFill fill,
-        CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(fill);
-
-        var report = new ExecutionReport
-        {
-            OrderId = "paper-fill",
-            ReportType = ExecutionReportType.Fill,
-            Symbol = fill.Symbol,
-            Side = fill.Quantity >= 0m ? OrderSide.Buy : OrderSide.Sell,
-            OrderStatus = Meridian.Execution.Sdk.OrderStatus.Filled,
-            OrderQuantity = Math.Abs(fill.Quantity),
-            FilledQuantity = Math.Abs(fill.Quantity),
-            FillPrice = fill.FillPrice,
-            Timestamp = fill.FilledAt
-        };
-
-        // ExecutionFill carries no venue or client execution id. Derive a stable synthetic order
-        // id from the exact report content it does carry so retrying this convenience path cannot
-        // mint a second paper-session FillId.
-        report = report with
-        {
-            OrderId = $"paper-{PaperSessionFillRecord.ComputeCanonicalFillId(report):N}"
-        };
-
-        await RecordFillAsync(sessionId, report, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Verifies that the current session portfolio matches the replayed fill-log state,
     /// optionally asserting that at least <paramref name="expectedFillCount"/> fills and
     /// <paramref name="expectedOrderCount"/> orders were persisted.
@@ -922,6 +893,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 return;
             }
 
+            await EnsureLateFillCanBeStoredAsync(session, record, ct).ConfigureAwait(false);
             var appendResult = _store is null
                 ? new PaperSessionFillAppendResult(PaperSessionFillAppendStatus.Added)
                 : await _store.TryAppendFillAsync(sessionId, record, ct).ConfigureAwait(false);
@@ -933,15 +905,21 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                     + $"(existing hash {appendResult.ExistingCanonicalHash ?? "unknown"}, candidate {record.CanonicalHash}).");
             }
 
+            var historyIndex = session.FillHistory.Count;
             if (appendResult.Status == PaperSessionFillAppendStatus.ExistingSame && _store is not null)
             {
                 // Report hashes predate accounting provenance. A custom/legacy store cannot
                 // silently upgrade a retained unknown treatment merely because that hash matches.
-                var retained = (await _store.LoadFillRecordsAsync(sessionId, ct).ConfigureAwait(false))
-                    .SingleOrDefault(item => item.FillId == fillId);
+                var stored = await _store.LoadFillRecordsAsync(sessionId, ct).ConfigureAwait(false);
+                var retained = stored.SingleOrDefault(item => item.FillId == fillId);
                 if (retained is null || !retained.HasSameAccountingProvenance(record)
                     || !string.Equals(retained.CanonicalHash, record.CanonicalHash, StringComparison.Ordinal))
                     throw new InvalidDataException($"Paper-session FillId '{fillId:D}' has different retained accounting provenance.");
+
+                // Stored by an attempt that failed before it reached the book. Fills recorded since then come
+                // after it in the store, and a restart replays the stored order.
+                historyIndex = stored.TakeWhile(item => item.FillId != fillId)
+                    .Count(item => session.AppliedFillHashes.ContainsKey(item.FillId));
             }
 
             bool alreadyApplied;
@@ -964,12 +942,12 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
             {
                 // Build the projection off-side. If applying the candidate throws, its durable
                 // claim remains unacknowledged and no partial portfolio/history state is visible.
-                var replacementPortfolio = BuildPortfolioProjection(session, record);
+                var replacementPortfolio = BuildPortfolioProjection(session, (record, historyIndex));
                 ct.ThrowIfCancellationRequested();
                 lock (session.SyncRoot)
                 {
                     session.Portfolio = replacementPortfolio;
-                    session.FillHistory.Add(fillSnapshot);
+                    session.FillHistory.Insert(historyIndex, fillSnapshot);
                     session.AppliedFillHashes.Add(fillId, record.CanonicalHash);
                     session.FillAccountingProvenance.Add(fillId, (record.AccountingEvidenceVersion, record.FinancialAccountId));
                 }
@@ -1454,7 +1432,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
 
     private static PaperTradingPortfolio BuildPortfolioProjection(
         PaperSession session,
-        PaperSessionFillRecord? candidate = null,
+        (PaperSessionFillRecord Record, int HistoryIndex)? candidateFill = null,
         PaperSessionSettlementRecord? candidateSettlement = null,
         PaperFinancingCharge? candidateFinancing = null,
         PaperSessionSplitRecord? candidateSplit = null)
@@ -1466,11 +1444,11 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         PaperSessionSplitRecord[] splits;
         lock (session.SyncRoot)
         {
-            var snapshots = session.FillHistory.Select(CloneExecutionReport);
+            var snapshots = session.FillHistory.Select(CloneExecutionReport).ToList();
             provenance = new(session.FillAccountingProvenance);
-            if (candidate is not null)
+            if (candidateFill is var (candidate, historyIndex))
             {
-                snapshots = snapshots.Append(CloneExecutionReport(candidate.Fill));
+                snapshots.Insert(historyIndex, CloneExecutionReport(candidate.Fill));
                 provenance.Add(candidate.FillId, (candidate.AccountingEvidenceVersion, candidate.FinancialAccountId));
             }
             fills = snapshots.ToArray();

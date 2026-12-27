@@ -324,6 +324,148 @@ public sealed class LedgerEconomicEventCoverageTests
         result.Events.Single().Postings.Single().ReversedByJournalEntryId.Should().BeNull();
     }
 
+    // A governed correction carries no reversal tag: it retains only its predecessor and the exact
+    // inverse lines. It must be read as a reversal, or the required book looks covered when it is not.
+    [Fact]
+    public void GovernedReversal_WithoutAReversalTag_IsRecognizedFromItsPredecessorAndInverseLines()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(gaap, purchase, 100m, type: "synthetic.purchase");
+        var reversal = Correction(gaap, original, (Cash, 100m), (Investments, -100m));
+        reversal.Entry.Metadata.Tags.Should().BeNull();
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m, type: "synthetic.purchase")]), (gaap, [original, reversal])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete);
+        var item = result.Events.Should().ContainSingle("the reversal is not an event of its own").Subject;
+        item.MissingRequiredBookIds.Should().Equal(gaap.LedgerBookId);
+        item.ReversedBookIds.Should().Equal(gaap.LedgerBookId);
+        item.EventType.Should().Be("synthetic.purchase");
+    }
+
+    // A rebook also names its predecessor, but it changes the amount instead of cancelling it.
+    [Fact]
+    public void Rebook_NamingItsPredecessor_StaysCoverageAndIsNotASecondEvent()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(gaap, purchase, 100m);
+        // 100 taken back and 105 posted, in one journal.
+        var rebook = Correction(gaap, original, (Cash, 100m), (Investments, -100m), (Investments, 105m), (Cash, -105m));
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m)]), (gaap, [original, rebook])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        result.Events.Should().ContainSingle("the primary book is not missing the GAAP book's correction")
+            .Which.ReversedBookIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReversingAReversal_ReinstatesTheOriginal()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var original = Posting(gaap, Guid.NewGuid(), 100m);
+        var reversal = Correction(gaap, original, (Cash, 100m), (Investments, -100m));
+        var reinstated = Correction(gaap, reversal, (Investments, 100m), (Cash, -100m));
+
+        var result = Evaluate([(gaap, [original, reversal, reinstated])], [gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Complete);
+        var postings = result.Events.Should().ContainSingle().Subject.Postings;
+        postings.Single(p => p.JournalEntryId == original.Entry.JournalEntryId).ReversedByJournalEntryId.Should().BeNull();
+        postings.Single(p => p.JournalEntryId == reversal.Entry.JournalEntryId).ReversedByJournalEntryId
+            .Should().Be(reinstated.Entry.JournalEntryId);
+    }
+
+    // An adjustment that states an event type its predecessor did not is an event of its own.
+    [Fact]
+    public void LinkedAdjustmentWithItsOwnEventType_IsItsOwnEvent()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var original = Posting(gaap, Guid.NewGuid(), 100m, type: "synthetic.purchase");
+        var impairment = Posting(gaap, Guid.NewGuid(), 20m, type: "synthetic.impairment") with
+        {
+            PostingKind = LedgerPostingKindDto.Adjustment,
+            SourceJournalEntryId = original.Entry.JournalEntryId
+        };
+
+        Evaluate([(gaap, [original, impairment])], []).Events.Select(e => e.EventType)
+            .Should().BeEquivalentTo(["synthetic.purchase", "synthetic.impairment"]);
+    }
+
+    // Reopening a book reverses its closing entry as an adjustment; that is still period close.
+    [Fact]
+    public void ReversedClosingEntry_IsCountedAsPeriodClose_NotAsAnEvent()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var closing = Posting(gaap, Guid.NewGuid(), 100m) with { PostingKind = LedgerPostingKindDto.ClosingEntry };
+        var reopen = Correction(gaap, closing, (Cash, 100m), (Investments, -100m));
+
+        var result = Evaluate([(gaap, [closing, reopen])], []);
+
+        result.Events.Should().BeEmpty();
+        result.Books.Single().ClosingEntryJournalCount.Should().Be(2);
+        result.Books.Single().UnattributedJournalCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void CorrectionsThatNameEachOther_AreASourceDefect()
+    {
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var original = Posting(gaap, Guid.NewGuid(), 100m);
+        var reversal = Correction(gaap, original, (Cash, 100m), (Investments, -100m));
+        var looped = original with { PostingKind = LedgerPostingKindDto.Adjustment, SourceJournalEntryId = reversal.Entry.JournalEntryId };
+
+        var act = () => Evaluate([(gaap, [looped, reversal])], []);
+
+        act.Should().Throw<InvalidDataException>().WithMessage("*cycle*");
+    }
+
+    // A capital call's investors share one fund event. Matching on it would show a book that posted only
+    // one investor as covered, so manual journals are not merged by it.
+    [Fact]
+    public void ManualJournalsSharingAFundEvent_AreNotMergedIntoOneCoveredEvent()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        LedgerJournalEntryRecord Manual(LedgerBookRecord book, string investor)
+        {
+            var posting = Posting(book, null, 100m);
+            var entry = new JournalEntry(posting.Entry.JournalEntryId, posting.Entry.Timestamp, posting.Entry.Description,
+                posting.Entry.Lines, new JournalEntryMetadata(FundEventId: "capital-call-7", InvestorId: investor));
+            return posting with { Entry = entry, SourceEventId = entry.JournalEntryId };
+        }
+
+        var result = Evaluate([(primary, [Manual(primary, "investor-a"), Manual(primary, "investor-b")]), (gaap, [Manual(gaap, "investor-a")])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        result.Status.Should().Be(LedgerEconomicEventCoverageStatusDto.Incomplete, "investor B is missing from the GAAP book");
+    }
+
+    // Two reviewed corrections can each cancel one journal. That is this book's problem to show, not a
+    // reason to make every book of the entity unreadable at close.
+    [Fact]
+    public void SecondUntaggedReversal_LeavesTheEventMissing_WithoutFailingTheOtherBooks()
+    {
+        var primary = Book(AccountingBasisKindDto.Primary);
+        var gaap = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(gaap, purchase, 100m);
+
+        var result = Evaluate([(primary, [Posting(primary, purchase, 100m)]),
+            (gaap, [original, Correction(gaap, original, (Cash, 100m), (Investments, -100m)), Correction(gaap, original, (Cash, 100m), (Investments, -100m))])],
+            [primary.LedgerBookId, gaap.LedgerBookId]);
+
+        var item = result.Events.Should().ContainSingle().Subject;
+        item.MissingRequiredBookIds.Should().Equal(gaap.LedgerBookId);
+        item.PostedBookIds.Should().Equal(primary.LedgerBookId);
+    }
+
     [Fact]
     public void ReversalOfAJournalOutsideThePopulation_IsUnattributed()
     {
@@ -514,6 +656,24 @@ public sealed class LedgerEconomicEventCoverageTests
         return new LedgerJournalEntryRecord(entry, book.LedgerBookId, Guid.NewGuid(), Guid.NewGuid(), null, 2, entry.Timestamp,
             book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion, SourceEventId: sourceEvent,
             SourceJournalEntryId: original.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment);
+    }
+
+    /// <summary>
+    /// A correction as the governed workbench retains it: no reversal tag, its own id as source event,
+    /// and only the predecessor link and the lines to say what it did. Positive amounts are debits.
+    /// </summary>
+    private static LedgerJournalEntryRecord Correction(LedgerBookRecord book, LedgerJournalEntryRecord corrects,
+        params (LedgerAccount Account, decimal Amount)[] lines)
+    {
+        var id = Guid.NewGuid();
+        var when = corrects.Entry.Timestamp.AddDays(1);
+        const string description = "Synthetic governed correction";
+        var journal = new JournalEntry(id, when, description,
+            lines.Select(line => new LedgerEntry(Guid.NewGuid(), id, when, line.Account, Math.Max(line.Amount, 0m),
+                Math.Max(-line.Amount, 0m), description)).ToArray(), new JournalEntryMetadata());
+        return new LedgerJournalEntryRecord(journal, book.LedgerBookId, Guid.NewGuid(), Guid.NewGuid(), null, 2, when,
+            book.AccountingBasis, book.AccountingPolicyId, book.AccountingPolicyVersion, SourceEventId: id,
+            SourceJournalEntryId: corrects.Entry.JournalEntryId, PostingKind: LedgerPostingKindDto.Adjustment);
     }
 
     private static LedgerJournalEntryRecord Posting(LedgerBookRecord book, Guid? sourceEvent, decimal amount,

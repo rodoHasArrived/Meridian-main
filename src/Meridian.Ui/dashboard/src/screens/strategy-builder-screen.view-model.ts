@@ -28,6 +28,7 @@ import type {
   StrategyDefinitionDiagnostic,
   StrategyEntryFilter,
   StrategyExitCondition,
+  StrategyExpressionSemantics,
   StrategyHalt,
   StrategyInstrument,
   StrategyInstrumentCard,
@@ -41,10 +42,24 @@ import type {
   StrategyTradeLeg,
   StrategyTradeRule
 } from "@/types";
+import {
+  COMPOSITION_KEYS,
+  describeSelection,
+  readComposition,
+  readStages,
+  STAGE_KEYS
+} from "@/screens/strategy-builder-composition.reader";
 
-// --- Defaults (mirror the server's defaults for omitted properties) ---
+// --- Defaults (mirror the server's defaults for omitted properties, except the expression
+// semantics version: an omitted version is builder-v1 on the server, but a definition created here
+// from nothing is deliberately aligned-v2, so a blank definition always writes it out) ---
 
 export const ORDER_TYPES: readonly StrategyOrderType[] = ["Market", "Limit"];
+export const EXPRESSION_SEMANTICS: readonly StrategyExpressionSemantics[] = ["builder-v1", "aligned-v2"];
+/** What a definition created from nothing is evaluated under. */
+export const NEW_DEFINITION_SEMANTICS: StrategyExpressionSemantics = "aligned-v2";
+/** What a definition without a version is evaluated under, on the server and here. */
+export const LEGACY_SEMANTICS: StrategyExpressionSemantics = "builder-v1";
 export const LEG_SIDES: readonly StrategyLegSide[] = ["Buy", "Sell"];
 
 export function createOrderSettings(): StrategyOrderSettings {
@@ -69,8 +84,22 @@ export function createBlankDefinition(): StrategyDefinition {
     halts: [],
     data: createDataPolicy(),
     maxOpenTrades: 1,
-    allowShort: false
+    allowShort: false,
+    expressionSemantics: NEW_DEFINITION_SEMANTICS
   };
+}
+
+/** The rules `definition` is evaluated under; an absent version is builder-v1, as on the server. */
+export function expressionSemanticsOf(definition: StrategyDefinition): StrategyExpressionSemantics {
+  return definition.expressionSemantics ?? LEGACY_SEMANTICS;
+}
+
+/**
+ * The definition moved to aligned-v2. The expressions are untouched: what no longer compiles is
+ * for validation to report, not for the upgrade to rewrite silently.
+ */
+export function upgradeExpressionSemantics(definition: StrategyDefinition): StrategyDefinition {
+  return expressionSemanticsOf(definition) === "aligned-v2" ? definition : { ...definition, expressionSemantics: "aligned-v2" };
 }
 
 export function createInstrument(): StrategyInstrument {
@@ -266,7 +295,7 @@ export type DefinitionParseResult =
   | { ok: true; definition: StrategyDefinition; ignored: string[] }
   | { ok: false; errors: string[] };
 
-class DefinitionReader {
+export class DefinitionReader {
   readonly errors: string[] = [];
   readonly ignored: string[] = [];
 
@@ -352,10 +381,28 @@ function join(path: string, key: string): string {
   return path ? `${path}.${key}` : key;
 }
 
+/**
+ * The definition's expression semantics version, read as the server reads it: trimmed and
+ * case-insensitive, with an absent or blank version meaning builder-v1. The canonical spelling is
+ * kept, so the badge and a re-save show "aligned-v2" whatever the document spelt.
+ */
+function readExpressionSemantics(reader: DefinitionReader, root: Record<string, unknown>): StrategyExpressionSemantics {
+  const value = root.expressionSemantics;
+  if (value === undefined || value === null) return LEGACY_SEMANTICS;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "") return LEGACY_SEMANTICS;
+    const known = EXPRESSION_SEMANTICS.find((semantics) => semantics === normalized);
+    if (known) return known;
+  }
+  reader.errors.push(`expressionSemantics must be one of ${EXPRESSION_SEMANTICS.join(", ")}.`);
+  return LEGACY_SEMANTICS;
+}
+
 const DEFINITION_KEYS = [
   "name", "description", "version", "instruments", "parameters", "series", "baseAllocations",
-  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort"
-] as const;
+  "rules", "rebalances", "halts", "data", "maxOpenTrades", "allowShort", "expressionSemantics", ...COMPOSITION_KEYS
+];
 
 /**
  * Reads any value as a definition: omitted properties take the server's defaults, properties
@@ -384,11 +431,12 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     parameters: reader.numberMap(root, "parameters", ""),
     series: reader.list(root, "series", "", (item, path) => {
-      const series = reader.object(item, path, ["name", "expression", "economicInput"]) ?? {};
+      const series = reader.object(item, path, ["name", "expression", "economicInput", "forEach"]) ?? {};
       const binding = series.economicInput == null ? null
         : reader.object(series.economicInput, path + ".economicInput", ["receiptSha256", "nativeUnits", "maxObservationAgeDays"]);
       const bindingPath = path + ".economicInput";
       return { name: reader.text(series, "name", path, ""), expression: reader.text(series, "expression", path, ""),
+        ...(series.forEach == null ? {} : { forEach: reader.text(series, "forEach", path, "") }),
         ...(binding === null ? {} : { economicInput: {
           receiptSha256: reader.text(binding, "receiptSha256", bindingPath, ""),
           nativeUnits: reader.text(binding, "nativeUnits", bindingPath, ""),
@@ -401,7 +449,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     rules: reader.list(root, "rules", "", (item, path) => {
       const rule = reader.object(item, path, [
-        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "balanceLegs", "entryOrder", "exitOrder"
+        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "balanceLegs", "entryOrder", "exitOrder", ...STAGE_KEYS
       ]) ?? {};
       return {
         name: reader.text(rule, "name", path, ""),
@@ -426,6 +474,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
         entryOrderWorkingDays: reader.number(rule, "entryOrderWorkingDays", path, 3),
         cooldownDays: reader.number(rule, "cooldownDays", path, 0),
         balanceLegs: reader.flag(rule, "balanceLegs", path, false),
+        ...readStages(reader, rule, path),
         entryOrder: reader.order(rule, "entryOrder", path),
         exitOrder: reader.order(rule, "exitOrder", path)
       };
@@ -459,7 +508,11 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
       requireFreshPrices: reader.flag(data, "requireFreshPrices", "data", false)
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
-    allowShort: reader.flag(root, "allowShort", "", false)
+    allowShort: reader.flag(root, "allowShort", "", false),
+    // The engine omits the legacy version from canonical JSON. Preserve that shape
+    // across a read and re-save. expressionSemanticsOf still evaluates it as builder-v1.
+    ...(root.expressionSemantics == null ? {} : { expressionSemantics: readExpressionSemantics(reader, root) }),
+    ...readComposition(reader, root)
   };
 
   return reader.errors.length > 0
@@ -492,6 +545,16 @@ export function isDefinitionDirty(definition: StrategyDefinition, baseline: stri
   return baseline === null || definitionFingerprint(definition) !== baseline;
 }
 
+/** True when two definitions say the same thing, whichever order their properties were written in. */
+export function sameDefinition(left: StrategyDefinition, right: StrategyDefinition): boolean {
+  const canonical = (definition: StrategyDefinition) => {
+    const parsed = normalizeDefinition(definition);
+    return parsed.ok ? definitionFingerprint(parsed.definition) : null;
+  };
+  const leftKey = canonical(left);
+  return leftKey !== null && leftKey === canonical(right);
+}
+
 // --- Diagnostics ---
 
 type SchemaNode =
@@ -512,10 +575,20 @@ const DEFINITION_SCHEMA = object({
   version: LEAF,
   maxOpenTrades: LEAF,
   allowShort: LEAF,
+  expressionSemantics: LEAF,
+  strictUnits: LEAF,
+  groups: list(object({ name: LEAF, members: list(object({ instrument: LEAF, from: LEAF, to: LEAF })) })),
+  components: list(object({ name: LEAF, description: LEAF, parameters: LEAF, expression: LEAF })),
+  selections: list(object({ order: ORDER, ...Object.fromEntries([
+    "name", "group", "when", "everyDays", "eligible", "score", "prefer", "count", "keepWithin", "shortCount", "weightBy",
+    "exposure", "shortExposure", "maxWeight", "unfilled", "minimumMembers", "tolerance"
+  ].map((key) => [key, LEAF])) })),
+  parameterSpecifications: MAP,
+  parameterConstraints: list(object({ reason: LEAF, require: LEAF })),
   data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF, requireFreshPrices: LEAF }),
   instruments: list(object({ alias: LEAF, symbol: LEAF, constants: MAP })),
   parameters: MAP,
-  series: list(object({ name: LEAF, expression: LEAF,
+  series: list(object({ name: LEAF, expression: LEAF, forEach: LEAF,
     economicInput: object({ receiptSha256: LEAF, nativeUnits: LEAF, maxObservationAgeDays: LEAF }) })),
   baseAllocations: list(object({ instrument: LEAF, weight: LEAF })),
   rules: list(object({
@@ -529,7 +602,9 @@ const DEFINITION_SCHEMA = object({
     exitOrder: ORDER,
     filters: list(object({ reason: LEAF, require: LEAF })),
     legs: list(object({ instrument: LEAF, side: LEAF, weight: LEAF })),
-    exits: list(object({ reason: LEAF, when: LEAF }))
+    exits: list(object({ reason: LEAF, when: LEAF })),
+    scaleIns: list(object({ reason: LEAF, when: LEAF, notional: LEAF })),
+    scaleOuts: list(object({ reason: LEAF, when: LEAF, fraction: LEAF }))
   })),
   rebalances: list(object({
     name: LEAF,
@@ -603,21 +678,25 @@ export function groupDiagnostics(definition: StrategyDefinition, diagnostics: re
 }
 
 export type BuilderSectionId =
-  | "basics" | "instruments" | "parameters" | "series" | "baseAllocations" | "rules" | "rebalances" | "halts";
+  | "basics" | "instruments" | "groups" | "parameters" | "components" | "series" | "baseAllocations" | "rules" | "rebalances" | "selections" | "halts";
 
 export const BUILDER_SECTIONS: ReadonlyArray<{ id: BuilderSectionId; title: string }> = [
   { id: "basics", title: "Basics" },
   { id: "instruments", title: "Instruments" },
+  { id: "groups", title: "Groups" },
   { id: "parameters", title: "Parameters" },
+  { id: "components", title: "Components" },
   { id: "series", title: "Series" },
   { id: "baseAllocations", title: "Base allocations" },
   { id: "rules", title: "Trade rules" },
   { id: "rebalances", title: "Rebalances" },
+  { id: "selections", title: "Selections" },
   { id: "halts", title: "Halts" }
 ];
 
 export function sectionForPath(path: string): BuilderSectionId {
   const root = parseDefinitionPath(path)[0];
+  if (root === "parameterSpecifications" || root === "parameterConstraints") return "parameters";
   const section = BUILDER_SECTIONS.find((candidate) => candidate.id === root);
   return section ? section.id : "basics";
 }
@@ -742,7 +821,8 @@ export function buildVocabularyGroups(catalog: StrategyBuilderCatalog | null, qu
       ...(note ? { note } : {}),
       entries: items
         .filter((item) => matches(item.name, item.description, title))
-        .map((item) => ({ id: `${kind}:${item.name}`, kind, name: item.name, signature: signature(item.name), description: item.description, seriesOnly: false }))
+        .map((item) => ({ id: `${kind}:${item.name}`, kind, name: item.name, signature: signature(item.name),
+          description: item.unit ? `${item.description} Unit: ${item.unit}.` : item.description, seriesOnly: false }))
     });
   }
 
@@ -845,6 +925,10 @@ export interface BacktestForm {
   regimeSeries: string;
   /** Sealed research working set the run must read; blank reads the live data root. */
   workingSetId: string;
+  /** Symbol to measure the run against (SPY, for example); blank measures no benchmark. */
+  benchmarkSymbol: string;
+  /** Instant (ISO, UTC) after which received data is ignored; blank reads everything stored. */
+  dataReceivedThrough: string;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
@@ -896,8 +980,20 @@ export function createBacktestForm(): BacktestForm {
     requireSecurityMaster: false,
     useStoredDividends: true,
     regimeSeries: "",
-    workingSetId: ""
+    workingSetId: "",
+    benchmarkSymbol: "",
+    dataReceivedThrough: ""
   };
+}
+
+/**
+ * The settings a study, scan, discovery check or evidence record runs on: the backtest's, without
+ * the benchmark. None of them reports a benchmark figure (the service removes the field from them
+ * too), so sending it would only read the benchmark's bars again on every run, and changing it
+ * alone leaves their results current.
+ */
+export function studyBacktestForm(form: BacktestForm): BacktestForm {
+  return { ...form, benchmarkSymbol: "" };
 }
 
 export type BacktestRequestResult =
@@ -905,6 +1001,8 @@ export type BacktestRequestResult =
   | { ok: false; errors: Record<string, string> };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Mirrors the service's benchmark check: a stored-history symbol. */
+const BENCHMARK_SYMBOL = /^[A-Z][A-Z0-9.-]{0,31}$/;
 
 export function isRealDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
@@ -974,6 +1072,16 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     errors.workingSetId = "Choose a working set from the list, or the live data root.";
   }
 
+  // The same shape the service accepts; it re-checks the symbol and reports a benchmark it cannot read.
+  const benchmarkSymbol = (form.benchmarkSymbol ?? "").trim().toUpperCase();
+  if (benchmarkSymbol && (!BENCHMARK_SYMBOL.test(benchmarkSymbol) || benchmarkSymbol.includes(".."))) {
+    errors.benchmarkSymbol = "Enter a symbol of letters, digits, '.' or '-', starting with a letter (at most 32).";
+  }
+  const dataReceivedThroughUtc = (form.dataReceivedThrough ?? "").trim();
+  if (dataReceivedThroughUtc && Number.isNaN(Date.parse(dataReceivedThroughUtc))) {
+    errors.dataReceivedThrough = "Enter a date and time, or leave it blank.";
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -991,7 +1099,9 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {}),
       ...(regimeSeries ? { regimeSeries } : {}),
-      ...(workingSetId ? { workingSetId } : {})
+      ...(workingSetId ? { workingSetId } : {}),
+      ...(benchmarkSymbol ? { benchmarkSymbol } : {}),
+      ...(dataReceivedThroughUtc ? { dataReceivedThroughUtc } : {})
     }
   };
 }
@@ -1043,7 +1153,11 @@ const JOURNAL_ACTION_LABELS: Record<StrategyBuilderJournalAction, string> = {
   Exit: "Exit",
   Rebalance: "Rebalance",
   Halt: "Halt",
-  Resume: "Resume"
+  Resume: "Resume",
+  Unavailable: "Gate unavailable",
+  Select: "Select",
+  ScaleIn: "Add to trade",
+  ScaleOut: "Close part"
 };
 
 const JOURNAL_ACTION_VARIANTS: Record<StrategyBuilderJournalAction, DecisionRow["variant"]> = {
@@ -1053,7 +1167,11 @@ const JOURNAL_ACTION_VARIANTS: Record<StrategyBuilderJournalAction, DecisionRow[
   Exit: "default",
   Rebalance: "outline",
   Halt: "danger",
-  Resume: "success"
+  Resume: "success",
+  Unavailable: "warning",
+  Select: "outline",
+  ScaleIn: "success",
+  ScaleOut: "default"
 };
 
 export interface DecisionRow {
@@ -1064,6 +1182,8 @@ export interface DecisionRow {
   variant: "default" | "outline" | "success" | "warning" | "danger";
   reason: string | null;
   notional: number | null;
+  /** What a selection holds and dropped; null for every other decision. */
+  selection: string | null;
   series: Record<string, number | null>;
 }
 
@@ -1081,6 +1201,7 @@ export function buildDecisionRows(journal: readonly StrategyBuilderJournalDay[] 
         variant: JOURNAL_ACTION_VARIANTS[event.action] ?? "outline",
         reason: event.reason ?? null,
         notional: event.notional ?? null,
+        selection: describeSelection(event.members),
         series
       });
     }

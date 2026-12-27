@@ -49,6 +49,18 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
             detail.Breaks.Select(static row => row.Code).Should().NotContain(
                 ["CASH_BALANCE_MISMATCH", "SECURITIES_MARKET_VALUE_MISMATCH", "TOTAL_EQUITY_MISMATCH"]);
             detail.Summary.Status.Should().NotBe(ProviderLedgerReconciliationStatusDto.Matched);
+
+            // The shadow book is built from the same amounts and must reach the same conclusion.
+            foreach (var dimension in new[] { "account-cash", "positions-market-value", "total-equity", "unrealized-pnl" })
+            {
+                var line = detail.ShadowBookComparison!.Lines.Should().ContainSingle(row => row.Dimension == dimension).Subject;
+                line.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked, dimension);
+                line.ProviderAmount.Should().BeNull();
+                line.Variance.Should().BeNull();
+                line.Reason.Should().Contain("CAD");
+            }
+
+            detail.Breaks.Should().NotContain(row => row.Code.StartsWith("SHADOW_BOOK_", StringComparison.Ordinal));
         }
         finally
         {
@@ -76,6 +88,62 @@ public sealed partial class ProviderLedgerReconciliationServiceTests
             detail.Checks.Should().Contain(check => check.CheckId == "securities-market-value"
                 && check.Status == ProviderLedgerReconciliationCheckStatusDto.Matched);
             detail.Breaks.Should().NotContain(row => row.Code.EndsWith("_CURRENCY_MISMATCH", StringComparison.Ordinal));
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task InternalSnapshotWithoutSecuritiesValue_BlocksTotalEquityInsteadOfReportingThePortfolioAsABreak()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true,
+                internalSecuritiesMarketValue: null, portfolioAdapter: new ForeignCurrencyPortfolioAdapter("USD"));
+
+            var detail = await fixture.RunReconciliationAsync(
+                fixture.AccountId, new ProviderLedgerReconciliationRequestDto(RequestedBy: "ops-user"));
+
+            var equity = detail.Checks.Should().ContainSingle(row => row.CheckId == "total-equity").Subject;
+            equity.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked);
+            equity.Variance.Should().BeNull("50,000 of cash is not comparable with 68,750 of equity");
+            detail.Breaks.Select(static row => row.Code).Should().Contain("INTERNAL_TOTAL_EQUITY_INCOMPLETE")
+                .And.NotContain("TOTAL_EQUITY_MISMATCH");
+            detail.ShadowBookComparison!.Lines.Should().ContainSingle(row => row.Dimension == "total-equity")
+                .Which.InternalAmount.Should().BeNull();
+        }
+        finally
+        {
+            DeleteTempRoot(root);
+        }
+    }
+
+    [Fact]
+    public async Task CustodianPositionInAnotherCurrency_BlocksValueButStillComparesQuantity()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            // The custodian fixture line is USD; the provider reports the same digits in CAD.
+            await using var fixture = await CreateFixtureAsync(root, includeSecurityLookup: true,
+                recordCustodianPosition: true, portfolioAdapter: new ForeignCurrencyPortfolioAdapter("CAD"));
+
+            var detail = await fixture.RunReconciliationAsync(
+                fixture.AccountId, new ProviderLedgerReconciliationRequestDto(RequestedBy: "ops-user"));
+
+            var lines = detail.ShadowBookComparison!.Lines;
+            lines.Should().ContainSingle(row => row.Dimension == "position-quantity:AAPL")
+                .Which.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Matched);
+            lines.Should().ContainSingle(row => row.Dimension == "position-market-value:AAPL")
+                .Which.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked);
+            // No primary check compares custodian lines, so the conflict must be raised here or nowhere.
+            detail.Checks.Should().ContainSingle(row => row.CheckId == "shadow-book:position-market-value:AAPL")
+                .Which.Status.Should().Be(ProviderLedgerReconciliationCheckStatusDto.Blocked);
+            detail.Breaks.Should().Contain(row => row.Code.StartsWith("SHADOW_BOOK_POSITION_MARKET_VALUE")
+                && row.Code.EndsWith("_CURRENCY_MISMATCH"));
         }
         finally
         {

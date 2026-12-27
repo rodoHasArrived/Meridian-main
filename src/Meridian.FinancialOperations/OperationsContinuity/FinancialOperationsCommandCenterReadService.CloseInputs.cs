@@ -33,6 +33,20 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             return new(null, null, null, projection);
         }
 
+        var coverage = await ReadAsync(() => _coverage?.ReadAsync(scope, tenantId, companyId, ct), ct);
+        var unresolved = coverage?.Rows.SelectMany(row => row.Exceptions.Where(e => e.Disposition == null)
+            .Select(e => $"{row.Expectation.Source.AccountId:D} {row.Expectation.Source.Dataset} {e.Kind} {e.Start:yyyy-MM-dd}–{e.End:yyyy-MM-dd}")).ToArray();
+        var coverageStatus = coverage switch
+        {
+            { Complete: true } => "Ready",
+            { CanClose: true } => "AcceptedExceptions",
+            _ => "Incomplete"
+        };
+        projection.Contribute("source-coverage", "Reconciliation", coverageStatus,
+            evaluatedAt, coverage?.References ?? [], coverage?.AccountDeclared != true
+                ? $"Expected source coverage is required for account {scope.FundAccountId:D} in period {scope.PeriodId}."
+                : string.Join(", ", unresolved!));
+
         var subject = await ReadAsync(() => _closeSubjectSource?.GetSubjectAsync(scope, ct), ct);
         var subjectBound = subject is { Status: "Ready" } && subject.Scope == scope
             && !string.IsNullOrWhiteSpace(subject.EvidenceVersion);
@@ -46,6 +60,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             return new(null, null, null, projection);
         }
 
+        var financialEvidence = await ReadFinancialChecksAsync(scope, tenantId, companyId, ct).ConfigureAwait(false);
         var summaries = await ReadAsync(() => _workflowService.ListAsync(scope.FundAccountId,
             scope.PeriodId, status: null, ct, ledgerBookId: scope.LedgerBookId), ct);
         var workflows = new List<OperationsContinuityWorkflowDto>();
@@ -135,6 +150,13 @@ public sealed partial class FinancialOperationsCommandCenterReadService
                 projection.Contribute("close-plan-snapshot", "Controller", "Stale", null,
                     [plan!.ClosePlanId], "Close evidence changed during evaluation. Refresh the selected close scope.");
             }
+            if (coverage?.CanClose == true)
+            {
+                var currentCoverage = await ReadAsync(() => _coverage?.ReadAsync(scope, tenantId, companyId, ct), ct);
+                if (currentCoverage?.Id != coverage.Id)
+                    projection.Contribute("source-coverage-snapshot", "Reconciliation", "Stale", null,
+                        coverage.References, "Source coverage changed during close review. Refresh the selected scope.");
+            }
             var currentSubject = await ReadAsync(() => _closeSubjectSource?.GetSubjectAsync(scope, ct), ct);
             if (currentSubject is null || currentSubject.Status != "Ready" || currentSubject.Scope != scope
                 || currentSubject.EvidenceVersion != subject!.EvidenceVersion)
@@ -150,6 +172,13 @@ public sealed partial class FinancialOperationsCommandCenterReadService
                 projection.Contribute("workflow-snapshot", "Operations", "Stale", null,
                     [workflow.WorkflowId.ToString()], "The close workflow changed during evaluation. Refresh the selected close scope.");
             }
+        }
+        // Re-read after the other authorities. A new requirement that appeared mid-read is also stale.
+        if (_financialChecks.Length > 0)
+        {
+            var current = await ReadFinancialChecksAsync(scope, tenantId, companyId, ct).ConfigureAwait(false);
+            foreach (var control in _financialChecks)
+                ContributeVerifiedCheck(projection, control, financialEvidence[control], current[control]);
         }
         return new(workflow, calendar, cockpitBound ? cockpit : null, projection);
     }
@@ -237,7 +266,7 @@ public sealed partial class FinancialOperationsCommandCenterReadService
             && plan.Tasks.All(t => t.Status == CloseTaskStatusDto.SignedOff && string.IsNullOrWhiteSpace(t.BlockerReason))
             && plan.LateAdjustments.All(a => a.ApprovalState is ManualJournalEntryStatusDto.Approved or ManualJournalEntryStatusDto.Rejected);
 
-    private static async Task<T?> ReadAsync<T>(Func<Task<T>?> read, CancellationToken ct) where T : class
+    private static async Task<T?> ReadAsync<T>(Func<Task<T>?> read, CancellationToken ct) where T : class?
     {
         ct.ThrowIfCancellationRequested();
         try

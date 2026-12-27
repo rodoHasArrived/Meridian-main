@@ -86,7 +86,7 @@ export function reportFixture(overrides: Partial<HoldingsReconciliationReport> =
     status: "Breaks", recordCountsMatch: false, matchedInstruments: 1,
     quantityBreaks: [{ instrumentKey: "TICKER:MSFT:USD", sourceQuantity: -5, destinationQuantity: null, difference: null }],
     monetaryBreaks: [{ currency: "USD", measure: "Cash", source: 1500.25, destination: 1400, difference: -100.25, note: "USD cash balances differ." }],
-    notes: ["Breaks are reported, never adjusted."],
+    notes: ["Breaks are reported, never adjusted."], identities: [],
     ...overrides
   };
 }

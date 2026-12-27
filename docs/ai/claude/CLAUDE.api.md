@@ -220,11 +220,11 @@ Located in `src/Meridian.DataIntegration/Monitoring/DataQuality/`.
 | `AutoConfigurationService` | Auto-config from environment |
 | `PreflightChecker` | Pre-startup validation |
 | `DryRunService` | Dry-run validation mode |
+| `ApplicationLifecycleCoordinator` (`Composition/Startup/`) | Lifecycle state, readiness and shutdown requests; `RuntimeShutdownSequence` drains and flushes |
 
 ### Platform Services (`src/Meridian.Platform/`)
 | Service | Location | Purpose |
 |---------|----------|---------|
-| `GracefulShutdownService` | `Runtime/` | Graceful shutdown coordination |
 | `DiagnosticBundleService` | `Diagnostics/` | Comprehensive diagnostics |
 | `ErrorTracker` | `Diagnostics/` | Error categorization |
 | `BackpressureAlertService` | `Monitoring/` | Backpressure alerts |

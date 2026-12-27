@@ -114,6 +114,15 @@ export interface QuotesSnapshotResponse {
   timestamp: string;
   count: number;
   quotes: QuotesSnapshotItem[];
+  detail?: MarketDetailSnapshot | null;
+}
+
+export interface MarketDetailSnapshot {
+  symbol: string;
+  timestamp: string;
+  quote: QuotesResponse;
+  trades: TradesResponse;
+  orderBook: OrderBookResponse;
 }
 
 export interface TradeDataResponse {

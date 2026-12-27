@@ -73,7 +73,16 @@ public sealed partial class SecurityRateRepairService
             });
         }
         batch = batch with { Items = currentProgress };
-        return ToDto(batch, actor, currentAuthority: true);
+        var dto = ToDto(batch, actor, currentAuthority: true);
+        var items = new List<SecurityRateRepairItemDto>();
+        foreach (var item in dto.Items)
+        {
+            // The reviewer acknowledges each end date (ADR-034), so it is read with the current item.
+            var window = item is { RevisionId: { } revisionId, State: "Draft" or "Submitted" or "Approved" }
+                ? await workbench.GetCorrectionWindowAsync(item.SecurityId, revisionId, ct).ConfigureAwait(false) : null;
+            items.Add(item with { GovernsUntil = window?.GovernsUntil });
+        }
+        return dto with { Items = items };
     }
 
     private static SecurityRateRepairBatchDto ToDto(SecurityRateRepairRetainedBatch batch, SecurityRateRepairActor actor, bool currentAuthority)

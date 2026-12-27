@@ -134,7 +134,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         calendar.Items[0].RequiredApprovalCount.Should().Be(6);
         calendar.Items[0].CompletedApprovalCount.Should().Be(1);
         var service = new FinancialOperationsCommandCenterReadService(workflows, calendars,
-            new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(), CreateClosePlanService(workflow), CreateSubjectSource());
+            new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(), CreateClosePlanService(workflow), CreateSubjectSource(), coverage: ReadyCoverage());
         var ready = await ReadScoped(service, workflow);
         ready.CloseReadiness!.IsReadyToClose.Should().BeTrue();
         ready.CloseReadiness.Contributors.Should().Contain(contributor => contributor.ContributorId == "close-plan" && contributor.Status == "Ready");
@@ -217,5 +217,5 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     private static FinancialOperationsCommandCenterReadService AcceptanceService(OperationsContinuityWorkflowDto workflow,
         IAccountingCloseManagementService plans, ICloseReadinessSubjectSource? source = null)
         => new(new StubOperationsContinuityWorkflowService(workflow), new StubCloseCalendarService(ReadyCalendar(workflow)),
-            new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(), plans, source ?? CreateSubjectSource());
+            new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(), plans, source ?? CreateSubjectSource(), coverage: ReadyCoverage());
 }

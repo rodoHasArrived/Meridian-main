@@ -258,6 +258,19 @@ describe("selection evidence", () => {
     expect(strong.headline).toContain("not a forecast");
   });
 
+  it("shows counted and declared earlier runs apart", () => {
+    const base = { status: "Computed" as const, trials: 5, selected, expectedMaximumAnnualizedSharpe: 1.1, deflatedSharpe: 0.5 };
+    const tried = (patch: { priorTrials: number; countedPriorTrials?: number }) =>
+      describeSelection({ ...base, ...patch })!.tiles.find((tile) => tile.id === "trials")!.value;
+    expect(tried({ priorTrials: 40 })).toBe("45 (5 here, 40 earlier)");
+    expect(tried({ priorTrials: 40, countedPriorTrials: 12 })).toBe("45 (5 here, 12 counted earlier, 28 declared)");
+    expect(tried({ priorTrials: 12, countedPriorTrials: 12 })).toBe("17 (5 here, 12 counted earlier)");
+    expect(tried({ priorTrials: 0, countedPriorTrials: 0 })).toBe("5");
+    const unread = describeSelection({ ...base, deflatedSharpe: 0.99, priorTrials: 0, earlierCountUnreadable: true })!;
+    expect(unread.tone).toBe("warning");
+    expect(unread.headline).toMatch(/^The record of variants tried earlier on this definition could not be read/);
+  });
+
   it("says why there is no allowance instead of showing a zero", () => {
     const missing = describeSelection({ status: "NotComputable", trials: 3, priorTrials: 0, reason: "The best run has 12 weekday returns; at least 30 are needed." })!;
     expect(missing.headline).toBe("No allowance for the number of runs could be worked out. The best run has 12 weekday returns; at least 30 are needed.");

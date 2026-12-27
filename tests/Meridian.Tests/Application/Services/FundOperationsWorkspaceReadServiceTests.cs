@@ -871,6 +871,22 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
     }
 
     [Fact]
+    public async Task GetWorkspaceAsync_DirectDeliveryFallback_KeepsAttempts_WhenOtherTenantsHoldTheNewestFiveHundred()
+    {
+        var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a", newerForeignAttempts: 500);
+        var caller = new ReportAccessQueryContext(
+            ActorPrincipalId: "viewer-a",
+            CompanyId: "company-a",
+            TenantId: "tenant-a",
+            RequireBoundScope: true);
+
+        var workspace = await fixture.Service.GetWorkspaceAsync(fixture.Query, caller);
+
+        workspace.Reporting.DeliveryAttempts.Should().ContainSingle()
+            .Which.ReportId.Should().Be(workspace.Reporting.WorkflowRecords!.Single().ReportId);
+    }
+
+    [Fact]
     public async Task GetWorkspaceAsync_DirectDeliveryFallbackWithExactScope_RetainsOnlySecretFreeMetadata()
     {
         var fixture = await CreateLegacyDeliveryFallbackFixtureAsync("tenant-a", "company-a");
@@ -914,6 +930,19 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             strategyName: "Casework Strategy",
             fundProfileId: fundProfileId,
             fundDisplayName: "Casework Fund"));
+        await strategyRepository.RecordRunAsync(BuildRun(
+            runId: "run-casework-foreign",
+            strategyId: "casework-2",
+            strategyName: "Other company",
+            fundProfileId: fundProfileId,
+            fundDisplayName: "Other company") with
+        {
+            ParameterSet = new Dictionary<string, string>
+            {
+                ["workstationTenantId"] = "tenant-alpha",
+                ["workstationCompanyId"] = "company-wrong"
+            }
+        });
         var alphaScope = new ReconciliationBreakQueueScope("tenant-alpha", "company-alpha");
         var betaScope = new ReconciliationBreakQueueScope("tenant-beta", "company-beta");
         var queueRepository = new TrackingReconciliationBreakQueueRepository(
@@ -956,6 +985,9 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         queueRepository.UnscopedReadCount.Should().Be(0);
         queueRepository.MutationCount.Should().Be(0);
         reconciliationService.LatestReadCount.Should().Be(2);
+        reconciliationService.Scopes.Should().Equal(
+            new StrategyRunReadScope("tenant-alpha", "company-alpha"),
+            new StrategyRunReadScope("tenant-beta", "company-beta"));
         reconciliationService.RunCount.Should().Be(0);
     }
 
@@ -1993,8 +2025,12 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
     private sealed class ReadOnlyFundLedgerJournalStore(
         LedgerBookRecord book,
-        IReadOnlyList<LedgerJournalEntryRecord> records) : ILedgerJournalStore
+        IReadOnlyList<LedgerJournalEntryRecord> records,
+        bool stampsRecordingTime = false,
+        LedgerBookRecord? secondBook = null) : ILedgerJournalStore
     {
+        public bool StampsRecordingTime => stampsRecordingTime;
+
         public int QueryCount { get; private set; }
 
         public Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default) =>
@@ -2053,12 +2089,12 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            var matches =
+            LedgerBookRecord[] books = secondBook is null ? [book] : [book, secondBook];
+            return Task.FromResult<IReadOnlyList<LedgerBookRecord>>(books.Where(candidate =>
                 (string.IsNullOrWhiteSpace(fundProfileId) ||
-                 string.Equals(book.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)) &&
-                (!fundStructureNodeId.HasValue || book.FundStructureNodeId == fundStructureNodeId.Value) &&
-                (!fundStructureNodeKind.HasValue || book.FundStructureNodeKind == fundStructureNodeKind.Value);
-            return Task.FromResult<IReadOnlyList<LedgerBookRecord>>(matches ? [book] : []);
+                 string.Equals(candidate.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase)) &&
+                (!fundStructureNodeId.HasValue || candidate.FundStructureNodeId == fundStructureNodeId.Value) &&
+                (!fundStructureNodeKind.HasValue || candidate.FundStructureNodeKind == fundStructureNodeKind.Value)).ToArray());
         }
 
         public Task<LedgerBookRecord> SaveLedgerBookAsync(
@@ -2298,6 +2334,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
             CancellationToken ct = default) =>
             Task.FromResult<ReconciliationRunDetail?>(null);
 
+        public List<StrategyRunReadScope> Scopes { get; } = [];
+
+        public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
+            string runId, StrategyRunReadScope scope, CancellationToken ct = default)
+        {
+            Scopes.Add(scope);
+            LatestReadCount++;
+            return Task.FromResult<ReconciliationRunDetail?>(null);
+        }
+
         public Task<ReconciliationRunDetail?> GetLatestForRunAsync(
             string runId,
             CancellationToken ct = default)
@@ -2397,7 +2443,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
 
     private static async Task<LegacyDeliveryFallbackFixture> CreateLegacyDeliveryFallbackFixtureAsync(
         string recordTenantId,
-        string recordCompanyId)
+        string recordCompanyId,
+        int newerForeignAttempts = 0)
     {
         var fundProfileId = $"fund-delivery-{Guid.NewGuid():N}";
         var accountService = new InMemoryFundAccountService();
@@ -2428,7 +2475,16 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
                 CompanyId: recordCompanyId),
             accessContext: recordAccess);
         var attempt = BuildCredentialBearingDeliveryAttempt(record.ReportId);
-        var deliveryStore = new InMemoryDeliveryRecordStore([attempt]);
+        var deliveryStore = new InMemoryDeliveryRecordStore(
+        [
+            attempt,
+            .. Enumerable.Range(1, newerForeignAttempts).Select(i => attempt with
+            {
+                AttemptId = Guid.NewGuid(),
+                ReportId = Guid.NewGuid(),
+                AttemptedAtUtc = attempt.AttemptedAtUtc.AddSeconds(i)
+            })
+        ]);
         var deliveryService = new ReportPackDeliveryService(workflow, deliveryStore);
         var securityMaster = new NullSecurityMasterQueryService();
         var service = new FundOperationsWorkspaceReadService(

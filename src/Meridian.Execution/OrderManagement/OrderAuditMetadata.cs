@@ -95,9 +95,11 @@ internal static class OrderAuditMetadata
     internal static IReadOnlyDictionary<string, string>? BuildOrderSubmittedAuditMetadata(
         ExecutionControlDecision? operatorControlDecision,
         LiveOrderReadinessDecision? liveOrderReadinessDecision,
-        OrderSubmissionAuthorityRecord? authority = null)
+        OrderSubmissionAuthorityRecord? authority = null,
+        RiskValidationResult? riskDecision = null)
     {
         var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        AppendRiskEvaluationMetadata(metadata, riskDecision);
         if (authority is not null)
         {
             metadata["orderOrigin"] = authority.Origin.ToString();
@@ -123,6 +125,59 @@ internal static class OrderAuditMetadata
 
         return metadata.Count == 0 ? null : metadata;
     }
+
+    /// <summary>
+    /// Retains what pre-trade risk concluded about an order that was allowed to route: the
+    /// verdict, and for every rule evaluated its outcome and the figures it reported. Without it
+    /// an admitted order keeps no record of which limits it was checked against.
+    /// <para>
+    /// Keys start <c>risk.</c>, apart from the <c>violation.</c> keys that rule status reads from
+    /// refusals. A rule that reported no figure writes no <c>observed</c> key: absent means not
+    /// reported, never zero. A validator that reports no rules is recorded as such instead of as a
+    /// count of zero.
+    /// </para>
+    /// </summary>
+    internal static void AppendRiskEvaluationMetadata(
+        Dictionary<string, string> metadata, RiskValidationResult? riskDecision)
+    {
+        if (riskDecision is null)
+        {
+            // No validator is configured on this order manager. Said outright, so the absence of
+            // rule evidence is not mistaken for a clean evaluation.
+            metadata[RiskDecisionKey] = RiskNotEvaluated;
+            return;
+        }
+
+        metadata[RiskDecisionKey] = riskDecision.Decision.ToString();
+        var evaluations = riskDecision.Evaluations;
+        if (evaluations.Count == 0)
+        {
+            metadata[RiskRulesEvaluatedKey] = RiskRulesNotReported;
+            return;
+        }
+
+        metadata[RiskRulesEvaluatedKey] = evaluations.Count.ToString(CultureInfo.InvariantCulture);
+        for (var i = 0; i < evaluations.Count; i++)
+        {
+            var evaluation = evaluations[i];
+            var prefix = string.Create(CultureInfo.InvariantCulture, $"risk.rule.{i}");
+            metadata[$"{prefix}.name"] = evaluation.RuleName;
+            metadata[$"{prefix}.outcome"] = evaluation.Outcome.ToString();
+            if (!string.IsNullOrWhiteSpace(evaluation.Code))
+                metadata[$"{prefix}.code"] = evaluation.Code;
+            if (evaluation.ObservedValue is { } observed)
+                metadata[$"{prefix}.observed"] = observed.ToString("G29", CultureInfo.InvariantCulture);
+            if (evaluation.LimitValue is { } limit)
+                metadata[$"{prefix}.limit"] = limit.ToString("G29", CultureInfo.InvariantCulture);
+            if (!string.IsNullOrWhiteSpace(evaluation.Measure))
+                metadata[$"{prefix}.measure"] = evaluation.Measure;
+        }
+    }
+
+    internal const string RiskDecisionKey = "risk.decision";
+    internal const string RiskRulesEvaluatedKey = "risk.rules.evaluated";
+    internal const string RiskNotEvaluated = "NotEvaluated";
+    internal const string RiskRulesNotReported = "NotReported";
 
     internal static IReadOnlyDictionary<string, string> BuildOrderRejectedByControlAuditMetadata(
         ExecutionControlDecision operatorControlDecision)
@@ -179,19 +234,6 @@ internal static class OrderAuditMetadata
         return $"{run}/{strategy}/{symbol}";
     }
 
-    internal static IReadOnlyDictionary<string, string>? BuildRiskWarningsAuditMetadata(
-        IReadOnlyList<string> warnings)
-    {
-        if (warnings.Count == 0)
-        {
-            return null;
-        }
-
-        var metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        AppendRiskWarningsMetadata(metadata, warnings);
-        return metadata;
-    }
-
     /// <summary>
     /// Serializes the whole decision into the rejection audit: the headline names one breach, but
     /// every rule is evaluated before a decision is taken, so a rejection can carry several.
@@ -240,6 +282,15 @@ internal static class OrderAuditMetadata
             {
                 metadata[$"{prefix}.limit"] = limit.ToString(CultureInfo.InvariantCulture);
             }
+
+            // What the two figures are, so a reader is not shown a number with no unit. Taken from
+            // the same rule's evaluation; left out when the rule did not say.
+            var measure = decision.Evaluations.FirstOrDefault(evaluation =>
+                string.Equals(evaluation.RuleName, violation.RuleName, StringComparison.Ordinal)
+                && evaluation.ObservedValue == violation.ObservedValue
+                && evaluation.LimitValue == violation.LimitValue)?.Measure;
+            if (!string.IsNullOrWhiteSpace(measure))
+                metadata[$"{prefix}.measure"] = measure;
         }
 
         return metadata;

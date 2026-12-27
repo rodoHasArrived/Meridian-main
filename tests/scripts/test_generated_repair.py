@@ -528,6 +528,82 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(result["observed_at"], "2026-10-20T12:34:56Z")
 
 
+class ShallowCheckoutTests(unittest.TestCase):
+    """The workflows check out one commit; history is completed only when something reads it."""
+
+    def setUp(self):
+        self.fixture = InspectIntegrationTests("test_pinned_merge_and_generated_patch_pass_without_source_or_prose_loss")
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        self.checkout = Path(temp.name) / "checkout"
+        # Mirror actions/checkout for a commit SHA: one commit, detached, and no refs at all.
+        # A clone would add refs/remotes/origin/main and hide a repeated history download.
+        self.checkout.mkdir()
+        repair.git(self.fixture.repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+        repair.git(self.checkout, "init", "--quiet")
+        repair.git(self.checkout, "remote", "add", "origin", self.fixture.repo.as_uri())
+        repair.git(self.checkout, "fetch", "--quiet", "--no-tags", "--depth", "1", "origin", self.fixture.base)
+        repair.git(self.checkout, "checkout", "--quiet", "--detach", self.fixture.base)
+        repair.git(self.checkout, "config", "user.name", "Repair test")
+        repair.git(self.checkout, "config", "user.email", "repair@example.invalid")
+
+    def shallow(self):
+        return repair.git(self.checkout, "rev-parse", "--is-shallow-repository").strip() == b"true"
+
+    def test_publication_inspection_matches_a_full_checkout(self):
+        self.assertTrue(self.shallow())
+        with mock.patch.object(repair, "load_policy", return_value=POLICY):
+            result = repair.inspect(self.checkout, self.fixture.api, 99, 1, "main")
+        self.assertEqual(result, self.fixture.inspect())
+        self.assertEqual(result["status"], "ready")
+        self.assertFalse(self.shallow())
+
+    def test_fetch_pr_completes_history_even_when_main_advanced_past_the_pinned_base(self):
+        base = repair.git(self.fixture.repo, "rev-parse", f"{self.fixture.base}^").decode().strip()
+        repair.fetch_pr(self.checkout, 7, self.fixture.head, base)
+        self.assertFalse(self.shallow())
+        self.assertEqual(repair.git(self.checkout, "merge-base", self.fixture.head, self.fixture.base),
+                         repair.git(self.fixture.repo, "merge-base", self.fixture.head, self.fixture.base))
+
+    def test_history_is_downloaded_once(self):
+        repair.complete_history(self.checkout)
+
+        packs = self.checkout / ".git/objects/pack"
+        before = set(packs.glob("*.idx"))
+        repair.git(self.checkout, "config", "fetch.unpackLimit", "1")
+        repair.fetch_pr(self.checkout, 7, self.fixture.head, self.fixture.base)
+        received = {line.split()[1] for index in set(packs.glob("*.idx")) - before
+                    for line in repair.git(self.checkout, "show-index", data=index.read_bytes()).decode().splitlines()}
+        self.assertIn(self.fixture.head, received)
+        history = repair.git(self.checkout, "rev-list", "HEAD").decode().split()
+        self.assertFalse(received & set(history), "main's history was sent again")
+
+    def test_unavailable_history_fails_closed(self):
+        repair.git(self.checkout, "remote", "set-url", "origin", str(self.checkout / "missing"))
+        with self.assertRaises(repair.RepairError):
+            repair.fetch_pr(self.checkout, 7, self.fixture.head, self.fixture.base)
+
+    def test_relay_runs_without_stale_output_decide_without_history(self):
+        run = source_run(event="workflow_run", display_title=self.fixture.run["display_title"])
+        api = mock.Mock(repository=REPOSITORY)
+        api.get.side_effect = lambda path: (copy.deepcopy(self.fixture.pr) if path == "/pulls/7" else run)
+        with mock.patch.object(repair, "relay_skip_reason", return_value="not stale"), \
+                mock.patch.object(repair, "git") as git, mock.patch.dict("os.environ", {}, clear=True):
+            prepared = repair.prepare_generation(self.checkout, api, 99, "main", self.checkout / "result.json")
+            inspected = repair.inspect(self.checkout, api, 99, 1, "main")
+        self.assertEqual((prepared["status"], inspected["status"]), ("noop", "noop"))
+        git.assert_not_called()
+
+    def test_workflows_check_out_one_commit(self):
+        for name, job in (("generated-repair.yml", "generate"), ("generated-repair-publish.yml", "publish")):
+            with self.subTest(workflow=name):
+                text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+                self.assertNotIn("fetch-depth: 0", text)
+                self.assertIn("fetch-depth: 1", text.split(f"  {job}:\n", 1)[1])
+
+
 class InspectIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.fixture = GitBoundaryTests("test_generated_changes_and_deleted_hashed_assets_are_allowed")

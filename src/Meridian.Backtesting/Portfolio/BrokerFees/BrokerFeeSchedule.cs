@@ -109,6 +109,11 @@ public static class BrokerFeeScheduleCatalog
         new TastytradeFeeSchedule(),
         new WebullFeeSchedule(),
         new AlpacaFeeSchedule(),
+        LeanPerShareUsEquityFeeSchedule.Wolverine(),
+        LeanPerShareUsEquityFeeSchedule.Axos(),
+        LeanPerShareUsEquityFeeSchedule.Rbi(),
+        new TdAmeritradeFeeSchedule(),
+        new ExanteUsFeeSchedule(),
         new PublicCryptoFeeSchedule(),
         new BinanceSpotFeeSchedule()
     ];

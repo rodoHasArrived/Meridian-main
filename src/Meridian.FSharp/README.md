@@ -32,6 +32,37 @@ This layer should keep functional domain calculations reusable and testable from
 
 Use this module for deterministic business-rule kernels shared by strategy, trading, accounting, operations, and governed reporting workflows. Keep C# services responsible for orchestration, DI, storage, logging, endpoint composition, and UI-facing DTO assembly.
 
+## Portfolio risk
+
+`PortfolioRisk.Historical` copies the aligned return history, takes the R1 lower
+quantile and negates it for loss VaR. Expected shortfall averages the worst tail
+mass, including a fractional boundary observation. A 95% calculation needs at least
+20 observations. `WeightedHistory` accepts signed, fixed weights and a row per
+synchronous period. Residual cash earns zero. Compensated sums and a rounding
+bound relative to gross exposure keep exact hedges from acquiring spurious tail
+losses or volatility contributions. `TailContributions` splits that expected shortfall
+across the input columns using the same tail, with rows tied at the cutoff sharing its
+remaining mass equally, so the parts add up to the whole. `Diversification` returns annual
+sample covariance, correlation and signed Euler contributions to annual volatility
+in input column order. A hedge can contribute negatively. A constant column has no
+correlation, and contributions are undefined for a portfolio with zero volatility.
+
+`Scenarios.Evaluate` revalues signed equity, option and bond holdings with a single
+set of shocks. Inputs include baseline equity and a high-water mark in base currency.
+Price and FX shocks are relative changes, rates and credit spreads use basis points,
+and volatility changes are additive fractions. The currency effect includes the
+interaction with the price move. Concentrations use absolute marked value for gross
+weights. Greeks are grouped by underlying and quote currency. Delta and gamma refer to
+the local spot. Vega, theta and rho are translated to base money. Estimated exit costs
+are half the stressed spread, reported separately from mark P&L. Zero capacity withholds
+the aggregate exit estimate. The result is advisory and cannot authorize orders.
+
+`HoldingScenarios` values one unit of a share or option after a price, volatility, rate and time
+change. `Effects` moves each factor alone and reports what is left as an interaction, never spread over
+the factors. `FindBreach` steps outward from no price move because options can make a loss rise and fall
+again, then halves the first step that reaches it. Both modules change option terms through one
+internal function.
+
 ## API contract notes
 
 - `Risk/OrderValuation.fs` sizes orders and leg amounts from observed prices. C# supplies
@@ -144,8 +175,8 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
   and the family the label implies; every required term the source lacks and every ambiguous label
   (`MortgageBacked`, `MBS`) is a blocker, so `ProposedTerms` exists only when nothing blocks. A bond
   that declares schedule conventions remains blocked with
-  `structured_credit_schedule_conventions_unwritable`: StructuredCredit lacks the root anchors the
-  frozen declared mapping requires, even though version 3 is writable. Complete call/put schedules
+  `structured_credit_schedule_conventions_unwritable`: reclassification does not carry the declared
+  schedule. The bond's own issue date, payment frequency and day count do carry (terms version 7). Complete call/put schedules
   carry into the proposed version-4 terms when the target writer supports them, subject to full
   schedule validation. A blocked report retains their raw arrays for review.
 - `IdentifierKind` includes `LoanX` and `Clip` for syndicated-loan identifiers, and `Uti`, `Upi`,

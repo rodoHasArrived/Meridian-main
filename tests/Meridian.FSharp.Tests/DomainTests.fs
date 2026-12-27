@@ -641,6 +641,39 @@ let ``SecurityMaster.amend still refuses expiring a primary with no replacement`
     | Ok events -> failwithf "Expected the expiry to be refused, got: %A" events
 
 [<Fact>]
+let ``SecurityMaster.amend closes only the live interval when a ticker is reused`` () =
+    let listed = createSecurityRecord None
+    let rotate (current: SecurityMasterRecord) days ticker =
+        let instant = listed.EffectiveFrom.AddDays(days)
+        let previous = current.Identifiers |> List.find (SecurityIdentifier.isActiveAt instant)
+        let command =
+            { createTickerRotationAmend current [] with
+                EffectiveFrom = instant
+                IdentifiersToExpire = [ previous ]
+                IdentifiersToAdd = [ { renamedTicker ticker with ValidFrom = instant } ] }
+        match SecurityMaster.amend current command with
+        | Ok [ SecurityMasterEvent.TermsAmended(_, record) ] -> record
+        | other -> failwithf "Unexpected rotation result: %A" other
+    let b = rotate listed 10.0 "ACPRB"
+    let a = rotate b 20.0 "ACPRA"
+    let c = rotate a 30.0 "ACPRC"
+    for days, expected in [ 0.0, "ACPRA"; 10.0, "ACPRB"; 19.0, "ACPRB"; 20.0, "ACPRA"; 30.0, "ACPRC" ] do
+        c.Identifiers
+        |> List.filter (SecurityIdentifier.isActiveAt (listed.EffectiveFrom.AddDays(days)))
+        |> List.map (fun identifier -> identifier.Value)
+        |> should equal [ expected ]
+
+[<Fact>]
+let ``SecurityMaster.amend refuses to expire an identifier before its first active interval`` () =
+    let original = createSecurityRecord None
+    let future = { renamedTicker "FUT" with ValidFrom = original.EffectiveFrom.AddDays(60.0); IsPrimary = false }
+    let current = { original with Identifiers = original.Identifiers @ [ future ] }
+    let amend = { createTickerRotationAmend current [] with IdentifiersToExpire = [ future ] }
+    match SecurityMaster.amend current amend with
+    | Error errors -> errors |> List.exists (fun error -> error.Code = "identifier_expiry_not_active") |> should equal true
+    | Ok events -> failwithf "A future identifier cannot be expired: %A" events
+
+[<Fact>]
 let ``SecurityMaster.amend refuses a rotation that adds two primaries or a different kind`` () =
     let currentRecord = createSecurityRecord None
     let twoPrimaries = createTickerRotationAmend currentRecord [ renamedTicker "ACPRB"; renamedTicker "ACPRC" ]
@@ -2463,7 +2496,7 @@ let ``Reclassification proposal blocks a bond that declares schedule conventions
         "structured_credit_tranche_required"
         "structured_credit_collateral_type_required" ]
     (proposal.Blockers |> List.find (fun blocker -> blocker.Code = "structured_credit_schedule_conventions_unwritable")).Message
-    |> should equal "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; repair the declared schedule before reclassification."
+    |> should equal "The bond declares scheduleConventions, which reclassification does not carry; repair the declared schedule before reclassification."
     proposal.ProposedTerms |> should equal None
     // The draft still reports what the bond carries.
     proposal.Draft.Kind |> should equal (Some StructuredCreditKind.AgencyMbs)
@@ -2823,7 +2856,7 @@ let ``Reclassification proposal retains the conventions blocker after call and p
         "structured_credit_tranche_required"
         "structured_credit_collateral_type_required" ]
     messageOf "structured_credit_schedule_conventions_unwritable" both
-    |> should equal "The bond declares scheduleConventions, but the StructuredCredit schema has no top-level issueDate or paymentFrequency; repair the declared schedule before reclassification."
+    |> should equal "The bond declares scheduleConventions, which reclassification does not carry; repair the declared schedule before reclassification."
     blockerCodes both |> List.contains "structured_credit_call_put_schedules_unwritable" |> should equal false
     both.ProposedTerms |> should equal None
 

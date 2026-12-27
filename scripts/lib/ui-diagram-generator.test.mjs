@@ -81,15 +81,13 @@ services.AddTransient<Meridian.Wpf.Views.NotificationCenterPage>();
   ]);
 });
 
-test('generated DOT is deterministic for the same fingerprint', () => {
+test('generated DOT carries no source fingerprint or timestamp', () => {
   const navigation = buildUiNavigationDot({
-    fingerprint: 'abc123fingerprint',
     navigationPages: [{ tag: 'Dashboard', pageType: 'DashboardPage', group: 'Primary' }],
     workspacePages: [{ workspace: 'Monitor', tag: 'Dashboard', label: 'Dashboard' }],
   });
 
   const implementation = buildUiImplementationDot({
-    fingerprint: 'abc123fingerprint',
     appPages: ['DashboardPage'],
     pagesBySection: [{ section: 'Primary navigation pages', pageType: 'DashboardPage' }],
     navigationPages: [{ tag: 'Dashboard', pageType: 'DashboardPage', group: 'Primary' }],
@@ -97,9 +95,9 @@ test('generated DOT is deterministic for the same fingerprint', () => {
     mainPageDeps: [{ typeName: 'ConnectionService', variable: 'connectionService' }],
   });
 
-  assert.match(navigation, /Source fingerprint: abc123fingerprint/);
+  assert.doesNotMatch(navigation, /fingerprint/i);
   assert.doesNotMatch(navigation, /Generated:/);
-  assert.match(implementation, /Source fingerprint: abc123fingerprint/);
+  assert.doesNotMatch(implementation, /fingerprint/i);
   assert.doesNotMatch(implementation, /Generated:/);
 });
 
@@ -147,10 +145,9 @@ test('screen diagrams summarize workspace sections and screen metadata', () => {
     },
   ];
 
-  const summary = buildWpfScreenSummaryDot({ fingerprint: 'abc123fingerprint', registryPages });
-  const catalog = buildWpfScreenCatalogDot({ fingerprint: 'abc123fingerprint', registryPages });
+  const summary = buildWpfScreenSummaryDot({ registryPages });
+  const catalog = buildWpfScreenCatalogDot({ registryPages });
   const workspace = buildWpfWorkspaceScreenDot({
-    fingerprint: 'abc123fingerprint',
     workspaceName: 'Trading',
     pages: registryPages.filter((page) => page.workspaceId === 'trading'),
   });

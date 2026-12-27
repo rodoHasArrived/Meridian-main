@@ -1,3 +1,4 @@
+using Meridian.FSharp.Ledger;
 using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 
 namespace Meridian.Ledger;
@@ -24,9 +25,7 @@ public static class NavPerUnitCalculator
         if (inceptionNavPerUnit <= 0m)
             throw new ArgumentOutOfRangeException(nameof(inceptionNavPerUnit), inceptionNavPerUnit, "Inception NAV per unit must be positive.");
 
-        return unitsOutstanding <= 0m
-            ? RoundPrice(inceptionNavPerUnit)
-            : RoundPrice(classNav / unitsOutstanding);
+        return PortfolioValuation.PerUnit(classNav, unitsOutstanding, inceptionNavPerUnit, PriceDecimals);
     }
 
     /// <summary>Units issued for a subscription of <paramref name="amount"/> at <paramref name="navPerUnit"/>.</summary>

@@ -10,6 +10,7 @@ import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { isApiError } from "@/lib/api-errors";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 export const DEADLINE_CSV_HEADER = "seriesId,kind,sourceParty,date,at,timeZoneId,financialAccountId,custodyAccountId,evidenceReference,evidenceHash,rationale,supersedesEvidenceId,withdrawn,sourceText";
 type Command = { kind: "manual"; request: RecordCorporateActionDeadlineRequest } | { kind: "csv"; request: CorporateActionDeadlineImportRequest };
 const message = (error: unknown) => error instanceof Error ? error.message : "The deadline operation could not be completed.";
@@ -123,7 +124,7 @@ function DeadlineCaseEditor({ caseId, onChanged }: { caseId: string; onChanged: 
       <details><summary className="cursor-pointer text-xs font-medium">Case source snapshot</summary><p className="mt-1 break-words text-xs">{data.case.sourceSnapshot ? `${data.case.sourceSnapshot.providerIdentity.providerId} · ${data.case.sourceSnapshot.providerIdentity.sourceEventId} · version ${data.case.sourceSnapshot.providerIdentity.sourceEventVersion} · observed ${data.case.sourceSnapshot.providerIdentity.observedAtUtc}` : "No retained source snapshot was supplied."}</p></details>
       <details open><summary className="cursor-pointer text-xs font-medium">Retained deadline history ({data.history.length})</summary>{data.history.length === 0 ? <p className="mt-2 text-xs">No election deadlines have been recorded for this case.</p> : <ul className="mt-2 space-y-2">{data.history.map((history) => <li key={history.evidenceId} className="rounded-sm border border-border p-2 text-xs">
         <p className="font-medium">{CORPORATE_ACTION_DATE_KINDS[history.deadline.kind]?.label ?? history.deadline.kind} · {history.deadline.sourceParty} · {history.deadline.withdrawn ? "Withdrawn" : history.deadline.date ?? history.deadline.at} {history.deadline.timeZoneId}</p>
-        <p>{history.isCurrent ? "Current series entry" : "Superseded evidence"} · Operator-recorded · {history.recordedBy} · {history.recordedAtUtc}</p>
+        <p>{history.isCurrent ? "Current series entry" : "Superseded evidence"} · Operator-recorded · {history.recordedBy} · <TimeText value={history.recordedAtUtc} precision="second" /></p>
         <p className="break-all font-mono">Evidence {history.evidenceId} · series {history.deadline.seriesId} · {history.evidenceReference} · claimed SHA-256 {history.evidenceHash ?? "unreported"}</p>
         <p className="whitespace-pre-wrap">Original source text: {history.deadline.sourceText ?? VALUE_STATE_LABELS.unavailable}</p><p>{history.rationale}</p>
         <p>Financial account {history.deadline.financialAccountId ?? "unscoped"} · custody account {history.deadline.custodyAccountId ?? "unscoped"}</p>

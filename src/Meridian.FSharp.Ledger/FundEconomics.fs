@@ -8,17 +8,19 @@ open System
 /// calculators in Meridian.Ledger intentionally do NOT cover: a day-weighted management fee, a
 /// straight-line expense accrual, and a performance fee with a hurdle, high-water mark, and
 /// crystallization. Callers convert the returned amounts into governed ledger postings; nothing
-/// here touches I/O. Currency amounts round to 2 decimals with away-from-zero midpoint rounding,
-/// the same policy as the C# LedgerCurrencyRounding.RoundCurrency(decimal) used for posted ledger
-/// amounts. The kernels take no currency, so they do not apply per-currency minor units.
+/// here touches I/O. Currency amounts round with away-from-zero midpoint rounding, the same policy
+/// as the C# LedgerCurrencyRounding used for posted ledger amounts. The unsuffixed kernels round to
+/// 2 decimals; the <c>In</c> variants take the currency's minor-unit precision (0 for JPY, 3 for
+/// KWD), so a fee is never stated in sub-yen or truncated fils.
 [<RequireQualifiedAccess>]
 module FundEconomics =
 
     [<Literal>]
     let private CurrencyDecimals = 2
 
-    let private roundCurrency (value: decimal) : decimal =
-        Math.Round(value, CurrencyDecimals, MidpointRounding.AwayFromZero)
+    let private roundTo (decimals: int) (value: decimal) : decimal =
+        if decimals < 0 || decimals > 28 then invalidArg (nameof decimals) "Currency decimals must be between 0 and 28."
+        Math.Round(value, decimals, MidpointRounding.AwayFromZero)
 
     /// Outcome of a performance-fee accrual against the high-water mark.
     type PerformanceFeeAccrual =
@@ -36,7 +38,8 @@ module FundEconomics =
     /// <summary>
     /// Day-weighted management fee: net assets × annual rate × accrual days / year-basis days.
     /// </summary>
-    let managementFeeAccrual
+    let managementFeeAccrualIn
+        (currencyDecimals: int)
         (netAssets: decimal)
         (annualRate: decimal)
         (accrualDays: int)
@@ -47,12 +50,13 @@ module FundEconomics =
         if accrualDays < 0 then invalidArg (nameof accrualDays) "Accrual days cannot be negative."
         if yearBasisDays <= 0 then invalidArg (nameof yearBasisDays) "Year-basis days must be positive."
 
-        roundCurrency (netAssets * annualRate * decimal accrualDays / decimal yearBasisDays)
+        roundTo currencyDecimals (netAssets * annualRate * decimal accrualDays / decimal yearBasisDays)
 
     /// <summary>
     /// Straight-line expense accrual: annual amount × accrual days / year-basis days.
     /// </summary>
-    let expenseAccrual
+    let expenseAccrualIn
+        (currencyDecimals: int)
         (annualAmount: decimal)
         (accrualDays: int)
         (yearBasisDays: int)
@@ -61,7 +65,7 @@ module FundEconomics =
         if accrualDays < 0 then invalidArg (nameof accrualDays) "Accrual days cannot be negative."
         if yearBasisDays <= 0 then invalidArg (nameof yearBasisDays) "Year-basis days must be positive."
 
-        roundCurrency (annualAmount * decimal accrualDays / decimal yearBasisDays)
+        roundTo currencyDecimals (annualAmount * decimal accrualDays / decimal yearBasisDays)
 
     /// <summary>
     /// Performance fee against a high-water mark, net of a currency hurdle. Fee is charged only on
@@ -69,7 +73,8 @@ module FundEconomics =
     /// locks in and the high-water mark advances to the post-fee net asset value; otherwise the fee
     /// accrues but the high-water mark is left unchanged until a later crystallization.
     /// </summary>
-    let performanceFeeAccrual
+    let performanceFeeAccrualIn
+        (currencyDecimals: int)
         (endingNavBeforeFee: decimal)
         (priorHighWaterMark: decimal)
         (hurdleAmount: decimal)
@@ -83,7 +88,7 @@ module FundEconomics =
 
         let grossProfit = max 0m (endingNavBeforeFee - priorHighWaterMark)
         let feeBase = max 0m (grossProfit - hurdleAmount)
-        let fee = roundCurrency (feeBase * performanceFeeRate)
+        let fee = roundTo currencyDecimals (feeBase * performanceFeeRate)
         let crystallizedFee = if crystallize then fee else 0m
         let newHighWaterMark =
             if crystallize then max priorHighWaterMark (endingNavBeforeFee - crystallizedFee)
@@ -94,3 +99,15 @@ module FundEconomics =
           PerformanceFee = fee
           CrystallizedFee = crystallizedFee
           NewHighWaterMark = newHighWaterMark }
+
+    /// <summary>Day-weighted management fee rounded to 2 decimals.</summary>
+    let managementFeeAccrual netAssets annualRate accrualDays yearBasisDays =
+        managementFeeAccrualIn CurrencyDecimals netAssets annualRate accrualDays yearBasisDays
+
+    /// <summary>Straight-line expense accrual rounded to 2 decimals.</summary>
+    let expenseAccrual annualAmount accrualDays yearBasisDays =
+        expenseAccrualIn CurrencyDecimals annualAmount accrualDays yearBasisDays
+
+    /// <summary>Performance fee against the high-water mark, rounded to 2 decimals.</summary>
+    let performanceFeeAccrual endingNavBeforeFee priorHighWaterMark hurdleAmount performanceFeeRate crystallize =
+        performanceFeeAccrualIn CurrencyDecimals endingNavBeforeFee priorHighWaterMark hurdleAmount performanceFeeRate crystallize

@@ -6,7 +6,7 @@ module_id: SRC-QUANTSCRIPT
 path: src/Meridian.QuantScript
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-16
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.QuantScript
@@ -29,6 +29,13 @@ Security Master reads use Contracts-owned query interfaces. QuantScript does not
 
 ## Important workflows
 
+Use `returns.CompareWith(benchmark)` for compounded returns, risk-adjusted ratios,
+drawdown duration and benchmark sensitivities. `returns.RollingComparison(benchmark, 20)`
+emits one trailing result per complete 20-observation window. Supply arithmetic
+returns with identical, strictly increasing dates. Neither method discards unmatched
+observations. Use `WithOrderBookReplay(policy)` to select the SDK's shared-depth
+simulation for a backtest.
+
 The historical trade API resolves retained trade corrections against the native print identity,
 including changes on an adjacent UTC day. `ScriptTrade.Size` is the effective decimal quantity.
 `ExactSize` is nullable so the caller can identify legacy observations.
@@ -38,8 +45,9 @@ Use this module for QuantScript execution, strategy scripting, and strategy anal
 `PortfolioBuilder.MinimumVariance(...)` uses the shared Optimization owner. Its report exposes
 `Result.Optimization.MatrixAnalysis` with the covariance/Hessian admission outcome, relative
 numerical tolerance, spectral residuals and pinned Math.NET provenance. Inspect
-`Result.Optimization.VerificationScope` to distinguish finite arithmetic, feasibility and
-objective agreement from global optimality, which remains the HiGHS solver's report.
+`Result.Optimization.VerificationScope` for finite arithmetic, feasibility, objective agreement
+and continuous numerical KKT checks; integer optimality remains solver-reported. These are
+tolerance-bounded numerical checks, not exact mathematical proofs.
 Invalid numerical inputs or results return
 diagnostics and no portfolio. See the [optimization workflow](../Meridian.Optimization/README.md#numerical-admission-and-financial-evidence)
 for supported inputs and limits. This does not change Quant Lab activation or worker controls.
@@ -151,12 +159,23 @@ of the active contract (byte values are decimal JSON numbers):
 
 ### Optimization (HiGHS)
 
-`MinimumVariance(constraints, series...)`, `MatchCashFlows(request)` and `OptimizerAvailability()`
-call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
-carry an explicit `OptimizationStatus`; weights or holdings exist only when HiGHS proved optimality
+`MinimumVariance(constraints, series...)`, `MinimizeExpectedShortfall(request)`,
+`MatchCashFlows(request)`, `OptimizeLotRelief(request)`, `AllocateWholeUnits(request)` and
+`OptimizerAvailability()` call the governed engine in [`Meridian.Optimization`](../Meridian.Optimization/README.md). Results
+carry an explicit `OptimizationStatus`; weights or holdings exist only when HiGHS reported optimality
 and Meridian's independent verifier accepted them. The older `PortfolioBuilder.EfficientFrontier`
 approximation is unchanged and still falls back to equal weights on infeasible inputs. The worker
 sidecar carries the native solver, so scripts run it inside the isolated process.
+
+The [expected-shortfall example](../../docs/examples/quant-script/README.md) supplies explicit
+joint scenarios, probabilities, one currency, horizon, return basis and versioned source/availability
+declarations. The result includes a defensive input snapshot, loss-tail contributions, independent
+decimal/currency constraint checks and native provenance. Failed, unavailable, cancelled or
+infeasible solves carry no usable allocation. No provider/account access or order/ledger authority
+is added, and existing Quant Lab activation/certification requirements remain in force.
+
+The [whole-unit example](../../docs/examples/quant-script/whole-unit-allocation.csx) turns target
+weights into tradable quantities that fit available cash. It places no order.
 
 ## Diagrams
 

@@ -352,6 +352,16 @@ public sealed class LiveRunMetricsTrackerTests
         snapshot.ShortMarketValue.Should().Be(0m);
     }
 
+    [Fact]
+    public void Recovery_days_follow_the_worst_fractional_drawdown_and_its_first_recovery()
+    {
+        var recovered = BuildMetricsFor([80m, 90m, 100m, 200m, 170m], 100m, 170m);
+        recovered.MaxDrawdown.Should().Be(30m);
+        recovered.MaxDrawdownPercent.Should().Be(0.2m);
+        recovered.MaxDrawdownRecoveryDays.Should().Be(2);
+        BuildMetricsFor([80m, 100m, 70m], 100m, 70m).MaxDrawdownRecoveryDays.Should().Be(0);
+    }
+
     private static IReadOnlyList<TradeCashFlow> BuildCashFlows(LiveRunMetricsTracker tracker) => tracker
         .Build(
             engineId: "BrokerPaper",

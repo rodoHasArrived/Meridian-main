@@ -6,7 +6,7 @@ module_id: SRC-LEDGER
 path: src/Meridian.Ledger
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-12-10
+last_reviewed: 2026-12-21
 ---
 
 # src/Meridian.Ledger
@@ -31,11 +31,20 @@ from authority to approve or post journals.
 
 - `Ledger.cs`, `JournalEntry.cs` and `LedgerEntry.cs` define balanced journal and balance behavior.
 - `LedgerAccounts.cs` and `ChartOfAccounts.cs` define shared posting accounts and report hierarchies.
+- `LedgerCashAccounts.cs` decides which accounts are cash: `IsCash` follows the naming convention, `IsPostingChartCash` accepts only `Cash` and `Cash (EUR)`. Call it instead of testing a name.
+- `LedgerDimensionScope.cs` decides which lines a financial-account and dimension scope covers.
+- `LedgerFinancialStatements.NetAssets` and `LedgerFinancialStatementBuilder.NetAssetsAsOf` give book net assets.
 - `LedgerFinancialStatementBuilder.cs` and `LedgerReportPackBuilder.cs` derive accounting reports and retained evidence.
 - `LedgerInventoryAccountRoleClassifier.cs` distinguishes source-backed non-lot assets from instrument inventory.
 - `LedgerRunAttribution.cs` requires retained typed execution ownership and its exact matching run label; historical strategy labels alone provide no ownership proof.
 
 ## Important workflows
+
+`LotBasisRelief.Allocate` freezes the requested slices and checks aggregate quantity
+before invoking selectors. For individual lots it validates every open quantity
+before reading any basis. Pooled relief uses the retained pool and skips the basis
+selector. The final parcel reconciles the total at decimal precision. A positive
+pool that cannot supply a positive share for each parcel is rejected.
 
 `Ledger.GetEntries(account, from, to)` and `Ledger.GetRunningBalance(account, from, to)` read the
 account's own lines from its balance index, in journal order (timestamp, then posting order), so
@@ -49,11 +58,19 @@ unbound ledger for callers outside the posting chart. Durable, hash-chained run 
 `Meridian.Storage.Ledger.FileLedgerJournalLog`; see
 [ledger architecture](../../docs/architecture/ledger-architecture.md#bound-ledgers-ledgerpolicy).
 
+`JournalAccountingDate` gives the date that placed a retained journal in its accounting period: the UTC day it
+occurred on, or the exchange trade date of an automatic fill. `LedgerReportPackBuilder` places journals by
+timestamp, so a caller building a period pack posts `PlaceOnAccountingDate` copies and passes `occurrenceTimes`
+to keep the real time in `gl-detail.csv`.
+
 `LedgerJournalReversal` preserves explicit transaction/functional currency and acquisition FX
 while swapping both functional and transaction debit/credit amounts. A correction never drops the
 currency evidence from its immutable source.
 
-The standard posting chart assigns explicit codes to registered roles. Configured book charts
+The standard posting chart assigns explicit codes to registered roles, including fund capital, fees,
+valuation, FX, fixed-asset and per-currency cash accounts. Accounts owned by a fund, investor,
+broker account or fixed asset are registered only with that owner's id. Codes are permanent once posted. `StandardChartOfAccounts.Registrations`
+lists every account with its type, normal balance and parent heading. Configured book charts
 support a stable code per node within the tenant, company, and book. Active, pinned chart references
 and optional line memos follow journal lines through persistence, exports, and reversals. Legacy
 journal records retain their original serialization when these fields are absent.

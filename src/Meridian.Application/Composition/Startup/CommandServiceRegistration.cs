@@ -38,7 +38,7 @@ internal static class CommandServiceRegistration
 
         var configStore = new ConfigStore(cfgPath);
         var dataRoot = configStore.GetDataRoot(cfg);
-        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress ?? false)
+        var storageOptions = cfg.Storage?.ToStorageOptions(dataRoot, cfg.Compress)
             ?? new StorageOptions { RootPath = dataRoot };
 
         services.TryAddSingleton(cfg);
@@ -59,12 +59,14 @@ internal static class CommandServiceRegistration
             sp.GetRequiredService<CommandServicePaths>().DataRoot,
             sp.GetRequiredService<ILogger>()));
         services.TryAddSingleton(sp => new StorageSearchService(sp.GetRequiredService<StorageOptions>()));
-        services.TryAddSingleton(sp => new HistoricalDataQueryService(sp.GetRequiredService<CommandServicePaths>().DataRoot));
+        services.TryAddSingleton(sp => new HistoricalDataQueryService(
+            sp.GetRequiredService<CommandServicePaths>().DataRoot,
+            new Microsoft.Extensions.Logging.Logger<HistoricalDataQueryService>(
+                new Serilog.Extensions.Logging.SerilogLoggerFactory(sp.GetRequiredService<ILogger>()))));
         services.TryAddSingleton<AutoConfigurationService>();
         services.TryAddSingleton(sp => new Meridian.Workflow.Runbooks.JsonRunbookStore(sp.GetRequiredService<CommandServicePaths>().DataRoot));
         services.TryAddSingleton<IOperationalCaseHistoryStore>(sp =>
             new FileOperationalCaseHistoryStore(sp.GetRequiredService<CommandServicePaths>().DataRoot));
-        services.TryAddSingleton<Meridian.Workflow.Workflows.FundWorkflowCommandHandler>();
         services.TryAddSingleton(sp => new Meridian.Workflow.Runbooks.RunbookExecutor(
             sp.GetRequiredService<IOperationalCaseHistoryStore>(),
             sp.GetServices<Meridian.Workflow.Runbooks.IRunbookStepHandler>()));
@@ -182,6 +184,8 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new SecurityMasterCommands(
             importService: null,
             sp.GetRequiredService<ILogger>(),
+            configPath: cfgPath,
+            dataRoot: sp.GetRequiredService<CommandServicePaths>().DataRoot,
             corporateActionIngestOrchestrator: sp.GetService<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIngestOrchestrator>(),
             securityMasterEventStore: sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterEventStore>()));
         services.TryAddSingleton(sp => new CommandDispatcher(

@@ -50,7 +50,7 @@ public sealed class BackfillJob
     public List<string> PreferredProviders { get; init; } = new();
 
     /// <summary>
-    /// Job IDs that must complete successfully before this job can run.
+    /// Job IDs this job was declared to depend on. Recorded only: the backfill queue does not order by it.
     /// </summary>
     public List<string> DependsOnJobIds { get; init; } = new();
 

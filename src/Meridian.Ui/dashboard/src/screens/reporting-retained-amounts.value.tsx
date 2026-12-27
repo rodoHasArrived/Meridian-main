@@ -1,5 +1,5 @@
 import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
-import { currencyMinorUnits, parseExactDecimal } from "@/lib/exact-financial-value";
+import { currencyMinorUnits, equalExactDecimals, parseExactDecimal } from "@/lib/exact-financial-value";
 import { formatAmountWithCode, formatCurrencyAmount } from "@/lib/format";
 import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 
@@ -12,7 +12,7 @@ export function exactReportValue(binding: ReportLedgerAmountBinding) {
   if (!parsed || parsed.scale > 28 || reference.isZero !== (parsed.coefficient === 0n)) return null;
   // Reject conflicting JSON fields. Only the legacy projection is compared at JS number precision.
   // The retained decimal string remains the sole input to the display and the passport.
-  if (Number(reference.exactValue) !== binding.amount) return null;
+  if (!equalExactDecimals(reference.exactValue, binding.amountText ?? binding.amount) || Number(reference.exactValue) !== binding.amount) return null;
   return formatCurrencyAmount(reference.exactValue, binding.currency, {
     showCode: true, decimals: Math.max(currencyMinorUnits(binding.currency), parsed.scale)
   });

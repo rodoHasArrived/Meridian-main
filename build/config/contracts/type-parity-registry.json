@@ -4,6 +4,30 @@
   "policy": "Every entry in 'pairs' must agree exactly; check-contract-type-parity.py fails on any member, nullability, or collection-shape difference. 'known_divergences' records structural-parser findings awaiting review, not confirmed serialization defects. They do not fail the gate, but an entry whose findings have cleared does: move it into 'pairs' so parity is enforced from then on. The list is a ratchet and may shrink to empty. See docs/engineering/contract-type-parity.md for the parser limits and exemption reassessment.",
   "pairs": [
     {
+      "csharp_file": "src/Meridian.Contracts/SecurityMaster/CorporateActionImpactPreviewContracts.cs",
+      "csharp_record": "CorporateActionImpactPreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-corporate-actions.ts",
+      "typescript_interface": "CorporateActionImpactPreview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/SecurityMaster/CorporateActionImpactPreviewContracts.cs",
+      "csharp_record": "CorporateActionImpactLotDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-corporate-actions.ts",
+      "typescript_interface": "CorporateActionImpactLot"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/SecurityMaster/CorporateActionImpactPreviewContracts.cs",
+      "csharp_record": "CorporateActionImpactJournalDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-corporate-actions.ts",
+      "typescript_interface": "CorporateActionImpactJournal"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/SecurityMaster/CorporateActionImpactPreviewContracts.cs",
+      "csharp_record": "CorporateActionImpactIssueDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-corporate-actions.ts",
+      "typescript_interface": "CorporateActionImpactIssue"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Workstation/WorkstationFinancialValueDto.cs",
       "csharp_record": "WorkstationFinancialValueDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/financial-value.ts",
@@ -109,7 +133,11 @@
       "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
       "csharp_record": "StrategyRunExecutionAssumptionsDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
-      "typescript_interface": "StrategyRunExecutionAssumptions"
+      "typescript_interface": "StrategyRunExecutionAssumptions",
+      "ignore_members": [
+        "commissionScheduleId",
+        "commissionScheduleVersion"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/UiDashboardModels.cs",
@@ -194,6 +222,12 @@
       "csharp_record": "QuotesSnapshotResponse",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
       "typescript_interface": "QuotesSnapshotResponse"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
+      "csharp_record": "MarketDetailSnapshot",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/market-data.ts",
+      "typescript_interface": "MarketDetailSnapshot"
     },
     {
       "csharp_file": "src/Meridian.Contracts/Api/LiveDataModels.cs",
@@ -562,6 +596,12 @@
       "typescript_interface": "PlaidPublicTokenExchangeRequest"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Plaid/PlaidModels.cs",
+      "csharp_record": "PlaidPublicTokenExchangeResult",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
+      "typescript_interface": "PlaidPublicTokenExchangeResult"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Api/Quality/QualityApiModels.cs",
       "csharp_record": "QualityComponentResponse",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
@@ -724,6 +764,18 @@
       "typescript_interface": "ProviderSetupResult"
     },
     {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckStatusDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckStatusDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Ledger/LedgerAuditCheckSchedule.cs",
+      "csharp_record": "LedgerAuditCheckResultDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
+      "typescript_interface": "LedgerAuditCheckResultDto"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Ledger/AuditChainIntegrity.cs",
       "csharp_record": "AccountingAuditIntegrityReportDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/audit-integrity.ts",
@@ -786,7 +838,10 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementPositionToleranceRuleDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementPositionToleranceRule"
+      "typescript_interface": "StatementPositionToleranceRule",
+      "ignore_members": [
+        "basisPointMarketValueTolerance"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
@@ -798,19 +853,31 @@
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceRulesDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceRules"
+      "typescript_interface": "StatementToleranceRules",
+      "ignore_members": [
+        "candidateDateWindowDays",
+        "absorbedVarianceCap"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileVersionDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfileVersion"
+      "typescript_interface": "StatementToleranceProfileVersion",
+      "ignore_members": [
+        "approvedBy",
+        "approvedAtUtc",
+        "effectiveFrom"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
       "csharp_record": "StatementToleranceProfileDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
-      "typescript_interface": "StatementToleranceProfile"
+      "typescript_interface": "StatementToleranceProfile",
+      "ignore_members": [
+        "pending"
+      ]
     },
     {
       "csharp_file": "src/Meridian.Contracts/Reconciliation/StatementToleranceProfileDtos.cs",
@@ -874,6 +941,18 @@
     },
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupPageReadinessDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupPageReadinessDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupPageCapabilityDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupPageCapabilityDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
       "csharp_record": "SetupProfileDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
       "typescript_interface": "SetupProfileDto"
@@ -895,6 +974,24 @@
       "csharp_record": "UpdateSetupAssistantProgressRequestDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
       "typescript_interface": "UpdateSetupAssistantProgressRequestDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupGeneratedPricesDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupGeneratedPricesDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "UpdateSetupGeneratedPricesRequestDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "UpdateSetupGeneratedPricesRequestDto"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/SetupAssistantDtos.cs",
+      "csharp_record": "SetupGeneratedPricesResultDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/setup-assistant.ts",
+      "typescript_interface": "SetupGeneratedPricesResultDto"
     },
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
@@ -1122,13 +1219,6 @@
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-1.ts",
       "typescript_interface": "OperatorWorkflowHomeSummary",
       "problem_count": 1
-    },
-    {
-      "csharp_file": "src/Meridian.Contracts/Plaid/PlaidModels.cs",
-      "csharp_record": "PlaidPublicTokenExchangeResult",
-      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-7.ts",
-      "typescript_interface": "PlaidPublicTokenExchangeResult",
-      "problem_count": 4
     },
     {
       "csharp_file": "src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs",

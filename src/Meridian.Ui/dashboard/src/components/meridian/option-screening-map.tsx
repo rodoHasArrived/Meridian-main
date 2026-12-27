@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { formatNumber } from "@/lib/format";
 import type { CoveredCallChainPreview, CoveredCallChainPreviewRequest } from "@/types/covered-call.types";
+import { LocalDateText } from "@/components/ui/local-date-text";
 
 interface Props {
   preview: CoveredCallChainPreview;
@@ -41,7 +42,7 @@ export function OptionScreeningMap({ preview, filters, selectedIndex, onSelect }
     </div>
     <p className="text-xs font-mono">Applied snapshot limits: DTE {captured.minDte}–{captured.maxDte ?? "unbounded"} · |Δ| ≤ {captured.maxDelta}</p>
     <p className="text-xs text-muted-foreground">
-      {preview.underlyingSymbol} · DTE measured from {preview.asOf}. Snapshot illustration of covered-call preview filters.
+      {preview.underlyingSymbol} · DTE measured from <LocalDateText value={preview.asOf} fallback={preview.asOf} />. Snapshot illustration of covered-call preview filters.
       The shaded region shows only DTE and absolute-delta limits; liquidity, strike and spread also determine pass status.
     </p>
     <p className="text-xs">

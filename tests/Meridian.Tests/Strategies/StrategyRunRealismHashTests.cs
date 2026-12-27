@@ -65,6 +65,8 @@ public sealed class StrategyRunRealismHashTests
     {
         Hash(Realism()).Should().Be("860aeac6c958f970a5c2d47fe8ff7f1fdd71301b66ca629ac4ea9c200da43ac3");
         Realism().ToCanonicalString().Should().NotContain(nameof(ExecutionRealismDescriptor.SourceMixHash));
+        Realism().ToCanonicalString().Should().NotContain(nameof(ExecutionRealismDescriptor.SecurityInputsHash));
+        Hash(Realism() with { SecurityInputsHash = new string('1', 64) }).Should().NotBe(Hash(Realism()));
     }
 
     [Fact]

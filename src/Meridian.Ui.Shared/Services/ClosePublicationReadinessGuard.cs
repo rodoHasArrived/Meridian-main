@@ -9,10 +9,15 @@ public sealed class ClosePublicationReadinessGuard(
     Func<IFinancialOperationsCommandCenterReadService?> authorityFactory,
     IWorkstationTenantContextAccessor? tenantAccessor = null,
     Func<IOperationsReportPackAuthority?>? reportAuthorityFactory = null,
-    Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null) : IClosePublicationReadinessGuard
+    Func<IBookOfRecordGuard?>? bookOfRecordGuardFactory = null) : IClosePublicationReadinessGuard, IFinancialCloseEvidenceVerifier
 {
-    public async Task<IReadOnlyList<OperationsWorkflowBlockerDto>> ValidateAsync(
+    public Task<IReadOnlyList<OperationsWorkflowBlockerDto>> ValidateAsync(
         Guid workflowId, long expectedVersion, CloseReadinessScopeDto? scope,
+        string? tenantId = null, string? companyId = null, CancellationToken ct = default)
+        => ValidateWithEvidenceAsync(workflowId, expectedVersion, scope, _ => { }, tenantId, companyId, ct);
+
+    public async Task<IReadOnlyList<OperationsWorkflowBlockerDto>> ValidateWithEvidenceAsync(
+        Guid workflowId, long expectedVersion, CloseReadinessScopeDto? scope, Action<IReadOnlyList<string>> capture,
         string? tenantId = null, string? companyId = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -80,6 +85,12 @@ public sealed class ClosePublicationReadinessGuard(
                     return Block("CLOSE_REPORT_SUPPORT_NOT_READY", report.BlockingReason ?? "Refresh retained report support for the exact close scope.");
                 if (!OperationsReportPackAuthority.MatchesRetainedRevision(workflow.ReportPackReadiness, report))
                     return Block("CLOSE_REPORT_SUPPORT_CHANGED", "Retained report support changed after review. Refresh report posture and repeat the affected approvals.");
+                var coverage = readiness.Contributors.SingleOrDefault(c => c.ContributorId == "source-coverage");
+                if (coverage is not { Status: "Ready" or "AcceptedExceptions" } || !coverage.RecordIds.Any(id => id.StartsWith("coverage:", StringComparison.Ordinal)))
+                    return Block("SOURCE_COVERAGE_REQUIRED", "A retained source coverage decision is required.");
+                capture(readiness.FinancialEvidenceVersion is { } revision
+                    ? [.. coverage.RecordIds, $"close-controls:{revision}"]
+                    : coverage.RecordIds);
                 return [];
             }
             var blockers = readiness.Blockers.Select(static blocker => new OperationsWorkflowBlockerDto(
@@ -95,4 +106,10 @@ public sealed class ClosePublicationReadinessGuard(
 
     private static IReadOnlyList<OperationsWorkflowBlockerDto> Block(string code, string message)
         => [new(code, message, OperationsGateKeyDto.Approval, "Critical", [])];
+
+    public Task<bool> MatchesFinancialEvidenceAsync(CloseReadinessScopeDto scope, string expectedVersion,
+        string? tenantId, string? companyId, CancellationToken ct)
+        => authorityFactory() is IFinancialCloseEvidenceVerifier verifier
+            ? verifier.MatchesFinancialEvidenceAsync(scope, expectedVersion, tenantId, companyId, ct)
+            : Task.FromResult(false);
 }

@@ -138,6 +138,9 @@ public static partial class FinancialArrangementEvidence
             {
                 CultureInfo.CurrentCulture = originalCulture;
             }
+            // Files written before valuation, risk, treasury and accounting were available say so; only that wording may differ.
+            if (replay.IsCalculated && !string.Equals(HashPreview(replay), HashPreview(packet.Preview), StringComparison.Ordinal))
+                replay = FinancialArrangementStatements.AsOriginallyWorded(replay);
             if (!replay.IsCalculated || !string.Equals(HashPreview(replay), HashPreview(packet.Preview), StringComparison.Ordinal))
                 return Refused("EvidenceReplayMismatch", "The retained inputs do not reproduce the complete arrangement output under this supported methodology.");
             if (!scenariosReproduced)

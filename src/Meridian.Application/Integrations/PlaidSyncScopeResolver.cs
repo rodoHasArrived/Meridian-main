@@ -4,6 +4,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrations;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Plaid;
+using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.PortfolioRecords.FundAccounts;
@@ -16,6 +17,7 @@ namespace Meridian.Application.Integrations;
 public interface IFinancialSyncCaller
 {
     (string TenantId, string CompanyId, string Actor) RequireIdentity();
+    bool CanManageLinks => false;
     Task<bool> CanAccessAsync(Guid id, CancellationToken ct, bool mutation = false);
 }
 
@@ -38,6 +40,17 @@ public sealed record PlaidConnectionBinding(string TenantId, string CompanyId, s
         ? section[key]! : throw new InvalidDataException($"Incomplete financial synchronization configuration ({key}).");
 }
 
+/// <summary>Whether a retained binding authorizes a connection.</summary>
+internal enum PlaidConnectionAuthority : byte
+{
+    /// <summary>No binding names the connection for its tenant.</summary>
+    NotNamed = 0,
+    /// <summary>A binding names it, but the two disagree or the connection is unusable.</summary>
+    Mismatched = 1,
+    Authorized = 2,
+    LinkOnly = 3
+}
+
 internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, ProviderCredentialScope credentialScope,
     ProviderCredentialReadResult read, PlaidClientCredentials credentials, string actor, IReadOnlyList<FinancialAccountBinding> accounts,
     IReadOnlyDictionary<Guid, string> accountNames)
@@ -52,11 +65,20 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
     internal string Version => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(
         new { binding.Scope.Key, credentialScope.ExternalAccountId, read.CredentialGeneration, Accounts = accounts }));
 
-    internal string AccessToken(PlaidItemDto item)
+    internal string AccessToken(PlaidItemDto item) =>
+        item.Status == PlaidItemStatusDto.Linked && !(item.ConsentExpiresAt <= DateTimeOffset.UtcNow)
+            ? RenewalToken(item)
+            : throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
+
+    /// <summary>
+    /// The token of an item whose access has lapsed, for renewing that same item only. Reading bank
+    /// data always goes through <see cref="AccessToken"/>. Ownership is checked the same way for both.
+    /// </summary>
+    internal string RenewalToken(PlaidItemDto item)
     {
         var key = FilePlaidConnectionRepository.BuildAccessTokenKey(binding.ItemId);
         if (item.ItemId != binding.ItemId || item.AccessTokenKey != key || item.Environment != credentials.Environment ||
-            item.Status != PlaidItemStatusDto.Linked || item.ConsentExpiresAt <= DateTimeOffset.UtcNow ||
+            item.PendingExternalAccountId is not null ||
             (item.FinancialOwnerKey is not null && item.FinancialOwnerKey != binding.Scope.Key) ||
             string.IsNullOrWhiteSpace(read.Get(key)))
             throw new UnauthorizedAccessException("The financial connection is unavailable or requires new consent.");
@@ -65,12 +87,12 @@ internal sealed class PlaidScopedAccess(PlaidConnectionBinding binding, Provider
 }
 
 /// <summary>Looks up retained authority on each use. A guarded connection never tries provider-wide credentials.</summary>
-public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
+public sealed partial class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCredentialStore vault,
     IFinancialSyncCaller callerContext, IFundAccountService? accounts, PlaidOptions options, IReadOnlyList<PlaidConnectionBinding> bindings,
-    ProviderCredentialOwnershipPolicy? policy = null)
+    ProviderCredentialOwnershipPolicy? policy = null, IReadOnlyList<PlaidLinkTarget>? linkTargets = null)
 {
     internal IReadOnlyList<PlaidConnectionBinding> Bindings => bindings;
-    internal bool Governed => bindings.Count != 0 ||
+    internal bool Governed => LinkTargets.Count != 0 || bindings.Count != 0 ||
         (policy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment()).ProhibitsLegacy("plaid") ||
         ProviderOwnershipRules.Evaluate(config.LoadRequired().ProviderConnections, "plaid").RequiresScopedOwnership;
 
@@ -136,19 +158,69 @@ public sealed class PlaidSyncScopeResolver(CoreConfigStore config, IProviderCred
             actor = caller.Actor;
         }
 
-        var scope = ProviderRuntimeCredentialService.RequireScope(config.LoadRequired(), "plaid", binding.ConnectionId, binding.TenantId);
-        if (scope.ConnectionId != binding.ConnectionId || scope.Environment != binding.Environment ||
-            scope.ExternalAccountId != binding.ExternalAccountId || scope.Environment != options.Environment.ToString().ToLowerInvariant() ||
-            accounts is null || vault is not IScopedProviderCredentialStore scoped)
-            throw Denied();
-
+        var scope = RequireCredentialScope(config.LoadRequired(), binding);
         var (targets, names) = await ResolveAccountsAsync(binding, background, ct).ConfigureAwait(false);
+        var read = await ReadCredentialsAsync(scope, ct).ConfigureAwait(false);
+        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+    }
+
+    private async Task<ProviderCredentialReadResult> ReadCredentialsAsync(ProviderCredentialScope scope, CancellationToken ct)
+    {
+        if (vault is not IScopedProviderCredentialStore scoped)
+            throw Denied();
         var read = await scoped.ReadScopedAsync("plaid", scope, ct).ConfigureAwait(false);
         if (read is null || read.Environment != scope.Environment || read.ExternalAccountId != scope.ExternalAccountId ||
             string.IsNullOrWhiteSpace(read.CredentialGeneration) || string.IsNullOrWhiteSpace(read.Get("ClientId")) ||
             string.IsNullOrWhiteSpace(read.Get("Secret")))
             throw Denied();
-        return new(binding, scope, read, new(read.Get("ClientId")!, read.Get("Secret")!, options.Environment), actor, targets, names);
+        return read;
+    }
+
+    private ProviderCredentialScope RequireCredentialScope(AppConfig current, PlaidConnectionBinding binding)
+    {
+        var scope = ProviderRuntimeCredentialService.RequireScope(current, "plaid", binding.ConnectionId, binding.TenantId);
+        if (scope.ConnectionId != binding.ConnectionId || scope.Environment != binding.Environment ||
+            scope.ExternalAccountId != binding.ExternalAccountId || scope.Environment != options.Environment.ToString().ToLowerInvariant() ||
+            accounts is null)
+            throw Denied();
+        return scope;
+    }
+
+    /// <summary>
+    /// How far host configuration authorizes a connection. Reads no secret and no account; each link
+    /// and sync still checks the caller, the mapped accounts and the saved credentials.
+    /// </summary>
+    internal PlaidConnectionAuthority DescribeAuthority(AppConfig current, ProviderConnectionConfig connection)
+    {
+        var named = bindings.Where(b => b.TenantId == connection.TenantId && b.ConnectionId == connection.ConnectionId).ToArray();
+        if (named.Length == 0)
+        {
+            var target = LinkTargets.FirstOrDefault(t => t.TenantId == connection.TenantId && t.ConnectionId == connection.ConnectionId);
+            if (target is null)
+                return PlaidConnectionAuthority.NotNamed;
+            try
+            {
+                _ = RequireLinkScope(current, target);
+                return PlaidConnectionAuthority.LinkOnly;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                return PlaidConnectionAuthority.Mismatched;
+            }
+        }
+        return named.Any(binding =>
+        {
+            try
+            {
+                _ = RequireBinding(binding.ItemId);
+                _ = RequireCredentialScope(current, binding);
+                return true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
+            {
+                return false;
+            }
+        }) ? PlaidConnectionAuthority.Authorized : PlaidConnectionAuthority.Mismatched;
     }
 
     // Retained receipts can be delivered during an outage without opening the credential vault.

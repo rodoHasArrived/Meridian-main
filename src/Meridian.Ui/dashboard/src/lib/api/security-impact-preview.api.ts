@@ -12,7 +12,7 @@ export interface SecurityImpactProjection {
     schedule: Array<Record<string, unknown>>;
     isNormalizedPer100?: boolean;
     blockedReason?: string | null;
-    blocker?: { code: string; message: string } | null;
+    blocker?: { code: string; reason?: string; message?: string } | null;
   };
 }
 /** Fields carried by each retained SecurityDetailDto. Older receipts can lack the two snapshots. */
@@ -147,6 +147,9 @@ export interface SecurityCashFlowPeriodDiff {
   beforePrincipal?: number | null;
   afterPrincipal?: number | null;
   principalDelta: number;
+  /** Decimal strings from the server. Older comparisons cannot be scored exactly. */
+  exactInterestDelta?: string;
+  exactPrincipalDelta?: string;
   change: "Unchanged" | "Changed" | "Added" | "Removed";
   /** Legacy schedule cutoff flag. Never use as settlement evidence. */
   paid: boolean;
@@ -173,4 +176,21 @@ export function getSecurityCashFlowDiff(receiptId: string, signal?: AbortSignal)
     if (!diff || diff.receiptId !== receiptId || !Array.isArray(diff.periods)) throw new Error("Cash-flow comparison does not match the requested evidence.");
     return diff;
   });
+}
+
+export interface SecurityImpactReportReferences {
+  receiptId: string;
+  lines: { reportId: string; period: string; version: number; lineKey: string; evidenceId: string }[];
+  unknownImpact: string[];
+}
+
+export async function getImpactReportReferences(receiptId: string, signal: AbortSignal) {
+  const result = await apiGetJson<SecurityImpactReportReferences>(
+    `/api/security-master/impact-previews/${encodeURIComponent(receiptId)}/report-references`,
+    { signal, allowDevelopmentFallback: false }
+  );
+  if (result?.receiptId !== receiptId || !Array.isArray(result.lines) || !Array.isArray(result.unknownImpact)
+    || result.lines.some(line => !line?.reportId || !line.lineKey || !line.evidenceId || !line.period || !Number.isSafeInteger(line.version)))
+    throw new Error("Invalid report reference evidence.");
+  return result;
 }

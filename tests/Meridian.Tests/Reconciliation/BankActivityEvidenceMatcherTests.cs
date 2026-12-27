@@ -38,14 +38,83 @@ public sealed class BankActivityEvidenceMatcherTests
 
     private static StatementRunMatchResult Match(StatementBankActivity bank, InternalLedgerTransaction[] ledger,
         StatementToleranceProfile? policy = null, CanonicalStatementImport? import = null,
-        IReconciliationFxRateProvider? rates = null)
+        IReconciliationFxRateProvider? rates = null, string activity = "Deposit",
+        StatementMatcherRevision revision = StatementMatcherRevision.Current)
     {
         var rows = bank.Movements.Select(m => new CanonicalStatementRow("run", m.Ordinal, "account", "", 0m, 0m, m.Amount,
-            "Deposit", m.Date, "raw")
+            activity, m.Date, "raw")
         { SettlementDate = m.ValueDate, ExternalTransactionId = m.ExternalId }).ToArray();
         return StatementRunMatcher.Match(import ?? Import, rows,
             new InternalReconciliationPopulations([], [], ledger) { BankActivity = bank },
-            policy ?? StatementToleranceProfile.Default, rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", DateTimeOffset.UnixEpoch);
+            policy ?? StatementToleranceProfile.Default, rates ?? IdentityReconciliationFxRateProvider.Instance, "USD", DateTimeOffset.UnixEpoch,
+            revision);
+    }
+
+    [Theory]
+    [InlineData("  bank_fee  ", "Monthly charge", -1, "Bank fee", "fee", false)]
+    [InlineData("INT", "Interest credit", 1, "Interest income", "interest", false)]
+    [InlineData("Interest", null, -1, "Interest expense", "interest", false)]
+    [InlineData("fee", "Interest expense", -1, "Unclassified", "conflict", true)]
+    [InlineData("fee", "fee reversal", -1, "Reversal", "reversal", true)]
+    [InlineData("INT", "Reversal:\tprior credit", -1, "Reversal", "reversal", true)]
+    [InlineData("fee", "(REFUND)", -1, "Reversal", "reversal", true)]
+    [InlineData("fee", null, 1, "Unclassified", "direction", true)]
+    [InlineData("INTEREST EXPENSE", null, 1, "Unclassified", "direction", true)]
+    [InlineData("fee", "fee", 0, "Unclassified", "zero", true)]
+    [InlineData("transaction", "Monthly maintenance fee", -1, "Bank fee", "description", true)]
+    [InlineData("transaction", "coffee shop", -1, "Unclassified", "unknown", true)]
+    [InlineData("XFER", "payroll", -1, "Transfer", "transfer", true)]
+    [InlineData("deposit", "cash", 1, "Deposit", "settlement", true)]
+    [InlineData("payment", "car", -1, "Payment", "settlement", true)]
+    [InlineData("DIV", "cash", 1, "Dividend", "instrument", true)]
+    public void ClassificationRequiresSpecificConsistentEvidence(string code, string? memo, int amount,
+        string category, string rule, bool review)
+    {
+        var movement = Movement(1, amount) with { Description = memo, TransactionType = code };
+        var row = new CanonicalStatementRow("run", 1, "account", "", 0, 0, amount, code, Date, "raw");
+        var result = BankMovementClassifier.Classify(row, movement, "Confirmed");
+        result.Category.Should().Be(category);
+        result.ReviewRequired.Should().Be(review);
+        result.Rule.Should().Be($"bank-class-{rule}-v1");
+        result.Reason.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void AlternateMappingsAndInvestmentAmountsCannotSupplySimpleBankClassifications()
+    {
+        var movement = Movement(1, -20m) with { TransactionType = "payment" };
+        var row = new CanonicalStatementRow("run", 1, "account", "", 0, 0, -20, "fee", Date, "raw");
+        BankMovementClassifier.Classify(row, movement, "Confirmed").Rule.Should().Be("bank-class-source-v1");
+        BankMovementClassifier.Classify(row, movement with { TransactionType = null }, "Confirmed").ReviewRequired.Should().BeTrue();
+        foreach (var complex in new[] { row with { AccruedInterest = 5m }, row with { MarketValue = 5m } })
+            BankMovementClassifier.Classify(complex, movement with { TransactionType = "fee" }, "Confirmed")
+                .Rule.Should().Be("bank-class-components-v1");
+    }
+
+    [Fact]
+    public void ClassificationsFollowEachSourceLineAcrossMatchesAndBreaksWithoutRetainingMemos()
+    {
+        var movement = Movement(1, -9007199254740992.123456m, "known") with { Description = "private text", TransactionType = "fee" };
+        var other = Movement(2, -2m, "missing") with { TransactionType = "fee" };
+        var bank = Bank([other, movement], Booked("known", movement.Amount), Booked("extra", 5m));
+        var result = Match(bank, [Journal("posted", movement.Amount, "known") with { TransactionType = "fee" }], activity: "fee");
+        var matched = result.GroupAllocations.Single().Value.BankActivity!;
+        var item = matched.Classifications!.Single();
+        item.LineId.Should().Be(movement.LineId);
+        item.Amount.Should().Be("-9007199254740992.123456");
+        item.ReviewRequired.Should().BeFalse();
+        var breaks = result.Breaks.Select(b => b.EngineResult.BankActivity!).ToArray();
+        var missing = breaks.Single(b => b.StatementLineIds.Contains(other.LineId)).Classifications!.Single();
+        missing.ReviewRequired.Should().BeTrue();
+        missing.Rule.Should().Be("bank-class-uncorroborated-v1");
+        breaks.Single(b => b.Status == "FeedOnly").Classifications.Should().BeNull();
+        JsonSerializer.Serialize(matched).Should().NotContain("private text");
+        JsonSerializer.Serialize(bank).Should().NotContain("private text");
+        var legacy = JsonSerializer.Serialize(matched with { Classifications = null });
+        legacy.Should().NotContain("Classifications");
+        JsonSerializer.Serialize(JsonSerializer.Deserialize<BankActivityMatchEvidence>(legacy)).Should().Be(legacy);
+        (bank with { Movements = [other, movement with { Description = null, TransactionType = null }] })
+            .Digest.Should().Be(bank.Digest);
     }
 
     [Fact]
@@ -95,7 +164,7 @@ public sealed class BankActivityEvidenceMatcherTests
         var movements = Enumerable.Range(1, 5000).Select(i => Movement(i, 10)).ToArray();
         var booked = Enumerable.Range(1, 5000).Select(i => Booked(i.ToString(), 10)).ToArray();
         var claims = new BankActivityAssignment(Bank(movements, booked), StatementToleranceProfile.Default,
-            Import.StatementPeriodStart, Import.StatementPeriodEnd);
+            Import.StatementPeriodStart, Import.StatementPeriodEnd, BusinessDayAccountingCalendar.Default);
         claims.For(movements[0]).Status.Should().Be("Ambiguous");
         claims.For(movements[^1]).Count.Should().Be(5000);
         claims.Unallocated().Should().HaveCount(5000);
@@ -173,6 +242,48 @@ public sealed class BankActivityEvidenceMatcherTests
         Match(shifted, books, policy).MatchCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(null)] // found by amount and date
+    [InlineData("wire")] // found by reference, then checked against the window
+    public void AFridayLineMatchesAMondayFeedMovementWithinOneBusinessDay(string? reference)
+    {
+        var friday = Date.AddDays(1);
+        var source = Movement(1, 50, reference: reference) with { Date = friday, ValueDate = friday };
+        var books = new[] { Journal("a", 50) with { TradeDate = friday, SettlementDate = friday } };
+        var policy = StatementToleranceProfile.Default with
+        {
+            TransactionRules = [new("one-day", 0m, TimeSpan.FromDays(1), 0m)]
+        };
+        StatementBankActivity Paid(int days) => Bank([source], Booked("WIRE", 50) with { Date = friday.AddDays(days) });
+
+        friday.DayOfWeek.Should().Be(DayOfWeek.Friday);
+        Match(Paid(3), books, policy).MatchCount.Should().Be(1);
+        Match(Paid(4), books, policy).MatchCount.Should().Be(0, "Tuesday is two business days later");
+        Match(Paid(-2), books, policy).MatchCount.Should().Be(0, "Wednesday is two business days earlier");
+        Match(Paid(3), books).MatchCount.Should().Be(0, "the default profile allows no other date");
+        Match(Paid(3), books, policy, revision: StatementMatcherRevision.V6).MatchCount
+            .Should().Be(0, "runs retained under v6 replay with calendar-day windows");
+    }
+
+    [Fact]
+    public void DateIndexSelectsExactlyTheRowsInsideTheWindow()
+    {
+        var start = Import.StatementPeriodStart;
+        var rows = Enumerable.Range(0, 15).Select(day => Booked($"d{day}", 10) with { Date = start.AddDays(day) }).ToArray();
+        var index = new BankActivityDateIndex(rows);
+        foreach (var calendar in new IAccountingCalendar?[] { null, BusinessDayAccountingCalendar.Default })
+            foreach (var days in new[] { 0, 1, 2, 4 })
+                foreach (var booked in rows)
+                    foreach (var valued in rows)
+                    {
+                        var window = new BankActivityWindow(days, calendar);
+                        var movement = Movement(1, 10) with { Date = booked.Date, ValueDate = valued.Date };
+                        index.Candidates(movement, window, rows.Length, out var count).Should().Equal(rows.Where(row =>
+                            window.Contains(movement.Date, row.Date) || window.Contains(movement.ValueDate, row.Date)));
+                        count.Should().BePositive();
+                    }
+    }
+
     [Fact]
     public void IndependentUniqueSplitsRetainEveryLegOnce()
     {
@@ -237,6 +348,33 @@ public sealed class BankActivityEvidenceMatcherTests
         missing.Record.BreakCode.Should().Be("BANK_LEDGER_MISSING");
         missing.MatchEvidence.BankActivity!.Status.Should().Be("Confirmed");
         missing.MatchEvidence.LedgerAllocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DigestOnlyCrashRecoveryComparesLegacyEvidenceWithoutChangingPartialOrCurrentArtifacts()
+    {
+        var bank = Bank([Movement(1, 30), Movement(2, 40)], Booked("payment", 30), Booked("fee", 40));
+        var result = Match(bank, [Journal("a", 30)]);
+        var current = new StatementRunMatchArtifact("run", "run", [], [], result.MatchCount)
+        {
+            BankEvidenceDigest = bank.Digest,
+            MatchGroupAllocations = result.GroupAllocations,
+            CaseMatchEvidence = new Dictionary<string, RetainedStatementMatchEvidence> { ["case"] = result.Breaks.Single().MatchEvidence }
+        };
+        var empty = new Dictionary<string, RetainedStatementMatchEvidence>();
+        var expected = StatementRunComparisonEvidence.ForClassificationReplay(current, current with
+        {
+            MatchGroupAllocations = empty,
+            CaseMatchEvidence = empty
+        });
+        expected.MatchGroupAllocations!.Single().Value.BankActivity!.Classifications.Should().BeNull();
+        expected.CaseMatchEvidence!.Single().Value.BankActivity!.Classifications.Should().BeNull();
+        expected.CaseMatchEvidence.Single().Value.BankActivity!.StatementTotal.Should().Be("40");
+        StatementRunComparisonEvidence.ForClassificationReplay(current, expected with { CaseMatchEvidence = current.CaseMatchEvidence })
+            .Should().BeSameAs(current);
+        StatementRunComparisonEvidence.ForClassificationReplay(current, expected with { BankEvidenceDigest = "changed" })
+            .Should().BeSameAs(current);
+        current.MatchGroupAllocations!.Single().Value.BankActivity!.Classifications.Should().ContainSingle();
     }
 
     [Fact]

@@ -1,19 +1,25 @@
+import { investigationPath } from "@/lib/run-context";
 import { DecisionStudies } from "./trading-screen.decision-studies";
 import { PageHeading } from "@/components/ui/page-heading";
+import { PromotionDisclosureList } from "@/screens/strategy-screen.promotion-review-form";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { WorkspaceWorkbenchShell } from "@/components/meridian/workspace-workbench-shell";
-import { Activity, AlertTriangle, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
+import { Activity, Cable, CandlestickChart, ClipboardList, FastForward, FlaskConical, Layers, PauseCircle, PlayCircle, PlusCircle, RotateCcw, StopCircle, Trash2, Wallet, XCircle } from "lucide-react";
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
+import { SizeSuggestionPanel } from "./trading-screen.size-suggestion";
+import { RefusedOrdersPanel, refusedOrderNote, type RefusedOrder } from "./trading-screen.refused-orders";
+import { buildOrderSubmitRequest } from "./trading-screen.order-ticket-state";
 import { BrokerOrderTermsPanel } from "./trading-screen.broker-order-terms";
 import { ExecutionJournalSection } from "./trading-screen.execution-quality";
 import { ConfirmActionDialog } from "./trading-screen.confirm-dialog";
 import { cancelAllDisabledReason } from "./trading-screen.cancel-preview";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { PaperSessionTcaPanel } from "./trading-screen.paper-session-tca";
+import { WalkForwardEvidencePanel } from "./trading-screen.walk-forward-evidence-panel";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { describeBrokerageSessionSource, positionSourceAttributes } from "@/lib/position-source";
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
@@ -26,13 +32,15 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { GuardrailPanelBody } from "@/components/ui/guardrail-utilization";
+import { RiskHeadroomBoard } from "@/screens/trading-risk-headroom-board";
 import { Input } from "@/components/ui/input";
+import { RunBudgetFields } from "@/screens/trading-screen.run-budget";
 import { LiveAuthorizationRevokeForm } from "@/screens/trading-screen.live-authorization-revoke";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { OrderStatusBanner } from "@/components/ui/order-status-banner";
 import { TradingOrderTicketForm } from "@/screens/trading-screen.order-ticket-form";
 import { HeldExposurePanel } from "@/screens/trading-screen.held-exposure";
+import { LossStudyStat, OrderLossStudyLink } from "@/screens/trading-screen.loss-study-link";
 import { Select } from "@/components/ui/select";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { TradingRiskControls } from "@/components/ui/trading-risk-controls";
@@ -100,12 +108,15 @@ import {
 } from "@/screens/trading-screen.view-model";
 import { ExecutionControlsHeader } from "@/screens/trading-screen.execution-controls-header";
 import { BrokerageRecoveryPanel } from "@/screens/trading-screen.brokerage-recovery";
+import { DeploymentDraftCitationPanel } from "@/screens/trading-screen.deployment-draft-citation-panel";
+import { PromotionReadinessPanel } from "@/screens/trading-screen.promotion-readiness-panel";
 import { ExecutionJourneyPanel } from "@/screens/execution-journey";
+import { OrderTimelinePanel } from "@/screens/order-timeline";
 import { LIVE_GOVERNED_APPROVAL_SERVICES, useGovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
 import type { ExecutionAuditEntry, ExecutionControlSnapshot, MetricFreshness, PaperSessionDetail, PaperSessionReplayVerification, PaperSessionSummary, PromotionEvaluationResult, PromotionRecord, TradingOperatorReadiness, TradingWorkspaceResponse } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { applyCrossScreenCounts, selectCrossScreenCounts } from "@/lib/cross-screen-counts";
-import { isUnavailableLabel, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatTimestamp, isUnavailableLabel, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { hasTradingOrders } from "@/lib/trading-book-availability";
 import type { WorkspaceReadStatus } from "@/hooks/use-workstation-data";
 import { matchesTradingAccount, tradingObservation, TradingReadPanel } from "./trading-screen.read-state";
@@ -113,6 +124,7 @@ import { resolveFigureScope, useWorkspaceFigureContext } from "@/lib/workspace-f
 import { withTradingHeadlineEvidence } from "@/screens/trading-screen.headline-evidence";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 interface TradingScreenProps {
   readStatus?: WorkspaceReadStatus;
@@ -323,7 +335,7 @@ function buildOrderColumns(confirmVm: TradingConfirmViewModel): DenseDataTableCo
       id: "submitted",
       label: "Submitted",
       className: "font-mono text-muted-foreground",
-      render: (order) => order.submittedAt
+      render: (order) => <TimeText value={order.submittedAt} fallback={order.submittedAt} precision="second" />
     },
     {
       id: "actions",
@@ -394,7 +406,7 @@ const fillColumns: DenseDataTableColumn<TradingFillRow>[] = [
     id: "timestamp",
     label: "Timestamp",
     className: "font-mono text-muted-foreground",
-    render: (fill) => fill.timestamp
+    render: (fill) => <TimeText value={fill.timestamp} fallback={fill.timestamp} precision="second" />
   }
 ];
 
@@ -434,7 +446,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const crossCounts = selectCrossScreenCounts({ shared: sharedCounts, openOrders: hasTradingOrders(data) ? data.openOrders : null });
   const headlineMetrics = applyCrossScreenCounts(data?.metrics ?? [], crossCounts);
   const shellVm = useTradingScreenShellViewModel({ pathname, data, hash, navigationKey });
-  const blotterVm = useTradingBlotterViewModel(data, new URLSearchParams(search).get("positionRef"));
+  const blotterVm = useTradingBlotterViewModel(data, new URLSearchParams(search).get("positionRef"), new URLSearchParams(search).get("orderId"));
   const positionSource = describeBrokerageSessionSource(data?.brokerage);
   const fundAccountId = normalizeFundAccountGuid(operatingFundAccountId);
   const positionRecord = blotterVm.selectedPositionRecord;
@@ -479,9 +491,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   });
   const selectedPositionRow = blotterVm.positionRows.find((row) => row.id === blotterVm.selectedPositionRowId) ?? null;
   const selectedOrderRow = blotterVm.orderRows.find((row) => row.id === blotterVm.selectedOrderRowId) ?? null;
-  const journeyOrderId = blotterVm.selectedExecutionKind === "fill"
+  // A refused order never reaches the open orders or fills, so it has its own selection.
+  const [refusedOrder, setRefusedOrder] = React.useState<RefusedOrder | null>(null);
+  const journeyOrderId = refusedOrder?.order.orderId ?? (blotterVm.selectedExecutionKind === "fill"
     ? blotterVm.fillRows.find((row) => row.id === blotterVm.selectedFillRowId)?.orderId
-    : selectedOrderRow?.orderId;
+    : selectedOrderRow?.orderId);
   const positionColumns = React.useMemo(() => tradingExportColumns(buildPositionColumns(confirmVm), {
     "mark-readiness": (row) => row.markFreshness.label,
     symbol: (row) => row.symbol, side: (row) => row.side, quantity: (row) => row.quantity,
@@ -506,6 +520,25 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   });
   const sessionReplay = useSessionReplayControlsViewModel();
   const promotionGate = usePromotionGateViewModel();
+  const navigate = useNavigate();
+  const promotionLink = hash === "#promotion-gate-panel";
+  const query = new URLSearchParams(search);
+  const linkedRun = query.get("runId");
+  const promotionId = query.get("promotionId");
+  const showRecord = promotionLink && Boolean(linkedRun || promotionId);
+  const matches = showRecord ? promotionGate.history.filter(record =>
+    (!promotionId || record.promotionId === promotionId) &&
+    (!linkedRun || record.targetRunId === linkedRun || record.sourceRunId === linkedRun)) : [];
+  const record = matches.length === 1 ? matches[0] : undefined;
+  function closePromotion() {
+    shellVm.setWorkflowPanelOpen("promotion", false);
+    if (promotionLink) {
+      query.delete("promotionId");
+      query.delete("runId");
+      navigate({ pathname, search: query.toString(), hash: "" }, { replace: true });
+    }
+  }
+
   const routeView = resolveTradingRouteView(pathname);
   const [sessionCloseTarget, setSessionCloseTarget] = React.useState<string | null>(null);
   const [sessionCloseAcknowledged, setSessionCloseAcknowledged] = React.useState(false);
@@ -561,6 +594,11 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
   const showOrders = routeView === "orders";
   const showPositions = routeView === "positions";
   const showRisk = routeView === "risk";
+  const notes = data.brokerage.notes;
+  const brokerageDescription = (Array.isArray(notes) ? notes : [notes])
+    .map((note) => typeof note === "string" ? operatorNote(note) : null)
+    .filter(Boolean)
+    .join(" ");
   const routeCopy = tradingRouteViewCopy[routeView];
   const readinessStatus = tradingReadiness.readiness?.overallStatus ?? null;
   const recovery = tradingReadiness.readiness?.brokerageRecovery;
@@ -765,10 +803,10 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
           {/* Orders and fills share one pane keyed to the row selected last. */}
           <TradingBlotterDetailPanel
             id={blotterVm.executionDetailId}
-            objectType={blotterVm.selectedExecutionKind === "fill" ? "Fill" : "Order"}
-            detail={blotterVm.selectedExecution}
-            emptyText={blotterVm.executionEmptyText}
-            action={blotterVm.selectedExecutionKind === "order" && selectedOrderRow ? (
+            objectType={!refusedOrder && blotterVm.selectedExecutionKind === "fill" ? "Fill" : "Order"}
+            detail={refusedOrder ? null : blotterVm.selectedExecution}
+            emptyText={refusedOrder ? refusedOrderNote(refusedOrder) : blotterVm.executionEmptyText}
+            action={!refusedOrder && blotterVm.selectedExecutionKind === "order" && selectedOrderRow ? (
               <Button
                 size="sm"
                 variant="destructive"
@@ -779,6 +817,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               </Button>
             ) : null}
           />
+          {journeyOrderId && fundAccountId ? <OrderTimelinePanel accountId={fundAccountId} orderId={journeyOrderId} attemptId={refusedOrder?.order.attemptId} /> : null}
           {journeyOrderId ? <ExecutionJourneyPanel key={`${fundAccountId}:${data.brokerage.account}:${journeyOrderId}`} orderId={journeyOrderId} fills={data.fills} /> : null}
         </div>
       )}>
@@ -825,13 +864,22 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               preview={<>
                 <OrderPreviewPanel preview={orderTicket.preview} />
                 <HeldExposurePanel symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value} quantity={orderTicket.controls.quantity.value} />
+                <OrderLossStudyLink symbol={orderTicket.controls.symbol.value} side={orderTicket.controls.side.value}
+                  quantity={orderTicket.controls.quantity.value} fundAccountId={fundAccountId} />
                 <BrokerOrderTermsPanel declaration={orderTicket.declaration} orderType={orderTicket.controls.type.value} sessionIntent={orderTicket.sessionIntent} />
                 <ServerOrderPreviewPanel
+                  journal={orderTicket.journalFeedback}
                   preview={orderTicket.serverPreview} error={orderTicket.serverPreviewError}
                   loading={orderTicket.serverPreviewLoading} expired={orderTicket.serverPreviewExpired}
                   sessionIntent={orderTicket.sessionIntent} onSessionIntent={orderTicket.setSessionIntent}
                   onRefresh={orderTicket.refreshServerPreview}
                 />
+                <SizeSuggestionPanel preview={orderTicket.journalFeedback ? null : orderTicket.serverPreview}
+                  buildRequest={() => ({ ...buildOrderSubmitRequest(orderTicket.form, orderTicket.ticketAccountId), sessionIntent: orderTicket.sessionIntent })}
+                  onUse={(quantity) => {
+                    orderTicket.updateField("quantity", quantity);
+                    document.getElementById(orderTicket.controls.quantity.id)?.focus();
+                  }} />
               </>}
             />
           )}
@@ -864,7 +912,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={() => blotterVm.executionDetailId}
               getRowAriaExpanded={(order) => order.ariaExpanded}
               selectedRowId={blotterVm.selectedOrderRowId}
-              onRowSelect={(order) => blotterVm.selectOrder(order.id)}
+              onRowSelect={(order) => { setRefusedOrder(null); blotterVm.selectOrder(order.id); }}
               emptyText={blotterVm.orderEmptyText}
             />)}
             <p className="text-xs text-muted-foreground">{TRADING_QUOTE_PRICE_BASIS}</p>
@@ -903,11 +951,13 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               getRowAriaControls={() => blotterVm.executionDetailId}
               getRowAriaExpanded={(fill) => fill.ariaExpanded}
               selectedRowId={blotterVm.selectedFillRowId}
-              onRowSelect={(fill) => blotterVm.selectFill(fill.id)}
+              onRowSelect={(fill) => { setRefusedOrder(null); blotterVm.selectFill(fill.id); }}
               emptyText={blotterVm.fillEmptyText}
             />)}
           </CardContent>
         </Card>
+        {showOrders && fundAccountId ? <RefusedOrdersPanel accountId={fundAccountId} selected={refusedOrder}
+          onSelect={setRefusedOrder} detailPanelId={blotterVm.executionDetailId} /> : null}
         </div>
 
         </WorkspaceWorkbenchShell>
@@ -961,6 +1011,15 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
             <h3 id="trading-exceptions-heading" className="workspace-section-title">Risk and adapter exceptions</h3>
           </div>
         </div>
+        <Card id="risk-limits" className="panel-surface mb-4 min-w-0 scroll-mt-6">
+          <CardHeader>
+            <CardTitle className="text-base">Room left before each limit</CardTitle>
+            <CardDescription>How much of each risk limit is used and how much more fits, nearest limit first.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RiskHeadroomBoard guardrails={data.risk.guardrails} activeGuardrails={data.risk.activeGuardrails} />
+          </CardContent>
+        </Card>
       <section className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Card className="panel-surface min-w-0">
           <CardHeader>
@@ -977,22 +1036,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 Portfolio header's gross exposure over live holdings. */}
             <Stat label="Net exposure · paper session" value={data.risk.netExposure} />
             <Stat label="Gross exposure · paper session" value={data.risk.grossExposure} />
-            <Stat label="VaR (95%)" value={data.risk.var95} />
+            <LossStudyStat fundAccountId={fundAccountId} />
             <Stat label="Max Drawdown" value={data.risk.maxDrawdown} />
             <Stat label="Buying Power Used" value={data.risk.buyingPowerUsed} />
           </CardContent>
           <CardContent className="pt-0">
-            <div className="rounded-xl border border-border/70 bg-secondary/35 p-4">
-              <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">
-                <AlertTriangle className="h-4 w-4" />
-                Active guardrails
-              </div>
-              <GuardrailPanelBody
-                guardrails={data.risk.guardrails}
-                activeGuardrails={data.risk.activeGuardrails}
-              />
-            </div>
-            <div className="mt-3 rounded-xl border border-border/70 bg-background/80 p-4">
+            <div className="rounded-xl border border-border/70 bg-background/80 p-4">
               <ExecutionControlsHeader
                 executionEvidence={executionEvidence}
                 onConfirm={confirmVm.openConfirm}
@@ -1032,7 +1081,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
               <Cable className="h-5 w-5 text-primary" />
               Execution adapter health
             </CardTitle>
-            {operatorNote(data.brokerage.notes) ? <CardDescription>{operatorNote(data.brokerage.notes)}</CardDescription> : null}
+            {brokerageDescription ? <CardDescription>{brokerageDescription}</CardDescription> : null}
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             <KeyValueRow label="Provider" value={data.brokerage.provider} />
@@ -1522,18 +1571,32 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
       </Sheet>
 
       {/* ---- Promotion Gate Sheet ---- */}
-      <Sheet open={shellVm.promotionSheetOpen} onOpenChange={(open) => shellVm.setWorkflowPanelOpen("promotion", open)}>
+      <Sheet open={promotionLink || shellVm.promotionSheetOpen} onOpenChange={(open) => open ? shellVm.setWorkflowPanelOpen("promotion", true) : closePromotion()}>
         <SheetContent id="promotion-gate-panel" aria-labelledby="promotion-gate-title" aria-describedby="promotion-gate-description">
           <SheetHeader>
             <SheetTitle id="promotion-gate-title">
               <FlaskConical className="h-4 w-4 text-primary" />
-              {promotionGate.evaluation?.targetMode?.toLowerCase() === "live"
+              {showRecord ? "Retained promotion" : promotionGate.evaluation?.targetMode?.toLowerCase() === "live"
                 ? "Paper → Live promotion gate" : "Backtest → Paper promotion gate"}
             </SheetTitle>
-            <SheetDescription id="promotion-gate-description">Requires eligibility check before confirmation and audit refresh.</SheetDescription>
-            <SheetCloseButton onClick={() => shellVm.closeWorkflowPanel("promotion")} />
+            <SheetDescription id="promotion-gate-description">{showRecord ? "This decision records promotion only. Execution status is separate." : "Requires eligibility check before confirmation and audit refresh."}</SheetDescription>
+            <SheetCloseButton onClick={closePromotion} />
           </SheetHeader>
           <SheetBody className="space-y-3">
+            {showRecord ? record ? (
+              <section className="space-y-3 break-words" aria-label="Promotion evidence">
+                <h3>{record.strategyName} · {record.decision ?? "Decision unavailable"}</h3>
+                <p>Promotion {record.promotionId} · {formatTimestamp(record.promotedAt, { precision: "second" })}</p>
+                <p>Source · {record.sourceRunType} · {record.sourceRunId ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Target · {record.targetRunType} · {record.targetRunId ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Approved by {record.approvedBy ?? VALUE_STATE_LABELS.unavailable} · {record.approvalReason}</p>
+                <p>Audit · {record.auditReference ?? VALUE_STATE_LABELS.unavailable}</p>
+                <p>Evidence · {record.evidenceReferences?.join(", ") || VALUE_STATE_LABELS.unavailable}</p>
+                {record.sourceRunId && <Link className="text-primary underline" to={investigationPath(record.sourceRunId, search)}>Investigate source result</Link>}
+              </section>
+            ) : <p role="status">{promotionGate.historyState === "loading" ? "Loading promotion…" :
+              promotionGate.historyState === "failed" ? "Promotion history unavailable." :
+              "No unique retained decision matches this link."}</p> : <>
             <div id="promotion-action-state" className="rounded-lg border border-border/70 bg-secondary/25 px-4 py-3">
               <div className="eyebrow-label">Action state</div>
               <p className="mt-2 text-sm font-semibold text-foreground">{promotionGate.nextActionText}</p>
@@ -1668,6 +1731,9 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </label>
               </fieldset>
             )}
+            {promotionGate.evaluation?.targetMode && (
+              <RunBudgetFields form={promotionGate.form} disabled={promotionGate.busy} update={promotionGate.updateField} />
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
@@ -1747,6 +1813,17 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                     </div>
                   )}
                 </div>
+                <PromotionDisclosureList
+                  disclosures={promotionGate.evaluation?.disclosures ?? []}
+                  acknowledged={promotionGate.form.acknowledgedDisclosures ?? []}
+                  onAcknowledge={promotionGate.acknowledgeDisclosure}
+                  disabledReason={promotionGate.busy ? "Wait for the running promotion command." : null}
+                />
+                <WalkForwardEvidencePanel
+                  evaluation={promotionGate.evaluation}
+                  reevaluate={promotionGate.evaluateGateChecks}
+                  disabled={promotionGate.busy}
+                />
                 <div className="rounded-lg border border-border/60 p-3 text-xs">
                   <p className="font-semibold">Approval checklist</p>
                   <ul className="mt-2 space-y-2">
@@ -1766,6 +1843,12 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 </div>
               </div>
             )}
+            {promotionGate.evaluation?.found && promotionGate.evaluation.runId ? (
+              <DeploymentDraftCitationPanel key={promotionGate.evaluation.runId} runId={promotionGate.evaluation.runId}
+                evidenceReferences={promotionGate.form.evidenceReferences} disabled={promotionGate.busy}
+                onEvidenceReferencesChange={(next) => promotionGate.updateField("evidenceReferences", next)} />
+            ) : null}
+            <PromotionReadinessPanel form={promotionGate.form} evaluation={promotionGate.evaluation} disabled={promotionGate.busy} resetToken={promotionGate.outcome ?? promotionGate.evaluation} />
             {promotionGate.outcome && (
               <p role="status" className={cn("text-xs", promotionOutcomeTone[promotionGate.outcome.level])}>
                 {promotionGate.outcome.message}
@@ -1792,6 +1875,7 @@ function TradingScreenContent({ data, fundAccountId: operatingFundAccountId }: T
                 ))}
               </ul>
             </div>
+            </>}
           </SheetBody>
         </SheetContent>
       </Sheet>

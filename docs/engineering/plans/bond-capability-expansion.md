@@ -127,7 +127,8 @@ yield-to-worst v3 models retain their schemas, admission and replay arithmetic.
   approved or rejected once by another (`POST /api/security-master/{id}/exercise-notices`,
   `.../exercise-notices/{noticeId}/decision`). The contractual cash-flow preview accepts a retained
   (non-hypothetical) scenario exercise only when `IExerciseNoticeVerifier` matches it to an approved
-  notice for that security; loans and hosts without the store keep the existing blocker. Actual
+  notice for that security; loans and hosts without the store keep the existing blocker. The browser records, decides and uses
+  notices on the asset page, and the operator inbox lists undecided ones. Actual
   redemption posting is a separate treatment; this only establishes evidence.
 - `IBondAnalyticsService` produces metrics, projected payments, capabilities and typed blockers.
 - Cash-flow context overloads preserve existing call signatures as compatibility adapters.

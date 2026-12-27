@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Views;
 
@@ -22,7 +23,7 @@ internal static class WorkspaceShellFallbackContentFactory
             Text = "Workflow unavailable",
             FontSize = 20,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White
+            Foreground = BrushRegistry.PrimaryText
         });
 
         stack.Children.Add(new TextBlock
@@ -31,7 +32,7 @@ internal static class WorkspaceShellFallbackContentFactory
             Text = pageTitle,
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.WhiteSmoke
+            Foreground = BrushRegistry.PrimaryText
         });
 
         stack.Children.Add(new TextBlock
@@ -39,7 +40,7 @@ internal static class WorkspaceShellFallbackContentFactory
             Margin = new Thickness(0, 8, 0, 0),
             Text = ex.Message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.Gainsboro
+            Foreground = BrushRegistry.MutedText
         });
 
         stack.Children.Add(new TextBlock
@@ -47,14 +48,14 @@ internal static class WorkspaceShellFallbackContentFactory
             Margin = new Thickness(0, 12, 0, 0),
             Text = "The shell stayed active so you can continue using other workspace tools.",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.Gainsboro,
+            Foreground = BrushRegistry.MutedText,
             Opacity = 0.82
         });
 
         return new WorkspaceShellFallbackContent
         {
-            Background = new SolidColorBrush(Color.FromRgb(31, 37, 52)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(177, 93, 74)),
+            Background = BrushRegistry.CardBackground,
+            BorderBrush = BrushRegistry.Error,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(4),
             Child = stack

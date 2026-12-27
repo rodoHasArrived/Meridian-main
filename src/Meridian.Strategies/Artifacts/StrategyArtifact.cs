@@ -7,6 +7,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live.Designer;
 using Meridian.Strategies.Live.Strategies;
+using Meridian.Strategies.Services;
 
 namespace Meridian.Strategies.Artifacts;
 
@@ -136,7 +137,7 @@ public sealed record StrategyArtifact(
     /// </summary>
     public static StrategyArtifact FromScopedDesigner(
         StrategyDesignDocument document,
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         ExecutionRealismDescriptor realism)
     {
         ArgumentNullException.ThrowIfNull(document);

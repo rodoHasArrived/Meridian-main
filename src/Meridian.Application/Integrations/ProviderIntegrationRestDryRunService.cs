@@ -45,6 +45,7 @@ public sealed class ProviderIntegrationRestDryRunService
     private readonly IProviderIntegrationManifestStore store;
     private readonly IBusinessDayCalendarSource? calendars;
     private readonly IProviderIntegrationHttpTransport transport;
+    private readonly IProviderIntegrationSecretSource secrets;
 
     public ProviderIntegrationRestDryRunService(
         IProviderIntegrationManifestStore store,
@@ -56,8 +57,10 @@ public sealed class ProviderIntegrationRestDryRunService
         IProviderIntegrationManifestStore store,
         IProviderIntegrationHttpTransport transport,
         ILogger<ProviderIntegrationRestDryRunService>? logger,
-        IBusinessDayCalendarSource? calendars = null)
+        IBusinessDayCalendarSource? calendars = null,
+        IProviderIntegrationSecretSource? secrets = null)
     {
+        this.secrets = secrets ?? new EnvironmentProviderIntegrationSecretSource();
         this.calendars = calendars;
         this.store = store ?? throw new ArgumentNullException(nameof(store));
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -173,6 +176,9 @@ public sealed class ProviderIntegrationRestDryRunService
         var quarantined = 0;
         string? firstPayloadId = null;
         string? cursor = null;
+        // Resolved once for the run and added only to the outgoing request; retained evidence never holds it.
+        var (credential, credentialNotSent) = ProviderIntegrationRequestCredential.Resolve(
+            manifest.Auth, connection.CredentialSecretRef, ResolveApprovedBaseUri(manifest), tenantId, secrets);
         var maxPages = Math.Clamp(request.MaxPages <= 0 ? 1 : request.MaxPages, 1, 100);
         var dedupeValidator = new ProviderIntegrationStagingDedupeValidator();
         var mappedRecordPreviews = new List<JsonElement>();
@@ -180,13 +186,11 @@ public sealed class ProviderIntegrationRestDryRunService
         for (var page = 1; page <= maxPages; page++)
         {
             ct.ThrowIfCancellationRequested();
-            var httpRequest = BuildHttpRequest(manifest, endpoint, request, cursor);
+            var httpRequest = BuildHttpRequest(manifest, endpoint, request, cursor, credential);
             var response = await transport.SendAsync(httpRequest, ct).ConfigureAwait(false);
             var incompleteResponse = ProviderIntegrationHttpCompleteness.IsIncomplete(response.StatusCode, response.Headers);
-            using var document = JsonDocument.Parse(
-                response.Body,
-                new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
-            var responseBody = document.RootElement.Clone();
+            var failedResponse = incompleteResponse || response.StatusCode < 200 || response.StatusCode >= 300;
+            var responseBody = ParseBody(response.Body, failedResponse);
             var payloadId = StableId("raw-payload", request.SyncRunId, endpoint.EndpointKey, page.ToString(CultureInfo.InvariantCulture));
             firstPayloadId ??= payloadId;
 
@@ -217,14 +221,16 @@ public sealed class ProviderIntegrationRestDryRunService
                 },
                 ct).ConfigureAwait(false);
 
-            if (incompleteResponse || response.StatusCode < 200 || response.StatusCode >= 300)
+            if (failedResponse)
             {
                 allIssues.Add(new ValidationIssueDto(
                     incompleteResponse ? "http.response.incomplete" : "http.status.failed",
                     ProviderIntegrationIssueSeverityDto.Critical,
                     incompleteResponse ? "Provider endpoint returned an incomplete response." : $"Provider endpoint returned HTTP {response.StatusCode}.",
                     null,
-                    "Confirm credentials, endpoint path, parameters, and provider availability before activation."));
+                    credentialNotSent is not null && response.StatusCode is 401 or 403
+                        ? "No credential was sent. " + credentialNotSent
+                        : "Confirm credentials, endpoint path, parameters, and provider availability before activation."));
                 break;
             }
 
@@ -434,9 +440,10 @@ public sealed class ProviderIntegrationRestDryRunService
         ProviderIntegrationManifestDto manifest,
         EndpointDefinitionDto endpoint,
         ProviderIntegrationRestDryRunRequestDto request,
-        string? cursor)
+        string? cursor,
+        KeyValuePair<string, string>? credential)
     {
-        var path = endpoint.Path;
+        var path = WithBasePath(manifest, endpoint.Path);
         foreach (var parameter in request.PathParameters)
         {
             path = path.Replace($"{{{parameter.Key}}}", parameter.Value, StringComparison.OrdinalIgnoreCase);
@@ -459,13 +466,46 @@ public sealed class ProviderIntegrationRestDryRunService
             query[endpoint.Pagination.CursorParam] = cursor;
         }
 
+        var headers = new Dictionary<string, string>(endpoint.Headers, StringComparer.OrdinalIgnoreCase);
+        if (credential is { } header)
+            headers.TryAdd(header.Key, header.Value);
+
         return new ProviderIntegrationHttpRequest(
             endpoint.Method,
             path,
-            new Dictionary<string, string>(endpoint.Headers, StringComparer.OrdinalIgnoreCase),
+            headers,
             query,
             endpoint.RequestBodyTemplate,
             ResolveApprovedBaseUri(manifest));
+    }
+
+    // A failed response often has an empty or HTML body. It is retained as text, so the status and not the
+    // parser decides what the operator is told. A successful response must still be JSON.
+    private static JsonElement ParseBody(string body, bool failedResponse)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(
+                body, new JsonDocumentOptions { MaxDepth = 64, CommentHandling = JsonCommentHandling.Disallow });
+            return document.RootElement.Clone();
+        }
+        catch (JsonException) when (failedResponse)
+        {
+            return ToJsonElement(body);
+        }
+    }
+
+    // An API description gives paths relative to its server address, which can itself have a path. A
+    // path that already carries it, or a full address, is used as written.
+    private static string WithBasePath(ProviderIntegrationManifestDto manifest, string path)
+    {
+        if (!manifest.Auth.Metadata.TryGetValue("baseUrl", out var configured)
+            || !Uri.TryCreate(configured, UriKind.Absolute, out var baseUri)
+            || baseUri.AbsolutePath.TrimEnd('/') is not { Length: > 0 } basePath
+            || !path.StartsWith('/')
+            || path == basePath || path.StartsWith(basePath + "/", StringComparison.Ordinal))
+            return path;
+        return basePath + path;
     }
 
     private static string ResolveApprovedBaseUri(ProviderIntegrationManifestDto manifest)

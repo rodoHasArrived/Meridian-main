@@ -1,0 +1,159 @@
+<Page x:Class="Meridian.Wpf.Views.WholeUnitAllocationPage"
+      FontFamily="{DynamicResource MeridianBodyFontFamily}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:converters="clr-namespace:Meridian.Wpf.Converters"
+      xmlns:workstation="clr-namespace:Meridian.Wpf.Workstation.Controls"
+      Background="{DynamicResource ShellWindowBackgroundBrush}"
+      AutomationProperties.Name="Whole quantities">
+    <Page.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+    </Page.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,16,24,32">
+        <StackPanel MaxWidth="1260">
+            <TextBlock Text="Whole quantities for target weights" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,4" />
+            <TextBlock Text="Find the whole quantities closest to one set of target weights that cash can pay for, after fees, spread and tax. This is a proposal only: no order is created."
+                       Style="{StaticResource CardDescriptionStyle}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,12" />
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <WrapPanel>
+                        <StackPanel Width="90" Margin="0,0,16,12">
+                            <TextBlock Text="Currency" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding Currency, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Currency"
+                                     AutomationProperties.AutomationId="WholeUnitsCurrency" />
+                        </StackPanel>
+                        <StackPanel Width="170" Margin="0,0,16,12">
+                            <TextBlock Text="Settled cash to use" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding AvailableCash, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Settled cash to use"
+                                     AutomationProperties.AutomationId="WholeUnitsAvailableCash" />
+                        </StackPanel>
+                        <StackPanel Width="150" Margin="0,0,16,12">
+                            <TextBlock Text="Cash to keep" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding MinimumCash, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Cash to keep"
+                                     AutomationProperties.AutomationId="WholeUnitsMinimumCash" />
+                        </StackPanel>
+                        <StackPanel Width="270" Margin="0,0,16,12">
+                            <TextBlock Text="Prices observed at (UTC, 2026-12-22 21:00)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding PricesAsOf, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Prices observed at (UTC, 2026-12-22 21:00)"
+                                     AutomationProperties.AutomationId="WholeUnitsPricesAsOf" />
+                        </StackPanel>
+                        <StackPanel Width="190" Margin="0,0,16,12">
+                            <TextBlock Text="Price source" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding PriceSource, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Price source"
+                                     AutomationProperties.AutomationId="WholeUnitsPriceSource" />
+                        </StackPanel>
+                        <StackPanel Width="190" Margin="0,0,16,12">
+                            <TextBlock Text="Oldest price accepted (hours)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding MaximumPriceAgeHours, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Oldest price accepted (hours)"
+                                     AutomationProperties.AutomationId="WholeUnitsPriceAge" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="Asset table: a header line, then one line per asset" Style="{StaticResource FormLabelStyle}" />
+                    <TextBox Text="{Binding AssetTable, UpdateSourceTrigger=PropertyChanged}"
+                             Style="{StaticResource FormTextBoxStyle}"
+                             AcceptsReturn="True"
+                             TextWrapping="NoWrap"
+                             VerticalContentAlignment="Top"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             MinHeight="130"
+                             AutomationProperties.Name="Asset table"
+                             AutomationProperties.AutomationId="WholeUnitsAssetTable" />
+                    <TextBlock Text="Required columns: asset, weight (40% or 0.4), price. Optional: held, bid, ask, increment, multiplier, min, max, accrued, fee per unit, fee rate, minimum fee, order fee, purchase tax, gain tax, cost, settles (YYYY-MM-DD), price time (with an offset)."
+                               Style="{StaticResource FormHintStyle}"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,12" />
+                    <WrapPanel>
+                        <CheckBox Content="Do not check how old the prices are"
+                                  IsChecked="{Binding AcceptUncheckedPrices}"
+                                  Foreground="{DynamicResource ConsoleTextBrush}"
+                                  Margin="0,0,24,8"
+                                  AutomationProperties.AutomationId="WholeUnitsAcceptUncheckedPrices" />
+                        <CheckBox Content="Holdings may be sold"
+                                  IsChecked="{Binding AllowSales}"
+                                  Foreground="{DynamicResource ConsoleTextBrush}"
+                                  Margin="0,0,24,8"
+                                  AutomationProperties.AutomationId="WholeUnitsAllowSales" />
+                        <CheckBox Content="Sale proceeds may pay for purchases"
+                                  IsChecked="{Binding SaleProceedsFundPurchases}"
+                                  IsEnabled="{Binding AllowSales}"
+                                  Foreground="{DynamicResource ConsoleTextBrush}"
+                                  Margin="0,0,24,8"
+                                  AutomationProperties.AutomationId="WholeUnitsSaleProceedsFundPurchases" />
+                        <CheckBox Content="Short positions allowed (negative weights)"
+                                  IsChecked="{Binding AllowShortPositions}"
+                                  IsEnabled="{Binding AllowSales}"
+                                  Foreground="{DynamicResource ConsoleTextBrush}"
+                                  Margin="0,0,24,8"
+                                  AutomationProperties.AutomationId="WholeUnitsAllowShortPositions" />
+                    </WrapPanel>
+                    <WrapPanel Visibility="{Binding ShowShortLimits, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel Width="290" Margin="0,0,16,12">
+                            <TextBlock Text="Cash held against shorts (% of their value)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding ShortMarginPercent, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Cash held against shorts (% of their value)"
+                                     AutomationProperties.AutomationId="WholeUnitsShortMargin" />
+                        </StackPanel>
+                        <StackPanel Width="290" Margin="0,0,16,12">
+                            <TextBlock Text="Largest gross exposure (% of portfolio)" Style="{StaticResource FormLabelStyle}" />
+                            <TextBox Text="{Binding GrossExposurePercent, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Largest gross exposure (% of portfolio)"
+                                     AutomationProperties.AutomationId="WholeUnitsGrossExposure" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <Button Content="Find quantities"
+                            Command="{Binding FindCommand}"
+                            Style="{StaticResource FormButtonStyle}"
+                            HorizontalAlignment="Left"
+                            AutomationProperties.AutomationId="WholeUnitsFindButton" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding StatusText}"
+                       Style="{StaticResource CardHeaderStyle}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="WholeUnitsStatus"
+                       AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{Binding DetailText}"
+                       Foreground="{DynamicResource ConsoleTextBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,12"
+                       AutomationProperties.AutomationId="WholeUnitsDetail"
+                       AutomationProperties.LiveSetting="Polite" />
+            <workstation:DenseDataGridControl Table="{Binding Table}"
+                                              Height="300"
+                                              Margin="0,0,0,12"
+                                              GridAutomationId="WholeUnitsGrid"
+                                              EmptyAutomationId="WholeUnitsEmptyState"
+                                              AutomationProperties.Name="Proposed quantities by asset" />
+            <workstation:DenseDataGridControl Table="{Binding MethodTable}"
+                                              Height="170"
+                                              GridAutomationId="WholeUnitsMethodGrid"
+                                              EmptyAutomationId="WholeUnitsMethodEmptyState"
+                                              AutomationProperties.Name="Methods compared" />
+            <TextBlock Text="{Binding AssumptionsText}"
+                       Style="{StaticResource CardDescriptionStyle}"
+                       TextWrapping="Wrap"
+                       Margin="0,12,0,0"
+                       AutomationProperties.Name="What this assumes"
+                       AutomationProperties.AutomationId="WholeUnitsAssumptions" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

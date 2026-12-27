@@ -2,6 +2,7 @@
 // controls, and the JSON view with copy, download and file import.
 import { useId, useMemo, useRef, useState } from "react";
 import { Copy, Download, FilePlus2, FolderOpen, Save, Trash2, Upload } from "lucide-react";
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { TextArea } from "@/components/ui/text-area";
 import { formatCount, formatTimestamp } from "@/lib/format";
 import type { StrategyBuilderDefinitionSummary, StrategyBuilderExample, StrategyDefinition } from "@/types";
-import { DEFINITION_ID_RULE, DISCARD_CHANGES_PROMPT } from "@/screens/strategy-builder-screen.copy";
+import { DEFINITION_ID_RULE, DISCARD_CHANGES_CONFIRMATION } from "@/screens/strategy-builder-screen.copy";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import {
   definitionFingerprint,
@@ -247,7 +248,7 @@ export function DefinitionFileActions({ definition, dirty, onImport }: {
       setMessage({ tone: "danger", text: `"${file.name}" was not imported. ${parsed.errors.join(" ")}` });
       return;
     }
-    if (dirty && !window.confirm(DISCARD_CHANGES_PROMPT)) return;
+    if (dirty && !await requestConfirmation(DISCARD_CHANGES_CONFIRMATION)) return;
     setMessage(null);
     onImport(parsed.definition, parsed.ignored.length > 0
       ? `Imported "${file.name}". Dropped properties that are not part of a definition: ${parsed.ignored.join(", ")}.`
@@ -325,7 +326,7 @@ export function DefinitionJsonView({ definition, onApply }: {
         <div id={`${textId}-status`} aria-live="polite" className="space-y-1 text-sm">
           {parsed.ok === true ? (
             <>
-              <p className="text-muted-foreground">{changed ? "Valid JSON. Apply it to update the editor." : "Matches the editor."}</p>
+              <p className="text-muted-foreground">{changed ? "Valid JSON. Apply it to update the editor; text you have not applied is lost if you leave." : "Matches the editor."}</p>
               {parsed.ignored.length > 0 ? (
                 <p className="text-warning">
                   These properties are not part of a definition and will be dropped: {parsed.ignored.join(", ")}.

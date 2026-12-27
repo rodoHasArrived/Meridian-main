@@ -167,8 +167,7 @@ public sealed partial class LedgerReportingAuthoritativeSource
         {
             var journal = record.Entry;
             if (journal.Timestamp < after || journal.Timestamp > cutoff
-                || !journal.Lines.Any(line => line.Account.AccountType == LedgerAccountType.Asset
-                    && line.Account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase)))
+                || !journal.Lines.Any(line => LedgerCashAccounts.IsCash(line.Account)))
                 continue;
 
             try

@@ -151,12 +151,9 @@ public sealed class IbFlexBrokerStatementService(ICanonicalStatementStore store)
                 request.AccountingScope);
         var duplicateKey = compatibleDuplicateKeys[0];
 
-        foreach (var candidate in compatibleDuplicateKeys)
+        if (await store.FindRetainedDuplicateKeyAsync(compatibleDuplicateKeys, ct).ConfigureAwait(false) is { } retainedKey)
         {
-            if (await store.ImportExistsByDuplicateKeyAsync(candidate, ct).ConfigureAwait(false))
-            {
-                throw new StatementAlreadyImportedException(candidate);
-            }
+            throw new StatementAlreadyImportedException(retainedKey);
         }
 
         var document = await LoadDocumentAsync(snapshots.ParseArtifact.Content, ct).ConfigureAwait(false);
@@ -438,7 +435,12 @@ public sealed class IbFlexBrokerStatementService(ICanonicalStatementStore store)
                     RequireDate(position, "reportDate", statementToDate, rowNumber),
                     HashElement(position))
                 {
-                    Currency = FlexCurrency(position)
+                    Currency = FlexCurrency(position),
+                    // Bonds are marked per 100 face and options per share, so quantity x mark is not
+                    // the value. Keep the value the broker states.
+                    MarketValue = string.IsNullOrWhiteSpace((string?)position.Attribute("positionValue"))
+                        ? null
+                        : ParseDecimal(position, "positionValue")
                 };
             }
 

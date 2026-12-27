@@ -1,3 +1,4 @@
+import { ArrangementOverlay } from "./accounting-screen.arrangement-overlay";
 import { NativeFunding } from "./accounting-screen.native-funding";
 
 import { ForecastImpact } from "./accounting-screen.forecast-impact";
@@ -6,6 +7,7 @@ import { Link } from "react-router-dom";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import type {
 } from "@/types/account-oversight";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 interface AccountCashForecastsPanelProps {
   scope: OversightScope;
   context: OversightContext;
@@ -166,6 +169,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       <CardDescription>Reconcile settled opening cash and observed receipts to closing cash. Retained expectations preserve coupon, maturity, principal, unsettled-trade and factor-payment predictions.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
+      <CashForecastGuide current="account" />
       <p className="text-sm text-muted-foreground">Account {scope.accountId} · Book {context.bookName} · Base {scope.baseCurrency}. Certification reports cash reconciliation. Payment execution uses its own separately controlled workflow.</p>
       {!context.canWrite ? <StatusBanner tone="info" title={<span className="text-foreground">Read-only cash forecasts</span>} detail="You can inspect retained evidence. Capturing a forecast requires an authenticated session with ledger management permission." /> : null}
       {error ? <StatusBanner tone="danger" role="alert" title={<span className="text-foreground">Cash forecast evidence needs attention</span>} detail={`${error} Retained inputs stay available. Missing or corrupt stores require the documented provisioning or recovery process; retry after service recovery.`} /> : null}
@@ -207,7 +211,7 @@ function ScopedCashForecastsPanel({ scope, context, onDirtyChange }: AccountCash
       </TechnicalDetails> : null}
       {pending ? <section aria-label={pendingOrigin === "handoff" ? "Cash forecast source file preview" : "Prepared cash forecast preview"} className="space-y-3">
         <h3 className="text-sm font-semibold">Review inputs: {fileName}</h3>
-        <p className="text-sm">{pending.periodStart} – {pending.periodEnd} · Run {pending.runId} · Recorded {pending.recordedAtUtc}</p>
+        <p className="text-sm">{pending.periodStart} – {pending.periodEnd} · Run {pending.runId} · Recorded <TimeText value={pending.recordedAtUtc} precision="second" /></p>
         <p className="text-sm text-muted-foreground">Preview has no certification result. Only validated server evidence can reconcile cash.</p>
         <p className="text-sm">{pending.previousSnapshotId ? `Correction of ${pending.previousSnapshotId} · ${pending.correctionRationale || "Rationale missing"}` : "Original forecast for this period"}</p>
         {correctionError ? <StatusBanner role="alert" tone="warning" title={<span className="text-foreground">Correction linkage needs attention</span>} detail={correctionError} /> : null}
@@ -263,6 +267,7 @@ function ForecastSnapshot({ snapshot, scope }: { snapshot: AccountCashForecastSn
     {snapshot.inputs.previousSnapshotId ? <p className="text-sm">Linked correction of {snapshot.inputs.previousSnapshotId}: {snapshot.inputs.correctionRationale}</p> : null}
     <CashInputs request={snapshot.inputs} />
     {snapshot.currencyLadders && <NativeFunding snapshot={snapshot} scope={scope} />}
+    {snapshot.engineVersion === "account-cash-forecast-v4" && <ArrangementOverlay snapshot={snapshot} scope={scope} />}
     <section aria-label="Expected cash ladder" className="space-y-2">
       <h3 className="text-sm font-semibold">Dated expected cash</h3>
       <p className="text-xs text-muted-foreground">Server-selected expectations and actual receipts, converted with the retained dated declarations. Expected cash does not establish an observed closing balance.</p>
@@ -305,9 +310,9 @@ function Provenance({ provenance }: { provenance: AccountCashProvenance }) {
       <div><dt className="font-semibold">Source</dt><dd>{provenance.sourceDomain} · {provenance.sourceEntityId}</dd></div>
       <div><dt className="font-semibold">Source content hash</dt><dd className="font-mono">{provenance.sourceContentHash}</dd></div>
       <div><dt className="font-semibold">Role</dt><dd>{["Observation", "Projection", "Declared FX"][provenance.role]}</dd></div>
-      <div><dt className="font-semibold">Review</dt><dd>{evidence.reviewStatus} · {evidence.reviewedBy} · {evidence.reviewedAtUtc}</dd></div>
+      <div><dt className="font-semibold">Review</dt><dd>{evidence.reviewStatus} · {evidence.reviewedBy} · <TimeText value={evidence.reviewedAtUtc} precision="second" /></dd></div>
       <div><dt className="font-semibold">Evidence version</dt><dd>{evidence.evidenceVersion} · {evidence.evidenceId}</dd></div>
-      <div><dt className="font-semibold">Retained</dt><dd>{evidence.retainedAtUtc} · {evidence.retainedBy}</dd></div>
+      <div><dt className="font-semibold">Retained</dt><dd><TimeText value={evidence.retainedAtUtc} precision="second" /> · {evidence.retainedBy}</dd></div>
       <div><dt className="font-semibold">Evidence content hash</dt><dd className="font-mono">{evidence.contentHashSha256}</dd></div>
       <div><dt className="font-semibold">Source reference</dt><dd>{evidence.sourceSystem} · {evidence.sourceReference}</dd></div>
     </dl>

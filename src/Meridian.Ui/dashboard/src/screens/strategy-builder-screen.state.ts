@@ -12,7 +12,9 @@ import {
   saveStrategyBuilderDefinition,
   validateStrategyBuilderDefinition
 } from "@/lib/api";
-import { isAbortError } from "@/lib/api-errors";
+import { requestConfirmation } from "@/lib/request-confirmation";
+import { isAbortError, isApiError } from "@/lib/api-errors";
+import { isHostUnreachable } from "@/lib/host-reachability";
 import { utcToday } from "@/lib/local-date";
 import type {
   StrategyBuilderBacktestRequest,
@@ -23,7 +25,7 @@ import type {
   StrategyBuilderValidation,
   StrategyDefinition
 } from "@/types";
-import { DISCARD_CHANGES_PROMPT, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
+import { DISCARD_CHANGES_CONFIRMATION, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
 import {
   buildBacktestRequest,
   buildInstrumentCards,
@@ -40,7 +42,9 @@ import {
   isDefinitionDirty,
   isSecurityMasterUnavailable,
   normalizeDefinition,
+  sameDefinition,
   setDefinitionValue,
+  studyBacktestForm,
   summarizeValidation,
   vocabularyInsertText,
   type BacktestForm,
@@ -92,7 +96,8 @@ function fromServer(definition: StrategyDefinition): StrategyDefinition {
   return normalized.ok ? normalized.definition : definition;
 }
 
-export function useStrategyBuilder() {
+/** @param offline Edits only: nothing is loaded from, checked by or sent to the host. */
+export function useStrategyBuilder({ offline = false }: { offline?: boolean } = {}) {
   const [definition, setDefinition] = useState<StrategyDefinition>(createBlankDefinition);
   const [baseline, setBaseline] = useState<string | null>(() => definitionFingerprint(createBlankDefinition()));
   const [identity, setIdentity] = useState<SavedIdentity | null>(null);
@@ -125,9 +130,15 @@ export function useStrategyBuilder() {
   const pending = useRef(false);
   const expressionFocus = useRef<ExpressionFocus | null>(null);
   const lifetime = useRef<AbortController | null>(null);
+  /** Counts wholesale replacements, so a late answer about one document is never applied to another. */
+  const documentId = useRef(0);
+  /** A save whose answer never arrived: the host may or may not hold exactly this. */
+  const unconfirmedSave = useRef<StrategyDefinition | null>(null);
 
   const fingerprint = useMemo(() => definitionFingerprint(definition), [definition]);
   const dirty = isDefinitionDirty(definition, baseline);
+  const latestFingerprint = useRef(fingerprint);
+  latestFingerprint.current = fingerprint;
   const aliases = useMemo(() => declaredAliases(definition), [definition]);
 
   // --- Reference data ---
@@ -148,6 +159,11 @@ export function useStrategyBuilder() {
     mounted.current = true;
     const controller = new AbortController();
     lifetime.current = controller;
+    const leave = () => {
+      mounted.current = false;
+      controller.abort();
+    };
+    if (offline) return leave;
     const options = { signal: controller.signal };
     void getStrategyBuilderCatalog(options)
       .then((value) => { if (!controller.signal.aborted) setCatalog(value); })
@@ -164,15 +180,13 @@ export function useStrategyBuilder() {
         }
       });
     void refreshSaved();
-    return () => {
-      mounted.current = false;
-      controller.abort();
-    };
-  }, [refreshSaved]);
+    return leave;
+  }, [offline, refreshSaved]);
 
   // --- Validation: debounced, and only the newest request may report ---
 
   useEffect(() => {
+    if (offline) return undefined;
     const sequence = ++validationSequence.current;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -191,7 +205,7 @@ export function useStrategyBuilder() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [definition, fingerprint]);
+  }, [definition, fingerprint, offline]);
 
   const validationCurrent = settled?.fingerprint === fingerprint;
   const validationFailure = validationCurrent ? settled?.failure ?? null : null;
@@ -258,12 +272,14 @@ export function useStrategyBuilder() {
 
   // --- Replacing the whole definition ---
 
-  const confirmDiscard = useCallback(() => !dirty || window.confirm(DISCARD_CHANGES_PROMPT), [dirty]);
+  const confirmDiscard = useCallback(async () => !dirty || requestConfirmation(DISCARD_CHANGES_CONFIRMATION), [dirty]);
 
   const replaceDefinition = useCallback((
     next: StrategyDefinition,
     source: { origin: string; identity: SavedIdentity | null; stored: boolean }
   ) => {
+    documentId.current += 1;
+    unconfirmedSave.current = null;
     expressionFocus.current = null;
     setFocusedExpression(null);
     setDefinition(next);
@@ -274,17 +290,17 @@ export function useStrategyBuilder() {
     setConflict(null);
   }, []);
 
-  const newBlank = useCallback(() => {
-    if (!confirmDiscard()) return;
+  const newBlank = useCallback(async () => {
+    if (dirty && !await confirmDiscard()) return;
     replaceDefinition(createBlankDefinition(), { origin: "New blank definition", identity: null, stored: true });
     setNotice(null);
-  }, [confirmDiscard, replaceDefinition]);
+  }, [confirmDiscard, dirty, replaceDefinition]);
 
-  const loadExample = useCallback((example: StrategyBuilderExample) => {
-    if (!confirmDiscard()) return;
+  const loadExample = useCallback(async (example: StrategyBuilderExample) => {
+    if (dirty && !await confirmDiscard()) return;
     replaceDefinition(fromServer(example.definition), { origin: `Example: ${example.title}`, identity: null, stored: true });
     setNotice({ tone: "info", text: `Loaded the example "${example.title}". Save it to keep your own copy.` });
-  }, [confirmDiscard, replaceDefinition]);
+  }, [confirmDiscard, dirty, replaceDefinition]);
 
   /** Applies JSON edited in place: still the same definition, so it keeps its saved identity. */
   const applyDefinition = useCallback((next: StrategyDefinition, label: string) => {
@@ -301,6 +317,12 @@ export function useStrategyBuilder() {
   const importDefinition = useCallback((next: StrategyDefinition, label: string) => {
     replaceDefinition(next, { origin: "Imported from a file", identity: null, stored: false });
     setNotice({ tone: "info", text: label });
+  }, [replaceDefinition]);
+
+  /** Puts an unsaved draft back in the editor. Saving it still checks the revision it started from. */
+  const resumeDraft = useCallback((draft: { name: string; definition: StrategyDefinition; base: SavedIdentity | null }, restored: boolean) => {
+    replaceDefinition(draft.definition, { origin: `Unsaved draft: ${draft.name}`, identity: draft.base, stored: false });
+    setNotice({ tone: "info", text: restored ? `Restored your unsaved work on "${draft.name}".` : `Opened the draft "${draft.name}". It is not saved yet.` });
   }, [replaceDefinition]);
 
   // --- Commands ---
@@ -322,11 +344,18 @@ export function useStrategyBuilder() {
     }
   }, []);
 
-  const openSaved = useCallback((definitionId: string, options: { skipConfirm?: boolean } = {}) => {
-    if (!options.skipConfirm && !confirmDiscard()) return;
+  const openSaved = useCallback(async (definitionId: string, options: { skipConfirm?: boolean } = {}) => {
+    if (!options.skipConfirm && dirty && !await confirmDiscard()) return;
+    const document = documentId.current;
+    const content = latestFingerprint.current;
     void command("opening", async () => {
       const item = await getStrategyBuilderDefinition(definitionId, { signal: lifetime.current?.signal });
       if (!mounted.current) return;
+      if (document !== documentId.current || content !== latestFingerprint.current) {
+        // Work done since the click was never offered up for discarding.
+        setNotice({ tone: "warning", text: `"${definitionId}" was not opened, because the editor changed while it was loading. Open it again to replace your changes.` });
+        return;
+      }
       replaceDefinition(fromServer(item.definition), {
         origin: `Saved definition: ${item.definitionId}`,
         identity: { definitionId: item.definitionId, revision: item.revision },
@@ -334,31 +363,62 @@ export function useStrategyBuilder() {
       });
       setNotice({ tone: "success", text: `Opened "${item.definition.name || item.definitionId}".` });
     }, "The saved definition could not be opened.");
-  }, [command, confirmDiscard, replaceDefinition]);
+  }, [command, confirmDiscard, dirty, replaceDefinition]);
 
   const save = useCallback((newId?: string) => {
     const request = buildSaveRequest(definition, newId ? { newId } : { identity });
     const submitted = fingerprint;
+    const document = documentId.current;
+    const accept = (stored: SavedIdentity, text: string) => {
+      if (document !== documentId.current) {
+        // The editor shows something else now; the save says nothing about that.
+        setNotice({ tone: "success", text });
+        return;
+      }
+      unconfirmedSave.current = null;
+      setIdentity({ definitionId: stored.definitionId, revision: stored.revision });
+      // Edits typed while the request was in flight stay unsaved.
+      setBaseline(submitted);
+      setOrigin(`Saved definition: ${stored.definitionId}`);
+      setConflict(null);
+      setNotice({ tone: "success", text });
+    };
     void command("saving", async () => {
       try {
         const response = await saveStrategyBuilderDefinition(request);
         if (!mounted.current) return;
-        setIdentity({ definitionId: response.saved.definitionId, revision: response.saved.revision });
-        // Edits typed while the request was in flight stay unsaved.
-        setBaseline(submitted);
-        setOrigin(`Saved definition: ${response.saved.definitionId}`);
-        setConflict(null);
-        setNotice({
-          tone: "success",
-          text: response.validation.isRunnable
-            ? `Saved as "${response.saved.definitionId}".`
-            : `Saved as "${response.saved.definitionId}" as a draft: it still has errors and cannot be backtested yet.`
-        });
+        accept(response.saved, response.validation.isRunnable
+          ? `Saved as "${response.saved.definitionId}".`
+          : `Saved as "${response.saved.definitionId}" as a draft: it still has errors and cannot be backtested yet.`);
         await refreshSaved();
       } catch (error) {
         const refused = readStrategyBuilderSaveConflict(error);
-        if (!refused) throw error;
+        if (!refused) {
+          // Any answer from the host settles the save; only a missing one leaves it open.
+          if ((!isApiError(error) || isHostUnreachable(error)) && document === documentId.current) unconfirmedSave.current = definition;
+          throw error;
+        }
         if (!mounted.current) return;
+        // The answer to an earlier save can be lost after the host stored it. The revision then
+        // moved on to exactly this content, which is the save succeeding and not a conflict.
+        const stored = refused.currentRevision && request.definitionId
+          ? await getStrategyBuilderDefinition(request.definitionId, { signal: lifetime.current?.signal }).catch(() => null)
+          : null;
+        if (!mounted.current) return;
+        if (stored && sameDefinition(stored.definition, definition)) {
+          accept(stored, `"${stored.definitionId}" already holds this version, so nothing was written again.`);
+          await refreshSaved();
+          return;
+        }
+        if (document !== documentId.current) return;
+        if (stored && unconfirmedSave.current && sameDefinition(stored.definition, unconfirmedSave.current)) {
+          // The newer revision is this operator's own earlier save, so these edits build on it.
+          unconfirmedSave.current = null;
+          setIdentity({ definitionId: stored.definitionId, revision: stored.revision });
+          setNotice({ tone: "info", text: `Your earlier save of "${stored.definitionId}" had reached the host. Save again to store the changes you made since.` });
+          void refreshSaved();
+          return;
+        }
         setConflict({
           kind: request.expectedRevision ? "changed" : "taken",
           definitionId: request.definitionId ?? null,
@@ -371,13 +431,17 @@ export function useStrategyBuilder() {
   }, [command, definition, fingerprint, identity, refreshSaved]);
 
   const reloadLatest = useCallback(() => {
-    if (conflict?.definitionId) openSaved(conflict.definitionId, { skipConfirm: true });
+    if (conflict?.definitionId) void openSaved(conflict.definitionId, { skipConfirm: true });
   }, [conflict, openSaved]);
 
   const dismissConflict = useCallback(() => setConflict(null), []);
 
-  const removeSaved = useCallback((item: StrategyBuilderDefinitionSummary) => {
-    if (!window.confirm(`Delete the saved definition "${item.name || item.definitionId}"? This cannot be undone.`)) return;
+  const removeSaved = useCallback(async (item: StrategyBuilderDefinitionSummary) => {
+    if (!await requestConfirmation({
+      title: `Delete the saved definition "${item.name || item.definitionId}"?`,
+      consequence: "If it is open in the editor, its content stays there unsaved. This cannot be undone.",
+      confirmLabel: "Delete definition", destructive: true
+    })) return;
     void command("deleting", async () => {
       try {
         await deleteStrategyBuilderDefinition(item.definitionId, item.revision);
@@ -418,7 +482,10 @@ export function useStrategyBuilder() {
       setBacktestError(null);
       try {
         // Only the single backtest asks for the per-day columns its charts draw; studies never do.
-        const response = await runStrategyBuilderBacktest({ ...built.request, includeDailySeries: true }, { signal: lifetime.current?.signal });
+        // A run of a saved definition is counted as one more variant tried on it.
+        const response = await runStrategyBuilderBacktest(
+          { ...built.request, includeDailySeries: true },
+          { signal: lifetime.current?.signal, countFor: identity?.definitionId });
         if (mounted.current) setBacktest({ fingerprint: submitted, response, definition, regimeSeries: built.request.regimeSeries ?? null });
       } catch (error) {
         if (!mounted.current || isAbortError(error)) return;
@@ -426,20 +493,27 @@ export function useStrategyBuilder() {
         setBacktestError(describeBuilderError(error, "manage", "The backtest could not be run."));
       }
     }, "The backtest could not be run.");
-  }, [backtestForm, command, definition, fingerprint, summary.runnable]);
+  }, [backtestForm, command, definition, fingerprint, identity?.definitionId, summary.runnable]);
 
   // --- Research studies (state lives in `useStrategyBuilderStudies`) ---
 
-  /** The request the backtest settings describe, or null after marking what is wrong with them. */
+  // Keyed on its text, so an edit to the benchmark alone keeps the same settings for the studies.
+  const studyFormKey = JSON.stringify(studyBacktestForm(backtestForm));
+  const studyForm = useMemo(() => JSON.parse(studyFormKey) as BacktestForm, [studyFormKey]);
+
+  /**
+   * The request the backtest settings describe for a study, or null after marking what is wrong
+   * with them. It names no benchmark: only the single backtest reports one.
+   */
   const checkedBacktestRequest = useCallback((): StrategyBuilderBacktestRequest | null => {
-    const built = buildBacktestRequest(definition, backtestForm);
+    const built = buildBacktestRequest(definition, studyForm);
     if (built.ok === false) {
       setBacktestFormErrors(built.errors);
       return null;
     }
     setBacktestFormErrors({});
     return built.request;
-  }, [backtestForm, definition]);
+  }, [studyForm, definition]);
 
   /** Runs a study as the one request in flight, so it and the other commands wait for each other. */
   const runStudy = useCallback(
@@ -495,7 +569,7 @@ export function useStrategyBuilder() {
   return {
     definition, dirty, identity, origin, aliases, fingerprint,
     catalog, catalogError, examples, examplesError, saved, savedError,
-    summary, diagnostics, instrumentCards, securityMasterUnavailable,
+    summary, diagnostics, expandedSeries: validation?.expandedSeries ?? null, instrumentCards, securityMasterUnavailable,
     busy, notice, conflict,
     backtestForm, backtestFormErrors, backtestError,
     backtestResult: backtest?.response ?? null,
@@ -504,7 +578,7 @@ export function useStrategyBuilder() {
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
     focusedExpression,
     setField, editStructure, noteExpressionFocus, insertVocabulary, insertExpressionText,
-    newBlank, loadExample, applyDefinition, importDefinition, confirmDiscard,
+    newBlank, loadExample, resumeDraft, applyDefinition, importDefinition, confirmDiscard,
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,
     checkedBacktestRequest, runStudy, applyParameters,

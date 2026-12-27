@@ -198,8 +198,8 @@ public sealed class DirectLendingOutboxDispatcherTests
 
     [Theory]
     [InlineData("loan.principal-payment-applied", """{"AppliedAmount":1000}""", "Cash", "LoanPrincipal", 1000)]
-    [InlineData("loan.discount-premium-amortized", """{"discountAmort":5}""", "DiscountAmortizationExpense", "LoanDiscount", 5)]
-    [InlineData("loan.discount-premium-amortized", """{"premiumAmort":5}""", "LoanPremium", "PremiumAmortizationIncome", 5)]
+    [InlineData("loan.discount-premium-amortized", """{"discountAmort":5}""", "LoanDiscount", "DiscountAccretionIncome", 5)]
+    [InlineData("loan.discount-premium-amortized", """{"premiumAmort":5}""", "PremiumAmortizationExpense", "UnamortizedLoanPremium", 5)]
     [InlineData("loan.restructured", """{"principalHaircut":25}""", "RestructuringLoss", "LoanPrincipal", 25)]
     public async Task ProcessJournalAsync_DraftsEveryCanonicalLoanTemplate(
         string eventType,
@@ -266,7 +266,8 @@ public sealed class DirectLendingOutboxDispatcherTests
             "loan.mixed-payment-applied",
             """{"amount":100,"resolution":{"excessToPrincipal":99}}""");
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*would not balance*");
+        await act.Should().ThrowAsync<DirectLendingCommandException>()
+            .WithMessage("*would not balance*journal entry*source event*");
     }
 
     private static async Task<JournalEntryDto> ProcessSingleAsync(string eventType, string payloadJson)

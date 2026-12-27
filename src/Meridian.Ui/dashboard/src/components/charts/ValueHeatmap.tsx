@@ -4,6 +4,7 @@
 // A real table, so every figure is printed and read in place: it is its own text alternative.
 // CorrelationHeatmap covers the square, −1..1 case.
 import type { CSSProperties } from "react";
+import { formatFixed } from "@/lib/format";
 
 export interface ValueHeatmapCell {
   /** Null leaves the cell unshaded (a failed or missing run). */
@@ -121,7 +122,7 @@ export function ValueHeatmap({ ariaLabel, rowTitle, columnTitle, rowLabels, colu
                   const cell = cells[r]?.[c] ?? null;
                   const shade = heatmapShade(cell?.value ?? null, domain, scale);
                   return (
-                    <td key={c} data-heatmap-tone={shade.tone} data-heatmap-strength={shade.strength.toFixed(2)}
+                    <td key={c} data-heatmap-tone={shade.tone} data-heatmap-strength={formatFixed(shade.strength, 2)}
                       style={{
                         ...cellBase,
                         border,

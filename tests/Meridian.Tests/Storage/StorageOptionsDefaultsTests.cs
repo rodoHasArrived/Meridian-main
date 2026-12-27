@@ -116,4 +116,18 @@ public sealed class StorageOptionsDefaultsTests
         // Assert
         options.NamingConvention.Should().Be(expected);
     }
+
+    [Fact]
+    public void WalArchives_AreKept_UnlessALimitIsConfigured()
+    {
+        var unset = new StorageConfig().ToStorageOptions("data", false);
+        unset.WalArchiveRetentionDays.Should().Be(0);
+        unset.WalArchiveMaxBytes.Should().Be(0);
+        new StorageOptions().WalArchiveRetentionDays.Should().Be(0);
+        new StorageOptions().WalArchiveMaxBytes.Should().Be(0);
+
+        var limited = new StorageConfig(WalArchiveRetentionDays: 30, WalArchiveMaxMegabytes: 5).ToStorageOptions("data", false);
+        limited.WalArchiveRetentionDays.Should().Be(30);
+        limited.WalArchiveMaxBytes.Should().Be(5 * 1024 * 1024);
+    }
 }

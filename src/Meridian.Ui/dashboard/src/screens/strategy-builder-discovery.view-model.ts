@@ -5,6 +5,7 @@ import { formatAmountWithCode, formatNumber, formatPercent, VALUE_STATE_LABELS }
 import type {
   EdgarReportingPeriod,
   StrategyBuilderDiscoveryFact,
+  StrategyBuilderDiscoveryFundamental,
   StrategyBuilderDiscoveryRunHistoryEntry,
   StrategyBuilderDiscoverySavedScreen,
   StrategyBuilderDiscoveryComparison,
@@ -35,7 +36,7 @@ export interface DiscoveryMetricOption {
   level: boolean;
   /** Shown as a percentage. */
   fraction: boolean;
-  /** Read from the issuer's EDGAR filings rather than calculated from stored bars. */
+  /** Read, or calculated, from the issuer's EDGAR filings: the term names a reported concept. */
   reported?: boolean;
 }
 
@@ -48,7 +49,10 @@ export const DISCOVERY_METRICS: readonly DiscoveryMetricOption[] = [
   { value: "TradedDayShare", label: "Share of days traded", windowed: true, currency: false, level: false, fraction: true },
   { value: "LastClose", label: "Last close", windowed: false, currency: true, level: true, fraction: false },
   { value: "TrailingDividendYield", label: "Trailing dividend yield", windowed: false, currency: false, level: true, fraction: true },
-  { value: "ReportedFact", label: "Reported fact (EDGAR)", windowed: false, currency: false, level: false, fraction: false, reported: true }
+  { value: "ReportedFact", label: "Reported fact (EDGAR)", windowed: false, currency: false, level: false, fraction: false, reported: true },
+  { value: "ReportedGrowth", label: "Reported growth (EDGAR)", windowed: false, currency: false, level: false, fraction: true, reported: true },
+  { value: "ReportedRatio", label: "Ratio of reported facts (EDGAR)", windowed: false, currency: false, level: false, fraction: true, reported: true },
+  { value: "EarningsYield", label: "Earnings yield (EDGAR EPS)", windowed: false, currency: false, level: true, fraction: true, reported: true }
 ];
 
 /** Common issuer-reported values. Any us-gaap concept and reported unit may be typed. */
@@ -62,6 +66,15 @@ export const REPORTED_FACT_PRESETS: readonly { concept: string; unit: string; pe
   { concept: "StockholdersEquity", unit: "USD", period: "Instant", label: "Stockholders' equity" }
 ];
 
+/** Earnings-per-share concepts an earnings yield may read. Mirrors the server's list. */
+export const EARNINGS_PER_SHARE_CONCEPTS: readonly { concept: string; label: string }[] = [
+  { concept: "EarningsPerShareDiluted", label: "Diluted" },
+  { concept: "EarningsPerShareBasic", label: "Basic" },
+  { concept: "EarningsPerShareBasicAndDiluted", label: "Basic and diluted (one figure)" },
+  { concept: "IncomeLossFromContinuingOperationsPerDilutedShare", label: "Diluted, continuing operations" },
+  { concept: "IncomeLossFromContinuingOperationsPerBasicShare", label: "Basic, continuing operations" }
+];
+
 export const REPORTING_PERIOD_LABELS: Record<EdgarReportingPeriod, string> = {
   Annual: "Fiscal year",
   Quarterly: "Fiscal quarter",
@@ -73,18 +86,44 @@ export interface ReportedFactDraft {
   concept: string;
   unit: string;
   period: EdgarReportingPeriod;
+  /** What a ratio divides by, in the numerator's unit. */
+  denominatorConcept: string;
+  /** Divide by a balance at the period's end instead of an amount for the same period. */
+  denominatorIsBalance: boolean;
+}
+
+/** A sensible starting concept when a fundamental metric is chosen; empty for other metrics. */
+export function factDefaults(metric: StrategyBuilderDiscoveryMetric): Partial<ReportedFactDraft> {
+  switch (metric) {
+    case "ReportedFact": return { concept: "NetIncomeLoss", unit: "USD", period: "Annual" };
+    case "ReportedGrowth": return { concept: "Revenues", unit: "USD", period: "Annual" };
+    case "ReportedRatio": return { concept: "NetIncomeLoss", unit: "USD", period: "Annual", denominatorConcept: "Revenues", denominatorIsBalance: false };
+    case "EarningsYield": return { concept: "EarningsPerShareDiluted", unit: "USD/shares", period: "Annual" };
+    default: return {};
+  }
 }
 
 const XBRL_CONCEPT = /^[A-Za-z0-9_.-]{1,200}$/;
 const XBRL_UNIT = /^[A-Za-z0-9_./-]{1,200}$/;
 
-/** The fact a draft names, or what is wrong with it. */
-export function planFact(draft: ReportedFactDraft, where: string): { ok: true; fact: StrategyBuilderDiscoveryFact } | { ok: false; error: string } {
+/** The fact a draft names for a fundamental metric, or what is wrong with it. */
+export function planFact(metric: StrategyBuilderDiscoveryMetric, draft: ReportedFactDraft, where: string): { ok: true; fact: StrategyBuilderDiscoveryFact } | { ok: false; error: string } {
   const concept = draft.concept.trim();
   const unit = draft.unit.trim();
   if (!XBRL_CONCEPT.test(concept)) return { ok: false, error: `${where} needs an XBRL concept such as NetIncomeLoss.` };
   if (!XBRL_UNIT.test(unit)) return { ok: false, error: `${where} needs the reported unit, such as USD or USD/shares.` };
-  return { ok: true, fact: { concept, unit, period: draft.period, taxonomy: "us-gaap" } };
+  const fact: StrategyBuilderDiscoveryFact = { concept, unit, period: draft.period, taxonomy: "us-gaap" };
+  if (metric === "EarningsYield") {
+    if (!EARNINGS_PER_SHARE_CONCEPTS.some((item) => item.concept === concept)) return { ok: false, error: `${where}: an earnings yield reads an earnings-per-share concept.` };
+    if (!/^[A-Z]{3}\/shares$/.test(unit)) return { ok: false, error: `${where}: an earnings yield needs a per-share unit such as USD/shares.` };
+    return { ok: true, fact: { ...fact, period: "Annual" } };
+  }
+  if (metric === "ReportedRatio") {
+    const denominator = draft.denominatorConcept.trim();
+    if (!XBRL_CONCEPT.test(denominator)) return { ok: false, error: `${where} needs the XBRL concept to divide by, such as Revenues.` };
+    return { ok: true, fact: { ...fact, denominator: { concept: denominator, unit, period: draft.denominatorIsBalance ? "Instant" : draft.period, taxonomy: "us-gaap" } } };
+  }
+  return { ok: true, fact };
 }
 
 export function metricOption(metric: StrategyBuilderDiscoveryMetric): DiscoveryMetricOption {
@@ -124,11 +163,11 @@ export interface DiscoveryForm {
 }
 
 export function createCriterionDraft(): CriterionDraft {
-  return { metric: "TotalReturn", comparison: "AtLeast", value: "0", upperValue: "", window: "252", currency: "USD", concept: "NetIncomeLoss", unit: "USD", period: "Annual" };
+  return { metric: "TotalReturn", comparison: "AtLeast", value: "0", upperValue: "", window: "252", currency: "USD", concept: "NetIncomeLoss", unit: "USD", period: "Annual", denominatorConcept: "Revenues", denominatorIsBalance: false };
 }
 
 export function createRankDraft(): RankDraft {
-  return { metric: "TotalReturn", direction: "HigherIsBetter", weight: "1", window: "252", currency: "USD", concept: "Revenues", unit: "USD", period: "Annual" };
+  return { metric: "TotalReturn", direction: "HigherIsBetter", weight: "1", window: "252", currency: "USD", concept: "Revenues", unit: "USD", period: "Annual", denominatorConcept: "Revenues", denominatorIsBalance: false };
 }
 
 export function createDiscoveryForm(asOf: string): DiscoveryForm {
@@ -200,7 +239,7 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
     const window = option.windowed ? wholeNumber(draft.window, option.value === "AnnualizedVolatility" ? 2 : 1, 1260) : 1;
     if (window === null) return { ok: false, error: `${where} needs a window of 1 to 1,260 bars.` };
     if (option.currency && !draft.currency.trim()) return { ok: false, error: `${where} needs the currency its threshold is in.` };
-    const planned = option.reported ? planFact(draft, where) : null;
+    const planned = option.reported ? planFact(draft.metric, draft, where) : null;
     if (planned && "error" in planned) return { ok: false, error: planned.error };
     const fact = planned && "fact" in planned ? planned.fact : null;
     criteria.push({
@@ -224,7 +263,7 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
     const window = option.windowed ? wholeNumber(draft.window, option.value === "AnnualizedVolatility" ? 2 : 1, 1260) : 1;
     if (window === null) return { ok: false, error: `${where} needs a window of 1 to 1,260 bars.` };
     if (option.currency && !draft.currency.trim()) return { ok: false, error: `${where} needs a currency.` };
-    const planned = option.reported ? planFact(draft, where) : null;
+    const planned = option.reported ? planFact(draft.metric, draft, where) : null;
     if (planned && "error" in planned) return { ok: false, error: planned.error };
     const fact = planned && "fact" in planned ? planned.fact : null;
     ranking.push({
@@ -256,7 +295,7 @@ export function planDiscovery(form: DiscoveryForm): DiscoveryPlan {
 /** A metric value as read: a percentage for fractions, a grouped amount with its currency otherwise. */
 export function formatMetricValue(metric: StrategyBuilderDiscoveryMetricValue): string {
   if (metric.value === null || metric.value === undefined) return VALUE_STATE_LABELS.unavailable;
-  if (metricOption(metric.metric).reported) {
+  if (metric.metric === "ReportedFact") {
     // Reported in the filer's unit: a currency code is shown as an amount, anything else as typed by the filer.
     return /^[A-Z]{3}$/.test(metric.unit)
       ? formatAmountWithCode(metric.value, metric.unit)
@@ -271,9 +310,38 @@ export function metricLabel(metric: StrategyBuilderDiscoveryMetricValue): string
   const option = metricOption(metric.metric);
   if (option.reported && metric.fact) {
     const period = metric.reported?.fiscalYear && metric.reported.fiscalPeriod ? ` ${metric.reported.fiscalPeriod} ${metric.reported.fiscalYear}` : "";
-    return `Reported ${metric.fact.concept}${period}`;
+    return `${fundamentalLabel(metric.metric, metric.fact)}${period}`;
   }
   return metric.window && option.windowed ? `${option.label} (${metric.window} bars)` : option.label;
+}
+
+/** A fundamental metric in a few words, without its period. */
+export function fundamentalLabel(metric: StrategyBuilderDiscoveryMetric, fact: StrategyBuilderDiscoveryFact): string {
+  switch (metric) {
+    case "ReportedGrowth": return `Growth in ${fact.concept}`;
+    case "ReportedRatio": return `${fact.concept} / ${fact.denominator?.concept ?? VALUE_STATE_LABELS.unavailable}`;
+    case "EarningsYield": return `Earnings yield on ${fact.concept}`;
+    default: return `Reported ${fact.concept}`;
+  }
+}
+
+/** Identifies a fundamental term within one screen or comparison. */
+export function fundamentalKey(metric: StrategyBuilderDiscoveryMetric, fact: StrategyBuilderDiscoveryFact): string {
+  return [metric, fact.concept, fact.unit, fact.period ?? "", fact.denominator?.concept ?? "", fact.denominator?.period ?? ""].join("|");
+}
+
+/** Most fundamental metrics the service compares at once. */
+export const MAX_COMPARED_FUNDAMENTALS = 12;
+
+/** The fundamental metrics a screen used, each once, so ticked candidates are compared on what selected and ranked them. */
+export function comparedFundamentals(request: StrategyBuilderDiscoveryRequest): StrategyBuilderDiscoveryFundamental[] {
+  const terms = new Map<string, StrategyBuilderDiscoveryFundamental>();
+  for (const term of [...(request.criteria ?? []), ...(request.ranking ?? [])]) {
+    if (!term.fact) continue;
+    const key = fundamentalKey(term.metric, term.fact);
+    if (!terms.has(key)) terms.set(key, { metric: term.metric, fact: term.fact });
+  }
+  return [...terms.values()].slice(0, MAX_COMPARED_FUNDAMENTALS);
 }
 
 export const STATUS_LABELS: Record<StrategyBuilderDiscoveryRow["status"], string> = {

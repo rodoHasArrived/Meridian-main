@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Contracts.Integrity;
 using Meridian.Strategies.Artifacts;
@@ -23,7 +25,8 @@ public sealed class StrategyBuilderEvidenceService(
     StrategyBuilderBacktestService backtests,
     StrategyBuilderResearchService research,
     TimeProvider? clock = null,
-    StrategyArtifactRegistry? artifacts = null)
+    StrategyArtifactRegistry? artifacts = null,
+    StrategyBuilderTrialService? trialCounts = null)
 {
     /// <summary>Evidence older than this is reported stale unless the caller chooses another age.</summary>
     public const int DefaultMaxEvidenceAgeDays = 90;
@@ -171,8 +174,11 @@ public sealed class StrategyBuilderEvidenceService(
         if (await store.CountEvidenceAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false) >= StrategyBuilderEvidenceStore.MaxEvidencePerDefinition)
             return LimitReached();
 
-        var assumptions = request.Backtest;
-        var backtest = assumptions with { Definition = saved.Definition };
+        // A record keeps no benchmark figure, so neither its assumptions nor its runs name one.
+        var (assumptions, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
+        if (benchmarkError is not null)
+            return Refused(benchmarkError);
+        var backtest = assumptions! with { Definition = saved.Definition };
         var recordedAt = _clock.GetUtcNow();
         var record = new StrategyBuilderEvidenceRecord(
             StrategyBuilderEvidenceStore.NewId(recordedAt),
@@ -195,7 +201,11 @@ public sealed class StrategyBuilderEvidenceService(
         {
             case StrategyBuilderEvidenceKind.Backtest:
                 {
-                    var response = await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
+                    // A recorded backtest is a variant tried like any other, so it is counted too.
+                    var response = (trialCounts is null
+                            ? null
+                            : await trialCounts.BacktestAsync(tenantId, companyId, saved.DefinitionId, backtest, ct).ConfigureAwait(false))
+                        ?? await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
                     error = response.Summary switch
                     {
                         null => response.Error ?? "The backtest produced no result.",
@@ -208,12 +218,7 @@ public sealed class StrategyBuilderEvidenceService(
                         record = record with
                         {
                             Warnings = response.Warnings ?? [],
-                            Backtest = new StrategyBuilderBacktestEvidence(
-                                response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
-                                response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
-                            {
-                                SecurityTermInputs = response.SecurityTermInputs
-                            }
+                            Backtest = BacktestEvidence(response)
                         };
                     }
 
@@ -225,7 +230,7 @@ public sealed class StrategyBuilderEvidenceService(
                     var response = await research.WalkForwardAsync(
                         new StrategyBuilderWalkForwardRequest(
                             backtest, request.Parameters, request.TrainingDays, request.TestDays, request.StepDays,
-                            request.AnchoredTraining, request.Objective), ct).ConfigureAwait(false);
+                            request.AnchoredTraining, request.Objective, EmbargoDays: request.EmbargoDays), ct).ConfigureAwait(false);
                     error = response.Windows switch
                     {
                         null => response.Error ?? "The walk-forward study produced no result.",
@@ -246,7 +251,7 @@ public sealed class StrategyBuilderEvidenceService(
                                 response.Windows.Count(window => window.Test is { Summary.TradingDays: > 0 }),
                                 response.OutOfSampleNetPnl, response.OutOfSampleRuleContribution, response.OutOfSampleClosedTrades,
                                 response.OutOfSampleWinRate, response.MeanTrainObjective, response.MeanTestObjective)
-                            { Diagnostics = response.Diagnostics }
+                            { Diagnostics = response.Diagnostics, EmbargoDays = request.EmbargoDays }
                         };
                     }
 
@@ -303,8 +308,14 @@ public sealed class StrategyBuilderEvidenceService(
 
             default:
                 {
-                    var response = await research.SweepAsync(
-                        new StrategyBuilderSweepRequest(backtest, request.Parameters, request.Objective, request.PriorTrials), ct).ConfigureAwait(false);
+                    // With the count wired, the retained sweep allows for the variants already tried on
+                    // this definition. Its own combinations are recognized, so recording a sweep that
+                    // was just run on screen does not count them twice.
+                    var sweep = new StrategyBuilderSweepRequest(backtest, request.Parameters, request.Objective, request.PriorTrials);
+                    var response = (trialCounts is null
+                            ? null
+                            : await trialCounts.SweepAsync(tenantId, companyId, saved.DefinitionId, sweep, ct).ConfigureAwait(false))
+                        ?? await research.SweepAsync(sweep, ct).ConfigureAwait(false);
                     error = response.Runs is null
                         ? response.Error ?? "The sweep produced no result."
                         : response.Runs.All(run => run.Summary is not { TradingDays: > 0 })
@@ -346,26 +357,33 @@ public sealed class StrategyBuilderEvidenceService(
 
     /// <summary>
     /// Runs a retained backtest again, on the definition and assumptions it kept, and records
-    /// whether the result was the same. The evidence itself is not changed.
+    /// whether the result, and every figure the record states, was the same. The evidence itself is
+    /// not changed.
     /// </summary>
     public async Task<StrategyBuilderEvidenceResult> ReproduceAsync(
-        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default)
+        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default) =>
+        (await RepeatAsync(tenantId, companyId, actor, definitionId, evidenceId, ct).ConfigureAwait(false)).Result;
+
+    /// <summary><see cref="ReproduceAsync"/> with what the re-run itself found; null unless it produced a result.</summary>
+    internal async Task<(StrategyBuilderEvidenceResult Result, StrategyBuilderBacktestEvidence? Observed, IReadOnlyList<string> Warnings)> RepeatAsync(
+        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct)
     {
         if (!StrategyBuilderEvidenceStore.IsValidRecordId(evidenceId))
-            return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+            return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found."), null, []);
         var all = await store.ReadAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false);
         if (all.Evidence.FirstOrDefault(candidate => string.Equals(candidate.EvidenceId, evidenceId, StringComparison.Ordinal)) is not { } record)
-            return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+            return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found."), null, []);
         if (all.Checks.Count >= StrategyBuilderEvidenceStore.MaxChecksPerDefinition)
         {
-            return new StrategyBuilderEvidenceResult(
+            return (new StrategyBuilderEvidenceResult(
                 StrategyBuilderEvidenceStatus.LimitReached,
-                $"This definition already holds {StrategyBuilderEvidenceStore.MaxChecksPerDefinition} re-runs, the most that are kept.");
+                $"This definition already holds {StrategyBuilderEvidenceStore.MaxChecksPerDefinition} re-runs, the most that are kept."), null, []);
         }
         if (record is not { Kind: StrategyBuilderEvidenceKind.Backtest, Backtest: { } recorded, Definition: { } definition })
-            return Refused("Only a retained backtest can be run again for comparison.");
+            return (Refused("Only a retained backtest can be run again for comparison."), null, []);
 
         var response = await backtests.RunAsync(record.Assumptions with { Definition = definition }, ct).ConfigureAwait(false);
+        StrategyBuilderBacktestEvidence? observed = null;
         var checkedAt = _clock.GetUtcNow();
         StrategyBuilderReproductionCheck check;
         if (response.Summary is null)
@@ -378,19 +396,85 @@ public sealed class StrategyBuilderEvidenceService(
         }
         else
         {
-            var same = string.Equals(OutcomeFingerprint(response), recorded.OutcomeFingerprint, StringComparison.Ordinal);
+            observed = BacktestEvidence(response);
+            // The fingerprint says what the backtest gives, not what the record states beside it, so
+            // the stated figures are compared too.
+            var sameOutcome = string.Equals(observed.OutcomeFingerprint, recorded.OutcomeFingerprint, StringComparison.Ordinal);
+            var differences = DescribeFigureDifferences(recorded, observed);
+            var unchanged = await store.IsUnchangedAsync(tenantId, companyId, record, ct).ConfigureAwait(false) is not false;
+            var same = sameOutcome && differences.Count == 0 && unchanged;
             check = new StrategyBuilderReproductionCheck(
                 StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
                 same ? StrategyBuilderReproductionOutcome.Reproduced : StrategyBuilderReproductionOutcome.Diverged,
                 same
-                    ? "The same definition and assumptions produced the same daily equity and fills."
+                    ? "The same definition and assumptions produced the same daily equity, fills and figures."
+                    : sameOutcome && differences.Count > 0
+                    ? $"The daily equity and fills are the same, but the record states other figures: {Listed(differences)}. The record, or how a figure is worked out, has changed since it was recorded."
+                    : sameOutcome
+                    ? ChangedRecordReason
                     : "The same definition and assumptions produced a different result. Something the run reads has changed since the evidence was recorded: stored bars, dividends or corporate actions, Security Master records, or the engine. The comparison cannot say which.",
                 recorded.Summary.NetPnl, response.Summary.NetPnl, recorded.Summary.FillCount, response.Summary.FillCount);
         }
 
         await store.AppendCheckAsync(tenantId, companyId, definitionId, check, ct).ConfigureAwait(false);
-        return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Check: check);
+        return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Check: check), observed, response.Warnings ?? []);
     }
+
+    /// <summary>Shown when a record's file no longer matches the digest kept when it was recorded.</summary>
+    internal const string ChangedRecordReason =
+        "This record no longer matches the fingerprint kept when it was recorded, so what it states cannot be relied on.";
+
+    private static StrategyBuilderBacktestEvidence BacktestEvidence(StrategyBuilderBacktestResponse response) => new(
+        response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
+        response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
+    {
+        SecurityTermInputs = response.SecurityTermInputs,
+        BiasWarnings = response.BiasWarnings,
+        DatasetIdentity = response.WorkingSet?.DatasetIdentity
+    };
+
+    /// <summary>
+    /// Every figure the record states that a re-run does not give, as "net pnl 5 recorded, 4 now".
+    /// Values are compared exactly. A part the record never kept is not a figure it states.
+    /// </summary>
+    internal static IReadOnlyList<string> DescribeFigureDifferences(StrategyBuilderBacktestEvidence recorded, StrategyBuilderBacktestEvidence observed)
+    {
+        var differences = new List<string>();
+        var context = StrategyBuilderJsonContext.Default;
+        Compare("", recorded.Summary, observed.Summary, context.StrategyBuilderBacktestSummary);
+        Compare("rules-off ", recorded.Baseline, observed.Baseline, context.StrategyBuilderBacktestSummary);
+        Compare("attribution ", recorded.Attribution, observed.Attribution, context.StrategyBuilderAttribution);
+        Compare("closed-trade ", recorded.TradeStatistics, observed.TradeStatistics, context.ComposedTradeStatistics);
+        // Null means the record predates the field or read unsealed data, which is unknown rather than different.
+        if (recorded.DatasetIdentity is { } dataset && !string.Equals(dataset, observed.DatasetIdentity, StringComparison.Ordinal))
+            differences.Add($"dataset identity {dataset} recorded, {observed.DatasetIdentity ?? "none"} now");
+        return differences;
+
+        void Compare<T>(string part, T? left, T? right, JsonTypeInfo<T> type) where T : class
+        {
+            if (left is null)
+                return;
+            var now = right is null ? default : JsonSerializer.SerializeToElement(right, type);
+            foreach (var property in JsonSerializer.SerializeToElement(left, type).EnumerateObject())
+            {
+                var value = now.ValueKind == JsonValueKind.Object && now.TryGetProperty(property.Name, out var found) ? found : default;
+                if (value.ValueKind == JsonValueKind.Undefined || !JsonElement.DeepEquals(property.Value, value))
+                    differences.Add($"{part}{Words(property.Name)} {Text(property.Value)} recorded, {Text(value)} now");
+            }
+        }
+
+        static string Words(string name) => string.Concat(name.Select(static c => char.IsUpper(c) ? $" {char.ToLowerInvariant(c)}" : $"{c}")).Trim();
+
+        static string Text(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.Undefined or JsonValueKind.Null => "none",
+            JsonValueKind.Array or JsonValueKind.Object => "(a breakdown)",
+            _ => value.GetRawText()
+        };
+    }
+
+    private static string Listed(IReadOnlyList<string> differences) =>
+        string.Join("; ", differences.Take(6)) + (differences.Count > 6 ? $"; and {differences.Count - 6} more" : "");
 
     /// <summary>
     /// Hash of a backtest's daily equity beside its rules-off baseline, headline figures, what
@@ -621,11 +705,15 @@ public sealed class StrategyBuilderEvidenceService(
                 .Where(pair => !saved.Definition.Parameters.TryGetValue(pair.Key, out var value) || value != pair.Value)
                 .Select(pair => pair.Key)
                 .ToArray();
-            var trials = study.Runs + study.PriorTrials;
+            // The selection evidence carries declared and counted earlier variants; records kept
+            // before variants were counted, or with no selection evidence, hold the declared figure.
+            var trials = study.Runs + Math.Max(study.PriorTrials, study.Selection?.PriorTrials ?? 0);
             var (status, detail) = study switch
             {
                 { SelectedParameters: null } => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"None of the {Count(study.Runs, "run")} could be ranked."),
+                { Selection.EarlierCountUnreadable: true } => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    $"The sweep allows for {Count(trials, "variant")}, but the record of variants tried earlier on this definition could not be read when it ran, so more were tried than it allows for. Restore the record and record the sweep again."),
                 _ when differing.Length > 0 => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"The sweep of {Count(trials, "variant")} chose different values for {string.Join(", ", differing)} than the saved revision uses, so its statistics describe another variant."),
                 { Selection: { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: { } deflated } } => (
@@ -664,6 +752,8 @@ public sealed class StrategyBuilderEvidenceService(
                 concerns.Add($"{Count(cashEvents.Count, "cash event")} supplied with the request {(cashEvents.Count == 1 ? "was" : "were")} credited as income");
             if (assumed.MaxParticipationRate == 0m)
                 concerns.Add("orders were not limited to a share of the day's volume");
+            foreach (var bias in backtest.Record.Backtest?.BiasWarnings ?? [])
+                concerns.Add($"the engine reported \"{bias.Title}\": {bias.Detail.TrimEnd('.')}");
             requirements.Add(concerns.Count == 0
                 ? new("assumptions", "Assumptions that do not flatter the result", false, StrategyBuilderReadinessStatus.Satisfied,
                     "The retained backtest charged costs, capped orders by volume and took no income from the request.", [backtest.Record.EvidenceId])

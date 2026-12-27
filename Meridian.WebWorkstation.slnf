@@ -2,6 +2,7 @@
   "solution": {
     "path": "Meridian.sln",
     "projects": [
+      "benchmarks\\Meridian.Benchmarks\\Meridian.Benchmarks.csproj",
       "src\\Meridian\\Meridian.csproj"
     ]
   }

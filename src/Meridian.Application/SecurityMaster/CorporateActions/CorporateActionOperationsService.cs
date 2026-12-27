@@ -6,6 +6,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using static Meridian.Contracts.Text.TextPrimitives;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Application.SecurityMaster.CorporateActions;
 
@@ -287,8 +288,8 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
         var canonicalSupersedesId = proposal.ProposedAction.SupersedesCorpActId;
         if (proposal.SupersedesProposalId is { } parentProposalId)
         {
-            var acceptedAncestorId = await ResolveAcceptedSourceAncestorAsync(
-                    proposal, parentProposalId, ct)
+            var acceptedAncestorId = await CorporateActionSourceAncestry.ResolveAcceptedAncestorAsync(
+                    proposal, parentProposalId, _store.GetSourceProposalAsync, ct)
                 .ConfigureAwait(false);
             if (canonicalSupersedesId is { } declaredParentId
                 && declaredParentId != acceptedAncestorId)
@@ -722,52 +723,6 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
         return result with { Case = WithActionAvailability(result.Case) };
     }
 
-    private async Task<Guid?> ResolveAcceptedSourceAncestorAsync(
-        CorporateActionSourceProposalDto proposal,
-        Guid sourceParentId,
-        CancellationToken ct)
-    {
-        var visited = new HashSet<Guid>();
-        var currentId = sourceParentId;
-        while (true)
-        {
-            if (!visited.Add(currentId))
-            {
-                throw new CorporateActionSourceConflictException(
-                    "The source-proposal amendment chain contains a cycle.");
-            }
-
-            var ancestor = await _store.GetSourceProposalAsync(currentId, ct).ConfigureAwait(false)
-                ?? throw new CorporateActionNotFoundException(
-                    "Superseded corporate-action source proposal", currentId);
-            if (ancestor.SecurityId != proposal.SecurityId
-                || !string.Equals(
-                    ancestor.ProviderIdentity.ProviderId,
-                    proposal.ProviderIdentity.ProviderId,
-                    StringComparison.Ordinal)
-                || !string.Equals(
-                    ancestor.ProviderIdentity.SourceEventId,
-                    proposal.ProviderIdentity.SourceEventId,
-                    StringComparison.Ordinal))
-            {
-                throw new CorporateActionSourceConflictException(
-                    "A source correction must remain in the same provider event and security amendment chain.");
-            }
-
-            if (ancestor.AcceptedCorporateActionId is { } acceptedCorporateActionId)
-            {
-                return acceptedCorporateActionId;
-            }
-
-            if (ancestor.SupersedesProposalId is not { } nextId)
-            {
-                return null;
-            }
-
-            currentId = nextId;
-        }
-    }
-
     private static CorporateActionSourceProposalDto WithActionAvailability(CorporateActionSourceProposalDto proposal)
     {
         var blockers = new List<string>();
@@ -810,7 +765,7 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
 
     private static CorporateActionProcessingCaseDto WithActionAvailability(CorporateActionProcessingCaseDto processingCase)
     {
-        var policyTargets = CorporateActionCaseTransitionPolicy.GetAllowedTargets(processingCase.State);
+        var policyTargets = CorporateActionCaseTransitions.GetAllowedTargets(processingCase.State);
         var immutable = CorporateActionCaseStates.IsContentFrozen(processingCase.State);
         var canRecordConflict = !immutable
             && !CorporateActionCaseStates.PresupposesConfirmedTerms(processingCase.State);
@@ -825,9 +780,7 @@ public sealed class CorporateActionOperationsService : ICorporateActionOperation
         // action that only the transaction-local write gate can safely decide.
         var unprovenTermsTargets = policyTargets
             .Where(target =>
-                CorporateActionCaseTransitionPolicy.RequiresConflictFreeTerms(
-                    processingCase.State,
-                    target)
+                CorporateActionCaseStates.PresupposesConfirmedTerms(target)
                 && !CorporateActionCaseStates.PresupposesConfirmedTerms(processingCase.State))
             .ToHashSet(StringComparer.Ordinal);
         if (unprovenTermsTargets.Count > 0)

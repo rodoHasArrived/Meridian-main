@@ -6,6 +6,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { explainBondPerformance, importBondPerformanceTransactions } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { BondPerformanceResult } from "@/types/bond-workflow.types";
 
 export function AccountBondPerformancePanel({ bookId, accountId, start, end, explain = explainBondPerformance, importSource = importBondPerformanceTransactions }: {
@@ -49,9 +50,40 @@ export function AccountBondPerformancePanel({ bookId, accountId, start, end, exp
     {result ? <section aria-label="Bond performance explanation" className="space-y-3"><p className="text-xs text-muted-foreground">{result.modelVersion} · {result.periodStart} to {result.periodEnd} · {result.completeCoverage ? "Complete coverage" : "Partial coverage"}</p>
       {result.coverageGaps.length ? <StatusBanner tone="warning" title="Performance coverage gaps" detail={<ul>{result.coverageGaps.map((gap, index) => <li key={index}>{gap}</li>)}</ul>} /> : null}
       <p className="text-sm">Base-currency observed mark and cash change: {bondDecimalText(result.baseObservedMarkAndCashChange)} {result.scope.baseCurrency}. A mark-and-cash change is not a certified investment return when transaction coverage is incomplete.</p>
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left font-medium">Market values and actual cash · native currency</caption><thead><tr>{["Security", "Currency", "Opening dirty value", "Closing dirty value", "Actual net cash", "Observed change", "Economic return"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead><tbody>{result.securities.map((row) => <tr key={row.securityId} className="border-t border-border"><th className="break-all p-2 font-normal">{row.securityId}</th><td className="p-2">{row.currency}</td><td className="p-2">{bondDecimalText(row.openingDirtyValue)}</td><td className="p-2">{bondDecimalText(row.closingDirtyValue)}</td><td className="p-2">{bondDecimalText(row.actualNetCash)}</td><td className="p-2">{bondDecimalText(row.observedMarkAndCashChange)}</td><td className="p-2">{bondDecimalText(row.economicReturn)}</td></tr>)}</tbody></table></div>
+      <div><p className="mb-2 text-left text-xs font-medium">Market values and actual cash · native currency</p><DenseDataTable
+        ariaLabel="Market values and actual cash · native currency"
+        emptyText="No securities"
+        maxVisibleRows={null}
+        rows={result.securities}
+        getRowId={row => row.securityId}
+        columns={[
+          { id: "security", label: "Security", rowHeader: true, className: "break-all", render: row => row.securityId },
+          { id: "currency", label: "Currency", render: row => row.currency },
+          { id: "opening", label: "Opening dirty value", render: row => bondDecimalText(row.openingDirtyValue) },
+          { id: "closing", label: "Closing dirty value", render: row => bondDecimalText(row.closingDirtyValue) },
+          { id: "cash", label: "Actual net cash", render: row => bondDecimalText(row.actualNetCash) },
+          { id: "change", label: "Observed change", render: row => bondDecimalText(row.observedMarkAndCashChange) },
+          { id: "return", label: "Economic return", render: row => bondDecimalText(row.economicReturn) }
+        ]}
+      /></div>
       <details><summary className="cursor-pointer text-sm font-medium">Model attribution, source inputs and residuals</summary><p className="mt-2 text-xs text-muted-foreground">Sequential repricing effects depend on calculation order. Noncash accounting amortization is excluded from market-return components.</p><ul className="space-y-3 pt-2 text-xs">{result.securities.map((row) => <li key={row.securityId}><p className="break-all font-medium">{row.securityId} · {row.currency}</p><p>Carry / roll {bondDecimalText(row.attribution.carryAndRoll)} · rates {bondDecimalText(row.attribution.rateEffect)} · spreads {bondDecimalText(row.attribution.spreadEffect)} · inflation {bondDecimalText(row.attribution.inflationEffect)} · collection / costs {bondDecimalText(row.attribution.collectionAndCosts)} · FX {bondDecimalText(row.attribution.fxEffect)} · residual {bondDecimalText(row.attribution.residual)}</p>{row.coverageGaps.map((gap, index) => <p key={index}>{gap}</p>)}{row.inputs.map((input, index) => <p className="break-all text-muted-foreground" key={index}>{input.kind} · {input.key} · {input.contentSha256 ?? "Hash unavailable"}</p>)}</li>)}</ul></details>
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left font-medium">Accounting-income bridge · selected authoritative lots</caption><thead><tr>{["Security", "Currency", "Coupon income", "Premium / discount", "Indexation", "Accounting income", "Gross coupon cash", "Accrual / cash difference"].map((label) => <th className="p-2" key={label}>{label}</th>)}</tr></thead><tbody>{result.accountingIncome.map((row, index) => <tr key={index} className="border-t border-border"><th className="break-all p-2 font-normal">{row.securityId}</th><td className="p-2">{row.currency}</td><td className="p-2">{bondDecimalText(row.couponIncome)}</td><td className="p-2">{bondDecimalText(row.premiumDiscountIncome)}</td><td className="p-2">{bondDecimalText(row.indexationIncome)}</td><td className="p-2">{bondDecimalText(row.accountingIncome)}</td><td className="p-2">{bondDecimalText(row.cashGrossCoupons)}</td><td className="p-2">{bondDecimalText(row.accrualVersusCashDifference)}</td></tr>)}</tbody></table>{!result.accountingIncome.length ? <p className="text-xs text-muted-foreground">No selected, supported lot-income bridge is available.</p> : null}</div>
+      <div><p className="mb-2 text-left text-xs font-medium">Accounting-income bridge · selected authoritative lots</p><DenseDataTable
+        ariaLabel="Accounting-income bridge · selected authoritative lots"
+        emptyText="No selected, supported lot-income bridge is available."
+        maxVisibleRows={null}
+        rows={result.accountingIncome.map((row, index) => ({ row, index }))}
+        getRowId={({ index }) => String(index)}
+        columns={[
+          { id: "security", label: "Security", rowHeader: true, className: "break-all", render: ({ row }) => row.securityId },
+          { id: "currency", label: "Currency", render: ({ row }) => row.currency },
+          { id: "coupon", label: "Coupon income", render: ({ row }) => bondDecimalText(row.couponIncome) },
+          { id: "premiumDiscount", label: "Premium / discount", render: ({ row }) => bondDecimalText(row.premiumDiscountIncome) },
+          { id: "indexation", label: "Indexation", render: ({ row }) => bondDecimalText(row.indexationIncome) },
+          { id: "accountingIncome", label: "Accounting income", render: ({ row }) => bondDecimalText(row.accountingIncome) },
+          { id: "grossCoupons", label: "Gross coupon cash", render: ({ row }) => bondDecimalText(row.cashGrossCoupons) },
+          { id: "difference", label: "Accrual / cash difference", render: ({ row }) => bondDecimalText(row.accrualVersusCashDifference) }
+        ]}
+      /></div>
     </section> : null}
   </div></details>;
 }

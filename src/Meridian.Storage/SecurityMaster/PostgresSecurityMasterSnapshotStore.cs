@@ -8,7 +8,7 @@ namespace Meridian.Storage.SecurityMaster;
 /// <summary>
 /// Persists versioned security reconstruction snapshots in PostgreSQL.
 /// </summary>
-public sealed class PostgresSecurityMasterSnapshotStore : ISecurityMasterSnapshotStore
+public sealed class PostgresSecurityMasterSnapshotStore : ISecurityMasterSnapshotStore, ISecuritySnapshotBatchReader
 {
     private readonly SecurityMasterOptions _options;
 
@@ -35,12 +35,39 @@ public sealed class PostgresSecurityMasterSnapshotStore : ISecurityMasterSnapsho
             return null;
         }
 
-        return new SecuritySnapshotRecord(
+        return ReadSnapshot(reader);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, SecuritySnapshotRecord>> LoadManyAsync(
+        IReadOnlyCollection<Guid> securityIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(securityIds);
+        var results = new Dictionary<Guid, SecuritySnapshotRecord>(securityIds.Count);
+        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"""
+            select security_id, version, snapshot_timestamp, payload::text
+            from {Qualified("security_snapshots")}
+            where security_id = any(@security_ids);
+            """;
+        command.Parameters.AddWithValue("security_ids", securityIds.ToArray());
+
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            results.Add(reader.GetGuid(0), ReadSnapshot(reader));
+        }
+
+        return results;
+    }
+
+    private static SecuritySnapshotRecord ReadSnapshot(NpgsqlDataReader reader)
+        => new(
             reader.GetGuid(0),
             reader.GetInt64(1),
             new DateTimeOffset(reader.GetDateTime(2), TimeSpan.Zero),
             JsonDocument.Parse(reader.GetString(3)).RootElement.Clone());
-    }
 
     public async Task SaveAsync(SecuritySnapshotRecord snapshot, CancellationToken ct = default)
     {

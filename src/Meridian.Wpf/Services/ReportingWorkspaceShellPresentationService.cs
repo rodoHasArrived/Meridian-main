@@ -126,6 +126,11 @@ public static class ReportingWorkspaceShellPresentationService
         var pnlSliceCount = reporting.PnlSlices?.Count ?? 0;
         var consolidationCount = reporting.CrossFundConsolidations?.Count ?? 0;
         var readyConsolidations = reporting.CrossFundConsolidations?.Count(static row => row.IsReady) ?? 0;
+        // A row with strategy runs only has no account figures to be ready, but it is not blocked either.
+        var runsOnlyConsolidations = reporting.CrossFundConsolidations?.Count(static row =>
+            !row.IsReady && row.AccountCount == 0 && row.StrategyRuns is not null) ?? 0;
+        var accountConsolidations = consolidationCount - runsOnlyConsolidations;
+        var consolidationBlocked = consolidationCount == 0 || readyConsolidations < accountConsolidations;
         var structuredExportCount = reporting.StructuredExports?.Count ?? 0;
         var workflowCount = reporting.WorkflowRecords?.Count ?? 0;
         var themeCount = reporting.BrandingThemes?.Count ?? 0;
@@ -206,11 +211,15 @@ public static class ReportingWorkspaceShellPresentationService
             new WorkspaceQueueItem
             {
                 Title = "Cross-fund consolidation",
-                Detail = $"{readyConsolidations} of {consolidationCount} consolidation row(s) are source-backed with fund, entity, exposure, cash, P&L, and shadow-NAV rollups.",
+                Detail = $"{readyConsolidations} of {accountConsolidations} consolidation row(s) with fund accounts are source-backed with fund, entity, exposure, cash, P&L, and shadow-NAV rollups."
+                    + (runsOnlyConsolidations > 0 ? $" {runsOnlyConsolidations} further row(s) hold strategy runs only and have no account figures." : string.Empty),
                 StatusLabel = consolidationCount > 0 ? "Roll-up" : "No roll-up",
-                CountLabel = consolidationCount > 0 ? $"{readyConsolidations}/{consolidationCount} ready" : "No rows",
-                Tone = consolidationCount == 0 ? WorkspaceTone.Warning : readyConsolidations == consolidationCount ? WorkspaceTone.Success : WorkspaceTone.Warning,
-                IsBlocked = consolidationCount == 0 || readyConsolidations < consolidationCount,
+                CountLabel = consolidationCount == 0 ? "No rows"
+                    : accountConsolidations == 0 ? $"{runsOnlyConsolidations} runs only"
+                    : runsOnlyConsolidations == 0 ? $"{readyConsolidations}/{accountConsolidations} ready"
+                    : $"{readyConsolidations}/{accountConsolidations} ready, {runsOnlyConsolidations} runs only",
+                Tone = consolidationBlocked ? WorkspaceTone.Warning : accountConsolidations == 0 ? WorkspaceTone.Info : WorkspaceTone.Success,
+                IsBlocked = consolidationBlocked,
                 PrimaryActionId = "Dashboard",
                 PrimaryActionLabel = "Open Dashboard",
                 SecondaryActionId = "AnalysisExport",

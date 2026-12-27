@@ -91,11 +91,91 @@ public sealed class IntercompanyBalanceScheduleTests
         Assert.Null(fixture.TargetRecords[0].Entry.Lines[0].Dimensions!.AccountingArrangementId);
     }
 
+    [Fact]
+    public async Task RepeatedLines_ReadEachApprovedRevisionOncePerDate_AndKeepEveryPostedAmount()
+    {
+        var fixture = Fixture();
+        Repeat(fixture, copies: 50);
+        fixture.Arrangements.ClearReceivedCalls();
+
+        var schedule = await ReadAsync(fixture);
+
+        // 100.00 originally, then 1 + 2 + ... + 50 in each book.
+        Assert.True(schedule.IsReady);
+        Assert.Equal([1_375m, -1_375m], schedule.Rows.Select(row => row.TransactionSignedBalance).OrderDescending());
+        Assert.All(schedule.Rows, row => Assert.Equal(51, row.JournalEntryIds.Count));
+        // Both books use one arrangement revision on one date.
+        await fixture.Arrangements.Received(1).GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ApprovedRevisionsAreNotReusedByALaterSchedule()
+    {
+        var fixture = Fixture();
+        Repeat(fixture, copies: 3);
+        Assert.True((await ReadAsync(fixture)).IsReady);
+        fixture.Arrangements.GetAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns((IntercompanyAccountingArrangementHistoryDto?)null);
+
+        var withdrawn = await ReadAsync(fixture);
+
+        Assert.False(withdrawn.IsMappingComplete);
+        Assert.Equal(4, withdrawn.Issues.Where(issue => issue.Code == "IntercompanyAgreementUnavailable")
+            .Select(issue => issue.JournalEntryId).Distinct().Count());
+        Assert.Equal(106m, withdrawn.Rows.Sum(row => row.TransactionSignedBalance));
+    }
+
+    [Fact]
+    public async Task ARefusedRevisionIsAskedForAgain_ByTheNextLine()
+    {
+        var fixture = Fixture();
+        Repeat(fixture, copies: 1);
+        var approved = await fixture.Arrangements.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId);
+        fixture.Arrangements.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromResult<IntercompanyAccountingArrangementHistoryDto?>(null), _ => Task.FromResult(approved));
+
+        var schedule = await ReadAsync(fixture);
+
+        Assert.Single(schedule.Issues, issue => issue.Code == "IntercompanyAgreementUnavailable");
+        Assert.Contains(schedule.Rows, row => !row.MappingVerified && row.TransactionSignedBalance == 100m);
+        Assert.Contains(schedule.Rows, row => row.MappingVerified && row.TransactionSignedBalance == 1m);
+    }
+
+    [Fact]
+    public async Task AnAmbiguousLegacyAttributionIsStillRefused()
+    {
+        var fixture = Fixture(legacy: true, attributedLegacy: true, duplicateAttribution: true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(fixture));
+    }
+
+    private static Task<IntercompanyBalanceScheduleDto> ReadAsync(ScheduleFixture fixture)
+        => fixture.Service.GetAsync("tenant-a", "company-a", "source-fund", IntercompanyProposalTestData.BookA, IntercompanyProposalTestData.Date);
+
+    /// <summary>Posts the fixture's journal again in both books, for 1.00, 2.00 and so on.</summary>
+    private static void Repeat(ScheduleFixture fixture, int copies)
+    {
+        foreach (var records in new[] { fixture.SourceRecords, fixture.TargetRecords })
+        {
+            var original = records[0];
+            for (var amount = 1; amount <= copies; amount++)
+            {
+                var id = Guid.NewGuid();
+                records.Add(original with
+                {
+                    GlobalSequence = original.GlobalSequence + amount,
+                    Entry = new(id, original.Entry.Timestamp, original.Entry.Description, original.Entry.Lines.Select(line =>
+                        new LedgerEntry(Guid.NewGuid(), id, line.Timestamp, line.Account, line.Debit == 0m ? 0m : amount,
+                            line.Credit == 0m ? 0m : amount, line.Description, line.Dimensions, line.Currency)).ToArray(), original.Entry.Metadata)
+                });
+            }
+        }
+    }
+
     internal static IntercompanyBalanceScheduleService ReadySchedule(string fund, Guid book, string tenant = "tenant-a", string company = "company-a")
         => Fixture(sourceFund: fund, sourceBookId: book, tenant: tenant, company: company).Service;
 
     private static ScheduleFixture Fixture(bool legacy = false, string sourceFund = "source-fund", Guid? sourceBookId = null, string tenant = "tenant-a", string company = "company-a", bool attributedLegacy = false,
-        bool canonicalWithoutMetadata = false, bool differentApprovedRevisions = false)
+        bool canonicalWithoutMetadata = false, bool differentApprovedRevisions = false, bool duplicateAttribution = false)
     {
         var sourceBook = new LedgerBookRecord(sourceBookId ?? IntercompanyProposalTestData.BookA, sourceFund, IntercompanyProposalTestData.EntityA,
             FundStructureNodeKindDto.Entity, "Source", "USD", IntercompanyProposalTestData.Now, IntercompanyProposalTestData.Now);
@@ -232,10 +312,15 @@ public sealed class IntercompanyBalanceScheduleTests
             };
         var sourceAttribution = Attribution(sourceBook, sourceRecords[0], sourceBinding);
         var targetAttribution = Attribution(targetBook, targetRecords[0], targetBinding);
-        sidecars.ListAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<IReadOnlyList<LegacyIntercompanyAttributionDto>>(book == sourceBook.LedgerBookId ? [sourceAttribution] : [targetAttribution]); });
+        sidecars.ListAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo =>
+        {
+            var book = callInfo.ArgAt<Guid>(0);
+            return Task.FromResult<IReadOnlyList<LegacyIntercompanyAttributionDto>>(book == sourceBook.LedgerBookId
+            ? duplicateAttribution ? [sourceAttribution, sourceAttribution with { AttributionId = Guid.NewGuid() }] : [sourceAttribution] : [targetAttribution]);
+        });
         return new(new(journals, agreementService, bindings, configuration, ownership, agreements,
-            attributedLegacy ? sidecars : null), sourceRecords, targetRecords);
+            attributedLegacy ? sidecars : null), sourceRecords, targetRecords, agreements);
     }
     private sealed record ScheduleFixture(IntercompanyBalanceScheduleService Service, List<LedgerJournalEntryRecord> SourceRecords,
-        List<LedgerJournalEntryRecord> TargetRecords);
+        List<LedgerJournalEntryRecord> TargetRecords, IIntercompanyAccountingArrangementStore Arrangements);
 }

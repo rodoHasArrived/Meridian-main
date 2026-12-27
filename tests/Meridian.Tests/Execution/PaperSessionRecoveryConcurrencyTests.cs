@@ -5,6 +5,7 @@ using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Ledger;
+using Meridian.Tests.Shared.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 
 // `Meridian.Execution.Models` and `Meridian.Execution.Sdk` both declare `OrderStatus`, and this
@@ -307,7 +308,7 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public async Task Scenario_LightweightAndDirectFillPaths_IdenticalContentUsesOneCanonicalIdentity()
+    public async Task Scenario_RetriedAndCrossSessionFill_IdenticalContentUsesOneCanonicalIdentity()
     {
         var store = CreateFileStore("cross-path");
         await using var service = CreateService(store);
@@ -315,17 +316,10 @@ public sealed class PaperSessionRecoveryConcurrencyTests : IDisposable
             new CreatePaperSessionDto("strategy-lightweight-path", null, 10_000m));
         var directSession = await service.CreateSessionAsync(
             new CreatePaperSessionDto("strategy-direct-path", null, 10_000m));
-        var lightweightFill = new ExecutionFill
-        {
-            Symbol = "AAPL",
-            Quantity = 2m,
-            FillPrice = 100m,
-            FilledAt = FillTime,
-            FillType = FillType.Trade
-        };
+        var lightweightFill = PaperFillReports.Trade("AAPL", 2m, 100m, FillTime);
 
-        await service.RecordPaperFillAsync(lightweightSession.SessionId, lightweightFill);
-        await service.RecordPaperFillAsync(lightweightSession.SessionId, lightweightFill with { });
+        await service.RecordFillAsync(lightweightSession.SessionId, lightweightFill);
+        await service.RecordFillAsync(lightweightSession.SessionId, lightweightFill with { });
         var lightweightRecord = (await store.LoadFillRecordsAsync(lightweightSession.SessionId)).Single();
 
         await service.RecordFillAsync(directSession.SessionId, lightweightRecord.Fill with { });

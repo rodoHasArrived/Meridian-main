@@ -15,6 +15,8 @@ import {
 } from "@/types/accounting-onboarding";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
+import { formatTimestamp } from "@/lib/format";
 const field = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 const list = (value: string) => value.split(/[,\n]/).map(item => item.trim()).filter(Boolean);
 const amount = (value: number | null | undefined) => value == null ? "Missing" : String(value);
@@ -243,7 +245,7 @@ export function OnboardingShadowPanel({ workspace, onChanged }: { workspace: Onb
     </section> : null}
 
     {certificates.length ? <ul className="space-y-1 text-sm" aria-label="Parallel-run certificates">{certificates.map(item =>
-      <li key={item.certificateId}><Button variant="ghost" onClick={() => setCertificate(item)}>{item.issuedAtUtc} · revision {item.content.dataRevision} · {item.contentHash.slice(0, 12)}</Button></li>)}
+      <li key={item.certificateId}><Button variant="ghost" onClick={() => setCertificate(item)}><TimeText value={item.issuedAtUtc} precision="second" /> · revision {item.content.dataRevision} · {item.contentHash.slice(0, 12)}</Button></li>)}
     </ul> : null}
     {certificate ? <div className="rounded border p-3 text-sm" role="group" aria-label="Certificate detail">
       <p className="font-semibold">Certificate {certificate.certificateId}</p>
@@ -262,7 +264,7 @@ export function OnboardingShadowPanel({ workspace, onChanged }: { workspace: Onb
       <p className="text-sm text-muted-foreground">Promotion is the cutover decision. It must be made by a designated reviewer independent of the onboarding owner, and the certificate must still match the current revision.</p>
       <FormGrid columns={2}>
         <Field label="Certificate">{id => <Select id={id} name="promotionCertificate" defaultValue={certificates.at(-1)!.certificateId}>
-          {certificates.map(item => <option key={item.certificateId} value={item.certificateId}>{item.issuedAtUtc} · revision {item.content.dataRevision}</option>)}
+          {certificates.map(item => <option key={item.certificateId} value={item.certificateId}>{formatTimestamp(item.issuedAtUtc, { precision: "second" })} · revision {item.content.dataRevision}</option>)}
         </Select>}</Field>
         <Field label="Promotion rationale">{id => <Input id={id} name="promotionRationale" required />}</Field>
         <Field label="Supporting evidence IDs" hint="Optional; the certificate is always attached.">{id => <Input id={id} name="promotionEvidence" />}</Field>
@@ -280,7 +282,7 @@ export function OnboardingShadowPanel({ workspace, onChanged }: { workspace: Onb
 
     {workspace.shadowAudit?.length ? <TechnicalDetails label="Shadow-mode audit trail">
       <ol className="list-decimal space-y-1 pl-5 text-xs" aria-label="Shadow-mode audit entries">{workspace.shadowAudit.map(entry =>
-        <li key={entry.sequence}>{entry.occurredAtUtc} · {entry.action} · {entry.actorId} · {entry.detail} <span className="break-all">({entry.entryHash.slice(0, 12)})</span></li>)}
+        <li key={entry.sequence}><TimeText value={entry.occurredAtUtc} precision="second" /> · {entry.action} · {entry.actorId} · {entry.detail} <span className="break-all">({entry.entryHash.slice(0, 12)})</span></li>)}
       </ol>
     </TechnicalDetails> : null}
   </section>;

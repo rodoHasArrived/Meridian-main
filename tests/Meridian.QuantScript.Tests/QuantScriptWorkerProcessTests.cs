@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using Meridian.ProcessIsolation;
 using Meridian.QuantScript.Runtime;
 
 namespace Meridian.QuantScript.Tests;
@@ -87,16 +88,34 @@ public sealed class QuantScriptWorkerProcessTests
     private static async Task<(WorkerEnvelope Frame, int ExitCode)> ExecuteWorkerAsync(
         string kind, WorkerExecutionRequest request)
     {
-        using var outbound = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-        using var inbound = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
-        using var process = new Process
+        AnonymousPipeServerStream outbound;
+        AnonymousPipeServerStream inbound;
+        Process process;
+        // Hold the host spawn lock while the inheritable pipe ends exist, as the worker client does,
+        // so workers started concurrently by other tests cannot inherit this worker's pipes.
+        using (ContainedProcess.EnterSpawnScope())
         {
-            StartInfo = CreateStartInfo(["--isolated-worker", outbound.GetClientHandleAsString(),
-                inbound.GetClientHandleAsString(), ProtocolLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)])
-        };
-        process.Start().Should().BeTrue();
-        outbound.DisposeLocalCopyOfClientHandle();
-        inbound.DisposeLocalCopyOfClientHandle();
+            outbound = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+            inbound = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            process = new Process
+            {
+                StartInfo = CreateStartInfo(["--isolated-worker", outbound.GetClientHandleAsString(),
+                    inbound.GetClientHandleAsString(), ProtocolLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+            };
+            try
+            {
+                process.Start().Should().BeTrue();
+            }
+            finally
+            {
+                outbound.DisposeLocalCopyOfClientHandle();
+                inbound.DisposeLocalCopyOfClientHandle();
+            }
+        }
+
+        using var ownedOutbound = outbound;
+        using var ownedInbound = inbound;
+        using var ownedProcess = process;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var stdout = process.StandardOutput.ReadToEndAsync(deadline.Token);
         var stderr = process.StandardError.ReadToEndAsync(deadline.Token);

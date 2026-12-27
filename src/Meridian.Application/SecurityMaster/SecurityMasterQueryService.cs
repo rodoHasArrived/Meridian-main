@@ -7,7 +7,7 @@ namespace Meridian.Application.SecurityMaster;
 /// Reads current and historical security details from Security Master projections and retained
 /// records.
 /// </summary>
-public sealed class SecurityMasterQueryService :
+public sealed partial class SecurityMasterQueryService :
     ISecurityMasterQueryService,
     ISecurityMasterReportingQueryService,
     ISecurityTradingParameterHistory,
@@ -122,104 +122,35 @@ public sealed class SecurityMasterQueryService :
             return null;
         }
 
-        var normalizedProvider = SecurityIdentifierNormalizer.NormalizeProvider(provider);
-        var effectiveAsOf = effectiveAsOfUtc ?? recordedAsOfUtc;
-
-        // Enumerate retained streams rather than today's projection membership or identifier rows.
-        // Stored event/revision timestamps determine eligibility, not commit time. Pages and alias
-        // reads observe rows when read and do not share a historical visibility snapshot. This
-        // retained-event query pays the replay cost; the compatibility lookup remains indexed.
-        const int pageSize = 1000;
-        var latestEvents = new Dictionary<Guid, SecurityMasterEventEnvelope>();
-        long sequence = 0;
-        while (true)
-        {
-            var page = await _eventStore.LoadSinceSequenceAsync(sequence, pageSize, ct).ConfigureAwait(false);
-            if (page.Count == 0)
-            {
-                break;
-            }
-
-            var nextSequence = sequence;
-            foreach (var @event in page)
-            {
-                if (@event.GlobalSequence is not { } eventSequence || eventSequence <= sequence)
-                {
-                    throw new InvalidOperationException("Recorded identifier lookup requires an advancing global event sequence.");
-                }
-
-                nextSequence = Math.Max(nextSequence, eventSequence);
-                if (@event.EventTimestamp <= recordedAsOfUtc
-                    && (!latestEvents.TryGetValue(@event.SecurityId, out var latest)
-                        || @event.StreamVersion > latest.StreamVersion))
-                {
-                    latestEvents[@event.SecurityId] = @event;
-                }
-            }
-
-            sequence = nextSequence;
-            if (page.Count < pageSize)
-            {
-                break;
-            }
-        }
-
-        SecurityProjectionRecord? match = null;
-        foreach (var @event in latestEvents.Values)
-        {
-            ct.ThrowIfCancellationRequested();
-            var economic = SecurityMasterMapping.FromEventEnvelope(@event);
-            var recordedAliases = await _store.GetAliasesRecordedAsOfAsync(
-                    @event.SecurityId, recordedAsOfUtc, ct)
-                .ConfigureAwait(false);
-            var aliases = recordedAliases
-                .Where(alias => alias.CreatedAt <= recordedAsOfUtc
-                                && alias.ValidFrom <= effectiveAsOf
-                                && (!alias.ValidTo.HasValue || alias.ValidTo.Value > effectiveAsOf))
-                .ToArray();
-
-            var identifierMatches = economic.Identifiers.Any(identifier =>
-                identifier.Kind == identifierKind
-                && identifier.ValidFrom <= effectiveAsOf
-                && (!identifier.ValidTo.HasValue || identifier.ValidTo.Value > effectiveAsOf)
-                && SecurityIdentifierNormalizer.GetOrComputeNormalizedValue(identifier).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(identifier.Provider, identifier.NormalizedProvider, normalizedProvider));
-            var aliasMatches = aliases.Any(alias =>
-                alias.IsEnabled
-                && string.Equals(alias.AliasKind, identifierKind.ToString(), StringComparison.OrdinalIgnoreCase)
-                && SecurityIdentifierNormalizer.NormalizeValue(identifierKind, alias.AliasValue).Equals(normalizedValue, StringComparison.Ordinal)
-                && ProviderMatches(alias.Provider, normalizedProvider));
-            if (!identifierMatches && !aliasMatches)
-            {
-                continue;
-            }
-
-            if (match is not null)
-            {
-                // Neither a current primary flag nor enumeration order can settle historical
-                // ownership shared by multiple securities.
-                return null;
-            }
-
-            match = SecurityEconomicDefinitionAdapter.ToProjection(economic, aliases);
-        }
-
-        return match is null ? null : SecurityMasterMapping.ToDetail(match);
+        var batch = new RecordedIdentifierBatchRequest(recordedAsOfUtc,
+            [new(identifierKind, identifierValue, provider)], effectiveAsOfUtc);
+        var states = _store is IRecordedSecuritySnapshotSource source && source.SupportsSnapshot(_eventStore)
+            ? source.ReadRecordedStatesAsync(_eventStore, recordedAsOfUtc, ct)
+            : ReadRecordedRowsAsync(recordedAsOfUtc, ct);
+        return (await ResolveRecordedAsync(batch, states, ct).ConfigureAwait(false)).Results[0].Security;
     }
 
     public async Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // A JSON body can omit the query, and stored classes use canonical names only.
+        request = request with
+        {
+            Query = request.Query?.Trim() ?? string.Empty,
+            AssetClass = string.IsNullOrWhiteSpace(request.AssetClass)
+                ? null
+                : SecurityAssetClassCatalog.Canonicalize(request.AssetClass.Trim())
+        };
+
         if (!HasProfileSearchCriteria(request))
         {
             return await _store.SearchAsync(request, ct).ConfigureAwait(false);
         }
 
-        var query = request.Query?.Trim() ?? string.Empty;
         var rows = await _store.LoadAllAsync(ct).ConfigureAwait(false);
         return rows
-            .Where(record => MatchesSearchRequest(record, request, query))
+            .Where(record => MatchesSearchRequest(record, request, request.Query))
             .OrderBy(static record => record.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static record => record.SecurityId)
             .Skip(Math.Max(0, request.Skip))
@@ -231,7 +162,11 @@ public sealed class SecurityMasterQueryService :
     public async Task<IReadOnlyList<SecurityMasterEventEnvelope>> GetHistoryAsync(SecurityHistoryRequest request, CancellationToken ct = default)
     {
         var history = await _eventStore.LoadAsync(request.SecurityId, ct).ConfigureAwait(false);
-        return history.Count <= request.Take ? history : history.Take(request.Take).ToArray();
+        // Newest first, so a bounded read of a long history drops the oldest events and not the latest ones.
+        return history
+            .OrderByDescending(static item => item.StreamVersion)
+            .Take(Math.Max(0, request.Take))
+            .ToArray();
     }
 
     public async Task<SecurityEconomicDefinitionRecord?> GetEconomicDefinitionByIdAsync(Guid securityId, CancellationToken ct = default)
@@ -254,15 +189,33 @@ public sealed class SecurityMasterQueryService :
                 ct,
                 asOfUtc)
             .ConfigureAwait(false);
-        if (detail is null)
-        {
-            return null;
-        }
+        return detail is null
+            ? null
+            : await BuildReportingReferenceAsync(detail.SecurityId, detail, asOfUtc, ct).ConfigureAwait(false);
+    }
 
-        var events = await _eventStore.LoadAsync(detail.SecurityId, ct).ConfigureAwait(false);
+    public Task<SecurityMasterReportingReference?> GetReportingReferenceByIdAsOfAsync(
+        Guid securityId,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct = default)
+        => BuildReportingReferenceAsync(securityId, resolved: null, asOfUtc, ct);
+
+    private async Task<SecurityMasterReportingReference?> BuildReportingReferenceAsync(
+        Guid securityId,
+        SecurityDetailDto? resolved,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct)
+    {
+        var events = await _eventStore.LoadAsync(securityId, ct).ConfigureAwait(false);
         if (events.Count == 0)
         {
-            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(detail.SecurityId, ct)
+            var detail = resolved ?? await GetByIdAsync(securityId, ct).ConfigureAwait(false);
+            if (detail is null)
+            {
+                return null;
+            }
+
+            var currentEconomicDefinition = await GetEconomicDefinitionByIdAsync(securityId, ct)
                 .ConfigureAwait(false);
             return new SecurityMasterReportingReference(
                 detail,
@@ -277,9 +230,9 @@ public sealed class SecurityMasterQueryService :
             return null;
         }
 
-        var currentProjection = await _store.GetProjectionAsync(detail.SecurityId, ct).ConfigureAwait(false);
+        var currentProjection = await _store.GetProjectionAsync(securityId, ct).ConfigureAwait(false);
         var historicalProjection = await _rebuilder
-            .RebuildAsOfAsync(detail.SecurityId, asOfUtc, currentProjection, ct)
+            .RebuildAsOfAsync(securityId, asOfUtc, currentProjection, ct)
             .ConfigureAwait(false);
         if (historicalProjection is null)
         {
@@ -373,6 +326,9 @@ public sealed class SecurityMasterQueryService :
 
     public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default)
         => _eventStore.LoadCorporateActionsAsync(securityId, ct);
+
+    public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
+        => _eventStore.LoadCorporateActionRevisionsAsync(securityId, ct);
 
     public async Task<PreferredEquityTermsDto?> GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default)
     {
@@ -722,6 +678,12 @@ public sealed class SecurityMasterQueryService :
     private static bool MatchesSearchRequest(SecurityProjectionRecord record, SecuritySearchRequest request, string query)
     {
         if (request.ActiveOnly && record.Status != SecurityStatusDto.Active)
+        {
+            return false;
+        }
+
+        if (request.AssetClass is not null
+            && !string.Equals(record.AssetClass, request.AssetClass, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

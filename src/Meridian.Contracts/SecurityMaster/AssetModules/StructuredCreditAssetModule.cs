@@ -38,7 +38,9 @@ internal static class StructuredCreditAssetModule
                 // against the committed manifests. Version 3 adds the optional scheduleConventions block and
                 // version 4 the optional callSchedule and putSchedule arrays. The contract-step writer admits
                 // through version 4, while S2 retains floor 2 for documents that declare no schedules.
-                TermsVersion: 6,
+                // Version 7 adds the tranche's own accrual conventions (issueDate, paymentFrequency,
+                // dayCount), which earlier writers dropped; none is inferred for an older record.
+                TermsVersion: 7,
                 TermsUpgrades:
                 [
                     SecurityAssetClassTermsUpgrade.Identity(
@@ -51,7 +53,8 @@ internal static class StructuredCreditAssetModule
                         fromVersion: 3,
                         rationale: "Version 4 adds the optional callSchedule and putSchedule arrays and changes no version-3 term, so a version-3 payload reads them as unset (ADR-024, 2026-10-25)."),
                     SecurityAssetClassTermsUpgrade.Identity(fromVersion: 4, rationale: "Version 5 adds the optional calculation-only cashFlowContract companion without changing earlier terms (ADR-024/025, 2026-10-29)."),
-                    SecurityAssetClassTermsUpgrade.Identity(fromVersion: 5, rationale: "Version 6 adds the optional governed scalar rateUnit declaration without changing earlier terms.")
+                    SecurityAssetClassTermsUpgrade.Identity(fromVersion: 5, rationale: "Version 6 adds the optional governed scalar rateUnit declaration without changing earlier terms."),
+                    SecurityAssetClassTermsUpgrade.Identity(fromVersion: 6, rationale: "Version 7 adds the optional issue date, payment frequency and day count. Earlier records keep them absent, and calculations refuse until they are supplied.")
                 ],
                 SupportsProfileBackedTerms: true,
                 Aliases: [.. SecurityCanonicalAssetHomes.SecuritizedLabels.Where(static label => label != AssetClass)],
@@ -60,6 +63,9 @@ internal static class StructuredCreditAssetModule
                 CashFlowTermRoles =
                 [
                     new(SecurityCashFlowTermRole.Maturity, "maturity"),
+                    new(SecurityCashFlowTermRole.Issue, "issueDate"),
+                    new(SecurityCashFlowTermRole.PaymentFrequency, "paymentFrequency"),
+                    new(SecurityCashFlowTermRole.DayCount, "dayCount"),
                     new(SecurityCashFlowTermRole.PrincipalFace, "originalFace"),
                     new(SecurityCashFlowTermRole.CurrentFactor, "currentFactor"),
                     new(SecurityCashFlowTermRole.CouponRate, "couponOrIndex", ReadAfterSharedSpellings: true)
@@ -107,7 +113,11 @@ internal static class StructuredCreditAssetModule
                 // writable: ADR-024). Entry shapes: CallScheduleEntryFields, PutScheduleEntryFields.
                 Opt(SecurityVersionedTerms.CallScheduleKey, SecurityAssetTermFieldType.Array).Since(4),
                 Opt(SecurityVersionedTerms.PutScheduleKey, SecurityAssetTermFieldType.Array).Since(4),
-                Opt("cashFlowContract", SecurityAssetTermFieldType.Object).Since(5).ReadOnly()
+                Opt("cashFlowContract", SecurityAssetTermFieldType.Object).Since(5).ReadOnly(),
+                // The tranche's own accrual conventions (asset-class terms version 7).
+                Opt("issueDate", SecurityAssetTermFieldType.Date).Since(7),
+                Opt("paymentFrequency", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.CouponFrequency).Since(7),
+                Opt("dayCount", SecurityAssetTermFieldType.String).WithConvention(SecurityTermConventionKind.DayCount).Since(7)
             ],
             SchemaOrder: 16,
             ElementShapes:
@@ -135,6 +145,10 @@ internal static class StructuredCreditAssetModule
             [
                 Converted("CouponTerms.CouponType", "couponOrIndex",
                     "FSharpOption<CouponKind>.Some(CouponKind.NewOtherCoupon(bound.RequiredString(\"couponOrIndex\")))", "CouponOrIndex"),
+                Computed("CouponTerms.PaymentFrequency", "paymentFrequency",
+                    "ToPaymentFrequencyOption(bound.OptionalConventionString(\"paymentFrequency\"))",
+                    "terms.CouponTerms.PaymentFrequency |> Option.map PaymentFrequency.label"),
+                B("CouponTerms.DayCount", "dayCount", SecurityTermRead.DayCount),
                 Computed("TrancheContract.Kind", "structuredCreditKind",
                     "ToStructuredCreditKindOption(bound.OptionalConventionString(\"structuredCreditKind\"))",
                     "terms.Kind |> Option.map StructuredCreditKind.asString"),
@@ -156,10 +170,14 @@ internal static class StructuredCreditAssetModule
                 B("Pool.FactorScheduleReference", "factorSchedule", SecurityTermRead.OptionalString),
                 Listed("Pool.FactorScheduleEntries", "factorScheduleEntries", "FactorScheduleEntries(economicSchedules)",
                     "FactorScheduleEntries", ("asOfDate", "AsOfDate"), ("factor", "Factor")),
+                B("Dates.IssueDate", "issueDate", SecurityTermRead.StrictDate),
                 B("Dates.MaturityDate", "maturity", SecurityTermRead.OptionalDate),
                 Module("DeclaredSchedule",
                     "new DeclaredScheduleTerms(ReadScheduleConventions(json, assetClass, versionedTerms),\n                ReadCallPutSchedules(json, assetClass, versionedTerms))"),
-            ], VersionedSchedules: true, Inputs: SecurityCodecInputs.EconomicSchedules),
+            ], VersionedSchedules: true, Inputs: SecurityCodecInputs.EconomicSchedules)
+            {
+                VersionedOptionalScalarKeys = ["paymentFrequency", "dayCount", "issueDate"]
+            },
             CodecOrder = 15,
             EconomicFlattenings = [
                 Map("tranche", ("structuredProduct", "trancheClass")),
@@ -172,6 +190,9 @@ internal static class StructuredCreditAssetModule
                 // coupon frequency.
                 Map("factorSchedule", ("structuredProduct", "factorScheduleReference")),
                 Map("maturity", MaturityDate),
+                Map("issueDate", ("maturity", "issueDate")),
+                Map("paymentFrequency", ("coupon", "paymentFrequency")),
+                Map("dayCount", ("coupon", "dayCount")),
                 Map("weightedAverageCoupon", ("structuredProduct", "weightedAvgCoupon")),
                 Map("weightedAverageMaturityMonths", ("structuredProduct", "weightedAvgMaturityMonths")),
                 Map("weightedAverageLoanAgeMonths", ("structuredProduct", "weightedAvgLoanAgeMos")),

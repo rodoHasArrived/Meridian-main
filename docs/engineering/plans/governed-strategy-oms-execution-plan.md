@@ -20,7 +20,7 @@ Checked against source on 2026-11-30. These seams are extended; none are replace
 |---|---|---|
 | Strategy identity | `StrategyArtifact` / `StrategyArtifactRegistry` (`sa1-` ids), `DesignerStrategyVersion`, run binding via `StrategyRunEntry.StrategyArtifactId` | Landed. Designer runs record no `RiskLimits`, and cost assumptions are fixed engine defaults, not authored on the document |
 | Version comparison | `StrategyArtifactDiff`, `StrategyVersionDiffService`, `GET /api/workstation/runs/{runId}/strategy-version-diff`, browser panel beside the promotion checklist | Landed for the shared seam and browser. WPF surface outstanding |
-| Approval reset | `PromotionService.CheckDesignerPromotionAsync` refuses a changed or re-saved design; `DesignerDocumentLiveSource` re-verifies at activation | The refusal is now explained by the version comparison; behaviour is unchanged |
+| Approval reset | `PromotionService.CheckRevisionProvenanceAsync` refuses a changed or re-saved design; `DesignerDocumentLiveSource` re-verifies at activation | The refusal is now explained by the version comparison; behaviour is unchanged |
 | Validation | `StrategyEngineValidationService` (ready / degraded / blocked via `IsValid` + `IsDegraded`), `StrategyDesignService.Validate` | No backtest or paper path calls the engine validator; nothing computes `StrategyEngineDataAvailability` server-side |
 | Data coverage | `DataGapAnalyzer`, `IStorageCatalogService`, `BacktestPreflightService`, ad hoc checks in `DesignerBacktestService.CaptureReplayAsync` | No adapter from these to a strategy's declared data dependencies |
 | Authoring routes | `StrategyAuthoringRoute { Code, Designer, QuantScript }`; fail-closed refusals in `DesignerStrategyPlan.TryCompile` and `DesignerLiveFields` | Support boundaries exist only as refusal strings; the acceptance checklist is limited to covered call |
@@ -278,6 +278,13 @@ Slices 2, 3, 4 and 10 can run as parallel lanes. If you do, initialize
 - [ ] O5: `W11-EXEC-001` dependency test and OMS decomposition (rolling)
 - [ ] S7: QuantScript-to-Designer converter (exploratory)
 - [ ] E2 / O1 / S5 / O4: path pinning, broker capability matrix, shared validator, order-workbench read model
+  - O4 first slice (2026-12-24): per-order timeline read model `OrderTimelineProjection`
+    (`src/Meridian.Execution/OrderManagement/`) over the execution journal and the recovery state, at
+    `GET /api/execution/journal/orders/{orderId}/timeline`, shown in the browser Trading detail pane.
+    A broker outcome the OMS holds as awaiting evidence, and an unconfirmed cancel or replace, read
+    `OutcomeUnknown` and are never terminal (exit criterion "pending, disputed, or indeterminate broker
+    state stays visible"). Not yet: WPF consumption, booking from the ledger, the risk verdict and the
+    pre-trade preview (not retained per order).
 
 ## Validation per slice
 

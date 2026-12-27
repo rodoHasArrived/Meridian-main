@@ -1,3 +1,4 @@
+import { ReceiptDependencies } from "./accounting-screen.receipt-dependencies";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,7 @@ export function NativeFunding({ snapshot, scope }: { snapshot: AccountCashForeca
   return <section aria-label="Native funding" className="space-y-3">
     <h3 className="text-sm font-semibold">Funding by currency</h3>
     <p className="text-sm">Currencies settle independently. Hypothetical dates affect outstanding amounts only. Dates beyond {snapshot.inputs.periodEnd} defer cash without settling it.</p>
+    {current && <ReceiptDependencies snapshot={snapshot} scope={scope} />}
     {!current && <p>Historical methodology. Prepare a new v4 forecast to assess outstanding payments.</p>}
     {snapshot.residuals?.map((row, index) => <div key={index} className="flex flex-wrap items-center gap-3 text-sm">
       <span>{row.expectedFlowId} · {row.remainingAmount} {row.currency} · {row.status} · Due {row.originalReceiptDate}

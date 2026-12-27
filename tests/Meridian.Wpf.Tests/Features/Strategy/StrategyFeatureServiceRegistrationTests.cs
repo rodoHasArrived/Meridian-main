@@ -4,7 +4,6 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
-using Meridian.Backtesting.WalkForward;
 using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Domain.Events;
 using Meridian.Contracts.Domain.Models;
@@ -289,7 +288,7 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task DesktopEntryPoints_UseTheHostFactoryForSingleBatchAndWalkForward(bool registerOverrideFirst)
+    public async Task DesktopEntryPoints_UseTheHostFactoryForSingleAndBatchRuns(bool registerOverrideFirst)
     {
         using var env = new EnvironmentVariableScope().Set("MERIDIAN_SECURITY_MASTER_CONNECTION_STRING", null);
         await WriteBarsAsync(TestDataRoot, firstPrice: 100m);
@@ -328,20 +327,9 @@ public sealed class StrategyFeatureServiceRegistrationTests : TempDirectoryTestB
             }, new Progress<BatchBacktestProgress>(), CancellationToken.None);
         batch.Runs.Should().ContainSingle().Which.Result.Should().NotBeNull();
 
-        var walk = await provider.GetRequiredService<IWalkForwardService>().RunAsync(new WalkForwardRequest
-        {
-            BaseRequest = request,
-            StrategyDescriptor = "Synthetic replay probe",
-            StrategyFactory = _ => new ReplayProbe(),
-            ParameterGrid = [new()],
-            TrainingDays = 2,
-            TestDays = 2,
-            Objective = WalkForwardObjective.TotalReturn
-        });
-        walk.Windows.Should().ContainSingle().Which.TestResult.Should().NotBeNull();
         observed.Should().OnlyContain(run => run.DataRoot == TestDataRoot);
         observed.Select(run => (run.From, run.To)).Should().Equal(
-            (From, Through), (From, Through), (From, From.AddDays(1)), (From.AddDays(2), Through));
+            (From, Through), (From, Through));
     }
 
     private static BacktestRequest CreateRequest(string dataRoot) =>

@@ -38,7 +38,7 @@ public sealed class EditWatchlistDialog : Window
         Height = 400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E1E2E"));
+        Background = BrushRegistry.CardBackground;
 
         var grid = new Grid { Margin = new Thickness(20) };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -59,8 +59,8 @@ public sealed class EditWatchlistDialog : Window
         _colorCombo = new ComboBox
         {
             Margin = new Thickness(0, 0, 0, 16),
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-            Foreground = Brushes.White,
+            Background = BrushRegistry.CardBackground,
+            Foreground = BrushRegistry.PrimaryText,
         };
         var selectedIndex = 0;
         for (var i = 0; i < Colors.Length; i++)
@@ -83,9 +83,9 @@ public sealed class EditWatchlistDialog : Window
         _symbolsBox = new TextBox
         {
             Margin = new Thickness(0, 4, 0, 16),
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-            Foreground = Brushes.White,
-            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3A3A4E")),
+            Background = BrushRegistry.CardBackground,
+            Foreground = BrushRegistry.PrimaryText,
+            BorderBrush = BrushRegistry.Border,
             Padding = new Thickness(8),
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -103,17 +103,17 @@ public sealed class EditWatchlistDialog : Window
         buttonPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetRow(buttonPanel, 6);
 
-        var deleteButton = CreateButton("Delete", "#F44336");
+        var deleteButton = CreateButton("Delete", BrushRegistry.Error);
         deleteButton.Click += (_, _) => { ShouldDelete = true; DialogResult = true; Close(); };
         Grid.SetColumn(deleteButton, 0);
         buttonPanel.Children.Add(deleteButton);
 
-        var cancelButton = CreateButton("Cancel", "#3A3A4E");
+        var cancelButton = CreateButton("Cancel", BrushRegistry.MutedText);
         cancelButton.Click += (_, _) => { DialogResult = false; Close(); };
         Grid.SetColumn(cancelButton, 2);
         buttonPanel.Children.Add(cancelButton);
 
-        var saveButton = CreateButton("Save", "#4CAF50");
+        var saveButton = CreateButton("Save", BrushRegistry.Success);
         saveButton.Margin = new Thickness(8, 0, 0, 0);
         saveButton.Click += OnSaveClick;
         Grid.SetColumn(saveButton, 3);
@@ -125,7 +125,7 @@ public sealed class EditWatchlistDialog : Window
 
     private void AddLabel(Grid grid, string text, int row)
     {
-        var label = new TextBlock { Text = text, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 4) };
+        var label = new TextBlock { Text = text, Foreground = BrushRegistry.PrimaryText, Margin = new Thickness(0, 0, 0, 4) };
         Grid.SetRow(label, row);
         grid.Children.Add(label);
     }
@@ -133,17 +133,17 @@ public sealed class EditWatchlistDialog : Window
     private static TextBox CreateTextBox() => new()
     {
         Margin = new Thickness(0, 4, 0, 16),
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A3E")),
-        Foreground = Brushes.White,
-        BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3A3A4E")),
+        Background = BrushRegistry.CardBackground,
+        Foreground = BrushRegistry.PrimaryText,
+        BorderBrush = BrushRegistry.Border,
         Padding = new Thickness(8, 6, 8, 6),
     };
 
-    private static Button CreateButton(string content, string bgColor) => new()
+    private static Button CreateButton(string content, Brush background) => new()
     {
         Content = content,
         Width = 100,
-        Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgColor)),
+        Background = background,
         Foreground = Brushes.White,
         BorderThickness = new Thickness(0),
         Padding = new Thickness(12, 8, 12, 8),

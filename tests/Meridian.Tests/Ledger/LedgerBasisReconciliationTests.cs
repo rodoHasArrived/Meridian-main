@@ -23,6 +23,8 @@ public sealed class LedgerBasisReconciliationTests
     private static readonly LedgerAccount InterestReceivable = new("Assets:InterestReceivable", LedgerAccountType.Asset);
     private static readonly LedgerAccount UnrealizedGain = new("Revenue:UnrealizedGain", LedgerAccountType.Revenue);
     private static readonly LedgerAccount InterestIncome = new("Revenue:InterestIncome", LedgerAccountType.Revenue);
+    private static readonly LedgerAccount RetainedEarnings = new("Equity:RetainedEarnings", LedgerAccountType.Equity);
+    private static readonly LedgerAccount Fees = new("Expenses:Fees", LedgerAccountType.Expense);
     private static readonly LedgerAccount OtherIncome = new("Revenue:Other", LedgerAccountType.Revenue);
 
     // Fixture A — one retained purchase event consumed by two independently configured books.
@@ -353,6 +355,247 @@ public sealed class LedgerBasisReconciliationTests
         result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Incompatible);
         result.Bridge.Should().BeEmpty("no amounts are compared across currencies without a translation policy");
     }
+
+    // Book A closed its period, Book B has not: 10 of income sits in A's equity and in B's revenue.
+    [Fact]
+    public void ClosingOneBook_IsAPeriodCloseDifference_NotAResidualOrAnEconomicOne()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var income = Guid.NewGuid();
+        var closing = Posting(bookA, Mark, Guid.NewGuid(), (InterestIncome, 10m), (RetainedEarnings, -10m)) with
+        { PostingKind = LedgerPostingKindDto.ClosingEntry };
+
+        var result = LedgerBasisReconciliation.Reconcile(
+            bookA, [Posting(bookA, Trade, income, (Cash, 10m), (InterestIncome, -10m)), closing],
+            bookB, [Posting(bookB, Trade, income, (Cash, 10m), (InterestIncome, -10m))], AsOf);
+
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Explained);
+        Line(result, InterestIncome).Attributions.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new { Kind = LedgerBasisDifferenceKindDto.PeriodClose, PrimaryAmount = -10m, ComparisonAmount = 0m, Difference = 10m });
+        Line(result, RetainedEarnings).Attributions.Single().Difference.Should().Be(-10m);
+        Section(result, LedgerBasisBridgeSectionKindDto.Revenue).PeriodClose.Should().Be(10m);
+        Section(result, LedgerBasisBridgeSectionKindDto.Equity).PeriodClose.Should().Be(-10m);
+        Section(result, LedgerBasisBridgeSectionKindDto.NetAssets).PeriodClose.Should().Be(0m);
+        Section(result, LedgerBasisBridgeSectionKindDto.NetAssets).Difference.Should().Be(0m, "closing a book does not change what it owns");
+        result.EconomicEvents.Should().ContainSingle("a closing entry is not an economic event");
+    }
+
+    [Fact]
+    public void ReopenedBook_LeavesNoPeriodCloseDifference()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var closing = Posting(bookA, Mark, Guid.NewGuid(), (InterestIncome, 10m), (RetainedEarnings, -10m)) with
+        { PostingKind = LedgerPostingKindDto.ClosingEntry };
+        var reopen = Correcting(closing, Posting(bookA, Mark, Guid.NewGuid(), (RetainedEarnings, 10m), (InterestIncome, -10m)));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [closing, reopen], bookB, [], AsOf);
+
+        result.AccountsWithDifference.Should().Be(0);
+        result.EconomicEvents.Should().BeEmpty();
+    }
+
+    // A "closing entry" that moves an asset did more than close, so it is never waved through as a close.
+    [Fact]
+    public void ClosingEntryThatTouchesAnAsset_IsNotExplainedAsPeriodClose()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var odd = Posting(bookA, Mark, null, (Cash, 7m), (RetainedEarnings, -7m)) with { PostingKind = LedgerPostingKindDto.ClosingEntry };
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [odd], bookB, [], AsOf);
+
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.UnexplainedResidual);
+        Line(result, Cash).UnexplainedResidual.Should().Be(-7m);
+    }
+
+    // Book A posted then reversed the purchase; Book B still carries it at 110.
+    [Fact]
+    public void ReversedPosting_LeavesTheEventInOneBook_AndNamesNoSecondEvent()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m));
+        var reversal = Correcting(original, Posting(bookA, Mark, Guid.NewGuid(), (Cash, 100m), (Investments, -100m)));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [original, reversal],
+            bookB, [Posting(bookB, Trade, purchase, (Investments, 110m), (Cash, -110m))], AsOf);
+
+        var attribution = Line(result, Investments).Attributions.Should().ContainSingle().Subject;
+        attribution.Kind.Should().Be(LedgerBasisDifferenceKindDto.RecognitionOrTiming, "a reversed posting is not a measurement of zero");
+        attribution.EventKey.Should().Be(purchase.ToString("D"));
+        attribution.Difference.Should().Be(110m);
+        var lineage = result.EconomicEvents.Should().ContainSingle().Subject;
+        lineage.PostedInPrimary.Should().BeFalse();
+        lineage.PostedInComparison.Should().BeTrue();
+        lineage.Postings.Single(p => p.JournalEntryId == original.Entry.JournalEntryId)
+            .ReversedByJournalEntryId.Should().Be(reversal.Entry.JournalEntryId);
+    }
+
+    // Book A first posts 100, then rebooks to 110; Book B posted 110 at once. The books agree.
+    [Fact]
+    public void RebookToTheSameAmount_LeavesNoDifferenceToExplain()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m));
+        var rebook = Correcting(original, Posting(bookA, Mark, Guid.NewGuid(),
+            (Cash, 100m), (Investments, -100m), (Investments, 110m), (Cash, -110m)));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [original, rebook],
+            bookB, [Posting(bookB, Trade, purchase, (Investments, 110m), (Cash, -110m))], AsOf);
+
+        result.Lines.Should().OnlyContain(line => line.Attributions.Count == 0, "offsetting pseudo-differences would mislead a reviewer");
+        result.EconomicEvents.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ReversedAndReclassifiedPosting_IsAClassificationDifference()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var receipt = Guid.NewGuid();
+        var original = Posting(bookA, Trade, receipt, (Cash, 5m), (InterestIncome, -5m));
+        var reversal = Correcting(original, Posting(bookA, Mark, Guid.NewGuid(), (InterestIncome, 5m), (Cash, -5m)));
+        var reclassified = Posting(bookA, Mark, receipt, (Cash, 5m), (OtherIncome, -5m)) with { PostingKind = LedgerPostingKindDto.Adjustment };
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [original, reversal, reclassified],
+            bookB, [Posting(bookB, Trade, receipt, (Cash, 5m), (InterestIncome, -5m))], AsOf);
+
+        Line(result, InterestIncome).Attributions.Single().Kind.Should().Be(LedgerBasisDifferenceKindDto.Classification);
+        Line(result, OtherIncome).Attributions.Single().Kind.Should().Be(LedgerBasisDifferenceKindDto.Classification);
+    }
+
+    // The governed rebook is one journal: the full inverse plus the replacement on another account.
+    [Fact]
+    public void RebookToAnotherAccount_IsAClassificationDifference_NotAMeasurementOfZero()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m));
+        var rebook = Correcting(original, Posting(bookA, Mark, Guid.NewGuid(),
+            (Cash, 100m), (Investments, -100m), (InterestReceivable, 100m), (Cash, -100m)));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [original, rebook],
+            bookB, [Posting(bookB, Trade, purchase, (Investments, 100m), (Cash, -100m))], AsOf);
+
+        Line(result, Investments).Attributions.Single().Kind.Should().Be(LedgerBasisDifferenceKindDto.Classification);
+        Line(result, InterestReceivable).Attributions.Single().Kind.Should().Be(LedgerBasisDifferenceKindDto.Classification);
+        var assets = Section(result, LedgerBasisBridgeSectionKindDto.Assets);
+        (assets.Measurement, assets.Classification).Should().Be((0m, 0m), "a move between asset accounts changes no section total");
+    }
+
+    [Fact]
+    public void SecondReversalOfOnePosting_LeavesItsSurplusVisibleAndUnsettled()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var purchase = Guid.NewGuid();
+        var original = Posting(bookA, Trade, purchase, (Investments, 100m), (Cash, -100m));
+        LedgerJournalEntryRecord Reverse() => Correcting(original, Posting(bookA, Mark, Guid.NewGuid(), (Cash, 100m), (Investments, -100m)));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [original, Reverse(), Reverse()],
+            bookB, [Posting(bookB, Trade, purchase, (Investments, 100m), (Cash, -100m))], AsOf);
+
+        var attribution = Line(result, Investments).Attributions.Single();
+        (attribution.PrimaryAmount, attribution.Difference).Should().Be((-100m, 200m));
+        attribution.Kind.Should().Be(LedgerBasisDifferenceKindDto.RecognitionOrTiming);
+        attribution.UnsettledReason.Should().Contain("left a balance");
+    }
+
+    [Fact]
+    public void ClosingEntryThatOnlyReclassifiesIncome_IsNotExplainedAsPeriodClose()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var odd = Posting(bookA, Mark, null, (InterestIncome, 7m), (OtherIncome, -7m)) with { PostingKind = LedgerPostingKindDto.ClosingEntry };
+
+        LedgerBasisReconciliation.Reconcile(bookA, [odd], Book(AccountingBasisKindDto.Gaap), [], AsOf)
+            .Status.Should().Be(LedgerBasisReconciliationStatusDto.UnexplainedResidual);
+    }
+
+    // Book B declares what it recognizes. The mark is outside Book A's declared policy; the fee is inside it.
+    [Fact]
+    public void Declarations_SeparateDeclaredNonRecognitionFromAMissingPosting()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var bRecords = new[]
+        {
+            Typed(Posting(bookB, Mark, Guid.NewGuid(), (Investments, 10m), (UnrealizedGain, -10m)), "synthetic.fair-value-mark"),
+            Typed(Posting(bookB, Mark, Guid.NewGuid(), (Fees, 4m), (Cash, -4m)), "synthetic.fee"),
+            Posting(bookB, Mark, Guid.NewGuid(), (Cash, 3m), (OtherIncome, -3m))
+        };
+        var declarations = Declared((bookA, ["synthetic.fee"]), (bookB, ["synthetic.fee", "synthetic.fair-value-mark"]));
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [], bookB, bRecords, AsOf, declarations);
+
+        var mark = Line(result, Investments).Attributions.Single();
+        mark.Kind.Should().Be(LedgerBasisDifferenceKindDto.NotRecognized);
+        mark.EventType.Should().Be("synthetic.fair-value-mark");
+        mark.AccountingDate.Should().Be(new DateOnly(2026, 6, 30));
+        Line(result, Fees).Attributions.Single().Kind.Should().Be(LedgerBasisDifferenceKindDto.AwaitingPosting);
+        var untyped = Line(result, OtherIncome).Attributions.Single();
+        untyped.Kind.Should().Be(LedgerBasisDifferenceKindDto.RecognitionOrTiming);
+        untyped.UnsettledReason.Should().Contain("No source event type");
+        result.EventsAwaitingPosting.Should().Be(1, "the fee touches two accounts but is one event");
+        result.Reason.Should().Contain("1 economic event(s)");
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Explained);
+
+        // Assets: +10 mark not recognized, -4 fee awaiting, +3 unsettled = 9.
+        var assets = Section(result, LedgerBasisBridgeSectionKindDto.Assets);
+        (assets.NotRecognized, assets.AwaitingPosting, assets.RecognitionOrTiming, assets.ComparisonTotal).Should().Be((10m, -4m, 3m, 9m));
+        LedgerBasisReconciliation.Reconcile(bookA, [], bookB, bRecords, AsOf).ContentHash
+            .Should().NotBe(result.ContentHash, "how a difference was settled is part of the result");
+    }
+
+    [Fact]
+    public void UndeclaredBook_LeavesTheDifferenceUnsettledAndSaysWhy()
+    {
+        var bookA = Book(AccountingBasisKindDto.Primary);
+        var bookB = Book(AccountingBasisKindDto.Gaap);
+        var mark = Typed(Posting(bookB, Mark, Guid.NewGuid(), (Investments, 10m), (UnrealizedGain, -10m)), "synthetic.fair-value-mark");
+
+        var result = LedgerBasisReconciliation.Reconcile(bookA, [], bookB, [mark], AsOf, Declared((bookB, ["synthetic.fair-value-mark"])));
+
+        var attribution = Line(result, Investments).Attributions.Single();
+        attribution.Kind.Should().Be(LedgerBasisDifferenceKindDto.RecognitionOrTiming);
+        attribution.UnsettledReason.Should().Contain("Synthetic Primary book").And.Contain("2026-06-30");
+    }
+
+    [Fact]
+    public void ConsolidationBook_IsNotAnAccountingBasisOfTheEntity()
+    {
+        var primary = Book(AccountingBasisKindDto.Gaap);
+        var consolidation = Book(AccountingBasisKindDto.Primary) with { AccountingPolicyId = "consolidation-v2", AccountingPolicyVersion = "w10-v2" };
+
+        var result = LedgerBasisReconciliation.Reconcile(primary, [], consolidation, [], AsOf);
+
+        result.Status.Should().Be(LedgerBasisReconciliationStatusDto.Incompatible);
+        result.Reason.Should().Contain("consolidation book");
+    }
+
+    private static LedgerBasisBridgeSectionDto Section(LedgerBasisReconciliationDto result, LedgerBasisBridgeSectionKindDto section)
+        => result.Bridge.Single(entry => entry.Section == section);
+
+    /// <summary>A posting retained as a governed correction of another: a predecessor link, no reversal tag.</summary>
+    private static LedgerJournalEntryRecord Correcting(LedgerJournalEntryRecord original, LedgerJournalEntryRecord correction)
+        => correction with { PostingKind = LedgerPostingKindDto.Adjustment, SourceJournalEntryId = original.Entry.JournalEntryId };
+
+    private static LedgerJournalEntryRecord Typed(LedgerJournalEntryRecord record, string type)
+        => record with
+        {
+            Entry = new JournalEntry(record.Entry.JournalEntryId, record.Entry.Timestamp, record.Entry.Description, record.Entry.Lines,
+                new JournalEntryMetadata(Tags: new Dictionary<string, string> { [LedgerEconomicEventCoverage.SourceEventTypeTag] = type }))
+        };
+
+    private static LedgerEventRecognitionRequirements Declared(params (LedgerBookRecord Book, string[] Types)[] books)
+        => new(books.Select(pair => (pair.Book.LedgerBookId, (IReadOnlyList<LedgerBookIdentityRevisionRecord>)[],
+            (IReadOnlyList<LedgerBookEventRecognitionDeclarationRecord>)[new LedgerBookEventRecognitionDeclarationRecord(pair.Book.LedgerBookId,
+                pair.Book.AccountingPolicyId, pair.Book.AccountingPolicyVersion, pair.Types, "synthetic-controller", "Synthetic declaration", Trade)])));
 
     private static LedgerBasisReconciliationLineDto Line(LedgerBasisReconciliationDto result, LedgerAccount account)
         => result.Lines.Single(line => line.AccountName == account.Name);

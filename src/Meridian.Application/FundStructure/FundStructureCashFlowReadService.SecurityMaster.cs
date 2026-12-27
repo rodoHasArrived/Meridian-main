@@ -9,24 +9,29 @@ namespace Meridian.Application.FundStructure;
 
 internal sealed partial class FundStructureCashFlowReadService
 {
-    private async Task<IReadOnlyList<GovernanceCashFlowEntryDto>> BuildSecurityMasterProjectedEntriesAsync(
+    private async Task<(IReadOnlyList<GovernanceCashFlowEntryDto> Entries, bool CountedElsewhere)> BuildSecurityMasterProjectedEntriesAsync(
         AccountSummaryDto account,
         StructureScope scoped,
         string currency,
         DateTimeOffset projectionWindowStart,
         DateTimeOffset projectionWindowEnd,
         IReadOnlyList<GovernanceCashFlowEntryDto> existingEntries,
+        HashSet<Guid> countedAssignments,
         CancellationToken ct)
     {
         if (_securityMasterQueryService is null)
         {
-            return [];
+            return ([], false);
         }
 
-        var assignments = ResolveSecurityMasterInstrumentAssignmentsForAccount(account, scoped);
-        if (assignments.Count == 0)
+        // An account's own assignment still wins over the shared one for the same security; only the
+        // selected assignment is checked, so a counted one is not replaced by a lower-priority one.
+        var selected = ResolveSecurityMasterInstrumentAssignmentsForAccount(account, scoped);
+        var assignments = selected.Where(assignment => countedAssignments.Add(assignment.AssignmentId)).ToArray();
+        var countedElsewhere = assignments.Length < selected.Count;
+        if (assignments.Length == 0)
         {
-            return [];
+            return ([], countedElsewhere);
         }
 
         var projections = await Task.WhenAll(assignments.Select(assignment =>
@@ -39,11 +44,11 @@ internal sealed partial class FundStructureCashFlowReadService
                 existingEntries,
                 ct))).ConfigureAwait(false);
 
-        return projections
+        return (projections
             .SelectMany(static entries => entries)
             .OrderBy(static entry => entry.EventDate)
             .ThenBy(static entry => entry.EventKind)
-            .ToList();
+            .ToList(), countedElsewhere);
     }
 
     private IReadOnlyList<SecurityMasterInstrumentAssignment> ResolveSecurityMasterInstrumentAssignmentsForAccount(
@@ -236,7 +241,7 @@ internal sealed partial class FundStructureCashFlowReadService
 
         var economicTask = _securityMasterQueryService.GetEconomicDefinitionByIdAsync(assignment.SecurityId, ct);
         var corporateActionsTask = assignment.Units.HasValue && assignment.Units.Value != 0m
-            ? _securityMasterQueryService.GetCorporateActionsAsync(assignment.SecurityId, ct)
+            ? _securityMasterQueryService.GetEffectiveCorporateActionsAsync(assignment.SecurityId, projectionWindowStart, ct)
             : Task.FromResult<IReadOnlyList<CorporateActionDto>>([]);
 
         await Task.WhenAll(economicTask, corporateActionsTask).ConfigureAwait(false);
@@ -248,11 +253,7 @@ internal sealed partial class FundStructureCashFlowReadService
         }
 
         var effectiveCurrency = ResolveSecurityMasterProjectionCurrency(assignment, economic, account);
-        if (!MatchesCurrency(effectiveCurrency, currency))
-        {
-            return [];
-        }
-
+        var assignmentMatchesCurrency = MatchesCurrency(effectiveCurrency, currency);
         var allEntries = existingEntries.ToList();
         var projectedEntries = new List<GovernanceCashFlowEntryDto>();
         var corporateActions = await corporateActionsTask.ConfigureAwait(false);
@@ -278,6 +279,14 @@ internal sealed partial class FundStructureCashFlowReadService
                     continue;
                 }
 
+                // A declared dividend stands in for the recurring estimate whatever it is paid in, but
+                // only cash in the requested currency belongs in this view: nothing here converts.
+                hasDividendActionInWindow = true;
+                if (!MatchesCurrency(string.IsNullOrWhiteSpace(action.Currency) ? effectiveCurrency : action.Currency.Trim(), currency))
+                {
+                    continue;
+                }
+
                 var entry = new GovernanceCashFlowEntryDto(
                     eventDate,
                     amount,
@@ -292,11 +301,14 @@ internal sealed partial class FundStructureCashFlowReadService
                     SecurityId: assignment.SecurityId,
                     SecurityDisplayName: economic.DisplayName,
                     SecurityTypeName: economic.TypeName);
-                if (TryAddSecurityMasterProjectedEntry(allEntries, projectedEntries, entry))
-                {
-                    hasDividendActionInWindow = true;
-                }
+                TryAddSecurityMasterProjectedEntry(allEntries, projectedEntries, entry);
             }
+        }
+
+        // The recurring estimate and principal are stated in the assignment's currency.
+        if (!assignmentMatchesCurrency)
+        {
+            return projectedEntries;
         }
 
         var recurringEventKind = DetermineSecurityIncomeEventKind(economic);

@@ -24,7 +24,8 @@ public static partial class WorkstationEndpoints
         string? Currency,
         Guid? AccountId = null,
         DateTimeOffset? BalanceAsOf = null,
-        IReadOnlyDictionary<string, decimal>? ReportedPrices = null);
+        IReadOnlyDictionary<string, decimal>? ReportedPrices = null,
+        PaperBookSampleMarks? SampleMarks = null);
 
     // Accept the reporting route's explicit whole-book selectors. A malformed, repeated or
     // unsupported selector must not turn into an unfiltered read of the host's portfolio.
@@ -44,17 +45,36 @@ public static partial class WorkstationEndpoints
         return true;
     }
 
+    /// <summary>
+    /// Whether the caller may read this host's portfolio under this scope at all, whatever state it is
+    /// in. Kept analysis of a book follows the same rule as the book itself.
+    /// </summary>
+    private static async Task<bool> CanReadPortfolioScopeAsync(HttpContext context, Guid? accountId, IOrderManager? oms)
+    {
+        switch (context.RequestServices.GetService<IPortfolioState>())
+        {
+            case null:
+                return false;
+            case BrokeragePortfolioState broker:
+                return accountId.HasValue && await CanReadBrokerPortfolioAsync(broker, accountId, context).ConfigureAwait(false);
+        }
+
+        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } scoped })
+            return accountId == scoped.FundAccountId
+                && await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, scoped, UserPermission.ViewTrades).ConfigureAwait(false);
+        return !accountId.HasValue;
+    }
+
     private static async Task<PortfolioBook?> ReadPortfolioBookAsync(
         HttpContext context, Guid? accountId, IOrderManager? oms)
     {
-        var portfolio = context.RequestServices.GetService<IPortfolioState>();
-        if (portfolio is null)
+        if (!await CanReadPortfolioScopeAsync(context, accountId, oms).ConfigureAwait(false))
             return null;
+        var portfolio = context.RequestServices.GetRequiredService<IPortfolioState>();
 
-        if (portfolio is BrokeragePortfolioState broker)
+        if (portfolio is BrokeragePortfolioState)
         {
-            if (accountId is not { } id || !await CanReadBrokerPortfolioAsync(broker, id, context).ConfigureAwait(false))
-                return null;
+            var id = accountId!.Value;
 
             // Read one authorized retained observation. The mutable singleton's cash and
             // symbol index could otherwise change accounts between successive reads.
@@ -80,17 +100,6 @@ public static partial class WorkstationEndpoints
                 snapshot.AccountSnapshot?.AsOf, prices);
         }
 
-        if (oms is Meridian.Execution.OrderManagementSystem { ScopedPaperBook: { } scoped })
-        {
-            if (accountId != scoped.FundAccountId ||
-                !await ExecutionEndpoints.CanAccessScopedPaperBookAsync(context, scoped, UserPermission.ViewTrades).ConfigureAwait(false))
-                return null;
-        }
-        else if (accountId.HasValue)
-        {
-            return null;
-        }
-
         if (portfolio is PaperTradingPortfolio paper)
         {
             if (paper.GetSingleAccountValuationSnapshot() is not { AccountingEquity: { } equity } account ||
@@ -103,7 +112,8 @@ public static partial class WorkstationEndpoints
                 return null;
             return new(account.Positions, account.Cash, equity,
                 account.RealisedPnl, account.UnrealisedPnl,
-                CurrencyCodeCatalog.TryNormalizeRecognized(account.FunctionalCurrency, out var code) ? code : null, accountId);
+                CurrencyCodeCatalog.TryNormalizeRecognized(account.FunctionalCurrency, out var code) ? code : null, accountId,
+                SampleMarks: paper.SampleMarks);
         }
 
         if (portfolio is IMultiAccountPortfolioState || accountId.HasValue)
@@ -137,6 +147,9 @@ public static partial class WorkstationEndpoints
                 (mark, observed) = (null, null);
             if (mark is null && book.ReportedPrices?.TryGetValue(position.Symbol, out var reported) == true)
                 mark = reported;
+            // A seeded price keeps its own date, so the desk shows how old it is.
+            else if (mark is null && book.SampleMarks is { } sample && sample.Prices.TryGetValue(position.Symbol, out var seeded))
+                (mark, observed) = (seeded, sample.AsOf);
             prices[position.Symbol] = mark;
             // Alpaca can omit unrealized_pl, which the legacy adapter represents as
             // zero. Without a reported price, no broker P&L can be established here.

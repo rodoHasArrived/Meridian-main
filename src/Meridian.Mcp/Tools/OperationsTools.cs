@@ -36,6 +36,18 @@ public sealed class OperationsTools(LedgerApiClient api)
     public Task<string> GetSetupReadinessAsync(CancellationToken ct = default) =>
         ReadAsync("Setup readiness", "api/workstation/setup-assistant", null, null, ct);
 
+    [McpServerTool(Name = "get_page_readiness")]
+    [Description("Explain why one workstation page is empty, refusing or limited: the setup capabilities that page needs, the same answer the browser and desktop workstations show above it. Returns each capability's status, statusDetail, needsAttention (blocked or degraded) and only the setup steps it still lacks, naming the setting, its owner and what the host does without it. An empty capabilities list means the page has no declared requirement and was not assessed; it is never evidence that the page is ready. needsAttention false can still be Unverified, which is not ready. It does not cover permissions, provider entitlement or trading authority. Use get_setup_readiness for the whole installation. Reading it changes nothing.")]
+    public Task<string> GetPageReadinessAsync(
+        [Description("Workstation page path, for example /accounting/close, /reporting/run or /trading")] string page,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(page) || !page.TrimStart().StartsWith('/') || page.Length > 512 || page.Any(char.IsControl))
+            throw new ArgumentException("A workstation page path starting with / is required, at most 512 characters.", nameof(page));
+        return ReadAsync("Page readiness", "api/workstation/setup-assistant/page-readiness", null,
+            new Dictionary<string, string?> { ["page"] = page.Trim() }, ct);
+    }
+
     [McpServerTool(Name = "get_feature_capabilities")]
     [Description("List the workstation's declared feature switches, the same list Settings shows: each capability's key, workspace, whether it is on, the rule that decided it (Default, Override or Permanent), whether it can be switched off, the surfaces that actually read the switch (enforcedBy: BrowserWorkstation, WpfWorkstation) and an enforcementGap explaining what switching it off would fail to change, the desktop pages it hides (desktopPageTags), the Setup Assistant capability the feature depends on (setupCapabilityId, setupCapabilityLabel), plus configured overrides that match no declared capability. A switch that is on is not evidence the feature is configured, connected or authorized: use get_setup_readiness for that. A switch no surface reads changes nothing when off; never present it as hiding or disabling a feature. Reading it changes nothing.")]
     public Task<string> GetFeatureCapabilitiesAsync(CancellationToken ct = default) =>
@@ -70,7 +82,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         [Description("Break identifier")] string breakId,
         CancellationToken ct = default) =>
         ReadAsync("Reconciliation break", "api/workstation/reconciliation/break-queue/{breakId}",
-            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+            new Dictionary<string, string> { ["breakId"] = RequireBreakId(breakId) }, null, ct);
 
     [McpServerTool(Name = "get_reconciliation_break_history")]
     [Description("Read the retained audit history of one reconciliation break: who assigned, reviewed, resolved, signed off or reopened it, when, and with what rationale.")]
@@ -78,7 +90,7 @@ public sealed class OperationsTools(LedgerApiClient api)
         [Description("Break identifier")] string breakId,
         CancellationToken ct = default) =>
         ReadAsync("Reconciliation break history", "api/workstation/reconciliation/break-queue/{breakId}/audit",
-            new Dictionary<string, string> { ["breakId"] = breakId }, null, ct);
+            new Dictionary<string, string> { ["breakId"] = RequireBreakId(breakId) }, null, ct);
 
     [McpServerTool(Name = "get_close_readiness")]
     [Description("Explain whether a fund account can close: the server's evaluation with status, IsReadyToClose, the latest provider sync, ledger as-of date and reconciliation run, each component's reason and evidence link, the blockers and the next actions. The score is a weighted summary; explain readiness from the blockers, not the score. Requires maintenance or lending management permission. Readiness reflects retained evidence at evaluation time; reading it does not close anything.")]
@@ -160,9 +172,42 @@ public sealed class OperationsTools(LedgerApiClient api)
         }, ct);
     }
 
+    [McpServerTool(Name = "list_investigations")]
+    [Description("List the configured operator's own investigations: each question, its notes, revision, created and updated times, the pages gathered to answer it (route, label, when added, and the record each page shows when the host recognises one), and the figures kept with it (label, exact amount, currency, when added and source address). Investigations are personal working state, never financial records or approvals. Use get_investigation_changes before relying on a page: a page reopens the record as it is now. Reading it changes nothing.")]
+    public Task<string> ListInvestigationsAsync(CancellationToken ct = default) =>
+        ReadAsync("Investigations", "api/workstation/operator/investigations", null, null, ct);
+
+    [McpServerTool(Name = "get_investigation_changes")]
+    [Description("For one of the operator's investigations, say whether the record behind each page changed since the page was added. Status per page: Unchanged, Changed (with the version and state then and now), NoLongerAvailable (not found or no longer visible to this operator), NotCheckable (the page shows no recognised record, or no version was captured) or Unavailable (the source could not be read; nothing is known). Only instruments, reconciliation cases and report runs are checked, under the same permissions as their own pages. Unchanged means the same version and state, not that the underlying figures were re-verified. Each kept figure is read again under the same permissions and returned with the same statuses, its amount then and its amount now; amounts in different currencies or scopes are never compared. Reading it changes nothing.")]
+    public Task<string> GetInvestigationChangesAsync(
+        [Description("Investigation identifier, as list_investigations returns it")] string investigationId,
+        CancellationToken ct = default) =>
+        ReadAsync("Investigation changes", "api/workstation/operator/investigations/{investigationId}/freshness",
+            new Dictionary<string, string> { ["investigationId"] = RequireInvestigationId(investigationId) }, null, ct);
+
+    private static string RequireInvestigationId(string value)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length is 0 or > 64 || !trimmed.All(static character => char.IsAsciiLetterOrDigit(character) || character == '-'))
+            throw new ArgumentException("An investigation identifier such as inv-0123456789ab is required.", nameof(value));
+        return trimmed;
+    }
+
     private Task<string> ReadAsync(string subject, string route, IReadOnlyDictionary<string, string>? routeValues,
         IReadOnlyDictionary<string, string?>? query, CancellationToken ct) =>
         WorkstationReads.ReadAsync(api, subject, route, routeValues, query, ct);
+
+    /// <summary>
+    /// The host serves the case taxonomy at <c>break-queue/taxonomy</c>, beside
+    /// <c>break-queue/{breakId}</c>. That word as an identifier would return the taxonomy
+    /// labelled as a break, so it is refused before any request is made.
+    /// </summary>
+    private static string RequireBreakId(string breakId)
+    {
+        if (string.Equals(breakId?.Trim(), "taxonomy", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("'taxonomy' is not a break identifier. Use an identifier returned by list_reconciliation_breaks or get_operator_inbox.", nameof(breakId));
+        return breakId!;
+    }
 
     private static Guid RequireGuid(string value, string parameter)
     {

@@ -1,3 +1,4 @@
+import { describeCompatibilityLevel } from "@/screens/strategy-screen.comparison.view-model";
 import { retainedPlot } from "@/test/strategy-plot-fixture";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -12,8 +13,6 @@ import {
   buildPlotStudyRows,
   buildPlotToolState,
   buildPlotToolTabs,
-  buildPaperPromotionApprovalRequest,
-  buildPromotionApprovalForm,
   buildPromotionHistoryDetail,
   buildPromotionPanelState,
   buildPromotionHistoryTable,
@@ -30,7 +29,8 @@ import {
   useStrategyRunLibraryViewModel,
   type StrategyRunLibraryServices
 } from "@/screens/strategy-screen.view-model";
-import type { MetricSnapshot, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, StrategyRunRecord, StrategyRunReviewPacket, RunDiff, RunComparisonRow } from "@/types";
+import { eligiblePromotionEvaluation } from "@/test/promotion-evaluation";
+import type { MetricSnapshot, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, StrategyRunRecord, RunDiff, RunComparisonRow } from "@/types";
 
 const runs: StrategyRunRecord[] = [
   {
@@ -190,59 +190,18 @@ const promotionEvaluation: PromotionEvaluationResult = {
   blockingReasons: ["Sharpe ratio below promotion threshold.", "Drawdown exceeds paper gate."]
 };
 
-function buildPromotionReviewPacket(
-  retainedEvidenceReferences: string[] = ["evidence://evidence-vault/ev-0123456789abcdef01234567"]
-): StrategyRunReviewPacket {
-  return {
-    runId: "run-2",
-    generatedAt: "2026-08-03T12:00:00Z",
-    run: {
-      summary: {
-        runId: "run-2",
-        strategyId: "strat-2",
-        strategyName: "Index Momentum",
-        mode: "Backtest",
-        engine: "QuantConnect",
-        status: "Completed",
-        startedAt: "2026-08-01T12:00:00Z",
-        completedAt: "2026-08-02T12:00:00Z",
-        datasetReference: "US Equities",
-        feedReference: null,
-        portfolioId: "portfolio-run-2",
-        ledgerReference: "ledger-run-2",
-        netPnl: 1900,
-        totalReturn: 0.019,
-        finalEquity: 101900,
-        fillCount: 8,
-        lastUpdatedAt: "2026-08-02T12:00:00Z",
-        auditReference: "audit-run-2"
-      },
-      parameters: {},
-      portfolio: null,
-      ledger: null,
-      evidenceLoop: {
-        operatorAcceptanceCriteria: ["Review the retained Backtest-to-Paper source."],
-        retainedEvidenceReferences,
-        accountingRecordReferences: [],
-        approvalReferences: [],
-        paperValidationReferences: [],
-        governedReportReferences: []
-      }
-    },
-    continuity: null,
-    fills: null,
-    attribution: null,
-    brokerageSync: null,
-    workItems: [],
-    warnings: []
-  };
-}
-
 const metrics: MetricSnapshot[] = [
   { id: "runs", label: "Runs", value: "24", delta: "+8%", tone: "success" },
   { id: "queued", label: "Queued", value: "3", delta: "0%", tone: "default" },
   { id: "review", label: "Needs Review", value: "2", delta: "-1%", tone: "warning" }
 ];
+
+describe("describeCompatibilityLevel", () => {
+  it("names costs, fills and currency among the differences and leaves unknown as not established", () => {
+    expect(describeCompatibilityLevel("DifferentBasis")).toBe("Different dates, instruments, capital, data, currency, costs or fills");
+    expect(describeCompatibilityLevel(null)).toBe("Not established");
+  });
+});
 
 describe("strategy-screen view model", () => {
   it("derives the Strategy loading state outside the view", () => {
@@ -455,6 +414,12 @@ describe("strategy-screen view model", () => {
   });
 
   it("derives result table captions, empty copy, and unavailable placeholders", () => {
+    expect(buildRunTable([
+      { ...runs[1], id: "sealed", reproducibility: "sealed" },
+      { ...runs[1], id: "mutable", reproducibility: "mutable" },
+      runs[0]
+    ]).rows.map((row) => row.marketData?.label ?? null)).toEqual(["Sealed", "Mutable", null]);
+
     const runTable = buildRunTable([]);
     expect(runTable.caption).toBe("Strategy runs available for compare, diff, and detail review.");
     expect(runTable.emptyText).toContain("No strategy runs available");
@@ -519,7 +484,7 @@ describe("strategy-screen view model", () => {
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
-      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
+      "Compatibility: Different engines | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
     );
     expect(emptyDiff.compatibilityLevel).toBe("CrossEngine");
     expect(emptyDiff.lineageRelation).toBe("DirectChild");
@@ -576,6 +541,25 @@ describe("strategy-screen view model", () => {
     expect(detail.description).toBe("Approved for paper promotion decision with Gate metrics passed.");
     expect(detail.fields).toContainEqual({ label: "Source run", value: "run-backtest-1" });
     expect(detail.fields).toContainEqual({ label: "Target run", value: "run-paper-1" });
+  });
+
+  it("shows an auditor what was reviewed for each item and which warnings were acknowledged", () => {
+    const disclosure = {
+      id: "SELECTION:1a", code: "SELECTION", severity: "warning", title: "Chosen from 12 recorded variants",
+      detail: "Deflated Sharpe 41%.", requiresAcknowledgement: true
+    };
+    const detail = buildPromotionHistoryDetail({
+      ...history[0],
+      checklistReviews: [
+        { item: "RISK_CONTROLS_REVIEWED", evidenceReference: "evidence://evidence-vault/ev-1", note: "Limits match." },
+        { item: "RUN_LINEAGE_REVIEWED" }
+      ],
+      disclosures: [disclosure],
+      acknowledgedDisclosures: [disclosure.id]
+    });
+    expect(detail.fields).toContainEqual({ label: "Risk controls", value: "Limits match. · evidence://evidence-vault/ev-1" });
+    expect(detail.fields).toContainEqual({ label: "Run lineage", value: "Confirmed without evidence" });
+    expect(detail.fields).toContainEqual({ label: disclosure.title, value: "Deflated Sharpe 41%. Acknowledged." });
   });
 
   it("tracks empty command result panels after successful commands return no rows", () => {
@@ -635,6 +619,11 @@ describe("strategy-screen view model", () => {
 
   it("derives modal detail copy with unavailable fallback", () => {
     const detail = buildRunDetail({ ...runs[0], notes: "  " });
+    expect(detail.summaryRows).not.toContainEqual(expect.objectContaining({ label: "Market data" }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "sealed" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ label: "Market data", value: expect.stringContaining("Sealed.") }));
+    expect(buildRunDetail({ ...runs[1], reproducibility: "mutable" }).summaryRows)
+      .toContainEqual(expect.objectContaining({ value: expect.stringContaining("Not reproducible by construction") }));
 
     expect(detail.dialogTitleId).toBe("strategy-run-detail-run-1-title");
     expect(detail.dialogDescriptionId).toBe("strategy-run-detail-run-1-description");
@@ -974,102 +963,6 @@ describe("strategy-screen view model", () => {
     expect(shouldCloseRunDetailForKey("Enter")).toBe(false);
   });
 
-  it("derives governed paper-promotion acknowledgement and disabled command state", () => {
-    const valid = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "evaluated",
-      acknowledged: true
-    });
-
-    expect(valid.canSubmit).toBe(true);
-    expect(valid.disabledReason).toBeNull();
-    expect(valid.acknowledgementChecked).toBe(true);
-    expect(valid.acknowledgementLabel).toBe(
-      "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source."
-    );
-    expect(valid.acknowledgementDescribedBy).toBeUndefined();
-    expect(valid.submitLabel).toBe("Approve Paper promotion");
-
-    const unacknowledged = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "evaluated",
-      acknowledged: false
-    });
-
-    expect(unacknowledged.canSubmit).toBe(false);
-    expect(unacknowledged.disabledReason).toBe(
-      "Acknowledge the canonical checklist and retained source evidence before approving Paper promotion."
-    );
-    expect(unacknowledged.submitAriaLabel).toContain("unavailable");
-
-    const approving = buildPromotionApprovalForm({
-      eligible: true,
-      promoteState: "approving",
-      acknowledged: true
-    });
-
-    expect(approving.canSubmit).toBe(false);
-    expect(approving.disabledReason).toBe("Promotion approval is already running.");
-    expect(approving.submitLabel).toBe("Approving Paper promotion...");
-    expect(approving.acknowledgementDisabled).toBe(true);
-    expect(approving.acknowledgementDisabledReason).toBe(
-      "Promotion approval is already running; wait before changing acknowledgement."
-    );
-    expect(approving.acknowledgementDisabledReasonId).toBe(
-      "promote-paper-approval-acknowledgement-disabled-reason"
-    );
-    expect(approving.acknowledgementDescribedBy).toBe(
-      "promote-paper-approval-acknowledgement-disabled-reason"
-    );
-    expect(approving.cancelDisabled).toBe(true);
-    expect(approving.cancelDisabledReason).toBe(
-      "Promotion approval is already running; wait for the durable decision before closing review."
-    );
-    expect(approving.cancelAriaLabel).toBe(
-      "Promotion approval is already running; wait for the durable decision before closing review."
-    );
-  });
-
-  it("builds the governed approval request from the exact source-retained Evidence Vault reference", () => {
-    const request = buildPaperPromotionApprovalRequest("run-2", buildPromotionReviewPacket());
-
-    expect(request).toEqual({
-      runId: "run-2",
-      approvalReason: "Operator reviewed the canonical Backtest-to-Paper controls and retained source evidence.",
-      reviewNotes: "Strategy review used exact source-retained Evidence Vault reference evidence://evidence-vault/ev-0123456789abcdef01234567.",
-      approvalChecklist: [
-        "DK1_TRUST_PACKET_REVIEWED",
-        "RUN_LINEAGE_REVIEWED",
-        "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED",
-        "RISK_CONTROLS_REVIEWED"
-      ],
-      evidenceReferences: [
-        "DK1_TRUST_PACKET_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "RUN_LINEAGE_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "PORTFOLIO_LEDGER_CONTINUITY_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567",
-        "RISK_CONTROLS_REVIEWED:evidence://evidence-vault/ev-0123456789abcdef01234567"
-      ]
-    });
-  });
-
-  it.each([
-    "evidence://strategy-runs/run-2",
-    "evidence://evidence-vault/parent%2Fchild",
-    "evidence://evidence-vault/vault-covered-call",
-    "evidence://evidence-vault/ev-0123456789abcdef0123456",
-    "evidence://evidence-vault/ev-0123456789abcdef0123456g",
-    "evidence://evidence-vault:443/ev-0123456789abcdef01234567",
-    "evidence://operator@evidence-vault/ev-0123456789abcdef01234567",
-    "evidence://evidence-vault/%65v-0123456789abcdef01234567",
-    "evidence://evidence-vault/ev-0123456789abcdef01234567?download=true",
-    "evidence://evidence-vault/ev-0123456789abcdef01234567#review"
-  ])("fails closed when the review packet lacks an exact retained Evidence Vault source (%s)", (reference) => {
-    expect(() => buildPaperPromotionApprovalRequest(
-      "run-2",
-      buildPromotionReviewPacket([reference])
-    )).toThrow(/requires an exact evidence:\/\/evidence-vault/);
-  });
-
   it("derives disabled command reasons for incomplete selections", () => {
     const noSelection = buildStrategyCommandStates({
       selectedRuns: [],
@@ -1138,7 +1031,7 @@ describe("strategy-screen view model", () => {
 
     const eligible = buildPromotionPanelState({
       promoteState: "evaluated",
-      promotionEval: { ...promotionEvaluation, isEligible: true, reason: "", blockingReasons: [] },
+      promotionEval: eligiblePromotionEvaluation({ reason: "" }),
       promotionDecision: null
     });
 
@@ -1148,9 +1041,35 @@ describe("strategy-screen view model", () => {
     expect(eligible.showApprovalForm).toBe(true);
     expect(eligible.showIneligibleDismiss).toBe(false);
 
+    const uncitable = buildPromotionPanelState({
+      promoteState: "evaluated",
+      promotionEval: eligiblePromotionEvaluation({
+        citableEvidenceReferences: [],
+        approvalBlockers: [{ code: "EVIDENCE_REFERENCE_MISSING", message: "This run recorded no Evidence Vault reference." }]
+      }),
+      promotionDecision: null
+    });
+
+    expect(uncitable.reviewBlockers).toHaveLength(1);
+    expect(uncitable.showApprovalForm).toBe(false);
+    expect(uncitable.showIneligibleDismiss).toBe(true);
+
+    const selected = buildPromotionPanelState({
+      promoteState: "evaluated",
+      promotionEval: eligiblePromotionEvaluation({
+        selection: { trialCount: 12, rawSharpeRatio: 1.25, deflatedSharpeProbability: 0.41, returnsRetained: true }
+      }),
+      promotionDecision: null
+    });
+
+    expect(selected.evaluation?.metricRows.slice(1, 3)).toEqual([
+      { id: "variants", label: "Variants tried", value: "12" },
+      { id: "deflated-sharpe", label: "Deflated Sharpe", value: "41%" }
+    ]);
+
     const approving = buildPromotionPanelState({
       promoteState: "approving",
-      promotionEval: { ...promotionEvaluation, isEligible: true, reason: "", blockingReasons: [] },
+      promotionEval: eligiblePromotionEvaluation({ reason: "" }),
       promotionDecision: null
     });
 
@@ -1285,7 +1204,7 @@ describe("strategy-screen view model", () => {
   });
 
   it("discards an evaluation for another run and an acknowledgement for a revoked selection", async () => {
-    const eligible = { ...promotionEvaluation, isEligible: true, ready: true, blockingReasons: [] };
+    const eligible = eligiblePromotionEvaluation();
     const services: StrategyRunLibraryServices = {
       compareRuns: vi.fn(), diffRuns: vi.fn(), getPromotionHistory: vi.fn(), approvePromotion: vi.fn(), getRunReviewPacket: vi.fn(),
       evaluatePromotion: vi.fn().mockResolvedValueOnce({ ...eligible, runId: "wrong" }).mockResolvedValue(eligible)
@@ -1296,12 +1215,12 @@ describe("strategy-screen view model", () => {
     await act(async () => { await result.current.promoteSelectedRun(); });
     expect(result.current.promotionEval).toBeNull();
     await act(async () => { await result.current.promoteSelectedRun(); });
-    act(() => result.current.setPromotionAcknowledgement(true));
-    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(true);
+    act(() => result.current.updatePromotionReview((draft) => ({ ...draft, rationale: "Reviewed." })));
+    expect(result.current.promotionApprovalForm.rationale).toBe("Reviewed.");
     rerender([]);
     rerender(runs);
     expect(result.current.selectedIds).toEqual([]);
-    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(false);
+    expect(result.current.promotionApprovalForm.rationale).toBe("");
     expect(result.current.promotionEval).toBeNull();
     expect(services.approvePromotion).not.toHaveBeenCalled();
   });
@@ -1325,15 +1244,9 @@ describe("strategy-screen view model", () => {
       compareRuns: vi.fn(),
       diffRuns: vi.fn(),
       getPromotionHistory: vi.fn(),
-      evaluatePromotion: vi.fn().mockResolvedValue({
-        ...promotionEvaluation,
-        isEligible: true,
-        ready: true,
-        reason: "Promotion gates passed.",
-        blockingReasons: []
-      }),
+      evaluatePromotion: vi.fn().mockResolvedValue(eligiblePromotionEvaluation()),
       approvePromotion: vi.fn().mockReturnValue(pendingDecision.promise),
-      getRunReviewPacket: vi.fn().mockResolvedValue(buildPromotionReviewPacket())
+      getRunReviewPacket: vi.fn()
     };
 
     const { result } = renderHook(() =>
@@ -1349,7 +1262,11 @@ describe("strategy-screen view model", () => {
     });
 
     act(() => {
-      result.current.setPromotionAcknowledgement(true);
+      result.current.updatePromotionReview((draft) => ({
+        ...draft,
+        rationale: "Holds up out of sample.",
+        items: Object.fromEntries(Object.entries(draft.items).map(([item, review]) => [item, { ...review, confirmed: true }]))
+      }));
     });
 
     act(() => {
@@ -1362,6 +1279,7 @@ describe("strategy-screen view model", () => {
     });
     expect(services.approvePromotion).toHaveBeenCalledWith(expect.objectContaining({
       runId: "run-2",
+      approvalReason: "Holds up out of sample.",
       approvalChecklist: [
         "DK1_TRUST_PACKET_REVIEWED",
         "RUN_LINEAGE_REVIEWED",
@@ -1371,15 +1289,15 @@ describe("strategy-screen view model", () => {
     }));
 
     act(() => {
-      result.current.setPromotionAcknowledgement(false);
+      result.current.updatePromotionReview((draft) => ({ ...draft, rationale: "changed" }));
       result.current.cancelPromotion();
     });
 
     expect(result.current.showPromotePanel).toBe(true);
     expect(result.current.promoteState).toBe("approving");
-    expect(result.current.promotionApprovalForm.acknowledgementChecked).toBe(true);
+    expect(result.current.promotionApprovalForm.rationale).toBe("Holds up out of sample.");
     expect(result.current.promotionApprovalForm.submitLabel).toBe("Approving Paper promotion...");
-    expect(result.current.promotionApprovalForm.acknowledgementDisabled).toBe(true);
+    expect(result.current.promotionApprovalForm.lockedReason).toMatch(/already running/);
     expect(result.current.promotionApprovalForm.cancelDisabled).toBe(true);
 
     await act(async () => {

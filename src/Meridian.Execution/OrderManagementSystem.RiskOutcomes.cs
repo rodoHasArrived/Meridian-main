@@ -46,6 +46,9 @@ public sealed partial class OrderManagementSystem
                 .ConfigureAwait(false);
         }
 
+        // An operator can already act on the parked order, so a journal failure here cannot undo it.
+        await CompleteJournalAttemptAsync(orderId, journalAttemptId).ConfigureAwait(false);
+
         // The park normally retained the typed authority already: the OMS staged it with the
         // queue before risk validation. Attaching afterwards is only a fallback for a validator
         // that parks into the queue without that staging. Best effort like the rest of post-park
@@ -340,7 +343,7 @@ public sealed partial class OrderManagementSystem
         await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var remaining = amendmentProbe with { Quantity = Math.Max(0m, amendmentProbe.Quantity - state.FilledQuantity) };
+            var remaining = amendmentProbe with { Quantity = OrderQuantities.Unfilled(amendmentProbe.Quantity, state.FilledQuantity) };
             var permission = _admissionPolicy.CheckAccountPermissions(remaining, state.FundAccountId, orderId);
             if (permission.Refusal is { } denied)
                 return new AmendmentGateResult(null, denied.Reason, null);

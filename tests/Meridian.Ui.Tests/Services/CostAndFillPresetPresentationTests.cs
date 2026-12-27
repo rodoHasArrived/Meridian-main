@@ -79,6 +79,22 @@ public sealed class CostAndFillPresetPresentationTests
     }
 
     [Fact]
+    public void FormatCommission_NamesThePinnedBrokerSchedule()
+    {
+        var settings = UsEquities with
+        {
+            CommissionKind = "BrokerSchedule",
+            CommissionScheduleId = "lean.interactive-brokers.fixed",
+            CommissionScheduleVersion = "lean-0ab297a8e6fe"
+        };
+
+        CostAndFillPresetPresentation.FormatCommission(settings)
+            .Should().Be("Broker fee schedule lean.interactive-brokers.fixed (version lean-0ab297a8e6fe)");
+        CostAndFillPresetPresentation.FormatCommission(settings with { CommissionScheduleId = null })
+            .Should().Be("Broker fee schedule (not recorded)");
+    }
+
+    [Fact]
     public void Formatting_NamesFillsVolumeCapAndChanges()
     {
         CostAndFillPresetPresentation.FormatFills(UsEquities).Should().Be("Next bar, conservative limit and stop fills");

@@ -59,6 +59,16 @@ public readonly record struct ContainedProcessResourceSnapshot(
 public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 {
     private static readonly TimeSpan DefaultTerminationGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Serializes child-process creation across the host. A child inherits every inheritable
+    /// handle open at the moment it is forked, so a caller that creates inheritable handles for
+    /// one child (for example anonymous protocol pipes) holds this lock from creating them until
+    /// it has closed its local copies. Any other spawn that goes through this lock then cannot
+    /// receive those handles. The lock is reentrant, so such a caller can still call
+    /// <see cref="Start"/> while holding it.
+    /// </summary>
+    private static readonly Lock SpawnLock = new();
     private readonly SafeJobHandle? _windowsJob;
     private readonly bool _hardLimitsApplied;
     private int _terminationRequested;
@@ -73,6 +83,13 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
     /// <summary>The root child process.</summary>
     public Process Process { get; }
+
+    /// <summary>
+    /// Enters the process-wide spawn lock. Hold the returned scope from the moment inheritable
+    /// handles meant for one child are created until the local copies of those handles are closed.
+    /// Keep the region synchronous: the scope cannot cross an <c>await</c>.
+    /// </summary>
+    public static Lock.Scope EnterSpawnScope() => SpawnLock.EnterScope();
 
     /// <summary>
     /// Starts a child without shell interpretation and establishes platform containment.
@@ -101,8 +118,12 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 nameof(startInfo));
         }
 
-        var process = System.Diagnostics.Process.Start(startInfo)
-            ?? throw new InvalidOperationException("The contained process could not be started.");
+        Process process;
+        using (SpawnLock.EnterScope())
+        {
+            process = System.Diagnostics.Process.Start(startInfo)
+                ?? throw new InvalidOperationException("The contained process could not be started.");
+        }
 
         SafeJobHandle? job = null;
         try

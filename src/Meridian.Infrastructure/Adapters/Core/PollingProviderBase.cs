@@ -27,6 +27,7 @@ public abstract class PollingProviderBase
 
     private CancellationTokenSource? _pollCts;
     private Task? _pollTask;
+    private volatile TaskCompletionSource? _pollingMayStart;
     private volatile bool _disposed;
     private volatile ProviderConnectionLifecycleState _lifecycleState = ProviderConnectionLifecycleState.Configured;
     private DateTimeOffset? _connectedAt;
@@ -37,6 +38,7 @@ public abstract class PollingProviderBase
     private string? _lastError;
     private Exception? _lastPollFailure;
     private int _consecutivePollFailures;
+    private long _parseFailures;
 
     /// <summary>Logger for the derived provider.</summary>
     protected readonly ILogger Log;
@@ -48,9 +50,10 @@ public abstract class PollingProviderBase
         string providerName,
         ILogger logger,
         TimeSpan pollInterval,
-        int maxReconnectAttempts = 5,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts,
         TimeSpan? retryBaseDelay = null,
-        TimeSpan? maxRetryDelay = null)
+        TimeSpan? maxRetryDelay = null,
+        int attemptsBeforeFailed = 5)
     {
         _providerName = providerName;
         Log = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -59,7 +62,8 @@ public abstract class PollingProviderBase
             providerName,
             maxReconnectAttempts,
             retryBaseDelay ?? TimeSpan.FromSeconds(1),
-            maxRetryDelay ?? TimeSpan.FromSeconds(30));
+            maxRetryDelay ?? TimeSpan.FromSeconds(30),
+            attemptsBeforeFailed: attemptsBeforeFailed);
         _connectionSupervisor.StateChanged += OnConnectionSupervisorStateChanged;
     }
 
@@ -81,6 +85,12 @@ public abstract class PollingProviderBase
     protected DateTimeOffset? LastMessageReceivedAt => _lastMessageReceivedAt;
     protected string? LastError => _lastError;
     protected int ConsecutivePollFailures => _consecutivePollFailures;
+
+    /// <summary>
+    /// False for most attempts of a long outage: a failed poll with its own log line should then use
+    /// debug, or it writes one line per attempt without an end.
+    /// </summary>
+    protected bool ShouldLogPollFailure => _connectionSupervisor.ShouldLogConnectionFailure;
 
     /// <summary>Message recorded to <see cref="LastError"/> when a connect is attempted while not enabled.</summary>
     protected virtual string NotEnabledError => $"{_providerName} is not configured.";
@@ -104,6 +114,7 @@ public abstract class PollingProviderBase
         }
 
         await _connectionSupervisor.ConnectAsync(StartPollingTransactionAsync, ct).ConfigureAwait(false);
+        _pollingMayStart?.TrySetResult();
         Log.LogInformation("{Provider} connected (polling interval {Interval})", _providerName, PollInterval);
     }
 
@@ -160,7 +171,8 @@ public abstract class PollingProviderBase
                 ? ProviderFailureClassifier.Classify(failure) : null),
             ConnectionAge: supervisor.ConnectionAge,
             IdleDuration: _lastMessageReceivedAt is { } lastMessageAt ? now - lastMessageAt : null,
-            ActiveSubscriptions: ActiveSubscriptionCount);
+            ActiveSubscriptions: ActiveSubscriptionCount,
+            ParseFailures: Interlocked.Read(ref _parseFailures));
     }
 
     // ── Hooks for derived providers ─────────────────────────────────────────
@@ -201,6 +213,8 @@ public abstract class PollingProviderBase
     protected void RecordPollFailure(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
+        if (error is System.Text.Json.JsonException or FormatException)
+            Interlocked.Increment(ref _parseFailures);
         _lastError = error.Message;
         _lastPollFailure = error;
     }
@@ -214,6 +228,7 @@ public abstract class PollingProviderBase
 
     private void OnConnectionSupervisorStateChanged(ProviderConnectionSupervisorSnapshot snapshot)
     {
+        var lifecycleChanged = _lifecycleState != snapshot.LifecycleState;
         _lifecycleState = snapshot.LifecycleState;
         _connectedAt = snapshot.LastConnectedAt;
         _disconnectedAt = snapshot.LastDisconnectedAt;
@@ -223,10 +238,14 @@ public abstract class PollingProviderBase
         else if (!string.IsNullOrWhiteSpace(snapshot.LastError))
             _lastError = snapshot.LastError;
 
-        Log.LogInformation(
-            "{Provider} lifecycle state changed to {LifecycleState}",
-            _providerName,
-            snapshot.LifecycleState);
+        // Every reconnect attempt publishes a snapshot; only a state change is worth a log line.
+        if (lifecycleChanged)
+        {
+            Log.LogInformation(
+                "{Provider} lifecycle state changed to {LifecycleState}",
+                _providerName,
+                snapshot.LifecycleState);
+        }
         PublishDiagnosticsChanged();
     }
 
@@ -257,7 +276,11 @@ public abstract class PollingProviderBase
         _pollCts?.Dispose();
         _pollCts = CancellationTokenSource.CreateLinkedTokenSource(
             _connectionSupervisor.ConnectionLifetimeToken);
-        _pollTask = RunPollLoopAsync(_pollCts.Token);
+        // The supervisor recovers only from a connection it has confirmed. A poll that failed before
+        // then would end the loop for good, while the provider went on to report itself connected.
+        var mayStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pollingMayStart = mayStart;
+        _pollTask = RunPollLoopAsync(mayStart.Task, _pollCts.Token);
         return Task.CompletedTask;
     }
 
@@ -286,11 +309,12 @@ public abstract class PollingProviderBase
         pollCts.Dispose();
     }
 
-    private async Task RunPollLoopAsync(CancellationToken ct)
+    private async Task RunPollLoopAsync(Task mayStart, CancellationToken ct)
     {
         Log.LogInformation("{Provider} poll loop started", _providerName);
         try
         {
+            await mayStart.WaitAsync(ct).ConfigureAwait(false);
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(PollInterval, ct).ConfigureAwait(false);
@@ -319,7 +343,7 @@ public abstract class PollingProviderBase
                     break;
 
                 Log.LogWarning(
-                    "{Provider} polling degraded; starting one bounded supervised recovery transaction",
+                    "{Provider} polling degraded; starting one supervised recovery",
                     _providerName);
 
                 var recovered = await _connectionSupervisor.ReconnectAsync(

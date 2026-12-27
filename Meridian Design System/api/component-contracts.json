@@ -3,122 +3,1033 @@
     "Button": {
       "layer": "primitives",
       "purpose": "Invoke one operator action.",
-      "capabilities": ["Primary, secondary, danger and link treatments", "Icon, size and busy variants"],
+      "capabilities": [
+        "Primary, secondary, danger and link treatments",
+        "Icon, size and busy variants"
+      ],
       "accessibility": "Use a native button, name icon-only actions, preserve visible focus, and expose the busy label.",
       "financialSemantics": "Busy feedback describes interaction state. Business acceptance comes from the owning workflow.",
       "limitations": "Use the platform's button props and variants. A busy indicator carries no receipt.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/button.tsx", "src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx"],
-      "wpf": ["src/Meridian.Wpf/Styles/ThemeControls.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/button.tsx",
+        "src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Styles/ThemeControls.xaml"
+      ]
     },
     "Badge": {
       "layer": "primitives",
       "purpose": "Show a compact label or count beside its subject.",
-      "capabilities": ["Neutral and outlined styles", "Compact textual label"],
+      "capabilities": [
+        "Neutral and outlined styles",
+        "Compact textual label"
+      ],
       "accessibility": "Keep the label readable and retain a text equivalent for meaning carried by color.",
       "financialSemantics": "For workflow state, use the state vocabulary and mapping supplied by the owner.",
       "limitations": "A generic badge carries no direction, approval, freshness or provider authority.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/badge.tsx", "src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx"],
-      "wpf": ["src/Meridian.Wpf/Controls/ToneBadge.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/badge.tsx",
+        "src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/ToneBadge.xaml"
+      ]
     },
     "StatusBanner": {
       "purpose": "Communicate the current outcome of a section or operation.",
-      "capabilities": ["Information, warning, failure and success", "Accessible announcement of a state change"],
+      "capabilities": [
+        "Information, warning, failure and success",
+        "Accessible announcement of a state change"
+      ],
       "accessibility": "Use polite status for ordinary changes and alert for failures needing immediate attention. Include a textual title and cause.",
       "financialSemantics": "Keep partial coverage and unavailable evidence distinct. Display authoritative outcomes from the caller.",
       "limitations": "The browser adapter accepts rich detail and an explicit role. Portable props differ.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/status-banner.tsx"],
-      "wpf": ["src/Meridian.Wpf/Controls/InlineAlertPanel.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/status-banner.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/InlineAlertPanel.xaml"
+      ]
     },
     "Dialog": {
       "purpose": "Move focus into a bounded inspection or confirmation task.",
-      "capabilities": ["Named modal surface", "Body, footer and form composition"],
+      "capabilities": [
+        "Named modal surface",
+        "Body, footer and form composition"
+      ],
       "accessibility": "Supply a visible title, retain focus containment and Escape, and restore focus to the invoking control when it still exists.",
       "financialSemantics": "Mutating workflows provide scope, prerequisites and server refusal text.",
       "limitations": "A dialog does not implement transaction authorization or record a decision.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx"
+      ]
     },
     "DataGrid": {
       "purpose": "Browse records with stable identity, headers, and optional selection or evidence drilldown.",
-      "capabilities": ["Portable column and proof schemas", "Optional sorting, grouping, expansion, totals and editing", "Browser dense table with caller-projected columns and populated/empty states", "WPF dense grid with native commands and automation"],
+      "capabilities": [
+        "Portable column and proof schemas",
+        "Optional sorting, grouping, expansion, totals and editing",
+        "Browser dense table with caller-projected columns and populated/empty states",
+        "WPF dense grid with native commands and automation"
+      ],
       "accessibility": "Name the table, supply row identities and headings, and verify keyboard selection, sort announcements, and focus return from detail.",
       "financialSemantics": "Preserve column currency, units and basis. Missing or invalid operands withhold portable proof. Product ledger proofs belong to the authoritative workflow.",
       "limitations": "Platform table APIs differ. Portable grouping/expansion can prevent virtualization. Native dense tables have no portable proof-schema parity.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/meridian/ui-kit-primitives.tsx"],
-      "wpf": ["src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml", "src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml.cs"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/meridian/ui-kit-primitives.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml",
+        "src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml.cs"
+      ]
     },
     "DataStateSwitch": {
       "purpose": "Select the appropriate content or recovery affordance for a read.",
-      "capabilities": ["Ready, loading, empty and error presentations"],
+      "capabilities": [
+        "Ready, loading, empty and error presentations"
+      ],
       "accessibility": "Supply descriptive labels and keyboard-accessible recovery actions. Keep prior evidence identifiable during refresh.",
       "financialSemantics": "An unavailable read cannot establish zero records, zero value or complete coverage.",
       "limitations": "The caller composes partial, stale and read-only states and supplies recovery. WPF has a state-panel projection with its own states and API.",
-      "wpf": ["src/Meridian.Wpf/Workstation/Controls/WorkstationStatePanelControl.xaml"]
+      "wpf": [
+        "src/Meridian.Wpf/Workstation/Controls/WorkstationStatePanelControl.xaml"
+      ]
     },
     "Money": {
       "purpose": "Display or format amounts with their financial context.",
-      "capabilities": ["Portable amount formatting and allocation helpers", "Native accounting decimal parsing and currency formatting"],
+      "capabilities": [
+        "Portable amount formatting and allocation helpers",
+        "Native accounting decimal parsing and currency formatting"
+      ],
       "accessibility": "Expose currency and sign with text or accessible labels, including when columns use compact display.",
       "financialSemantics": "Retain currency, scale, sign and the exact source representation where the contract requires it. Keep missing distinct from zero.",
       "limitations": "Formatting and specimen calculations do not establish ledger authority, conversion basis or balance proof.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/money.ts"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/money.ts"
+      ]
     },
     "TrialBalance": {
       "purpose": "Inspect debit and credit balances within the selected ledger scope.",
-      "capabilities": ["Account rows, subtotals and balance indicators", "Native row inspection"],
+      "capabilities": [
+        "Account rows, subtotals and balance indicators",
+        "Native row inspection"
+      ],
       "accessibility": "Label debit and credit columns separately, announce balance status, and support keyboard drilldown.",
       "financialSemantics": "Preserve ledger, period, basis, currency and decimal values. A balance indication does not authorize a journal or certify completeness.",
       "limitations": "The desktop uses the native ledger page and table projection. Server evidence determines coverage and proof.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/TrialBalanceTable.tsx"],
-      "wpf": ["src/Meridian.Wpf/Views/FundLedgerPage.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/TrialBalanceTable.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Views/FundLedgerPage.xaml"
+      ]
     },
     "ReconciliationPanel": {
       "purpose": "Compare source and book records while retaining evidence for breaks.",
-      "capabilities": ["Comparison by record identity", "Matched and unmatched evidence", "Explicit break and recovery states"],
+      "capabilities": [
+        "Comparison by record identity",
+        "Matched and unmatched evidence",
+        "Explicit break and recovery states"
+      ],
       "accessibility": "Keep the two sources labelled, name selected rows, and keep the comparison and recovery actions keyboard-operable.",
       "financialSemantics": "Difference and match status depend on source scope, currency, approved tolerance and the authoritative workflow result.",
       "limitations": "Native comparison panes and desktop reconciliation bindings have different APIs. Publishing a result requires authoritative workflow evidence.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/accounting/ReconciliationComparisonPanel.tsx"],
-      "wpf": ["src/Meridian.Wpf/Views/FundLedgerPage.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/ReconciliationComparisonPanel.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Views/FundLedgerPage.xaml"
+      ]
     },
     "ChartCard": {
       "purpose": "Frame a chart with its title, evidence and supporting controls.",
-      "capabilities": ["Chart frame, title, actions and readout", "Browser chart frame for site-native series"],
+      "capabilities": [
+        "Chart frame, title, actions and readout",
+        "Browser chart frame for site-native series"
+      ],
       "accessibility": "Give the chart a name and a textual readout or data alternative. Make controls and annotations accessible to the keyboard.",
       "financialSemantics": "Identify time, unit, metric and coverage before interpreting the figure.",
       "limitations": "The frame supplies context. Its child and caller own missing-data behavior, scale and calculation basis.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx"
+      ]
     },
     "WorkstationTopbar": {
       "purpose": "Expose global workstation context and navigation controls.",
-      "capabilities": ["Brand, session and command access", "Current environment and operator scope"],
+      "capabilities": [
+        "Brand, session and command access",
+        "Current environment and operator scope"
+      ],
       "accessibility": "Name each action and navigation region, preserve skip/focus order, and expose the active scope in text.",
       "financialSemantics": "Show environment and scope as provided by the session. The topbar does not grant permission.",
       "limitations": "Desktop implements its own shell and command routing.",
-      "browser": ["src/Meridian.Ui/dashboard/src/components/meridian/workstation-topbar.tsx"],
-      "wpf": ["src/Meridian.Wpf/MainWindow.xaml"]
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/meridian/workstation-topbar.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/MainWindow.xaml"
+      ]
     },
     "ActionGuard": {
       "purpose": "Explain the prerequisites and blockers for a proposed action.",
-      "capabilities": ["Pending, satisfied, warning and blocking presentation", "Remediation hints"],
+      "capabilities": [
+        "Pending, satisfied, warning and blocking presentation",
+        "Remediation hints"
+      ],
       "accessibility": "Expose the blocker as text and link remediation to the blocked action.",
       "financialSemantics": "Eligibility comes from the command authority and is bound to the affected record and revision.",
       "limitations": "Portable guard states guide presentation. Native action handlers must honor authorization and authoritative refusals."
     },
     "EvidenceRail": {
       "purpose": "Present sources, authority and retained evidence beside a decision.",
-      "capabilities": ["Grouped evidence links and freshness", "Controlled disclosure"],
+      "capabilities": [
+        "Grouped evidence links and freshness",
+        "Controlled disclosure"
+      ],
       "accessibility": "Provide a named region, descriptive link text, and keyboard-accessible disclosure.",
       "financialSemantics": "Retain record identity, observation time, source, and the distinction between observed and verified state.",
       "limitations": "Portable release-candidate contract. Native equivalents require a reviewed projection."
+    },
+    "Input": {
+      "purpose": "Capture one line of operator text.",
+      "capabilities": [
+        "Label, support text and validation message composition",
+        "Read-only and disabled states"
+      ],
+      "accessibility": "Associate the visible label, describe errors through the field's accessible description, and keep focus visible.",
+      "financialSemantics": "Text entry establishes nothing. Validation and acceptance come from the owning workflow or server.",
+      "limitations": "Browser adapter uses native form attributes. No WPF text-field style is reviewed in this registry.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/input.tsx"
+      ]
+    },
+    "TextArea": {
+      "purpose": "Capture multi-line operator text such as rationale or notes.",
+      "capabilities": [
+        "Resizable multi-line entry",
+        "Label and validation composition"
+      ],
+      "accessibility": "Associate the label and error text; preserve the typed content when a surrounding request fails.",
+      "financialSemantics": "Rationale text is recorded by the owning command, not by the control.",
+      "limitations": "Browser only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/text-area.tsx"
+      ]
+    },
+    "NumberInput": {
+      "purpose": "Capture a numeric operator value.",
+      "capabilities": [
+        "Step, minimum and maximum bounds",
+        "Text-preserving edit of decimals"
+      ],
+      "accessibility": "Expose unit and bounds in the label or description; announce validation failures as text.",
+      "financialSemantics": "Exact decimal text is the authoritative value. Never round an amount before the owning workflow validates it.",
+      "limitations": "The browser adapter does not parse currency symbols or locale separators; callers normalize input.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/number-input.tsx"
+      ]
+    },
+    "Checkbox": {
+      "purpose": "Toggle one boolean operator choice.",
+      "capabilities": [
+        "Checkbox and switch (Toggle) treatments",
+        "Indeterminate state for mixed selections"
+      ],
+      "accessibility": "Use a native checkbox with an associated label; expose mixed state through aria-checked.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only. Bulk selection semantics belong to the owning table.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/checkbox.tsx"
+      ]
+    },
+    "Toggle": {
+      "purpose": "Switch one setting on or off immediately.",
+      "capabilities": [
+        "Switch presentation over the checkbox adapter"
+      ],
+      "accessibility": "Expose the switch role and current state as text where the visual alone would carry meaning.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Shares the browser checkbox adapter. Immediate persistence is the caller's responsibility.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/checkbox.tsx"
+      ]
+    },
+    "Select": {
+      "purpose": "Choose one value from a bounded list.",
+      "capabilities": [
+        "Native select element with label composition"
+      ],
+      "accessibility": "Use the native select so the platform supplies keyboard and assistive behavior; label the control.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only. Searchable or async lists use Combobox.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/select.tsx"
+      ]
+    },
+    "Combobox": {
+      "purpose": "Choose one value from a searchable list.",
+      "capabilities": [
+        "Filtered option list",
+        "Keyboard navigation and selection",
+        "Empty-result message"
+      ],
+      "accessibility": "Implement the combobox pattern: expanded state, active descendant, and an announced result count.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only. Async loading is composed by the caller.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/combobox.tsx"
+      ]
+    },
+    "MultiSelect": {
+      "purpose": "Choose several values from a bounded list.",
+      "capabilities": [
+        "Checkbox option list",
+        "Selected-count summary"
+      ],
+      "accessibility": "Name the group, keep each option a labelled checkbox, and announce the selected count.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/multi-select.tsx"
+      ]
+    },
+    "DatePicker": {
+      "purpose": "Choose one calendar date.",
+      "capabilities": [
+        "Month grid",
+        "ISO date value",
+        "Keyboard date navigation"
+      ],
+      "accessibility": "Provide a text entry alternative to the grid, name the grid, and announce the selected date.",
+      "financialSemantics": "A calendar date carries no time role. The caller states whether it is trade, settlement, posting or as-of.",
+      "limitations": "Browser adapter only. Time zones and business-day rules belong to the caller.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/date-picker.tsx"
+      ]
+    },
+    "DateRangePicker": {
+      "purpose": "Choose a start and end date.",
+      "capabilities": [
+        "Two bound date pickers",
+        "Range validation"
+      ],
+      "accessibility": "Label start and end separately and report an invalid range as text.",
+      "financialSemantics": "The range is a filter boundary, not a reporting period. Period semantics come from the accounting period selector.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/date-range-picker.tsx"
+      ]
+    },
+    "FileUpload": {
+      "purpose": "Accept a file for an import or evidence workflow.",
+      "capabilities": [
+        "Drop zone and picker",
+        "Selected-file summary"
+      ],
+      "accessibility": "Keep the picker a labelled native input and announce the selected file name and size.",
+      "financialSemantics": "Uploading a file establishes nothing. Acceptance, fingerprinting and retention belong to the server workflow.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/file-upload.tsx"
+      ]
+    },
+    "Form": {
+      "purpose": "Compose fields, rows, dividers and section labels into one submission.",
+      "capabilities": [
+        "Grid and row layout",
+        "Section labels and dividers"
+      ],
+      "accessibility": "Group related fields, keep a single submit control per form, and surface submission errors as text near the form.",
+      "financialSemantics": "A form submits a request. The receipt, refusal or revision conflict comes from the owning command.",
+      "limitations": "Browser layout only. Validation lives in FormValidation and the caller.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/form.tsx"
+      ]
+    },
+    "Drawer": {
+      "purpose": "Present a side panel for inspection or a bounded edit beside the current context.",
+      "capabilities": [
+        "Header, body and footer composition",
+        "Dismiss and focus return"
+      ],
+      "accessibility": "Name the drawer, contain focus while open, restore focus on close, and keep Escape available.",
+      "financialSemantics": "Inspection drawers show retained evidence; editing drawers submit through the owning command.",
+      "limitations": "Browser adapter only. Desktop uses its own inspector and dialog chrome.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/drawer.tsx"
+      ]
+    },
+    "Popover": {
+      "purpose": "Show a small anchored surface with supporting detail or controls.",
+      "capabilities": [
+        "Anchored positioning",
+        "Dismiss on outside click and Escape"
+      ],
+      "accessibility": "Make the trigger a button, expose expanded state, and keep the content reachable by keyboard.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only. Not for essential values, which stay in the default view.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/popover.tsx"
+      ]
+    },
+    "Tooltip": {
+      "purpose": "Explain a control or abbreviation on hover and focus.",
+      "capabilities": [
+        "Hover and focus activation",
+        "Label variant for abbreviations"
+      ],
+      "accessibility": "Attach the tooltip text as the accessible description; never place essential values only in a tooltip.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/tooltip.tsx"
+      ]
+    },
+    "ContextMenu": {
+      "purpose": "Offer actions for the item under the pointer or keyboard focus.",
+      "capabilities": [
+        "Right-click and keyboard activation",
+        "Action groups"
+      ],
+      "accessibility": "Expose a menu role, arrow navigation, and the same actions through a visible control for keyboard users.",
+      "financialSemantics": "Actions in the menu are proposals. Eligibility and refusal come from the owning command.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/context-menu.tsx"
+      ]
+    },
+    "Accordion": {
+      "purpose": "Disclose grouped sections one at a time.",
+      "capabilities": [
+        "Expand and collapse per section"
+      ],
+      "accessibility": "Use buttons for headers with expanded state; keep collapsed content out of the tab order.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/accordion.tsx"
+      ]
+    },
+    "Tabs": {
+      "purpose": "Switch between views inside one surface.",
+      "capabilities": [
+        "Tab list with optional counts",
+        "Panel association"
+      ],
+      "accessibility": "Implement the tablist pattern with arrow navigation and panel association; keep one tab in the tab order.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only. Top-level navigation belongs to NavRail.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/tabs.tsx"
+      ]
+    },
+    "SegmentedControl": {
+      "purpose": "Choose one of a few mutually exclusive views or modes.",
+      "capabilities": [
+        "Compact radio-group presentation"
+      ],
+      "accessibility": "Expose the options as a labelled radio group and announce the selected segment.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/segmented-control.tsx"
+      ]
+    },
+    "Stepper": {
+      "purpose": "Guide an ordered multi-step task.",
+      "capabilities": [
+        "Completed, current, error and locked steps",
+        "Read-only progress or navigable steps"
+      ],
+      "accessibility": "Render an ordered list, announce step position and state, and mark the current step.",
+      "financialSemantics": "Step completion is presentation. The owning workflow decides when posting, approval or import may proceed.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/stepper.tsx"
+      ]
+    },
+    "Breadcrumb": {
+      "purpose": "Show the location path and allow return to an ancestor.",
+      "capabilities": [
+        "Ordered location links"
+      ],
+      "accessibility": "Use a navigation landmark with a list and mark the current page.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/breadcrumb.tsx"
+      ]
+    },
+    "ProgressBar": {
+      "purpose": "Show completion of a bounded operation.",
+      "capabilities": [
+        "Determinate value with label"
+      ],
+      "accessibility": "Expose value, minimum and maximum; provide a text percentage or count for assistive technology.",
+      "financialSemantics": "Progress describes work done, not evidence coverage or financial completeness.",
+      "limitations": "Browser adapter only. The retired portable Gauge maps here; the browser gauge.tsx adapter is deprecated.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/progress.tsx"
+      ]
+    },
+    "PanelSurface": {
+      "purpose": "Provide the plate surface that groups related content.",
+      "capabilities": [
+        "Bordered plate with padding"
+      ],
+      "accessibility": "A surface is presentational; give the grouped content its own heading or landmark.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/panel-surface.tsx"
+      ]
+    },
+    "Toast": {
+      "purpose": "Confirm a completed operator action briefly.",
+      "capabilities": [
+        "Provider, queue and hook",
+        "Optional action"
+      ],
+      "accessibility": "Announce politely, keep toasts dismissible, and never make a toast the only record of an outcome.",
+      "financialSemantics": "A toast reports that a request completed. Persistent conditions use StatusBanner; receipts belong to the owning record.",
+      "limitations": "Browser adapter only. Mount one provider at the application root.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/toast.tsx"
+      ]
+    },
+    "ErrorBoundary": {
+      "purpose": "Contain a rendering failure to one region and offer recovery.",
+      "capabilities": [
+        "Region error state",
+        "Retry action"
+      ],
+      "accessibility": "Describe the failure as text in a named region and keep the retry control reachable.",
+      "financialSemantics": "A rendering failure does not establish that data is missing. Keep prior evidence identifiable when possible.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/error-boundary.tsx"
+      ]
+    },
+    "Skeleton": {
+      "purpose": "Hold layout while a read is pending.",
+      "capabilities": [
+        "Text, card, grid, table, timeline and form shapes"
+      ],
+      "accessibility": "Mark skeletons as busy or hide them from assistive technology; announce loading through the owning region.",
+      "financialSemantics": "A skeleton must not be mistaken for an empty or zero result.",
+      "limitations": "Browser adapters only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/skeleton.tsx",
+        "src/Meridian.Ui/dashboard/src/components/data/skeleton.tsx"
+      ]
+    },
+    "EmptyState": {
+      "purpose": "Explain why a region has no records and what the operator can do.",
+      "capabilities": [
+        "Title, explanation and actions",
+        "Standard tones for missing prerequisites"
+      ],
+      "accessibility": "Use a named region or status element and keep actions keyboard-operable.",
+      "financialSemantics": "Distinguish no records from an unavailable read. Missing balances are not zero.",
+      "limitations": "Platform copy sets differ; both require a caller-supplied cause.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/empty-state.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/EmptyStatePanel.xaml"
+      ]
+    },
+    "Pagination": {
+      "purpose": "Move through a long record set in pages.",
+      "capabilities": [
+        "Page controls and position summary"
+      ],
+      "accessibility": "Name the navigation, label previous and next, and announce the current page.",
+      "financialSemantics": "Totals shown per page are not set totals unless the caller supplies them.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/pagination.tsx"
+      ]
+    },
+    "KeyValueGrid": {
+      "purpose": "Present a record's facts as labelled values.",
+      "capabilities": [
+        "Label and value rows",
+        "Optional grouping"
+      ],
+      "accessibility": "Use description-list semantics so each value keeps its label.",
+      "financialSemantics": "Values retain the unit, scope and condition the caller supplies.",
+      "limitations": "The WPF inspector panel is a bound presentation model with its own API.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/key-value-grid.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Workstation/Controls/InspectorPanelControl.xaml"
+      ]
+    },
+    "EntitySummary": {
+      "purpose": "Identify the selected entity with its key facts.",
+      "capabilities": [
+        "Title, identifiers and summary facts"
+      ],
+      "accessibility": "Give the summary a heading and keep identifiers selectable text.",
+      "financialSemantics": "Identity and scope come from the caller; the summary does not resolve aliases.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/entity-summary.tsx"
+      ]
+    },
+    "EditableCell": {
+      "purpose": "Edit one table cell in place.",
+      "capabilities": [
+        "Enter, Escape and blur commit rules",
+        "Validation message"
+      ],
+      "accessibility": "Keep the cell a focusable control, announce validation failures, and return focus to the cell after commit.",
+      "financialSemantics": "An edited value is a proposal until the owning command confirms it.",
+      "limitations": "Browser adapter only; the table supplies row identity.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/editable-cell.tsx"
+      ]
+    },
+    "OptimisticCell": {
+      "purpose": "Show a pending edit beside its confirmed value until the server answers.",
+      "capabilities": [
+        "Optimistic ledger provider",
+        "Row bar for pending, confirmed and rejected state"
+      ],
+      "accessibility": "Announce pending and rejected state as text and keep the confirmed value readable.",
+      "financialSemantics": "The confirmed value is authoritative. A pending edit never updates balances or proofs.",
+      "limitations": "Experimental portable contract; the browser projection has its own API.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/optimistic-cell.tsx"
+      ]
+    },
+    "MetricCard": {
+      "purpose": "Present one headline metric with its supporting context.",
+      "capabilities": [
+        "Label, value, supporting text and tone",
+        "Native tile for workstation summaries"
+      ],
+      "accessibility": "Keep the label and value in reading order and expose the tone as text.",
+      "financialSemantics": "Show unit, as-of and condition with the value. A metric tile does not compute or certify the figure.",
+      "limitations": "The browser KPI-bound metric-card.tsx is application code; the reusable tile is metric-tile.tsx.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/data/metric-tile.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/MetricCard.xaml",
+        "src/Meridian.Wpf/Workstation/Controls/MetricTileControl.xaml"
+      ]
+    },
+    "DensityToggle": {
+      "purpose": "Let the operator choose row density for dense surfaces.",
+      "capabilities": [
+        "Terminal, compact, standard and spacious presets",
+        "Persisted preference"
+      ],
+      "accessibility": "Expose the choice as a labelled control and keep every density readable.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Browser adapter only; it persists through workstation preference events.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/density-toggle.tsx"
+      ]
+    },
+    "FreshnessIndicator": {
+      "purpose": "Show how current a displayed value is.",
+      "capabilities": [
+        "As-of value and staleness detail",
+        "Status tone"
+      ],
+      "accessibility": "Present the as-of time as text with the tone; do not rely on color alone.",
+      "financialSemantics": "Freshness describes observation time, not model uncertainty or data condition.",
+      "limitations": "Platform APIs differ; both read the caller's as-of and policy.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/freshness-chip.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/FreshnessIndicator.xaml"
+      ]
+    },
+    "LocalDateText": {
+      "purpose": "Render a calendar date in the operator's locale without shifting the day.",
+      "capabilities": [
+        "Date-only formatting",
+        "Full ISO date on hover"
+      ],
+      "accessibility": "Keep the ISO date available as text for assistive technology and copying.",
+      "financialSemantics": "A date-only value must never be converted through a time zone.",
+      "limitations": "Experimental portable contract; browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/ui/local-date-text.tsx"
+      ]
+    },
+    "Status": {
+      "purpose": "Name a workflow or health state with its severity.",
+      "capabilities": [
+        "Severity vocabulary and normalization",
+        "Badge presentation"
+      ],
+      "accessibility": "Carry the state as text; severity color is reinforcement only.",
+      "financialSemantics": "Severity ordering is presentation. The state itself comes from the owning read model.",
+      "limitations": "The WPF health badge is a bound presentation model with its own vocabulary.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/design-system/status.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Workstation/Controls/HealthBadgeControl.xaml"
+      ]
+    },
+    "SeverityBadge": {
+      "purpose": "Mark an item with operator severity.",
+      "capabilities": [
+        "Blocked, action, review, ready and info"
+      ],
+      "accessibility": "Keep the severity word visible.",
+      "financialSemantics": "Severity is derived by the caller from authoritative conditions.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/severity-badge.tsx"
+      ]
+    },
+    "EvidenceLink": {
+      "purpose": "Reference retained evidence with its source and time.",
+      "capabilities": [
+        "Source and timestamp detail",
+        "Navigation command"
+      ],
+      "accessibility": "Use descriptive link text that names the evidence, not 'view'.",
+      "financialSemantics": "Retain record identity, source and observation time; the link does not verify the evidence.",
+      "limitations": "Platform navigation differs.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/evidence-link.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/EvidenceLinkChip.xaml"
+      ]
+    },
+    "GateRail": {
+      "purpose": "Show the gates an action must pass.",
+      "capabilities": [
+        "Ordered gate list with pass, pending and blocked state"
+      ],
+      "accessibility": "Expose each gate's state as text and link blockers to remediation.",
+      "financialSemantics": "Gate outcomes come from the authority that evaluates them; the rail never derives a pass.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/gate-rail.tsx"
+      ]
+    },
+    "ReadinessPanel": {
+      "purpose": "Summarize readiness checks for an operation or environment.",
+      "capabilities": [
+        "Checklist with per-item state",
+        "Overall readiness"
+      ],
+      "accessibility": "Name the panel and each check; announce overall readiness as text.",
+      "financialSemantics": "Readiness is a reported result, not permission to proceed.",
+      "limitations": "The WPF diagnostics checklist has its own bound model.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/readiness-panel.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Workstation/Controls/DiagnosticsChecklistControl.xaml"
+      ]
+    },
+    "ValidationIssueList": {
+      "purpose": "List validation issues with severity and location.",
+      "capabilities": [
+        "Grouped issues",
+        "Links to the field or record"
+      ],
+      "accessibility": "Use a list with severity text and link each issue to its target.",
+      "financialSemantics": "Issues come from the validator that produced them; the list does not re-validate.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/validation-issue-list.tsx"
+      ]
+    },
+    "WorkspaceSection": {
+      "purpose": "Head a section of a workspace with its title, status and actions.",
+      "capabilities": [
+        "Title, subtitle, badge and trailing actions"
+      ],
+      "accessibility": "Use a heading element for the title so the section is navigable by heading.",
+      "financialSemantics": "Carries no financial meaning. Scope, unit and authority come from the content the caller supplies.",
+      "limitations": "Platform APIs differ.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/workspace-section.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/SectionHeaderBar.xaml"
+      ]
+    },
+    "TrustStrip": {
+      "purpose": "Show data provenance and trust posture for the current surface.",
+      "capabilities": [
+        "Provenance chips",
+        "Environment and source posture"
+      ],
+      "accessibility": "Carry provenance as text and keep the strip in the document flow.",
+      "financialSemantics": "Provenance reflects the session's data sources; the strip does not certify them.",
+      "limitations": "Browser adapters only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/operations/trust-strip.tsx",
+        "src/Meridian.Ui/dashboard/src/design-system/trust-strip.tsx"
+      ]
+    },
+    "NavRail": {
+      "purpose": "Provide top-level operator navigation.",
+      "capabilities": [
+        "Primary destinations with current marker",
+        "Collapsed and expanded widths"
+      ],
+      "accessibility": "Use a navigation landmark, mark the current destination, and keep every destination keyboard-reachable.",
+      "financialSemantics": "Destinations follow the product navigation contract; permissions are enforced by routes.",
+      "limitations": "Desktop implements its own shell navigation.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/design-system/nav-rail.tsx"
+      ]
+    },
+    "Sparkline": {
+      "purpose": "Show a small trend beside a value.",
+      "capabilities": [
+        "Inline series without axes"
+      ],
+      "accessibility": "Provide a text summary of direction and range; the sparkline is decorative without it.",
+      "financialSemantics": "A sparkline never replaces the value; unit and period come from the caller.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/Sparkline.tsx"
+      ]
+    },
+    "Histogram": {
+      "purpose": "Show a distribution of observations.",
+      "capabilities": [
+        "Binned counts with axis ticks"
+      ],
+      "accessibility": "Name the chart and provide a data alternative or textual summary.",
+      "financialSemantics": "Bins and counts depend on the caller's sample; state the population and period.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/Histogram.tsx"
+      ]
+    },
+    "EquityCurve": {
+      "purpose": "Show cumulative value or return over time.",
+      "capabilities": [
+        "Time series with optional comparison"
+      ],
+      "accessibility": "Name the chart, label axes with unit and time, and offer a data alternative.",
+      "financialSemantics": "Identify basis (gross, net, benchmark) and currency; a curve does not certify performance.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/EquityCurve.tsx"
+      ]
+    },
+    "DrawdownChart": {
+      "purpose": "Show declines from prior peaks over time.",
+      "capabilities": [
+        "Drawdown series with depth scale"
+      ],
+      "accessibility": "Name the chart and provide the maximum drawdown as text.",
+      "financialSemantics": "State the peak-definition and period used by the caller.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/DrawdownChart.tsx"
+      ]
+    },
+    "CandleChart": {
+      "purpose": "Show open, high, low and close observations.",
+      "capabilities": [
+        "Candlestick series",
+        "Cursor readout"
+      ],
+      "accessibility": "Provide a readout of the focused bar as text.",
+      "financialSemantics": "Observations carry provider, session and adjustment basis from the caller.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/CandleChart.tsx"
+      ]
+    },
+    "CorrelationHeatmap": {
+      "purpose": "Show pairwise correlation across instruments.",
+      "capabilities": [
+        "Matrix cells with diverging scale"
+      ],
+      "accessibility": "Provide the matrix as a table alternative; color alone is insufficient.",
+      "financialSemantics": "State the window and return basis; correlation is descriptive, not predictive.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/CorrelationHeatmap.tsx"
+      ]
+    },
+    "DepthChart": {
+      "purpose": "Show order-book depth by price level.",
+      "capabilities": [
+        "Bid and ask cumulative size"
+      ],
+      "accessibility": "Provide best bid, best ask and spread as text.",
+      "financialSemantics": "Depth is an observation at a time; state venue and timestamp.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/DepthChart.tsx"
+      ]
+    },
+    "ComparisonPlate": {
+      "purpose": "Compare several series on a shared geometry and scale.",
+      "capabilities": [
+        "Shared scale plates",
+        "Role-based series treatment"
+      ],
+      "accessibility": "Name each plate and keep the shared scale stated in text.",
+      "financialSemantics": "Comparison requires the same unit, basis and period across plates.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/ComparisonPlate.tsx"
+      ]
+    },
+    "IntervalBar": {
+      "purpose": "Show a value's position within a range or interval.",
+      "capabilities": [
+        "Range bar with marker"
+      ],
+      "accessibility": "Provide the value and bounds as text.",
+      "financialSemantics": "Intervals describe uncertainty or limits set by the caller.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/IntervalBar.tsx"
+      ]
+    },
+    "SelectionCompare": {
+      "purpose": "Compare the currently selected records side by side.",
+      "capabilities": [
+        "Compare tray, toggle and sheet"
+      ],
+      "accessibility": "Announce additions to the comparison set and keep the sheet a named region.",
+      "financialSemantics": "Compared values retain their individual scope and as-of; the sheet does not reconcile them.",
+      "limitations": "Experimental portable contract; browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/charts/SelectionCompare.tsx"
+      ]
+    },
+    "AmountCell": {
+      "purpose": "Present one monetary amount with its sign, currency and evidence.",
+      "capabilities": [
+        "Accounting notation and sign treatment",
+        "Evidence drill-in for retained amounts"
+      ],
+      "accessibility": "Expose currency and sign as text; make the evidence control a named button.",
+      "financialSemantics": "Preserve the exact source amount, currency and basis. Evidence drill-in shows provenance; it does not recompute.",
+      "limitations": "The WPF proof drawer hosts the amount-proof view with its own API.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/AmountCell.tsx",
+        "src/Meridian.Ui/dashboard/src/components/accounting/EvidenceAmount.tsx"
+      ],
+      "wpf": [
+        "src/Meridian.Wpf/Controls/LedgerAmountProofDrawer.xaml"
+      ]
+    },
+    "LedgerTable": {
+      "purpose": "Browse posted journal lines within a ledger scope.",
+      "capabilities": [
+        "Debit and credit columns",
+        "Row evidence"
+      ],
+      "accessibility": "Label debit and credit separately and name the table with its scope.",
+      "financialSemantics": "Lines are posted records; totals and balances come from the ledger projection.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/LedgerTable.tsx"
+      ]
+    },
+    "AgingTable": {
+      "purpose": "Show balances spread across age buckets.",
+      "capabilities": [
+        "Bucket columns with totals"
+      ],
+      "accessibility": "Label each bucket and the total; keep bucket boundaries in the caption.",
+      "financialSemantics": "Aging depends on the as-of date and bucket policy supplied by the caller.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/AgingTable.tsx"
+      ]
+    },
+    "AccountTree": {
+      "purpose": "Browse the chart of accounts as a hierarchy.",
+      "capabilities": [
+        "Expandable account hierarchy with roll-ups"
+      ],
+      "accessibility": "Use tree semantics with level and expanded state.",
+      "financialSemantics": "Roll-ups follow the caller's hierarchy and basis.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/AccountTree.tsx"
+      ]
+    },
+    "StatementTable": {
+      "purpose": "Present a financial statement section with subtotals.",
+      "capabilities": [
+        "Statement line hierarchy and totals"
+      ],
+      "accessibility": "Mark subtotal rows and keep the statement caption and period visible.",
+      "financialSemantics": "Statement lines carry basis, period and currency from the report run.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/StatementTable.tsx"
+      ]
+    },
+    "TaxLotTable": {
+      "purpose": "Browse tax lots for a position.",
+      "capabilities": [
+        "Lot columns with cost, quantity and dates"
+      ],
+      "accessibility": "Name the table with its position scope.",
+      "financialSemantics": "Lot identity, cost basis and method come from the ledger.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/TaxLotTable.tsx"
+      ]
+    },
+    "TieOutPanel": {
+      "purpose": "Show whether two balances tie within tolerance.",
+      "capabilities": [
+        "Two-sided balances with difference",
+        "Tie and break state"
+      ],
+      "accessibility": "State tied or break as text with the difference.",
+      "financialSemantics": "Tolerance and tie decision come from the authoritative workflow.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/TieOutPanel.tsx"
+      ]
+    },
+    "RollforwardTrace": {
+      "purpose": "Trace a balance from opening through activity to closing.",
+      "capabilities": [
+        "Opening, activity and closing steps"
+      ],
+      "accessibility": "Present steps in order with text labels.",
+      "financialSemantics": "The trace shows retained inputs; it does not establish that the rollforward balances.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/RollforwardTrace.tsx"
+      ]
+    },
+    "JournalEntryForm": {
+      "purpose": "Draft a balanced journal entry.",
+      "capabilities": [
+        "Line editor with debit and credit",
+        "Balance check"
+      ],
+      "accessibility": "Label each line field and announce the balance status.",
+      "financialSemantics": "A balanced draft is not a posting; the ledger command validates and posts.",
+      "limitations": "Browser adapter only.",
+      "browser": [
+        "src/Meridian.Ui/dashboard/src/components/accounting/JournalEntryForm.tsx"
+      ]
     }
   },
-  "compatibility": [
-    {
-      "id": "meridian.browser.primitives-barrel",
-      "lifecycle": "deprecated",
-      "path": "src/Meridian.Ui/dashboard/src/design-system/primitives.tsx",
-      "replacement": "Import the named adapter from its owning module under src/design-system.",
-      "removalCondition": "Migrate and verify every remaining import before removing the barrel."
-    }
-  ]
+  "compatibility": []
 }

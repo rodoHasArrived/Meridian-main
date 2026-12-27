@@ -47,7 +47,10 @@ public static class DtoExtensions
         UsePaperTrading: dto.UsePaperTrading,
         SubscribeDepth: dto.SubscribeDepth,
         DepthLevels: dto.DepthLevels,
-        TickByTick: dto.TickByTick
+        TickByTick: dto.TickByTick,
+        ClientIds: dto.ClientIds is { } ids
+            ? new IBClientIdOptions(ids.Brokerage, ids.Data, ids.Backfill, ids.DataServices)
+            : null
     );
 
     /// <summary>

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiPostJson } from "@/lib/api";
 import { VALUE_STATE_LABELS } from "@/lib/format";
@@ -67,7 +68,7 @@ describe("Capital liquidity and class return", () => {
 
   it("previews a ladder and names the contractual shortfall without counting uncalled commitment", async () => {
     vi.mocked(apiPostJson).mockResolvedValueOnce(ladder("Complete"));
-    render(<CapitalLiquidityPanel />);
+    render(<MemoryRouter><CapitalLiquidityPanel /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Plan capital liquidity" }));
     fill("Fund ID", "synthetic-fund");
     fill("As of (settled cash close)", "2026-12-14");
@@ -87,7 +88,7 @@ describe("Capital liquidity and class return", () => {
 
   it("shows a blocked ladder as unavailable rather than zero", async () => {
     vi.mocked(apiPostJson).mockResolvedValueOnce(ladder("Blocked"));
-    render(<CapitalLiquidityPanel />);
+    render(<MemoryRouter><CapitalLiquidityPanel /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Plan capital liquidity" }));
     fill("Fund ID", "synthetic-fund");
     fill("As of (settled cash close)", "2026-12-14");
@@ -111,7 +112,7 @@ describe("Capital liquidity and class return", () => {
       ],
       diagnostics: [], inputDigest: "d".repeat(64)
     });
-    render(<CapitalLiquidityPanel />);
+    render(<MemoryRouter><CapitalLiquidityPanel /></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Plan capital liquidity" }));
     fill("Return fund ID", "synthetic-fund");
     fill("Return share class ID", "class-a");

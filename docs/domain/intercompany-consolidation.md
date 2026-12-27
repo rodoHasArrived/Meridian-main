@@ -2,7 +2,7 @@
 
 **Status:** implementation extended; current verification pending
 **Owner:** Accounting and Ledger
-**Reviewed:** 2026-11-12
+**Reviewed:** 2026-12-24
 
 Consolidation is a reviewed overlay on immutable entity journals. A proposed elimination is not a
 posted balance. The shared consolidation view reports normal account balances as gross, proposed
@@ -22,6 +22,28 @@ policy; changing versions requires regenerated evidence and renewed review.
 | `w10-v2` | All direct wholly owned entities, at least two; same functional currency; stable chart-node roles and historical account aliases. |
 | `w10-v3` | V2 with governed whole-trial-balance reporting translation, retained historical/opening evidence and a translation reserve. |
 | `w10-v4` | V3 plus a separately enabled `consolidation.revenue-expense` policy rule and shared intercompany transaction identities. |
+| `w10-v5` | V4 with direct members owned above 50%, consolidated in full (`DEC-CONSOL-MAJORITY-001`). |
+
+Rule versions and what each enables are declared once in `ConsolidationRuleVersions`
+(`src/Meridian.Storage/Ledger/ConsolidationRuleVersions.cs`).
+
+### `w10-v5`: majority-owned members, consolidated in full
+
+Under full consolidation a controlled subsidiary's intercompany balances and income are eliminated
+at 100%, whatever the parent's share. Elimination is never scaled by the ownership percentage;
+proportional elimination belongs to equity-method investees and joint operations, which this rule
+does not cover.
+
+- Each direct `Owns` link from the ownership root must state a percentage above 0% and at most 100%.
+- An entity owned **above 50%** is a member and is consolidated in full. An entity owned at 50% or
+  less is outside the perimeter, so its balances stay external and an intercompany-mapped line
+  against it blocks drafting, as any outside-perimeter counterparty does.
+- Other holders of a member are its noncontrolling interest. Their links are retained in the
+  ownership evidence and the perimeter fingerprint, so a change to any holder's share stales a
+  reviewed draft. A second root link to the same member, a holder without a positive share, or
+  holdings above 100% in total make the perimeter ambiguous and are refused.
+- Out of scope: indirect ownership, investment and equity elimination, and allocating profit or
+  equity to the noncontrolling interest. `w10-v1` to `w10-v4` still require 100% ownership.
 
 Current bindings distinguish chart path from ledger account name. Historical/archived source
 identities still classify outstanding balances; output accounts must be currently eligible.
@@ -55,8 +77,9 @@ the cutover; its initial target rebuilds from new gross and never deducts predec
 Old books remain historical before cutover and are blocked at/after it. Separate transition receipt
 lineage is not correction lineage. Proven former-member exposures remain gross, explicitly marked
 `FormerPerimeterExternal`, and are never eliminated; unknown outside parties still block drafting.
-Indirect/partial ownership, minority interest and investment/equity elimination remain unsupported;
-lifecycle state does not silently drop residual balances.
+Indirect ownership, noncontrolling-interest allocation and investment/equity elimination remain
+unsupported, and partial ownership is supported only by `w10-v5` as described above; lifecycle state
+does not silently drop residual balances.
 
 Shared browser and WPF entity/consolidation presentation consumes `ConsolidationViewDto` and the
 same preview/draft routes. The legacy summed view remains a gross view. Windows desktop execution,
@@ -167,8 +190,10 @@ The full roadmap item remains planned. Governed FX, separate translation breaks,
 treatments and shared desktop presentation now have staged implementation paths; acceptance needs
 the current change's concrete verification rather than the historical first-slice evidence alone.
 New targeted coverage includes `ConsolidationGovernedServiceTests`, `ConsolidationFxTests`,
-`LegacyIntercompanyAttributionTests`, account-binding rules/file/PostgreSQL tests, and the
-entity/intercompany workstation tests. Their current results are not asserted by this document.
+`LegacyIntercompanyAttributionTests`, account-binding rules/file/PostgreSQL tests, the
+entity/intercompany workstation tests, the 3- and 10-entity `w10-v3`/`w10-v4` workbench cases in
+`ConsolidationServiceTests.GovernedWorkbench.cs` (in-process only; not a PostgreSQL scale run), and
+the `w10-v5` cases in `ConsolidationServiceTests.MajorityOwned.cs`. Their current results are not asserted by this document.
 
 Validation covers actual policy, drafting, approval, posting and projection services, live PostgreSQL
 freshness and concurrency checks, authorization, and browser preview/draft flows. Chromium exercised

@@ -18,7 +18,8 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         var result = await ReadScoped(service, workflow);
         result.CloseReadiness!.IsComplete.Should().BeTrue();
         result.CloseReadiness.IsReadyToClose.Should().BeTrue();
-        result.CloseReadiness.Contributors.Should().HaveCount(6);
+        result.CloseReadiness.Contributors.Should().HaveCount(7);
+        result.CloseReadiness.Contributors.Should().ContainSingle(c => c.ContributorId == "source-coverage" && c.Status == "AcceptedExceptions");
         result.CloseReadiness.Blockers.Should().BeEmpty();
         result.IsReadyToComplete.Should().BeTrue();
         result.CloseSupportDecision!.IsReady.Should().BeTrue();
@@ -95,7 +96,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
             .ThrowsAsync(new IOException("private connection details"));
         var service = new FinancialOperationsCommandCenterReadService(new StubOperationsContinuityWorkflowService(workflow),
             calendar, new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
-            closeSubjectSource: CreateSubjectSource());
+            closeSubjectSource: CreateSubjectSource(), coverage: ReadyCoverage());
         var result = await ReadScoped(service, workflow);
         result.CloseReadiness!.IsComplete.Should().BeFalse();
         result.CloseReadiness.Blockers.Should().Contain(b => b.ContributorId == "calendar");
@@ -136,7 +137,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         var service = new FinancialOperationsCommandCenterReadService(workflows,
             new StubCloseCalendarService(ReadyCalendar(workflow)),
             new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
-            CreateClosePlanService(workflow), CreateSubjectSource());
+            CreateClosePlanService(workflow), CreateSubjectSource(), coverage: ReadyCoverage());
         var result = await ReadScoped(service, workflow);
         result.CloseReadiness!.IsComplete.Should().BeFalse();
         result.CloseReadiness.Blockers.Should().Contain(b => b.ContributorId == "workflow-snapshot" && b.Type == "Stale");

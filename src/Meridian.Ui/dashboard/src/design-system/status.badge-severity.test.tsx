@@ -8,6 +8,7 @@ describe("badgeSeverity", () => {
     expect(badgeSeverity("blocked", "Review")).toBe("review");
     expect(badgeSeverity("blocked", "3 open")).toBe("action");
     expect(badgeSeverity("info", "Running")).toBe("review");
+    expect(badgeSeverity("review", "Published")).toBe("ready");
   });
 
   it("keeps the caller's status for a custom label", () => {

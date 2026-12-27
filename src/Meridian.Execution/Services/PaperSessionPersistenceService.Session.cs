@@ -32,6 +32,12 @@ public sealed partial class PaperSessionPersistenceService
         public bool IsAccountDefault { get; init; }
         public HashSet<string> NativeOrderReservations { get; } = new(StringComparer.OrdinalIgnoreCase);
         public IReadOnlyLedger? DurableLedger { get; set; }
+
+        /// <summary>What <see cref="Portfolio"/> and <see cref="DurableLedger"/> were published from.</summary>
+        public DurableProjection? PublishedProjection { get; set; }
+
+        /// <summary>A private copy one fill behind the published book; <see langword="null"/> when none is usable.</summary>
+        public SpareDurableProjection? SpareProjection { get; set; }
         public Dictionary<Guid, PaperSessionJournalReceipt> DurableReceipts { get; set; } = [];
         public List<PaperSessionFillRecord> DurableFills { get; } = [];
         public Guid? PendingDurableEffect { get; set; }

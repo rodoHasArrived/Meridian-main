@@ -34,6 +34,16 @@ evaluation timer is a planned follow-up.
 A portfolio that marks itself `INonCumulativePnlPortfolioState` (the live brokerage projection,
 whose realised P&L is always zero) is measured on equity instead: P&L is equity minus a persisted
 equity anchor, so closing a winning position is not mistaken for a drawdown.
+A breach still admits an order confirmed to reduce the current position without crossing zero, counting
+reductions already working. An admitted reduction does not trip the circuit breaker; the next order that
+adds risk is refused and trips it. Once the breaker is open, flattening needs an order-control override.
+Reductions with bracket or other child orders are not admitted. Repricing a working close is not recognized
+as a reduction, because the order counts against itself: it is refused and trips the breaker. Cancel it and
+submit a new close instead.
+
+`RequiredLiveLimitsRule` refuses live orders while the order-notional or gross-exposure limit is unset,
+except confirmed reductions. Paper orders are unaffected. Trading readiness lists every limit that is
+unset and checks nothing under `controls.inactiveControls`.
 
 `PositionLimitRule` optionally measures the limit against the filled position plus same-side working orders (via an `IOrderManager` accessor), excluding the order being amended. A pending amendment counts as its larger-quantity outcome (`IOrderManager.GetUnitReservingOrders`).
 
@@ -68,6 +78,8 @@ This layer owns risk decision logic and reusable rules. It should stay independe
   `AccountEntitlementRule` (priority -90), which refuses short, option and margin-dependent orders
   the synchronized brokerage account is not entitled to. An unreported or stale permission is
   unknown: it refuses on a live account and only warns on a paper account.
+- `Rules/StrategyRunBudgetRule.cs` - holds each strategy run to its own share of the account. See
+  [Strategy run budgets](#strategy-run-budgets).
 - `Scenarios/` - margin stress scenarios (`MarginStressScenarioService`, `LinearAccountStressModel`,
   `MarginStressProposalModel`, `MarginStressRunStore`).
 - `KillSwitchSweepTripHandler.cs` - the production circuit-breaker trip handler: sweeps open orders
@@ -231,6 +243,32 @@ broker-side exit legs of one parent (`OrderState.ParentOrderId`) are one-cancels
 parent contributes only its largest leg. A long protected by a take-profit and a stop-loss is not
 read as an oversized short.
 
+### Strategy run budgets
+
+Several strategy runs can trade one account. A run approved with a `StrategyRunBudget` may use only its
+own share. `StrategyRunBudgetRule` measures the run's own fills and orders, not the account:
+
+| Limit | What counts | Refusal code |
+| --- | --- | --- |
+| Largest position value | Open positions at the current price, plus working orders that could add to them | `SLEEVE_BUDGET_EXHAUSTED` |
+| Loss limit | Realised plus unrealised loss, commissions included | `SLEEVE_LOSS_LIMIT_REACHED` |
+| Total traded (optional) | Every fill since the run started, plus working orders | `SLEEVE_BUDGET_EXHAUSTED` |
+
+- An order that only reduces the run's own position is admitted whatever the limits, prices or other symbols say.
+  The other rules still apply. There are two exceptions. The run's position must be known, which it is not when it
+  traded before its fills were recorded; close such a position with an order of your own. And orders already
+  working must not close it first: a replacement exit is held to the limits until the old one is confirmed cancelled.
+- If the run's usage cannot be measured, new risk is refused with `SLEEVE_STATE_UNAVAILABLE`. Examples are a
+  held symbol without a current price, or a run that traded before its fills were recorded.
+- Fills the run has not booked yet count, including those executed while the host was down.
+- A refusal affects that order only. It does not trip the circuit breaker, stop the run or close positions.
+- The loss limit is checked on each order. If prices recover, the run may add risk again.
+- Broker fees reported apart from a fill's commission, and financing charges, are not in the loss figure.
+- A run that stopped, or could not start, stays under its budget for any order it left behind, until the host restarts.
+- Amounts are added in the account's currency. An order that states another one is refused, but prices carry no
+  currency, so an order that states none is not caught.
+- A run without a budget, and an order that no run placed, are held only to the account-wide limits.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
@@ -285,6 +323,17 @@ adapts the Margin Control Center read), and `MarginStressRunStore` retains runs 
 reads, so verification can recompute a retained run and report evidence drift. Nothing here
 creates orders, transfers, borrowing, journal entries or certifications; the model id and version
 are retained with every run, and a model change must raise `ModelVersion`.
+
+An optional `SourceRunId` selects the complete, authorized baseline set of a retained run instead
+of current observations. `MarginStressScenarioService.RetainedBaselines.cs` validates saved
+identity, owners, fingerprints and reproducible results before revision; it never repairs a
+historical input from a current source. A revision receives a new ID and source lineage. Current
+model compatibility is required, while older results remain readable. `CompareAsync` in the
+comparison partial pairs explicit scenarios only on identical owner/account populations,
+baseline evidence, currency and model; incompatible runs return explanations without deltas.
+Account deltas are candidate minus reference, unavailable metrics stay null, and native currencies
+remain separate. The store publishes complete JSON with a create-only final move to prevent
+concurrent replacement. See [methodology, operator workflow and validation](../../docs/engineering/plans/retained-margin-scenario-exploration.md).
 
 Model v3 adds two hypothetical decision aids. `LinearAccountStressModel.SolveCure` reports, per
 scenario, the cash deposit and the pro-rata reduction of revalued longs at which headroom (after

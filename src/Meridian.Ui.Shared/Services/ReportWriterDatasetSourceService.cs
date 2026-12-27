@@ -7,7 +7,7 @@ namespace Meridian.Ui.Shared.Services;
 /// </summary>
 public sealed class ReportWriterDatasetSourceService
 {
-    private const int DefaultRecordLimit = 200;
+    private const int RecordLimit = 200;
     private const string RetainedReportingRowsSourceId = "retained-reporting-rows";
     private const string PortfolioReportingCutsSourceId = "portfolio-reporting-cuts";
     private const string TopNContributionAnalyticsSourceId = "topn-contribution-analytics";
@@ -73,12 +73,16 @@ public sealed class ReportWriterDatasetSourceService
     }
 
     public IReadOnlyList<IReadOnlyDictionary<string, string>> BuildDatasetRows(
-        ReportAccessQueryContext? accessContext = null,
-        int recordLimit = DefaultRecordLimit)
+        ReportAccessQueryContext? accessContext = null) =>
+        BuildCombinedRows(ListRecordPage(accessContext).Records);
+
+    private AccessibleReportPackRecordPage ListRecordPage(ReportAccessQueryContext? accessContext) =>
+        _workflowService?.ListAccessibleRecordPage(RecordLimit, accessContext)
+            ?? AccessibleReportPackRecordPage.Empty;
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, string>> BuildCombinedRows(
+        IReadOnlyList<ReportPackWorkflowRecordDto> records)
     {
-        var records = ReportPackRunReadService.FilterWorkflowRecords(
-            _workflowService?.ListRecords(Math.Clamp(recordLimit, 1, 500)) ?? [],
-            accessContext);
         var portfolioCuts = ReportPackRunReadService.BuildPortfolioReportingCuts(records);
         var analyticsRows = ReportPackRunReadService.BuildPortfolioReportingAnalyticsRows(portfolioCuts);
         var crossFundRows = ReportPackRunReadService.BuildCrossFundConsolidations(portfolioCuts);
@@ -88,17 +92,30 @@ public sealed class ReportWriterDatasetSourceService
 
     public IReadOnlyList<IReadOnlyDictionary<string, string>> BuildDatasetRowsForSource(
         string? sourceId,
-        ReportAccessQueryContext? accessContext = null,
-        int recordLimit = DefaultRecordLimit)
+        ReportAccessQueryContext? accessContext = null) =>
+        ResolveDataset(sourceId, accessContext).Rows;
+
+    /// <summary>
+    /// Resolves a source's rows with a warning when the record cap left accessible report packs out,
+    /// so a rendered grid can say its totals are partial.
+    /// </summary>
+    internal ReportWriterDataset ResolveDataset(
+        string? sourceId,
+        ReportAccessQueryContext? accessContext)
+    {
+        var page = ListRecordPage(accessContext);
+        return new ReportWriterDataset(BuildRowsForSource(sourceId, page.Records), page.LimitWarning);
+    }
+
+    private static IReadOnlyList<IReadOnlyDictionary<string, string>> BuildRowsForSource(
+        string? sourceId,
+        IReadOnlyList<ReportPackWorkflowRecordDto> records)
     {
         if (string.IsNullOrWhiteSpace(sourceId) || IsCombinedSourceId(sourceId))
         {
-            return BuildDatasetRows(accessContext, recordLimit);
+            return BuildCombinedRows(records);
         }
 
-        var records = ReportPackRunReadService.FilterWorkflowRecords(
-            _workflowService?.ListRecords(Math.Clamp(recordLimit, 1, 500)) ?? [],
-            accessContext);
         var portfolioCuts = ReportPackRunReadService.BuildPortfolioReportingCuts(records);
         var normalizedSourceId = sourceId.Trim();
         if (string.Equals(normalizedSourceId, CertifiedOperationalDataMartSourceId, StringComparison.OrdinalIgnoreCase))
@@ -168,9 +185,8 @@ public sealed class ReportWriterDatasetSourceService
     }
 
     public IReadOnlyList<WorkstationReportWriterFieldPayload> BuildFieldCatalog(
-        ReportAccessQueryContext? accessContext = null,
-        int recordLimit = DefaultRecordLimit) =>
-        BuildFieldCatalog(BuildDatasetRows(accessContext, recordLimit));
+        ReportAccessQueryContext? accessContext = null) =>
+        BuildFieldCatalog(BuildDatasetRows(accessContext));
 
     public static IReadOnlyList<WorkstationReportWriterDatasetSourcePayload> BuildDatasetSources(
         IReadOnlyList<PortfolioReportingCutDto> portfolioCuts,
@@ -528,3 +544,8 @@ public sealed class ReportWriterDatasetSourceService
         string Dataset,
         string? Description);
 }
+
+/// <summary>Resolved report-writer rows and, when the record cap dropped data, the reason they are partial.</summary>
+internal sealed record ReportWriterDataset(
+    IReadOnlyList<IReadOnlyDictionary<string, string>> Rows,
+    string? LimitWarning);

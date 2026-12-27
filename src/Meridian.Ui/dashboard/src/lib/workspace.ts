@@ -29,6 +29,8 @@ export const WORKSTATION_ROUTE_CATALOG = {
   portfolioCashLadder: "/portfolio/cash-ladder",
   portfolioFamilyOffice: "/portfolio/family-office",
   portfolioHoldingsMigration: "/portfolio/holdings-migration",
+  portfolioAccountActivity: "/portfolio/account-activity",
+  portfolioTaxLots: "/portfolio/tax-lots",
   portfolioLoanBook: "/portfolio/loan-book",
   portfolioNav: "/portfolio/nav",
   portfolioObligations: "/portfolio/obligations",
@@ -42,6 +44,9 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingLedger: "/accounting/ledger",
   accountingFactorPaydown: "/accounting/factor-paydown",
   accountingConsolidation: "/accounting/consolidation",
+  accountingFundFees: "/accounting/fund-fees",
+  accountingPriceChanges: "/accounting/price-changes",
+  accountingFixedAssets: "/accounting/fixed-assets",
   accountingTrialBalanceLegacy: "/accounting/trial-balance",
   accountingAccountDetail: "/accounting/accounts/detail",
   accountingJournalEntries: "/accounting/journal-entries",
@@ -51,6 +56,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   accountingReconciliation: "/accounting/reconciliation",
   accountingExternalGlReconciliation: "/accounting/reconciliation/external-gl",
   accountingReconciliationMatch: "/accounting/reconciliation/match",
+  accountingTrialBalanceFile: "/accounting/reconciliation/trial-balance-file",
   accountingStatementImport: "/accounting/statement-import",
   accountingMarginControl: "/accounting/margin-control",
   accountingCloseCalendar: "/accounting/close-calendar",
@@ -83,6 +89,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   strategyLab: "/strategy/lab",
   strategyQuantLab: "/strategy/quant-lab",
   strategyRunLedger: "/strategy/run-ledger",
+  strategyWorkspaces: "/strategy/workspaces",
   data: "/data",
   dataImport: "/data/import",
   dataProviders: "/data/providers",
@@ -186,8 +193,7 @@ export const SETTINGS_PROVIDER_SCREEN_ROUTE_PATTERNS = [
  * into dead ends. Remove a route from this set when its read model lands.
  */
 export const UNWIRED_WORKSTATION_ROUTES: ReadonlySet<string> = new Set<string>([
-  // The Quant Lab formulas tab renders a hardcoded "not connected" card; the built
-  // strategy-formula-workbench component has no formula-catalog endpoint behind it. Only the
+  // No formula editor is mounted and no formula-catalog endpoint exists. Only the
   // formulas deep link is unwired — the Quant Lab route itself stays navigable.
   `${WORKSTATION_ROUTE_CATALOG.strategyQuantLab}?view=formulas`
 ]);
@@ -226,6 +232,7 @@ export const WORKSTATION_PAGE_TAG_ROUTES: Record<string, WorkstationRoutePath> =
   PortfolioFamilyOffice: WORKSTATION_ROUTE_CATALOG.portfolioFamilyOffice,
   PortfolioLoanBook: WORKSTATION_ROUTE_CATALOG.portfolioLoanBook,
   ObligationAgenda: WORKSTATION_ROUTE_CATALOG.portfolioObligations,
+  PanelWorkspace: WORKSTATION_ROUTE_CATALOG.strategyWorkspaces,
   PortfolioShell: WORKSTATION_ROUTE_CATALOG.portfolio,
   ProviderHealth: WORKSTATION_ROUTE_CATALOG.dataProviders,
   ProviderTrust: WORKSTATION_ROUTE_CATALOG.dataProviders,
@@ -463,11 +470,12 @@ export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> 
   "factor-paydown": "Factor Paydown",
   consolidation: "Consolidation",
   "run-ledger": "Run Ledger Explorer",
+  workspaces: "Panel workspaces",
   operations: "Ingestion operations",
   "operations-continuity": "Operations Continuity",
   "operations-record": "Operations Record",
   exports: "Exports",
-  providers: "Providers",
+  providers: "Provider health",
   preferences: "Preferences",
   "quant-lab": "Quant Lab",
   query: "SQL query",
@@ -497,7 +505,7 @@ const WORKSTATION_ROUTE_VIEW_LABELS: Readonly<Record<string, Readonly<Record<str
  */
 export const WORKSTATION_ROUTE_TASK_TITLES: Readonly<Record<string, string>> = {
   "/accounting/accounts/detail": "Account detail",
-  "/accounting/approvals/inbox": "Approvals inbox",
+  "/accounting/approvals/inbox": "Close plan approvals",
   "/accounting/evidence/detail": "Evidence detail",
   "/accounting/journal-entries/detail": "Journal entry",
   "/accounting/reconciliation/match": "Match reconciliation",

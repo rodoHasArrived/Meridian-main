@@ -34,8 +34,7 @@ namespace Meridian.Application.Backfill;
 /// <summary>
 /// Coordinates backfill operations using providers from <see cref="ProviderRegistry"/>.
 /// All providers are resolved through the registry, which is populated during DI setup.
-/// Owns execution, provider discovery, and preview estimation; the
-/// <c>Meridian.Ui.Shared.Services.BackfillCoordinator</c> is a thin read-model façade over this type.
+/// Owns execution, provider discovery, and preview estimation for UI endpoints and non-UI callers alike.
 /// </summary>
 [ImplementsAdr("ADR-001", "Uses ProviderRegistry for unified provider discovery")]
 public sealed partial class BackfillCoordinator : IDisposable
@@ -354,7 +353,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             foreach (var symbol in normalizedSymbols)
                 tracker.RegisterSymbol(symbol, request.From, request.To);
 
-            var compressionEnabled = cfg.Compress ?? false;
+            var compressionEnabled = cfg.Compress;
             var baseStorageOptions = cfg.Storage?.ToStorageOptions(dataRoot, compressionEnabled)
                 ?? StorageProfilePresets.CreateFromProfile(null, dataRoot, compressionEnabled);
             var storageOpt = CreateStorageOptionsForRequest(baseStorageOptions, request);
@@ -395,6 +394,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             _receiptLookupRoot = dataRoot;
 
             PrometheusMetrics.RecordBackfillRun(
+                PrometheusMetrics.BackfillSource.OnDemand,
                 result.Success ? PrometheusMetrics.BackfillOutcome.Succeeded : PrometheusMetrics.BackfillOutcome.Failed,
                 System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
             if (!result.Success)
@@ -429,7 +429,7 @@ public sealed partial class BackfillCoordinator : IDisposable
                 BackfillCloneConflictException => PrometheusMetrics.BackfillOutcome.Rejected,
                 _ => PrometheusMetrics.BackfillOutcome.Error
             };
-            PrometheusMetrics.RecordBackfillRun(outcome, System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
+            PrometheusMetrics.RecordBackfillRun(PrometheusMetrics.BackfillSource.OnDemand, outcome, System.Diagnostics.Stopwatch.GetElapsedTime(runStarted));
             _log.Error(ex,
                 "Backfill {Outcome}: provider {Provider}, {SymbolCount} symbol(s) {From} to {To} ({Granularity}), clone of receipt {CloneReceiptId}",
                 outcome, SanitizeLogText(request?.Provider), request?.Symbols?.Count ?? 0, FormatLogDate(request?.From),
@@ -473,7 +473,8 @@ public sealed partial class BackfillCoordinator : IDisposable
         var alternatives = BackfillQuotaPlanner.GetApprovedAlternatives(cfg.Backfill, provider.Name, request.Granularity, service.Providers)
             .Select(candidate => new BackfillProviderAlternative(candidate.Name, candidate.DisplayName)).ToArray();
         return BackfillPreviewPlanner.BuildPreview(plan.Request, provider, dataRoot,
-            _providerCatalog, quota, alternatives);
+            _providerCatalog, quota, alternatives) with
+        { Storage = BackfillStorageChecker.Check(dataRoot, now, _log) };
     }
 
     internal async Task<(BackfillRequest Request, BackfillQuotaEstimate Quota, DateTimeOffset PlannedAt)> PlanSubmissionAsync(

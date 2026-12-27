@@ -38,7 +38,7 @@ Implement `IHistoricalDataProvider` (or extend `BaseHistoricalDataProvider`) fro
 
 ### Writing a backtest strategy
 
-Implement `IBacktestStrategy` from `Meridian.Backtesting.Sdk`. The engine calls `OnBarAsync` for each tick during replay.
+Implement `IBacktestStrategy` from `Meridian.Backtesting.Sdk`. The engine calls `Initialize` once, then `OnTrade`, `OnQuote`, `OnBar` and `OnOrderBook` as each kind of event is replayed, `OnOrderFill` for fills, `OnDayEnd` after each day and `OnFinished` at the end. The callbacks are synchronous.
 
 ### Risk rules
 

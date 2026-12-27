@@ -45,5 +45,12 @@ public sealed class DirectLendingCommandException : Exception
         Error = error;
     }
 
+    /// <summary>Restates a lower-level failure as a command error while keeping its cause.</summary>
+    public DirectLendingCommandException(DirectLendingCommandError error, Exception innerException)
+        : base(error.Message, innerException)
+    {
+        Error = error;
+    }
+
     public DirectLendingCommandError Error { get; }
 }

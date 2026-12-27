@@ -258,9 +258,8 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         if (!response.IsSuccessStatusCode)
         {
+            ThrowIfSubmissionOutcomeUncertain(response.StatusCode, isReplacement: !publishReports);
             var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
-            if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
-                throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
             _logger.LogError("Robinhood order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
             var rejectReport = BuildRejectedReport(request, $"API error {response.StatusCode}: {errorBody}");
             if (publishReports)
@@ -1118,8 +1117,11 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         var segment = snapshot.Option is null ? "orders" : "options/orders";
         boundary?.Cross();
-        using var response = await client.PostAsync(
-            $"{BaseUrl}/{segment}/{snapshot.Id}/cancel/", content: null, ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/{segment}/{snapshot.Id}/cancel/");
+        // Repeating a cancel of one exact broker order cannot add exposure, and the order is read
+        // back below whatever the response says.
+        request.Options.Set(SharedResiliencePolicies.RetryIsRepeatSafe, true);
+        using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
@@ -1364,6 +1366,21 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
         }
     }
 
+    /// <summary>
+    /// A server error or timeout can follow an accepted order, so it must not be reported as a
+    /// rejection: that would release the order's exposure and invite a duplicate. A conflict on a new
+    /// order can mean its ref_id is already in use by an accepted one. Other client errors, including
+    /// 429 throttling, are refusals made before the order was processed.
+    /// </summary>
+    private static void ThrowIfSubmissionOutcomeUncertain(System.Net.HttpStatusCode status, bool isReplacement)
+    {
+        if (isReplacement && ((int)status >= 500 || status == System.Net.HttpStatusCode.RequestTimeout))
+            throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, status);
+        if (!isReplacement && ((int)status >= 500 || (int)status is 408 or 409))
+            throw new HttpRequestException(
+                "Robinhood submission outcome is uncertain; recover the retained client order identity.", null, status);
+    }
+
     private async Task<ExecutionReport> SubmitOptionOrderAsync(
         OrderRequest request,
         string accountUrl,
@@ -1404,9 +1421,8 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         if (!response.IsSuccessStatusCode)
         {
+            ThrowIfSubmissionOutcomeUncertain(response.StatusCode, isReplacement: !publishReports);
             var errorBody = await response.Content.ReadRedactedErrorAsync(ct).ConfigureAwait(false);
-            if (!publishReports && ((int)response.StatusCode >= 500 || response.StatusCode == System.Net.HttpStatusCode.RequestTimeout))
-                throw new HttpRequestException("Robinhood replacement outcome was not confirmed.", null, response.StatusCode);
             _logger.LogError("Robinhood option order rejected: {StatusCode} {Body}", response.StatusCode, errorBody);
             var rejectReport = BuildRejectedReport(request, $"API error {response.StatusCode}: {errorBody}");
             if (publishReports)

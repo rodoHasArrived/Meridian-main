@@ -26,6 +26,8 @@ export interface ReferenceFxFixing {
   originalValue: string;
   seriesKey: string;
   fixingDescription: string | null;
+  /** Units of the base currency `originalValue` is quoted for; `rate` is always for one. */
+  quotedUnits: number;
 }
 
 export type ReferenceFxResolutionStatus = "Resolved" | "NoFixingOnDate" | "CurrencyNotPublished" | "SameCurrency";

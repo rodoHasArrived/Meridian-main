@@ -5,6 +5,7 @@
 // total gain. All figures mono and tabular; P&L is red/green. Flat Concrete grid.
 import { AmountCell } from "./AmountCell";
 import { toNumber } from "./money";
+import { formatDecimal } from "@/lib/format";
 
 export interface TaxLot {
   id?: string | number;
@@ -188,7 +189,7 @@ export function TaxLotTable({
                     }}
                   >
                     {r.gain >= 0 ? "+" : "−"}
-                    {Math.abs(r.pct).toFixed(2)}%
+                    {formatDecimal(Math.abs(r.pct), 2)}%
                   </span>
                 )}
               </td>

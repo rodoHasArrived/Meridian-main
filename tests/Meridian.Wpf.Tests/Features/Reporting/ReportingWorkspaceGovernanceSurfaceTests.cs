@@ -19,6 +19,13 @@ public sealed class ReportingWorkspaceGovernanceSurfaceTests
         xaml.Should().Contain("ReportingGovernanceApproveButton");
         xaml.Should().Contain("ReportingGovernanceReleaseButton");
         xaml.Should().Contain("ReportingGovernanceMakerCheckerStatus");
+        xaml.Should().Contain("ReportingGovernanceReviewEvidence");
+        xaml.Should().Contain("ReportingGovernanceReviewStatus");
+        xaml.Should().Contain("ReportingGovernanceRefreshReviewButton");
+        xaml.Should().Contain("ReportingGovernanceReviewParameters");
+        xaml.Should().Contain("ReportingGovernanceReviewSources");
+        xaml.Should().Contain("ReportingGovernanceReviewLines");
+        xaml.Should().Contain("Variance = current minus prior");
         xaml.Should().Contain("ReportingGovernanceCertifiedSnapshot");
         xaml.Should().Contain("ReportingGovernanceRetainedEvidencePanel");
         xaml.Should().Contain("ReportingGovernanceRetainedReadinessReceipt");
@@ -61,6 +68,8 @@ public sealed class ReportingWorkspaceGovernanceSurfaceTests
         client.Should().Contain("UiApiRoutes.ReportingRuns");
         client.Should().Contain("UiApiRoutes.ReportingGovernedRunValidate");
         client.Should().Contain("UiApiRoutes.ReportingGovernedRunSubmit");
+        client.Should().Contain("UiApiRoutes.ReportingGovernedRunReview");
+        client.Should().Contain("UiApiRoutes.ReportingGovernedRetainedRunReview");
         client.Should().Contain("UiApiRoutes.ReportingGovernedRunApprove");
         client.Should().Contain("UiApiRoutes.ReportingGovernedRunRelease");
         client.Should().Contain("UiApiRoutes.ReportingGovernedRunRestatementRequests");
@@ -71,6 +80,7 @@ public sealed class ReportingWorkspaceGovernanceSurfaceTests
         client.Should().Contain("UiApiRoutes.ReportingDistributionPackageAccessGrants");
         client.Should().Contain("UiApiRoutes.ReportingDistributionRevokeAccessGrant");
         client.Should().Contain("ReportingGovernanceVersionRequestDto");
+        client.Should().Contain("ReportingGovernanceApprovalRequestDto(expectedVersion, decisionNote, reviewEvidenceId)");
         client.Should().NotContain("SecureReportingDistributionRoutes");
         client.Should().NotContain("ActorId =");
         client.Should().NotContain("TenantId =");

@@ -6,10 +6,12 @@ import { axe } from "jest-axe";
 import { vi } from "vitest";
 import * as api from "@/lib/api";
 import * as authApi from "@/lib/api/auth.api";
+import * as ownershipApi from "@/lib/api/provider-ownership.api";
 import * as templateApi from "@/lib/api/provider-connection-templates.api";
 import * as dataOpsApi from "@/lib/api/data-operations-assurance.api";
 import * as plaidLink from "@/lib/plaid-link";
 import * as tableApi from "@/lib/table-workbench";
+import { CrossScreenCountsProvider } from "@/lib/cross-screen-counts-context";
 import { DataScreen } from "@/screens/data-screen";
 import {
   DATA_BACKFILL_DETAIL_PANEL_ID,
@@ -410,6 +412,32 @@ describe("DataScreen", () => {
     expect(screen.getByText("SYM101")).toBeInTheDocument();
   });
 
+  it("explains the catalog boundary and withdraws the previous preview when a file is refused", async () => {
+    const user = userEvent.setup();
+    const message = "Only current, catalogued market data files can be queried.";
+    const run = vi.spyOn(api, "runDataQuery")
+      .mockResolvedValueOnce({
+        success: true, error: null, columns: ["symbol"], columnTypes: ["VARCHAR"], rows: [["SPY"]],
+        rowCount: 1, truncated: false, elapsedMs: 1, executionId: "market-preview"
+      })
+      .mockResolvedValueOnce({
+        success: false, error: message, columns: [], columnTypes: [], rows: [],
+        rowCount: 0, truncated: false, elapsedMs: 1
+      });
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/query"] });
+    const section = screen.getByRole("region", { name: "SQL query" });
+    const panel = within(section);
+    expect(section).toHaveTextContent("Use a path from meridian_files in read_parquet or read_json_auto.");
+    await user.click(panel.getByRole("button", { name: "Run query" }));
+    expect(await panel.findByRole("table", { name: "Query results" })).toHaveTextContent("SPY");
+    await user.click(panel.getByRole("button", { name: "Run query" }));
+    expect(await panel.findByText(message)).toBeInTheDocument();
+    expect(panel.queryByRole("table", { name: "Query results" })).not.toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Copy CSV" })).toBeDisabled();
+    expect(panel.getByRole("button", { name: "Export result preview CSV" })).toBeDisabled();
+    run.mockRestore();
+  });
+
   it("exports the exact retained SQL execution after editor text changes", async () => {
     const user = userEvent.setup();
     const run = vi.spyOn(api, "runDataQuery").mockResolvedValueOnce({
@@ -522,6 +550,30 @@ describe("DataScreen", () => {
     expect(screen.getByRole("button", { name: "Export preview CSV" })).toHaveAttribute("title", expect.stringContaining("not the full uploaded file"));
 
     previewDataUpload.mockRestore();
+  });
+
+  it("counts the providers somebody set up, as the shared count does", async () => {
+    const untouched = { ...data.providers[0], providerId: "xero", displayName: "Xero", provider: "Xero", status: "Warning" as const, setupNotStarted: true };
+    const missing: ProviderConnectionRow = { ...polygonConnection, providerId: "xero", displayName: "Xero", credentialState: "Missing",
+      verificationState: "NotVerified", health: "Warning", lastVerifiedAt: null, lastSuccessfulAt: null };
+    const counts = (total: number) => ({ asOf: "2026-05-20T18:30:00Z", openOrders: null, openBreaks: null,
+      providers: { healthy: 1, total, definition: "" } });
+    const page = (total: number, connections: ProviderConnectionRow[]) => (
+      <CrossScreenCountsProvider counts={counts(total)}>
+        <DataScreen data={{ ...data, providers: [data.providers[0], untouched] }} providerConnections={connections} />
+      </CrossScreenCountsProvider>
+    );
+
+    const first = renderWithRouter(page(1, [missing]), { initialEntries: ["/data"] });
+    expect(await screen.findByRole("article", { name: "Polygon.io health" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Xero health" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Providers healthy counts every provider in use/)).not.toBeInTheDocument();
+    first.unmount();
+
+    // Credentials saved after the list was read put it in use before the server count catches up.
+    renderWithRouter(page(1, [{ ...missing, credentialState: "Configured" }]), { initialEntries: ["/data"] });
+    expect(await screen.findByRole("article", { name: "Xero health" })).toBeInTheDocument();
+    expect(screen.getByText(/Providers healthy counts every provider in use/)).toBeInTheDocument();
   });
 
   it("renders shared provider readiness and the next action for each provider", async () => {
@@ -736,10 +788,10 @@ describe("DataScreen", () => {
     };
     const catalogue = vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([
       {
-        template: { name: "Historical equities", connectionMode: "ReadOnly" }, revision: "example-revision",
+        template: { name: "Historical equities", providerKind: "tiingo", environment: "production", connectionMode: "ReadOnly" }, revision: "example-revision",
         isBuiltIn: true, requiresExternalAccount: false,
         reviewRows: [{ field: "Required capabilities", value: "Historical Bars" }],
-        verificationChecks: ["Check sample price adjustments."]
+        verificationChecks: ["Check sample price adjustments."], credentialFields: draft.credentialFields
       }
     ]);
     const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
@@ -775,6 +827,39 @@ describe("DataScreen", () => {
       expect(await within(dialog).findByRole("heading", { name: "Historical equities saved" })).toBeVisible();
     } finally {
       for (const mock of [catalogue, begin, vault, test, saved]) mock.mockRestore();
+    }
+  });
+
+  it("finds the account from credentials during template setup and asks for them only once", async () => {
+    const user = userEvent.setup();
+    const field = { name: "KeyId", label: "Key ID", required: true, inputKind: "Password" as const };
+    const draft = { setupId: "synthetic-draft", providerKind: "alpaca", environment: "paper", credentialFields: [field] };
+    const mocks = [
+      vi.spyOn(templateApi, "listConnectionTemplates").mockResolvedValue([{
+        template: { name: "Paper brokerage", providerKind: "alpaca", environment: "paper", connectionMode: "Paper" }, revision: "example-revision",
+        isBuiltIn: true, requiresExternalAccount: true, reviewRows: [], verificationChecks: [], credentialFields: [field]
+      }]),
+      vi.spyOn(ownershipApi, "lookUpProviderAccount").mockResolvedValue({
+        providerId: "alpaca", status: "Verified", message: "Belongs to PA-9.", environment: "paper", externalAccountId: "PA-9" })
+    ];
+    const begin = vi.spyOn(templateApi, "beginTemplateSetup").mockResolvedValue(draft);
+
+    try {
+      renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/providers"] });
+      await user.click(screen.getByRole("button", { name: "Add a provider connection" }));
+      const dialog = screen.getByRole("dialog", { name: "Add provider connection" });
+      await waitFor(() => expect(within(dialog).getByRole("button", { name: "Use template" })).toBeEnabled());
+      await user.click(within(dialog).getByRole("button", { name: "Use template" }));
+      expect(within(dialog).getByRole("button", { name: "Continue to vault" })).toBeDisabled();
+      await user.click(within(dialog).getByText("Find the account number from its credentials"));
+      await user.type(within(dialog).getByLabelText("Account lookup Key ID"), "synthetic-key");
+      await user.click(within(dialog).getByRole("button", { name: "Find account" }));
+      await waitFor(() => expect(within(dialog).getByLabelText(/Provider account ID/)).toHaveValue("PA-9"));
+      await user.click(within(dialog).getByRole("button", { name: "Continue to vault" }));
+      expect(await within(dialog).findByLabelText("Key ID (required)")).toHaveValue("synthetic-key");
+      expect(begin).toHaveBeenCalledWith(expect.objectContaining({ externalAccountId: "PA-9" }), expect.any(AbortSignal));
+    } finally {
+      for (const mock of [...mocks, begin]) mock.mockRestore();
     }
   });
 
@@ -962,14 +1047,17 @@ describe("DataScreen", () => {
       await user.click(consent);
       await user.click(screen.getByRole("button", { name: "Open secure bank connection for Sample" }));
       await waitFor(() => expect(open).toHaveBeenCalledOnce());
-      await user.click(consent);
+      await user.click(screen.getByLabelText("Acknowledge live provider access before setup"));
       await act(async () => resolve({ publicToken: "private-test-return", metadata: {} }));
       expect(exchange).not.toHaveBeenCalled();
       expect(screen.queryByText(/private-test-return/)).not.toBeInTheDocument();
     });
   });
 
-  it("searches Plaid-supported institutions from the bank connection setup flow", async () => {
+  it.each([
+    ["Linked", "Chase account evidence was linked and stored by Meridian."],
+    ["PendingMapping", "Chase is waiting for account mapping. Sync and transfers are blocked."]
+  ])("searches Plaid-supported institutions and shows the %s result", async (status, message) => {
     const user = userEvent.setup();
     const searchPlaidInstitutions = vi.spyOn(api, "searchPlaidInstitutions").mockResolvedValueOnce({
       query: "Chase",
@@ -1002,7 +1090,7 @@ describe("DataScreen", () => {
       products: ["Transactions", "Auth", "Identity", "Investments"],
       institutionId: "ins_3",
       institutionName: "Chase",
-      environment: "Sandbox"
+      environment: status === "PendingMapping" ? "Production" : "Sandbox"
     });
     const openPlaidLink = vi.spyOn(plaidLink, "openPlaidLink").mockResolvedValueOnce({
       publicToken: "public-sandbox-token",
@@ -1024,12 +1112,15 @@ describe("DataScreen", () => {
         link_session_id: "link-session-1"
       }
     });
-    const exchangePlaidPublicToken = vi.spyOn(api, "exchangePlaidPublicToken").mockResolvedValueOnce({
+    let finishExchange!: () => void;
+    const inFlight = new Promise<void>(resolve => { finishExchange = resolve; });
+    const exchange: Awaited<ReturnType<typeof api.exchangePlaidPublicToken>> = {
       item: {
         itemId: "item-1",
         institutionId: "ins_3",
         institutionName: "Chase",
-        status: "Linked",
+        status: status === "PendingMapping" ? 4 : "Linked",
+        statusName: status,
         linkedAt: "2026-06-01T18:00:00Z"
       },
       accounts: [
@@ -1044,7 +1135,9 @@ describe("DataScreen", () => {
         }
       ],
       requestId: "req-exchange"
-    });
+    };
+    const exchangePlaidPublicToken = vi.spyOn(api, "exchangePlaidPublicToken")
+      .mockReturnValueOnce(inFlight.then(() => exchange));
 
     // The session label is a desk name, not the person: requests carry the signed-in username.
     const signedIn = vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("avery.chen");
@@ -1055,21 +1148,31 @@ describe("DataScreen", () => {
       activeWorkspace: "data",
       commandCount: 3
     };
-    renderWithRouter(<DataScreen data={data} session={session} />, { initialEntries: ["/data/providers"] });
+    const target = status === "PendingMapping" ? { connectionId: "bank-1" } : undefined;
+    renderWithRouter(<DataScreen data={data} session={session} providerRoutingConnections={target ? [{
+      ...polygonOwnedConnection, ...target, providerFamilyId: "plaid", displayName: "Bank", credentialEnvironment: "production"
+    }] : []} />, { initialEntries: ["/data/providers"] });
     await waitFor(() => expect(signedIn).toHaveBeenCalled());
 
     await user.click(screen.getByRole("button", { name: /configure a new data provider/i }));
     await user.click(screen.getByRole("button", { name: "Configure manually" }));
     await user.selectOptions(screen.getByLabelText("Select provider type"), "plaid");
-    fireEvent.change(screen.getByLabelText("Plaid client ID"), { target: { value: "client-sandbox-123" } });
-    fireEvent.change(screen.getByLabelText("Plaid secret"), { target: { value: "secret-sandbox-456" } });
-
+    if (target) {
+      await user.selectOptions(screen.getByLabelText("Plaid connection for a new bank"), target.connectionId);
+      expect(screen.getByRole("dialog", { name: "Link a bank" })).toHaveTextContent("credentials saved for Bank (production)");
+      expect(screen.queryByLabelText("Plaid client ID")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Plaid secret")).not.toBeInTheDocument();
+      await user.click(screen.getByLabelText("Acknowledge live Plaid access for this connection"));
+    } else {
+      await user.type(screen.getByLabelText("Plaid client ID"), "client-sandbox-123");
+      await user.type(screen.getByLabelText("Plaid secret"), "secret-sandbox-456");
+    }
     const bankSearch = screen.getByRole("searchbox", { name: "Search supported financial institutions" });
     await user.type(bankSearch, "Chase");
     expect(searchPlaidInstitutions).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
 
-    await waitFor(() => expect(searchPlaidInstitutions).toHaveBeenCalledWith("Chase"));
+    await waitFor(() => expect(searchPlaidInstitutions).toHaveBeenCalledWith("Chase", ...(target ? [target] : [])));
     const institutions = await screen.findByRole("table", { name: "Supported financial institutions" });
     const firstInstitution = within(institutions).getByRole("row", { name: "Select Chase Business" });
     const chase = within(institutions).getByRole("row", { name: "Select Chase" });
@@ -1086,14 +1189,18 @@ describe("DataScreen", () => {
 
     expect(screen.getByText("Chase is selected for the next bank connection step.")).toBeInTheDocument();
     expect(bankSearch).toHaveValue("Chase");
-    expect(screen.getByRole("region", { name: "Plaid sandbox bank connection" }))
-      .toHaveTextContent("user_good");
-    expect(screen.getByRole("region", { name: "Plaid sandbox bank connection" }))
-      .toHaveTextContent("pass_good");
+    const region = screen.getByRole("region", { name: target ? "Plaid bank connection" : "Plaid sandbox bank connection" });
+    if (target) {
+      expect(region).not.toHaveTextContent("user_good");
+    } else {
+      expect(region).toHaveTextContent("user_good");
+      expect(region).toHaveTextContent("pass_good");
+    }
 
     await user.click(screen.getByRole("button", { name: "Open secure bank connection for Chase" }));
 
     await waitFor(() => expect(createPlaidLinkToken).toHaveBeenCalledWith(expect.objectContaining({
+      ...target,
       institutionId: "ins_3",
       institutionName: "Chase",
       products: ["Transactions", "Auth", "Identity", "Investments"],
@@ -1101,6 +1208,7 @@ describe("DataScreen", () => {
     })));
     await waitFor(() => expect(openPlaidLink).toHaveBeenCalledWith("link-sandbox-1234567890abcdef"));
     await waitFor(() => expect(exchangePlaidPublicToken).toHaveBeenCalledWith(expect.objectContaining({
+      ...target,
       publicToken: "public-sandbox-token",
       institutionId: "ins_3",
       institutionName: "Chase",
@@ -1119,20 +1227,38 @@ describe("DataScreen", () => {
     // The Plaid routes take userId/requestedBy from the authenticated session.
     expect(vi.mocked(createPlaidLinkToken).mock.calls[0]?.[0]).not.toHaveProperty("userId");
     expect(vi.mocked(exchangePlaidPublicToken).mock.calls[0]?.[0]).not.toHaveProperty("requestedBy");
-    expect(await screen.findByText(/link-sandbox/)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Plaid sandbox bank connection" }))
-      .toHaveTextContent("Chase account evidence was linked and stored by Meridian.");
-    expect(screen.getByRole("status", { name: "Plaid linked account evidence" }))
-      .toHaveTextContent("item-1");
-    expect(screen.getByRole("status", { name: "Plaid linked account evidence" }))
-      .toHaveTextContent("Plaid Checking");
-    expect(screen.getByRole("status", { name: "Plaid linked account evidence" }))
-      .toHaveTextContent("mask 0000 | depository | checking");
+    expect(screen.getByRole("searchbox", { name: "Search supported financial institutions" })).toBeDisabled();
+    expect(screen.queryByRole("row", { name: "Select Chase Business" })).not.toBeInTheDocument();
+    if (target) {
+      expect(screen.getByLabelText("Plaid connection for a new bank")).toBeDisabled();
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    }
+    await act(async () => { finishExchange(); });
+    const evidence = await screen.findByRole("status", {
+      name: target ? "Plaid accounts awaiting mapping" : "Plaid linked account evidence"
+    });
+    expect(screen.getByRole("dialog")).toHaveTextContent(message);
+    if (status === "PendingMapping") {
+      expect(screen.getByRole("dialog", { name: "Review bank accounts" })).toHaveTextContent("bank-1");
+      expect(screen.queryByRole("searchbox", { name: "Search supported financial institutions" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/link-sandbox/)).not.toBeInTheDocument();
+      expect(evidence).toHaveTextContent("1 account awaiting mapping");
+      await user.click(within(evidence).getByText("Plaid account ID"));
+      expect(within(evidence).getByText("plaid-account-1")).toBeVisible();
+    } else {
+      expect(screen.getByText(/link-sandbox/)).toBeInTheDocument();
+    }
+    expect(evidence).toHaveTextContent("item-1");
+    expect(evidence).toHaveTextContent("Plaid Checking");
+    expect(evidence).toHaveTextContent("mask 0000 | depository | checking");
 
-    expect(screen.getByRole("status", { name: "Plaid linked account evidence" })).toHaveTextContent("Unmapped");
+    if (!target) {
+      expect(screen.getByRole("status", { name: "Plaid linked account evidence" })).toHaveTextContent("Unmapped");
     expect(screen.getByText("Requested products")).toBeInTheDocument();
     expect(screen.getByText("Link token expiry")).toBeInTheDocument();
-    expect(screen.getByText("Consent expiry")).toBeInTheDocument();
+      expect(screen.getByText("Consent expiry")).toBeInTheDocument();
+    }
     expect(screen.queryByText(/1234567890abcdef/)).not.toBeInTheDocument();
     fireEvent.change(bankSearch, { target: { value: "Chase Bank" } });
     expect(screen.queryByRole("status", { name: "Plaid linked account evidence" })).not.toBeInTheDocument();
@@ -1372,6 +1498,25 @@ describe("DataScreen", () => {
     expect(screen.getByText(/Polygon is configured for Streaming equities/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close backfill dialog" })).toBeInTheDocument();
     expect(screen.getByText("Enter at least one symbol before previewing a backfill.")).toBeInTheDocument();
+  });
+
+  it("opens the form filled in from a setup link, submits nothing, and does not reopen once closed", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=polygon&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Backfill symbols" })).toHaveValue("SPY");
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("polygon");
+
+    await user.click(screen.getByRole("button", { name: "Close backfill dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("leaves the provider unselected when a setup link names one this host does not offer", async () => {
+    renderWithRouter(<DataScreen data={data} />, { initialEntries: ["/data/backfills?load=history&provider=synthetic&symbols=SPY"] });
+
+    expect(await screen.findByRole("dialog", { name: "Trigger backfill" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Backfill provider" })).toHaveValue("");
   });
 
   it("keeps preview disabled until the backfill symbols are valid", async () => {

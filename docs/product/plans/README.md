@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-11-01
+**Reviewed:** 2026-12-23
 
 Home for product delivery plans and prioritization inputs: wave close-out plans, priority slates,
 remediation plans, and next-work determinations. This collection is registered in the single
@@ -26,7 +26,8 @@ with retained evidence and carries no ranking.
 
 | Plan | Purpose | Status |
 |---|---|---|
-| [What To Work On Next (2026-11-01)](next-work-determination-2026-11-01.md) | Prioritization input: `rc.2` bar still not met; `Production Certification` no longer runs on `main` pushes, so the precondition must be dispatched; delivery-system backlog largely closed and the product lane is next. Opens on a `main` head red from generated-doc drift that #3354 repaired the same day. | Latest dated snapshot |
+| [What To Work On Next (2026-12-23)](next-work-determination-2026-12-23.md) | Prioritization input: the release bar is still unmet, but the finding is the acceptance stall — `done` unchanged for twelve weeks and no acceptance in four across 978 merges. Five of six `evidence_gated` P0s need only a frozen candidate, not the signing secrets; reviewed source-hash drift grew from 2 modules to 36 and fails `PRD-017` on every current head; 58% of main heads carry no `Meridian CI` evidence and the declared merge queue has never run. | Latest dated snapshot |
+| [What To Work On Next (2026-11-01)](next-work-determination-2026-11-01.md) | Prioritization input: `rc.2` bar still not met; `Production Certification` no longer runs on `main` pushes, so the precondition must be dispatched; delivery-system backlog largely closed and the product lane is next. Opens on a `main` head red from generated-doc drift that #3354 repaired the same day. Superseded by 2026-12-23. | Historical snapshot |
 | [What To Work On Next (2026-10-25)](https://github.com/rodoHasArrived/Meridian-main/blob/f988a9cd/docs/product/plans/next-work-determination-2026-10-25.md) | Prioritization input: `rc.2` bar not met; pins `zod` to clear the dashboard advisory. Superseded by 2026-11-01; removed from the tree 2026-12-08. | Historical snapshot |
 | [What To Work On Next (2026-10-27)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-27.md) | Prioritization input: the `rc.2` bar is not met (untagged, signing secrets unrefused) although its engineering half is green on `main`. | Historical snapshot |
 | [What To Work On Next (2026-10-24)](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/plans/next-work-determination-2026-10-24.md) | Prioritization input: `rc.1` exists; finds it uncertifiable and names the `rc.2` blockers. | Historical snapshot |

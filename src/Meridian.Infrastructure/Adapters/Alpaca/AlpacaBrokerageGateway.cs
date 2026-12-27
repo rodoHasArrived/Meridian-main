@@ -198,7 +198,14 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             partialFills: true,
             shortSelling: true,
             fractional: true,
-            extendedHours: true);
+            extendedHours: true) with
+        {
+            // The same extended_hours limit order reaches the overnight session.
+            SupportsOvernightTrading = true,
+            // Alpaca's calendar API lists a 5:00 PM session close on early-close days, but its 24/5 help
+            // page says after-hours trading does not run then. Keep this off until Alpaca confirms it.
+            SupportsEarlyCloseLateSession = false
+        };
 
     string IBrokerageAccountCatalog.ProviderId => GatewayId;
 
@@ -269,26 +276,44 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        EnsureConnected();
-        EnsureExecutionStreamHealthy();
 
-        _logger.LogInformation(
-            "Alpaca submitting order: {Side} {Quantity} {Symbol} @ {Type}",
-            request.Side, request.Quantity, request.Symbol, request.Type);
-
-        var payload = BuildOrderPayload(request);
-        ValidateOrderPayload(request, payload);
-
-        var endpoint = ResolveOrderEndpoint(request, payload);
-        if (endpoint.RequiresBrokerApi)
+        // Send boundary: everything in this block is local, so a failure or cancellation here proves
+        // the order never reached Alpaca. From PostAsJsonAsync onwards every failure stays ambiguous,
+        // including a refused connection or failed name lookup: a redirect or a retrying handler can
+        // deliver the order first and only then fail to connect.
+        AlpacaOrderPayload payload;
+        OrderEndpoint endpoint;
+        HttpClient preparedClient;
+        try
         {
-            payload.AssetClass = null;
+            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureConnected();
+            EnsureExecutionStreamHealthy();
+
+            _logger.LogInformation(
+                "Alpaca submitting order: {Side} {Quantity} {Symbol} @ {Type}",
+                request.Side, request.Quantity, request.Symbol, request.Type);
+
+            payload = BuildOrderPayload(request);
+            ValidateOrderPayload(request, payload);
+
+            endpoint = ResolveOrderEndpoint(request, payload);
+            if (endpoint.RequiresBrokerApi)
+            {
+                payload.AssetClass = null;
+            }
+
+            preparedClient = endpoint.RequiresBrokerApi
+                ? CreateBrokerApiHttpClient()
+                : CreateHttpClient();
+        }
+        catch (Exception ex)
+        {
+            throw new BrokerageRequestNotSentException($"Alpaca order was not sent: {ex.Message}", ex);
         }
 
-        using var client = endpoint.RequiresBrokerApi
-            ? CreateBrokerApiHttpClient()
-            : CreateHttpClient();
+        using var client = preparedClient;
         using var response = await client.PostAsJsonAsync(
             endpoint.Url, payload, AlpacaBrokerageSerializerContext.Default.AlpacaOrderPayload, ct)
             .ConfigureAwait(false);
@@ -334,7 +359,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
         var acknowledgedAverage = ParseNullableDecimal(order.FilledAvgPrice);
         if (acknowledgedFilled < 0m || acknowledgedFilled > 0m && acknowledgedAverage is not > 0m)
             throw new InvalidDataException("Alpaca submission acknowledgement is missing fill economics; recover the retained client order identity.");
-        var acknowledgedStatus = MapAlpacaStatus(order.Status);
+        var acknowledgedStatus = MapAlpacaReportStatus(order.Status);
 
         var report = new ExecutionReport
         {
@@ -838,7 +863,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 continue;
             }
 
-            var status = MapAlpacaStatus(order.Status);
+            var status = MapAlpacaReportStatus(order.Status);
             if (ordersWithExactFills.Contains(order.Id!) &&
                 status is OrderStatus.Filled or OrderStatus.PartiallyFilled)
             {
@@ -1434,21 +1459,6 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
 
     private static string? FormatDecimal(decimal? value) =>
         value?.ToString("G", CultureInfo.InvariantCulture);
-
-    private static OrderStatus MapAlpacaStatus(string? status) => status switch
-    {
-        "new" => OrderStatus.Accepted,
-        "accepted" => OrderStatus.Accepted,
-        "pending_new" => OrderStatus.PendingNew,
-        "pending_replace" => OrderStatus.Accepted,
-        "partially_filled" => OrderStatus.PartiallyFilled,
-        "filled" => OrderStatus.Filled,
-        "pending_cancel" => OrderStatus.PendingCancel,
-        "canceled" => OrderStatus.Cancelled,
-        "expired" => OrderStatus.Expired,
-        "rejected" => OrderStatus.Rejected,
-        _ => OrderStatus.PendingNew
-    };
 
     private static OrderType ParseOrderType(string? type) => type switch
     {

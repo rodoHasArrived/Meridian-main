@@ -109,6 +109,8 @@ describe("workspace nav view model", () => {
       "/portfolio/cash-ladder",
       "/portfolio/family-office",
       "/portfolio/holdings-migration",
+      "/portfolio/account-activity",
+      "/portfolio/tax-lots",
       "/portfolio/loan-book",
       "/portfolio/obligations",
       "/portfolio/nav"
@@ -150,6 +152,8 @@ describe("workspace nav view model", () => {
       "/accounting/ledger",
       "/accounting/factor-paydown",
       "/accounting/consolidation",
+      "/accounting/fund-fees",
+      "/accounting/fixed-assets",
       "/accounting/journal-entries",
       "/accounting/capital-accounts",
       "/accounting/capital-calls",
@@ -157,7 +161,10 @@ describe("workspace nav view model", () => {
       "/accounting/statement-import",
       "/accounting/reconciliation",
       "/accounting/reconciliation/external-gl",
+      "/accounting/reconciliation/trial-balance-file",
+      "/accounting/margin-control",
       "/accounting/exceptions",
+      "/accounting/price-changes",
       "/accounting/approvals",
       "/accounting/entity-setup",
       "/accounting/configure"
@@ -166,23 +173,23 @@ describe("workspace nav view model", () => {
       group.label,
       group.items.map((item) => item.label)
     ])).toEqual([
-      ["Close", ["Close cockpit", "Close", "Close calendar"]],
-      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
-      ["Reconciliation", ["Import statement", "Reconciliation", "External GL"]],
-      ["Review", ["Exceptions", "Approvals"]],
+      ["Close", ["Accounting today", "Period close", "Close calendar"]],
+      ["Records", ["Ledger explorer", "Factor paydown", "Consolidation", "Fund fees", "Fixed assets", "Adjustments", "Capital accounts", "Capital calls", "Security Master"]],
+      ["Reconciliation", ["Import statement", "Reconciliation", "External GL", "Trial balance file", "Margin control"]],
+      ["Review", ["Exceptions", "Price changes", "Approvals"]],
       ["Administration", ["Entity setup", "Configure"]]
     ]);
     expect(accounting?.subItems[0]).toMatchObject({
-      label: "Close cockpit",
+      label: "Accounting today",
       active: false,
       ariaCurrent: undefined,
-      ariaLabel: "Open Close cockpit"
+      ariaLabel: "Open Accounting today"
     });
     expect(accounting?.subItems[1]).toMatchObject({
-      label: "Close",
+      label: "Period close",
       active: false,
       ariaCurrent: undefined,
-      ariaLabel: "Open Close"
+      ariaLabel: "Open Period close"
     });
     expect(accounting?.subItems[3]).toMatchObject({
       label: "Ledger explorer",
@@ -331,6 +338,7 @@ describe("workspace nav view model", () => {
 
     expect(strategy?.subItems.map((item) => item.route)).toEqual([
       "/strategy",
+      "/strategy/workspaces",
       "/strategy/designer",
       "/strategy/builder",
       "/strategy/covered-call",
@@ -393,11 +401,11 @@ describe("workspace nav view model", () => {
     const data = model.items.find((item) => item.key === "data");
 
     expect(data?.subItems[2]).toMatchObject({
-      label: "Providers",
+      label: "Provider health",
       route: "/data/providers",
       active: true,
       ariaCurrent: "page",
-      ariaLabel: "Providers, current page"
+      ariaLabel: "Provider health, current page"
     });
   });
 

@@ -15,7 +15,7 @@ namespace Meridian.Risk.Scenarios;
 /// in memory and writes only its own run files. It never creates orders, transfers, borrowing,
 /// journal entries or certifications, whatever a scenario shows.
 /// </remarks>
-public sealed class MarginStressScenarioService(
+public sealed partial class MarginStressScenarioService(
     IMarginStressBaselineSource baselines,
     MarginStressRunStore store)
 {
@@ -41,12 +41,7 @@ public sealed class MarginStressScenarioService(
         if (request.Note is { Length: > 500 })
             throw new InvalidDataException("The run note must be 500 characters or fewer.");
 
-        var (accounts, owners) = await ReadAccountsAsync(isAccountVisible, ct).ConfigureAwait(false);
-        var selected = SelectAccounts(accounts, request.Accounts);
-        if (selected.Count == 0)
-            throw new InvalidDataException("No retained brokerage account snapshots are visible to stress. Import a statement with account and position sections first.");
-
-        var baselines = selected.Select(BuildBaseline).ToArray();
+        var (baselines, runOwners, sourceRunId) = await ResolveRunBaselinesAsync(request, isAccountVisible, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var scenarioResults = EvaluateScenarios(baselines, scenarios, ct);
         IReadOnlyList<MarginStressProposalResultDto>? proposalResults = null;
@@ -75,16 +70,12 @@ public sealed class MarginStressScenarioService(
             Methodology: LinearAccountStressModel.Methodology,
             Limitations: LinearAccountStressModel.Limitations,
             AuthorityNote: AuthorityNote,
-            Proposals: proposalResults);
+            Proposals: proposalResults,
+            SourceRunId: sourceRunId);
 
         if (request.Retain)
         {
-            var runOwners = baselines
-                .SelectMany(baseline => owners.TryGetValue(Key(baseline.ProviderId, baseline.AccountId), out var found)
-                    ? found
-                    : [new MarginStressRunOwner(null, baseline.ProviderId, baseline.AccountId)])
-                .Distinct()
-                .ToArray();
+            ct.ThrowIfCancellationRequested();
             await store.SaveAsync(new MarginStressRunRecord(run, runOwners), ct).ConfigureAwait(false);
         }
 
@@ -95,20 +86,11 @@ public sealed class MarginStressScenarioService(
         Func<MarginStressRunOwner, bool>? isAccountVisible = null,
         CancellationToken ct = default)
     {
-        var (runs, _) = await store.ListAsync(ct).ConfigureAwait(false);
+        var (runs, _) = await store.ListSummariesAsync(ct).ConfigureAwait(false);
         return runs
-            .Where(record => IsRunVisible(record, isAccountVisible))
+            .Where(item => OwnersVisible(item.Owners, isAccountVisible))
             .Take(MaxListedRuns)
-            .Select(static record => new MarginStressRunSummaryDto(
-                RunId: record.Run.RunId,
-                ExecutedAtUtc: record.Run.ExecutedAtUtc,
-                ExecutedBy: record.Run.ExecutedBy,
-                ModelVersion: record.Run.ModelVersion,
-                Note: record.Run.Note,
-                ScenarioNames: record.Run.Scenarios.Select(static s => s.Scenario.Name).ToArray(),
-                AccountCount: record.Run.Baselines.Count,
-                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true)),
-                ProposalCount: record.Run.Proposals?.Count ?? 0))
+            .Select(static item => item.Summary())
             .ToArray();
     }
 
@@ -270,6 +252,7 @@ public sealed class MarginStressScenarioService(
             ct.ThrowIfCancellationRequested();
             var accounts = baselines.Select(baseline =>
             {
+                ct.ThrowIfCancellationRequested();
                 var result = LinearAccountStressModel.Evaluate(baseline, scenario);
                 return baseline.Currency.Length == 0
                     ? result with { Warnings = [.. result.Warnings, "The provider reported no account currency; this account is left out of currency totals."] }
@@ -421,8 +404,11 @@ public sealed class MarginStressScenarioService(
     }
 
     private static bool IsRunVisible(MarginStressRunRecord record, Func<MarginStressRunOwner, bool>? isAccountVisible)
+        => OwnersVisible(record.Owners, isAccountVisible);
+
+    private static bool OwnersVisible(IReadOnlyList<MarginStressRunOwner> owners, Func<MarginStressRunOwner, bool>? isAccountVisible)
         => isAccountVisible is null
-           || (record.Owners is { Count: > 0 } && record.Owners.All(isAccountVisible));
+           || (owners is { Count: > 0 } && owners.All(owner => owner is not null && isAccountVisible(owner)));
 
     private static bool SameJson<T>(T left, T right)
         => JsonSerializer.Serialize(left, CompareOptions) == JsonSerializer.Serialize(right, CompareOptions);

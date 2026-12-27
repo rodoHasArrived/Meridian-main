@@ -313,6 +313,18 @@ function closeCockpitHasData(view: AccountingCloseReportPackageViewModel): boole
   );
 }
 
+function CloseRecordIds({ ids }: { ids: [label: string, id: string][] }) {
+  return (
+    <TechnicalDetails label="Record IDs" className="mt-2">
+      <dl className="grid gap-1 text-xs text-muted-foreground">
+        {ids.map(([label, id]) => (
+          <div key={label}><dt className="inline font-medium">{label}:</dt> <dd className="inline break-all font-mono">{id}</dd></div>
+        ))}
+      </dl>
+    </TechnicalDetails>
+  );
+}
+
 export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCloseReportPackageViewModel }) {
   const runCloseWorkflowAction = (actionId: AccountingCloseWorkflowActionId | null) => {
     if (!actionId) {
@@ -1267,8 +1279,8 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
               {view.packageRows.length > 0 ? (
                 <div role="list" className="mt-3 space-y-2" aria-label="Accounting report package history">
                   {view.packageRows.map((item) => (
+                    <div key={item.packageId} role="listitem" className="space-y-1">
                     <button
-                      key={item.packageId}
                       type="button"
                       className={cn(
                         "w-full rounded-md border bg-background/45 px-3 py-2 text-left transition hover:border-primary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40",
@@ -1278,7 +1290,7 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
                       onClick={() => view.selectPackage(item.packageId)}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span className="break-all font-mono text-xs font-semibold text-foreground">{item.packageId}</span>
+                        <span className="text-xs font-semibold text-foreground">{item.name}</span>
                         <Badge variant={statusBadgeVariant(item.certificationTone)}>{item.certificationLabel}</Badge>
                       </div>
                       <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
@@ -1291,6 +1303,8 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
                         <span>{item.evidenceLabel}; {item.validationLabel}</span>
                       </div>
                     </button>
+                    <CloseRecordIds ids={[["Package ID", item.packageId]]} />
+                    </div>
                   ))}
                   {view.exportManifest ? (
                     <div className="rounded-md border border-border/70 bg-background/45 px-3 py-2" aria-label="Accounting report export manifest">
@@ -1375,17 +1389,17 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
                   {view.lateAdjustments.map((adjustment) => (
                     <div key={adjustment.requestId} role="listitem" className="rounded-md border border-border/70 bg-background/45 px-3 py-2">
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-foreground">{adjustment.journalEntryId}</span>
+                        <span className="text-xs font-semibold text-foreground">{adjustment.name}</span>
                         <Badge variant="outline">{adjustment.statusLabel}</Badge>
                       </div>
                       <p className="mt-2 text-sm leading-6 text-muted-foreground">{adjustment.reason}</p>
                       <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
-                        <span>{adjustment.amountLabel}</span>
                         <Badge variant={statusBadgeVariant(adjustment.materialityTone)} className="w-fit">{adjustment.materialityLabel}</Badge>
                         <span>{adjustment.requestedByLabel}</span>
                         {adjustment.decisionLabel ? <span>{adjustment.decisionLabel}</span> : null}
                         <span>{adjustment.evidenceLabel}</span>
                       </div>
+                      <CloseRecordIds ids={[["Journal entry ID", adjustment.journalEntryId], ["Request ID", adjustment.requestId]]} />
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
                           type="button"
@@ -1472,7 +1486,8 @@ export function AccountingCloseReportPackagePanel({ view }: { view: AccountingCl
                     <div key={issue.id} role="listitem" className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
                       <div className="font-semibold text-warning">{issue.label}</div>
                       <p className="mt-1 leading-6 text-muted-foreground">{issue.message}</p>
-                      {issue.detail ? <div className="mt-1 font-mono text-xs text-muted-foreground">{issue.detail}</div> : null}
+                      <div className="mt-1 text-xs text-muted-foreground">{issue.targetLabel}</div>
+                      {issue.targetId ? <CloseRecordIds ids={[["Target ID", issue.targetId]]} /> : null}
                     </div>
                   ))}
                 </div>

@@ -94,7 +94,9 @@ public sealed record ExecutionOrderTermsDto(
     bool? SupportsFractionalShares,
     bool? SupportsShortSelling,
     IReadOnlyList<string> AssetClasses,
-    IReadOnlyList<string> Markets)
+    IReadOnlyList<string> Markets,
+    bool? SupportsOvernightTrading = null,
+    bool? SupportsEarlyCloseLateSession = null)
 {
     public const string BrokerageAdapterDeclaration = "BrokerageAdapterDeclaration";
     public const string GatewayDeclaration = "GatewayDeclaration";
@@ -131,7 +133,9 @@ public sealed record ExecutionOrderTermsDto(
                 declared.SupportsFractionalShares,
                 declared.SupportsShortSelling,
                 [.. declared.SupportedAssetClasses],
-                [.. declared.SupportedMarkets]);
+                [.. declared.SupportedMarkets],
+                declared.SupportsOvernightTrading,
+                declared.SupportsEarlyCloseLateSession);
         }
 
         var capabilities = view.Capabilities;
@@ -190,6 +194,16 @@ public sealed record ExecutionCircuitBreakerActivationResponse(
     long Version,
     KillSwitchSweepResult Sweep)
 {
+    /// <summary>
+    /// Whether the open state was durably saved. False means the halt is in force in this process
+    /// and, when <see cref="HaltPendingTripMarkerWritten"/> is true, after a restart; when that is
+    /// false too, a restart would reopen routing.
+    /// </summary>
+    public bool HaltPersisted { get; init; } = true;
+
+    /// <summary>Set only when <see cref="HaltPersisted"/> is false: whether a pending-trip marker landed.</summary>
+    public bool? HaltPendingTripMarkerWritten { get; init; }
+
     public static ExecutionCircuitBreakerActivationResponse From(
         ExecutionControlSnapshot snapshot,
         KillSwitchSweepResult sweep) => new(
@@ -237,7 +251,18 @@ public sealed record TradingActionResult(
 public sealed record UpdateExecutionCircuitBreakerRequest(
     bool IsOpen,
     string? Reason = null,
-    string? CorrelationId = null);
+    string? CorrelationId = null)
+{
+    /// <summary>
+    /// Resetting only: the operator has verified the broker book after a kill-switch sweep that did
+    /// not establish it was empty. Without it such a reset is refused with 409; with it the reset is
+    /// recorded as made over an unresolved sweep. Ignored when opening.
+    /// </summary>
+    public bool? AcknowledgeUnresolvedSweep { get; init; }
+
+    /// <summary>Echo the halt identifier supplied with the unresolved-sweep 409.</summary>
+    public string? ReviewedHalt { get; init; }
+}
 
 /// <summary>Request to update the default execution position limit.</summary>
 public sealed record UpdateExecutionDefaultPositionLimitRequest(

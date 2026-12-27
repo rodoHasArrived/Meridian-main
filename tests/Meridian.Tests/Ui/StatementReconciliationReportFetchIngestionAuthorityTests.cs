@@ -5,6 +5,7 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -45,6 +46,27 @@ public sealed class StatementReconciliationReportFetchIngestionAuthorityTests : 
                 command.PeriodStart,
                 command.PeriodEnd,
                 command.AccountingScope));
+    }
+
+    [Theory]
+    [InlineData(StatementReconciliationIntakeAuthority.AccountingPeriodClosedCode)]
+    [InlineData("STATEMENT_ACCOUNT_NOT_AUTHORIZED")]
+    [InlineData(null)]
+    public async Task IsPeriodClosedAsync_AnswersOnlyFromTheClosedPeriodRefusal(string? refusal)
+    {
+        var intake = Substitute.For<IStatementReconciliationIntakeAuthority>();
+        intake.ResolveAccountingScopeAsync(Arg.Any<StatementReconciliationIntakeScopeRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ => refusal is null
+                ? Task.FromResult(BuildExactScope())
+                : Task.FromException<StatementAccountingScope>(new StatementReconciliationIntakeAuthorityException(refusal, "Refused.")));
+        var adapter = new StatementReconciliationReportFetchIngestionAuthority(
+            BuildWorkflow(new RecordingImportService(BuildImportResult()), intake), intake);
+        var ask = () => adapter.IsPeriodClosedAsync(BuildCommand(BuildExactScope()).ToAuthorizationCommand());
+
+        if (refusal == "STATEMENT_ACCOUNT_NOT_AUTHORIZED")
+            await ask.Should().ThrowAsync<StatementReconciliationIntakeAuthorityException>("an unproved account is not evidence of a closed period");
+        else
+            (await ask()).Should().Be(refusal is not null);
     }
 
     [Fact]

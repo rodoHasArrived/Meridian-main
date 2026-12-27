@@ -23,18 +23,21 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
     private readonly ILogger<ApprovedSecurityCreationHandler> _logger;
     private readonly ISecurityMasterStore? _projectionStore;
     private readonly IGovernedPublicationAmender? _amender;
+    private readonly ISecurityMasterEventStore? _events;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SecurityMasterCanonicalMergeOutcomeDto> _outcomes = new();
 
     public ApprovedSecurityCreationHandler(
         ISecurityMasterRevisionStore revisions,
         ILogger<ApprovedSecurityCreationHandler> logger,
         ISecurityMasterStore? projectionStore = null,
-        IGovernedPublicationAmender? amender = null)
+        IGovernedPublicationAmender? amender = null,
+        ISecurityMasterEventStore? events = null)
     {
         _revisions = revisions ?? throw new ArgumentNullException(nameof(revisions));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _projectionStore = projectionStore;
         _amender = amender;
+        _events = events;
     }
 
     /// <summary>Before the field-edit merge (5) and every later handler, which need the record to exist.</summary>
@@ -70,10 +73,17 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
         var existing = await _projectionStore.GetProjectionAsync(evt.SecurityId, ct).ConfigureAwait(false);
         if (existing is not null)
         {
-            if (CreatedBy(existing, revisionId))
+            // A later amendment replaces the projection's provenance. Verify the original
+            // creation, so a retry can still finalize its own decision on version one.
+            var createdByRevision = _events is null
+                ? existing.Version == 1 && CreatedBy(existing, revisionId)
+                : (await _events.LoadAsync(evt.SecurityId, ct).ConfigureAwait(false)).Any(e =>
+                    e.SecurityId == evt.SecurityId && e.StreamVersion == 1 && e.EventType == "SecurityCreated"
+                    && SecurityMasterWriteAuthority.BelongsToRevision(e, evt.RevisionId));
+            if (createdByRevision)
             {
                 Record(evt, SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical,
-                    "The approved security was already created by this revision.", existing.Version);
+                    "The approved security was already created by this revision.", 1);
                 return;
             }
 

@@ -7,13 +7,16 @@
 /**
  * Cost and fill settings carried by one preset version. Enum-valued settings are .NET names
  * (`PerShare`, `NextBar`, `Conservative`, ...). Commission rate is dollars per share for `PerShare`,
- * basis points of notional for `Percentage`, and unused for `Free`; a null maximum means uncapped.
+ * basis points of notional for `Percentage`, and unused for `Free` and `BrokerSchedule`; a null
+ * maximum means uncapped. `BrokerSchedule` names a host broker fee schedule and pins its version.
  */
 export interface CostAndFillSettings {
   commissionKind: string;
   commissionRate: number;
   commissionMinimum: number;
   commissionMaximum?: number | null;
+  commissionScheduleId?: string | null;
+  commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
   marketImpactCoefficient: number;
   maxParticipationRate: number;

@@ -1,3 +1,4 @@
+import { formatFixed } from "@/lib/format";
 // Meridian Sparkline — inline mini chart for MetricCard and table cells.
 // Line, area, and bar variants. SVG-based, zero deps. Concrete tokens with hex fallbacks.
 
@@ -69,8 +70,8 @@ export function Sparkline({
     );
   }
 
-  const pathD = points.map((v, i) => `${i === 0 ? "M" : "L"}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`).join(" ");
-  const areaD = `${pathD} L${xScale(n - 1).toFixed(1)},${height} L${xScale(0).toFixed(1)},${height} Z`;
+  const pathD = points.map((v, i) => `${i === 0 ? "M" : "L"}${formatFixed(xScale(i), 1)},${formatFixed(yScale(v), 1)}`).join(" ");
+  const areaD = `${pathD} L${formatFixed(xScale(n - 1), 1)},${height} L${formatFixed(xScale(0), 1)},${height} Z`;
 
   return (
     <svg

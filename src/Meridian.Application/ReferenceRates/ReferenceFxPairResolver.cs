@@ -6,8 +6,9 @@ namespace Meridian.Application.ReferenceRates;
 /// <summary>
 /// Derives a conversion rate for one currency pair on one date from a publisher's fixings of that
 /// date alone. A pair that does not involve the publisher's base currency is the ratio of two of its
-/// fixings; a pair that ends in the base currency is the reciprocal of one. The publisher's own
-/// fixing is returned unchanged.
+/// fixings; a pair stated the other way round by the publisher is the reciprocal of one. The
+/// publisher's own fixing is returned unchanged. Publishers that count foreign currency per base unit
+/// and publishers that count base currency per foreign unit are both supported.
 /// </summary>
 /// <remarks>
 /// The resolver never substitutes another date. When the publisher fixed nothing on the requested
@@ -51,8 +52,8 @@ public static class ReferenceFxPairResolver
         var byCurrency = needed.ToDictionary(
             static code => code,
             code => batch.Fixings
-                .Where(fixing => string.Equals(fixing.QuoteCurrency, code, StringComparison.Ordinal)
-                    && string.Equals(fixing.BaseCurrency, baseCurrency, StringComparison.Ordinal))
+                .Where(fixing => (fixing.BaseCurrency == baseCurrency && fixing.QuoteCurrency == code)
+                    || (fixing.BaseCurrency == code && fixing.QuoteCurrency == baseCurrency))
                 .ToDictionary(static fixing => fixing.FixingDate),
             StringComparer.Ordinal);
 
@@ -82,29 +83,45 @@ public static class ReferenceFxPairResolver
         }
 
         var stamp = $"Retrieved {batch.RetrievedAt.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}; response sha256 {batch.ResponseSha256}.";
-        if (string.Equals(from, baseCurrency, StringComparison.Ordinal))
+        if (needed.Length == 1)
         {
-            var leg = byCurrency[to][date];
-            return new(batch.Publisher, from, to, date, ReferenceFxResolutionStatus.Resolved, ReferenceFxResolutionMethod.Direct,
-                leg.Rate, leg.OriginalValue, null, date, [leg],
-                $"{Describe(leg)} {stamp}", "The publisher's own fixing, unchanged.", null, batch.RetrievedAt, batch.ResponseSha256);
-        }
+            var leg = byCurrency[needed[0]][date];
+            if (string.Equals(leg.BaseCurrency, from, StringComparison.Ordinal))
+            {
+                var publishedText = leg.QuotedUnits == 1 && IsPlainDecimal(leg.OriginalValue)
+                    ? leg.OriginalValue
+                    : leg.Rate.ToString(CultureInfo.InvariantCulture);
+                return new(batch.Publisher, from, to, date, ReferenceFxResolutionStatus.Resolved, ReferenceFxResolutionMethod.Direct,
+                    leg.Rate, publishedText, null, date, [leg],
+                    $"{Describe(leg)} {stamp}",
+                    leg.QuotedUnits == 1
+                        ? "The publisher's own fixing, unchanged."
+                        : $"The publisher's own fixing for {leg.QuotedUnits} {leg.BaseCurrency}, stated for one.",
+                    null, batch.RetrievedAt, batch.ResponseSha256);
+            }
 
-        if (string.Equals(to, baseCurrency, StringComparison.Ordinal))
-        {
-            var leg = byCurrency[from][date];
             var rate = decimal.Round(1m / leg.Rate, DerivedRateDecimals, MidpointRounding.ToEven);
             var text = rate.ToString(CultureInfo.InvariantCulture);
             return new(batch.Publisher, from, to, date, ReferenceFxResolutionStatus.Resolved, ReferenceFxResolutionMethod.Inverse,
                 rate, text, DerivedRateDecimals, date, [leg],
                 $"1 {from} = {text} {to}, the reciprocal of {Describe(leg)} Rounded to {DerivedRateDecimals} decimal places. {stamp}",
-                $"The reciprocal of the publisher's {baseCurrency}/{from} fixing, rounded to {DerivedRateDecimals} decimal places.",
+                $"The reciprocal of the publisher's {leg.BaseCurrency}/{leg.QuoteCurrency} fixing, rounded to {DerivedRateDecimals} decimal places.",
                 null, batch.RetrievedAt, batch.ResponseSha256);
         }
 
         var fromLeg = byCurrency[from][date];
         var toLeg = byCurrency[to][date];
-        var cross = decimal.Round(toLeg.Rate / fromLeg.Rate, DerivedRateDecimals, MidpointRounding.ToEven);
+        // (to per base) / (from per base), divided once so a fixing stated the other way round is not rounded twice.
+        decimal numerator = 1m, denominator = 1m;
+        if (string.Equals(toLeg.BaseCurrency, baseCurrency, StringComparison.Ordinal))
+            numerator *= toLeg.Rate;
+        else
+            denominator *= toLeg.Rate;
+        if (string.Equals(fromLeg.BaseCurrency, baseCurrency, StringComparison.Ordinal))
+            denominator *= fromLeg.Rate;
+        else
+            numerator *= fromLeg.Rate;
+        var cross = decimal.Round(numerator / denominator, DerivedRateDecimals, MidpointRounding.ToEven);
         var crossText = cross.ToString(CultureInfo.InvariantCulture);
         return new(batch.Publisher, from, to, date, ReferenceFxResolutionStatus.Resolved, ReferenceFxResolutionMethod.Cross,
             cross, crossText, DerivedRateDecimals, date, [fromLeg, toLeg],
@@ -114,7 +131,9 @@ public static class ReferenceFxPairResolver
     }
 
     private static string Describe(ReferenceFxFixingDto leg) =>
-        $"{leg.Publisher.ToUpperInvariant()} reference rate of {leg.FixingDate:yyyy-MM-dd}: 1 {leg.BaseCurrency} = {leg.OriginalValue} {leg.QuoteCurrency} ({leg.SeriesKey}).";
+        $"{leg.Publisher.ToUpperInvariant()} reference rate of {leg.FixingDate:yyyy-MM-dd}: {leg.QuotedUnits} {leg.BaseCurrency} = {leg.OriginalValue} {leg.QuoteCurrency} ({leg.SeriesKey}).";
+
+    private static bool IsPlainDecimal(string text) => text.Length != 0 && text.All(static c => char.IsAsciiDigit(c) || c == '.');
 
     private static string NormalizeCurrency(string? code)
     {

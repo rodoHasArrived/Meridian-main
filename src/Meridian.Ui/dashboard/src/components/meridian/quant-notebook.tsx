@@ -26,6 +26,7 @@ import type { ChartEvidenceProof } from "@/components/charts/chart-evidence";
 import type { CellKind, CellOutput, QuantTrade } from "@/types";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { TextArea } from "@/components/ui/text-area";
+import { TimeText } from "@/components/ui/time-text";
 
 /** Map a `Badge` variant onto a Concrete operator-severity status string so notebook cell
  * execution states resolve to the right severity color through the shared `SeverityBadge`
@@ -78,7 +79,7 @@ const dataResultColumns: DenseDataTableColumn<QuantNotebookDataResultRowViewMode
 ];
 
 const tradeColumns: DenseDataTableColumn<QuantTrade & { id: string }>[] = [
-  { id: "timestamp", label: "Timestamp", render: (trade) => trade.timestamp },
+  { id: "timestamp", label: "Timestamp", render: (trade) => <TimeText value={trade.timestamp} fallback={trade.timestamp} precision="second" /> },
   { id: "symbol", label: "Symbol", render: (trade) => trade.symbol },
   { id: "side", label: "Side", render: (trade) => trade.side },
   { id: "quantity", label: "Quantity", align: "right", render: (trade) => trade.quantity.toString() },
@@ -598,7 +599,7 @@ function CellOutputLine({ line, proof }: { line: CellOutput; proof?: ChartEviden
       {prefix && <span className="opacity-60">{prefix}</span>}
       {line.text}
       {line.timestamp && (
-        <span className="ml-2 text-muted-foreground opacity-50">{line.timestamp}</span>
+        <span className="ml-2 text-muted-foreground opacity-50"><TimeText value={line.timestamp} fallback={line.timestamp} precision="second" /></span>
       )}
     </div>
   );

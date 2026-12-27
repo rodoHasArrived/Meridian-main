@@ -61,9 +61,26 @@ public sealed class SetupReadinessCommandTests
     }
 
     [Fact]
-    public async Task FreshMinimalInstall_SyntheticResearchIsReady_RuntimeChecksStayUnverified_AndExitIsZero()
+    public async Task FreshInstallWithoutPriceHistory_ReportsResearchBlocked_AndSaysHowToLoadBars()
     {
-        using var artifacts = TestArtifactDirectory.Create(nameof(FreshMinimalInstall_SyntheticResearchIsReady_RuntimeChecksStayUnverified_AndExitIsZero));
+        using var artifacts = TestArtifactDirectory.Create(nameof(FreshInstallWithoutPriceHistory_ReportsResearchBlocked_AndSaysHowToLoadBars));
+        var configPath = await WriteConfigAsync(artifacts.RootPath, artifacts.RootPath);
+
+        var (result, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-profile", "minimal-offline", "--setup-capabilities", "historical-research", "--json"]);
+
+        result.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode());
+        using var json = JsonDocument.Parse(output);
+        json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("historical-research");
+        var history = Prerequisite(json.RootElement.GetProperty("plan"), "price-history");
+        history.GetProperty("status").GetString().Should().Be("NotConfigured");
+        history.GetProperty("remediation").GetProperty("summary").GetString().Should().Contain("--import-bars-csv");
+    }
+
+    [Fact]
+    public async Task FreshMinimalInstall_SyntheticMarketDataIsReady_RuntimeChecksStayUnverified_AndExitIsZero()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(FreshMinimalInstall_SyntheticMarketDataIsReady_RuntimeChecksStayUnverified_AndExitIsZero));
         var configPath = await WriteConfigAsync(artifacts.RootPath, artifacts.RootPath);
 
         var (result, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-profile", "minimal-offline", "--json"]);
@@ -78,8 +95,8 @@ public sealed class SetupReadinessCommandTests
 
         var plan = root.GetProperty("plan");
         plan.GetProperty("evaluatedBy").GetString().Should().Be(SetupAssistantPlanner.OfflineEvaluator);
-        Capability(plan, "historical-research").GetProperty("status").GetString().Should().Be("Ready");
-        Capability(plan, "historical-research").GetProperty("usesSyntheticData").GetBoolean().Should().BeTrue();
+        Capability(plan, "market-data-collection").GetProperty("status").GetString().Should().Be("Ready");
+        Capability(plan, "market-data-collection").GetProperty("usesSyntheticData").GetBoolean().Should().BeTrue();
         Prerequisite(plan, "data-root").GetProperty("status").GetString().Should().Be("Satisfied",
             "the offline check applies the host's own data-root rule to an existing directory");
         var assets = Prerequisite(plan, "workstation-assets");
@@ -146,7 +163,7 @@ public sealed class SetupReadinessCommandTests
             Prerequisite(plan, "data-root").GetProperty("status").GetString().Should().Be("Unavailable");
             Capability(plan, "local-workspace").GetProperty("status").GetString().Should().Be("DependencyUnavailable");
             json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
-                .Should().BeEquivalentTo(["local-workspace", "historical-research"]);
+                .Should().BeEquivalentTo(["local-workspace", "market-data-collection"]);
         }
 
         Directory.Exists(missing).Should().BeFalse("the assessment never creates the data directory");
@@ -186,7 +203,9 @@ public sealed class SetupReadinessCommandTests
         environment.GetProperty("existingInstallationSignals").EnumerateArray().Select(item => item.GetString())
             .Should().Contain("The data directory already contains Meridian data.");
         json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
-            .Should().Equal("security-master");
+            .Should().Contain("security-master")
+            // Paper trading depends on whether the checkout above this test folder has its own configuration.
+            .And.OnlyContain(id => id == "security-master" || id == "paper-execution");
         json.RootElement.GetProperty("selectedCapabilityIds").EnumerateArray().Select(item => item.GetString())
             .Should().Contain(["market-data-collection", "security-master", "paper-execution"]);
         // Personal deferrals belong to the operator's own plan; the installation view does not apply them.
@@ -202,21 +221,49 @@ public sealed class SetupReadinessCommandTests
 
         // The real constructor path reads the Execution:Brokerage section the host binds.
         var brokerage = SetupReadinessCommand.ReadBrokerage(configPath);
-        brokerage.Should().Be(new SetupBrokerageEvidence("paper", true));
+        brokerage!.Gateway.Should().Be("paper");
+        brokerage.LiveExecutionEnabled.Should().BeTrue();
+        brokerage.PaperOrders!.State.Should().Be(SetupPaperOrderState.LiveSwitchOn);
 
-        var (result, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-profile", "trading-execution", "--json"]);
+        var (result, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-profile", "custom", "--setup-capabilities", "paper-execution,live-execution", "--json"]);
 
-        result.ExitCode.Should().Be(0, "governed authority is outside setup and never fails or passes a setup check");
+        result.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode(),
+            "the paper gateway with live execution on refuses every order; governed authority itself never affects the exit code");
         using var json = JsonDocument.Parse(output);
         json.RootElement.GetProperty("governedCapabilityIds").EnumerateArray().Select(item => item.GetString())
             .Should().Equal("live-execution");
-        json.RootElement.GetProperty("outcomeDetail").GetString().Should().Contain("setup never grants trading authority");
+        json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("paper-execution");
         var plan = json.RootElement.GetProperty("plan");
         Capability(plan, "live-execution").GetProperty("status").GetString().Should().Be("RestrictedByAuthorization");
         Capability(plan, "live-execution").GetProperty("firstUseRoute").ValueKind.Should().Be(JsonValueKind.Null);
-        Capability(plan, "paper-execution").GetProperty("status").GetString().Should().Be("Ready");
+        Capability(plan, "paper-execution").GetProperty("status").GetString().Should().Be("ConfigurationInvalid");
         plan.GetProperty("plan").EnumerateArray().Select(step => step.GetProperty("prerequisiteId").GetString())
             .Should().NotContain("live-execution-authority", "governed authority is never a setup step");
+    }
+
+    [Fact]
+    public async Task PageOption_AssessesThatPagesCapability_AndRefusesPagesItCannotAssess()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(PageOption_AssessesThatPagesCapability_AndRefusesPagesItCannotAssess));
+        var configPath = await WriteConfigAsync(artifacts.RootPath, artifacts.RootPath);
+        SetupReadinessCommand.IsStandaloneQuery(["--setup-readiness", "--setup-page", "/accounting/close"]).Should().BeTrue();
+
+        var (blocked, output, _) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/accounting/close", "--json"]);
+        blocked.ExitCode.Should().Be(ErrorCode.ConfigurationInvalid.ToExitCode());
+        using var json = JsonDocument.Parse(output);
+        json.RootElement.GetProperty("blockedCapabilityIds").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("investment-accounting");
+
+        // A zero exit code would read as "this page is ready" when nothing was assessed.
+        var (unassessed, unassessedOutput, unassessedError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "/portfolio/nav"]);
+        unassessed.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());
+        unassessedOutput.Should().BeEmpty();
+        unassessedError.Should().Contain("No setup requirement is declared for /portfolio/nav").And.Contain("/accounting");
+
+        var (missing, _, missingError) = await RunAsync(configPath, ["--setup-readiness", "--setup-page", "--json"]);
+        missing.ExitCode.Should().Be(ErrorCode.ValidationFailed.ToExitCode());
+        missingError.Should().Contain("--setup-page requires a workstation page path");
     }
 
     [Theory]
@@ -387,7 +434,7 @@ public sealed class SetupReadinessCommandTests
         [],
         null,
         "synthetic",
-        new SetupBrokerageEvidence("paper", false));
+        new SetupBrokerageEvidence("paper", false, new(SetupPaperOrderState.Admitted)));
 
     private static JsonElement Capability(JsonElement plan, string id) =>
         plan.GetProperty("capabilities").EnumerateArray().Single(item => item.GetProperty("id").GetString() == id);

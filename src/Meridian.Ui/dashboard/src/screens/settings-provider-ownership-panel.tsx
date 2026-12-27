@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { ProviderAccountLookup } from "@/components/data/provider-account-lookup";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { describeApiError } from "@/lib/api-errors";
 import {
@@ -13,7 +15,8 @@ import {
   previewProviderCredentialMigration,
   rollbackProviderCredential
 } from "@/lib/api/provider-ownership.api";
-import type { ProviderRoutingConnection } from "@/types";
+import { hasBrokerageAccounts, supportsAccountLookup } from "@/lib/provider-credential-scope";
+import type { ProviderCredentialFieldMetadata, ProviderRoutingConnection } from "@/types";
 import type {
   ProviderCredentialMigrationReceipt,
   ProviderCredentialStoreStatus,
@@ -26,6 +29,8 @@ export interface ProviderOwnershipPanelProps {
   /** The owned connection selected in the credential editor; null until the operator selects one. */
   connection: ProviderRoutingConnection | null;
   onChanged?: () => void | Promise<void>;
+  /** The provider's credential fields, used to look up a new connection's account. */
+  credentialFields?: readonly ProviderCredentialFieldMetadata[];
   api?: {
     create?: typeof createOwnedProviderConnection;
     bind?: typeof bindProviderRuntimeCredential;
@@ -38,15 +43,17 @@ export interface ProviderOwnershipPanelProps {
   };
 }
 
+const blankConnection = { connectionId: "", displayName: "", externalAccountId: "", environment: "paper", connectionType: "DataVendor" };
+
 const newMigrationId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `migration-${Date.now().toString(36)}`;
 
 /**
  * Ownership administration over the shared provider-routing commands. Tenant and actor are resolved by
- * the server; the panel never sends a secret. A migration keeps its client-generated identity so a
+ * the server; only the account lookup sends credentials, and it saves none. A migration keeps its client-generated identity so a
  * retry or a rollback addresses the same immutable receipt.
  */
-export function ProviderOwnershipPanel({ providerId, displayName, connection, onChanged, api = {} }: ProviderOwnershipPanelProps) {
+export function ProviderOwnershipPanel({ providerId, displayName, connection, onChanged, credentialFields = [], api = {} }: ProviderOwnershipPanelProps) {
   const id = useId();
   const create = api.create ?? createOwnedProviderConnection;
   const bind = api.bind ?? bindProviderRuntimeCredential;
@@ -57,7 +64,14 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
   const finalize = api.finalize ?? finalizeProviderCredentialMigration;
   const apply = api.apply ?? applyProviderRuntimeCredential;
 
-  const [newConnection, setNewConnection] = useState({ connectionId: "", displayName: "", externalAccountId: "", environment: "paper" });
+  const [newConnection, setNewConnection] = useState(blankConnection);
+  const [foundAccount, setFoundAccount] = useState<string | null>(null);
+  // An account found in one environment is not the account in another, so it does not survive the change.
+  const setEnvironment = (environment: string) => {
+    setNewConnection(prev => ({ ...prev, environment,
+      externalAccountId: foundAccount !== null && prev.externalAccountId === foundAccount ? "" : prev.externalAccountId }));
+    setFoundAccount(null);
+  };
   const [status, setStatus] = useState<ProviderCredentialStoreStatus | null>(null);
   const [migrationId, setMigrationId] = useState<string>(() => newMigrationId());
   const [receipt, setReceipt] = useState<ProviderCredentialMigrationReceipt | null>(null);
@@ -95,17 +109,18 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
 
   async function submitCreate(event: FormEvent) {
     event.preventDefault();
-    const { connectionId: newId, displayName: label, externalAccountId, environment } = newConnection;
+    const { connectionId: newId, displayName: label, externalAccountId, environment, connectionType } = newConnection;
     if (!newId.trim() || !label.trim() || !externalAccountId.trim() || !environment.trim()) {
       setError("Enter the connection id, display name, the provider's actual account identity and the credential environment.");
       return;
     }
     await run("create", async () => {
       const created = await create({
-        connection: { connectionId: newId.trim(), providerFamilyId: providerId, displayName: label.trim(), externalAccountId: externalAccountId.trim() },
+        connection: { connectionId: newId.trim(), providerFamilyId: providerId, displayName: label.trim(), externalAccountId: externalAccountId.trim(),
+          ...(connectionType === "Brokerage" ? { connectionType } : {}) },
         environment: environment.trim()
       });
-      setNewConnection({ connectionId: "", displayName: "", externalAccountId: "", environment: environment.trim() });
+      setNewConnection({ ...blankConnection, environment: environment.trim() });
       return `Owned connection ${created.connectionId} created for the authenticated tenant. Reload connections to select it.`;
     });
   }
@@ -116,7 +131,7 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
       <div className="mt-2 grid gap-3 text-xs">
         <p className="text-muted-foreground">
           Requires credential, provider and configuration administration. The server resolves the tenant and the acting
-          operator; nothing here reads or sends a secret. Binding or migrating does not reach running provider instances
+          operator. Nothing here shows a saved secret, and only an account lookup sends the credentials you type. Binding or migrating does not reach running provider instances
           until they are deliberately restarted.
         </p>
 
@@ -134,13 +149,33 @@ export function ProviderOwnershipPanel({ providerId, displayName, connection, on
               onChange={(e) => setNewConnection((prev) => ({ ...prev, externalAccountId: e.target.value }))} />
           </label>
           <label className="grid gap-1 font-medium text-muted-foreground">Credential environment
-            <Input value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
-              onChange={(e) => setNewConnection((prev) => ({ ...prev, environment: e.target.value }))} />
+            {/* The server reads any other Alpaca environment as paper, so only the two real ones are offered. */}
+            {supportsAccountLookup(providerId)
+              ? <Select value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
+                onChange={(e) => setEnvironment(e.target.value)}>
+                <option value="paper">Paper</option>
+                <option value="live">Live</option>
+              </Select>
+              : <Input value={newConnection.environment} disabled={busy !== null} aria-label={`${displayName} new connection environment`}
+                onChange={(e) => setEnvironment(e.target.value)} />}
           </label>
-          <Button type="submit" size="sm" variant="outline" className="w-fit" disabled={busy !== null} aria-busy={busy === "create"}>
+          {hasBrokerageAccounts(providerId) ? <label className="grid gap-1 font-medium text-muted-foreground">Used for
+            <Select value={newConnection.connectionType} disabled={busy !== null} aria-label={`${displayName} new connection use`}
+              onChange={(e) => setNewConnection((prev) => ({ ...prev, connectionType: e.target.value }))}>
+              <option value="DataVendor">Market data</option>
+              <option value="Brokerage">Reading a brokerage account</option>
+            </Select>
+          </label> : null}
+          <Button type="submit" size="sm" variant="outline" className="w-fit self-end" disabled={busy !== null} aria-busy={busy === "create"}>
             {busy === "create" ? "Creating…" : "Create owned connection"}
           </Button>
         </form>
+        {supportsAccountLookup(providerId) && credentialFields.length > 0 ? <ProviderAccountLookup
+          providerId={providerId} environment={newConnection.environment.trim()} fields={credentialFields} disabled={busy !== null}
+          onFound={account => {
+            setFoundAccount(account);
+            setNewConnection(prev => ({ ...prev, externalAccountId: account, connectionType: "Brokerage" }));
+          }} /> : null}
 
         <p className="font-medium text-muted-foreground" aria-label={`${displayName} ownership connection`}>
           Owned connection: {selected ? `${selected.displayName} · ${selected.externalAccountId} · ${selected.credentialEnvironment}` : "none selected"}

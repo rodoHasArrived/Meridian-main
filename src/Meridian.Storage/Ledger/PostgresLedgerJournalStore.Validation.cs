@@ -35,7 +35,7 @@ public sealed partial class PostgresLedgerJournalStore
                 $"Journal entry '{entry.Entry.JournalEntryId}' accounting policy " +
                 $"'{entry.AccountingPolicyId}/{entry.AccountingPolicyVersion}' does not match retained ledger book " +
                 $"'{book.DisplayName}' policy '{policyInForce.PolicyId}/{policyInForce.PolicyVersion}' in force on " +
-                $"{DateOnly.FromDateTime(entry.Entry.Timestamp.UtcDateTime):yyyy-MM-dd}.");
+                $"{LedgerPostingAccountingDate.For(entry):yyyy-MM-dd}.");
         }
 
         if (entry.PostingCommand?.BookContext is not { } context)

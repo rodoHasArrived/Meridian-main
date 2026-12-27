@@ -8,7 +8,7 @@ import { ApiError, describeApiError } from "@/lib/api-errors";
 import { formatTimestamp } from "@/lib/format";
 import { assertFrozenRateRepairUnchanged, assertRateRepairProposal, commandRateRepairBatch, createRateRepairBatch, discoverRateRepairs, getRateRepairBatch, listRateRepairBatches,
   type CreateRateRepairBatch, type RateRepairBatch, type RateRepairCommand, type RateRepairCommandName,
-  type RateRepairDiscovery } from "@/lib/api/security-rate-repair.api";
+  type RateRepairDiscovery, type RateRepairSummary } from "@/lib/api/security-rate-repair.api";
 import { RateRepairSelection } from "./security-rate-repair-selection";
 import { RateRepairBatchReview } from "./security-rate-repair-batch-review";
 import { mergeRateRepairPage } from "./security-rate-repair-discovery";
@@ -41,7 +41,7 @@ function RateRepairQueue({ initialSearch, selectedBatchId, onSelectBatch }: {
   initialSearch: string; selectedBatchId: string | null; onSelectBatch: (batchId?: string) => void;
 }) {
   const [discovery, setDiscovery] = useState<RateRepairDiscovery | null>(null);
-  const [batches, setBatches] = useState<RateRepairBatch[]>([]);
+  const [batches, setBatches] = useState<RateRepairSummary[]>([]);
   const [batch, setBatch] = useState<RateRepairBatch | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -110,7 +110,10 @@ function RateRepairQueue({ initialSearch, selectedBatchId, onSelectBatch }: {
   useEffect(() => () => { mutation.current?.abort(); pageRequest.current?.abort(); }, []);
 
   function retainResult(result: RateRepairBatch) {
-    setBatch(result); setBatches(current => [result, ...current.filter(row => row.batchId !== result.batchId)]);
+    setBatch(result);
+    const summary = { batchId: result.batchId, createdAtUtc: result.createdAtUtc,
+      sourceSystem: result.cohort.sourceSystem, itemCount: result.items.length };
+    setBatches(current => [summary, ...current.filter(row => row.batchId !== result.batchId)]);
     setNeedsRefresh(false);
   }
   async function freeze(input: CreateRateRepairBatch) {
@@ -184,7 +187,7 @@ function RateRepairQueue({ initialSearch, selectedBatchId, onSelectBatch }: {
         <Select value={selectedBatchId ?? ""} disabled={locked || Boolean(pendingCreate)} onChange={event => selectContext(event.target.value || undefined)}>
           <option value="">New repair proposal</option>
           {selectedBatchId && !batches.some(row => row.batchId === selectedBatchId) ? <option value={selectedBatchId}>{selectedBatchId}</option> : null}
-          {batches.map(row => <option key={row.batchId} value={row.batchId}>{row.cohort.sourceSystem} · {row.items.length} records · {formatTimestamp(row.createdAtUtc)} · {row.batchId}</option>)}
+          {batches.map(row => <option key={row.batchId} value={row.batchId}>{row.sourceSystem} · {row.itemCount} records · {formatTimestamp(row.createdAtUtc)} · {row.batchId}</option>)}
         </Select>
       </label>
       <Button variant="outline" disabled={locked || Boolean(pendingCreate)} onClick={() => setRefreshKey(current => current + 1)}>Refresh candidates and batches</Button>

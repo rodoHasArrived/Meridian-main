@@ -224,6 +224,7 @@ public sealed class Dk1TrustGateReadinessService
         var status = GetString(root, "status") ?? "unknown";
         var generatedAt = TryParseDateTimeOffset(GetString(root, "generatedAtUtc"));
         var sourceSummary = GetString(root, "sourceSummary");
+        var promotionSubject = TryGetProperty(root, "promotionSubject");
         var sampleReview = TryGetProperty(root, "sampleReview");
         var evidenceDocuments = TryGetProperty(root, "evidenceDocuments");
         var trustRationaleContract = ReadContract(
@@ -306,7 +307,9 @@ public sealed class Dk1TrustGateReadinessService
             BaselineThresholdContract = baselineThresholdContract,
             CalibrationVersion = TryGetCalibrationVersion(latestEvidenceBundle),
             CalibrationValidatedAt = TryGetCalibrationValidatedAt(latestEvidenceBundle),
-            PromotionPosture = TryGetPromotionPosture(latestEvidenceBundle)
+            PromotionPosture = TryGetPromotionPosture(latestEvidenceBundle),
+            PromotionSubjectRunId = GetString(promotionSubject, "runId"),
+            PromotionSubjectInputHashSha256 = GetString(promotionSubject, "inputHashSha256")
         };
     }
 

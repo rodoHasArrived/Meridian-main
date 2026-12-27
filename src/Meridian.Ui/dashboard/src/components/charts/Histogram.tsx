@@ -6,6 +6,7 @@ import { AXIS_LABEL_STYLE } from "./axis-ticks";
 import { ChartSvg, type ChartA11yProps } from "./chart-a11y";
 import { useChartSize } from "./use-chart-size";
 import { ChartEvidenceMark, type ChartInspection } from "./chart-evidence";
+import { formatDecimal } from "@/lib/format";
 
 export interface HistogramBin {
   x0: number;
@@ -32,6 +33,11 @@ export interface HistogramProps extends ChartA11yProps {
   countFmt?: (c: number) => string;
   /** @default 7 */
   xTicks?: number;
+  /**
+   * A second, solid rule at a value to read against the distribution (an observed figure among
+   * simulated ones), with its own label. Not drawn when it lies outside the bins.
+   */
+  reference?: { value: number; label: string } | null;
   inspection?: ChartInspection;
 }
 
@@ -71,9 +77,10 @@ export function Histogram({
   signed = true,
   showMean = true,
   mean: meanProp = null,
-  valueFmt = (v) => v.toFixed(1),
+  valueFmt = (v) => formatDecimal(v, 1),
   countFmt = (c) => String(c),
   xTicks = 7,
+  reference = null,
   ariaLabel = "Distribution histogram",
   ariaDescription,
   accessibleData,
@@ -105,6 +112,10 @@ export function Histogram({
     meanProp != null ? meanProp : values && values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const meanVisible = showMean && mean !== null && mean >= lo && mean <= hi;
   const meanLabelX = meanVisible ? Math.min(bx(mean) + 5, plotR - 78) : 0;
+
+  const referenceVisible = reference !== null && n > 0 && reference.value >= lo && reference.value <= hi;
+  const referenceWidth = reference ? Math.max(40, reference.label.length * 7 + 12) : 0;
+  const referenceLabelX = referenceVisible ? Math.max(plotL, Math.min(bx(reference.value) + 5, plotR - referenceWidth)) : 0;
 
   const cTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * maxCount));
   const labelFont = { fontFamily: AXIS_LABEL_STYLE.fontFamily, fontVariantNumeric: "tabular-nums", fontSize: 12 };
@@ -178,6 +189,17 @@ export function Histogram({
           <rect x={meanLabelX} y={plotT} width="74" height="17" fill={CROSSHAIR} opacity="0.95" />
           <text x={meanLabelX + 37} y={plotT + 12} fill="#fff" textAnchor="middle" style={{ ...labelFont, fontWeight: 600 }}>
             μ {valueFmt(mean)}
+          </text>
+        </g>
+      )}
+
+      {/* reference rule: sits a row below the mean label so the two never cover each other */}
+      {referenceVisible && (
+        <g>
+          <line x1={bx(reference.value)} x2={bx(reference.value)} y1={plotT} y2={plotB} stroke={PRIMARY} strokeWidth="1.8" />
+          <rect x={referenceLabelX} y={plotT + 20} width={referenceWidth} height="17" fill={PRIMARY} opacity="0.95" />
+          <text x={referenceLabelX + referenceWidth / 2} y={plotT + 32} fill="#fff" textAnchor="middle" style={{ ...labelFont, fontWeight: 600 }}>
+            {reference.label}
           </text>
         </g>
       )}

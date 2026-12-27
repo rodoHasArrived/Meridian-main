@@ -1,3 +1,5 @@
+using System.Globalization;
+using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.WalkForward;
 
@@ -32,9 +34,21 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
     private static readonly int Concurrency = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
 
     /// <summary>Runs the definition across every combination of the listed parameter values.</summary>
-    public async Task<StrategyBuilderSweepResponse> SweepAsync(StrategyBuilderSweepRequest request, CancellationToken ct = default)
+    public Task<StrategyBuilderSweepResponse> SweepAsync(StrategyBuilderSweepRequest request, CancellationToken ct = default) =>
+        SweepAsync(request, countedPriorTrials: 0, ct);
+
+    /// <summary>
+    /// Runs the sweep with a count of earlier variants taken from a record instead of from the
+    /// researcher. The selection evidence adds it to the runs the request declares.
+    /// </summary>
+    /// <param name="request">The sweep.</param>
+    /// <param name="countedPriorTrials">Distinct earlier variants on record, not including this sweep's own combinations.</param>
+    /// <param name="ct">Cancels the study.</param>
+    public async Task<StrategyBuilderSweepResponse> SweepAsync(
+        StrategyBuilderSweepRequest request, int countedPriorTrials, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfNegative(countedPriorTrials);
         var (validation, error) = await CheckAsync(request.Backtest, request.Objective, ct).ConfigureAwait(false);
         if (error is not null)
             return new StrategyBuilderSweepResponse(validation, request.Objective, Error: error);
@@ -45,8 +59,10 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (request.PriorTrials is < 0 or > MaxPriorTrials)
             return new StrategyBuilderSweepResponse(validation, request.Objective, Error: $"Earlier runs must be between 0 and {MaxPriorTrials}.");
 
-        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest, ct).ConfigureAwait(false);
-        var runs = await RunGridAsync(frozen, grid, request.Objective, ct).ConfigureAwait(false);
+        // No sweep result reports a benchmark, so no combination's run measures one.
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
+        var runs = await RunGridAsync(
+            frozen, grid, request.Objective, StrategyBuilderBacktestService.ShareStoredBars(frozen), ct).ConfigureAwait(false);
         var best = Best(runs);
         var warnings = new List<string>();
         if (best is null)
@@ -54,7 +70,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         else if (grid.Count > 1)
             warnings.Add("The best combination was chosen on the same data it is scored on. Use a walk-forward study to see whether the choice holds up on later data.");
 
-        var selection = AssessSelection(runs, best, request.PriorTrials);
+        var selection = AssessSelection(runs, best, request.PriorTrials, countedPriorTrials);
         var stability = AssessStability(runs, best);
         var overfitting = AssessOverfitting(runs);
         if (selection is { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: < 0.95 } computed)
@@ -81,7 +97,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
     /// is not a trial.
     /// </summary>
     internal static StrategyBuilderSelectionEvidence AssessSelection(
-        IReadOnlyList<StrategyBuilderResearchRun> runs, int? best, int priorTrials)
+        IReadOnlyList<StrategyBuilderResearchRun> runs, int? best, int priorTrials, int countedPriorTrials = 0)
     {
         var overBaseline = runs.Any(run => run.ReturnStatistics?.Basis == StrategyBuilderReturnBasis.OverBaseline);
         string[] method =
@@ -91,16 +107,22 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
                 : "Sharpe ratios here are measured on returns between weekday closes with no risk-free deduction, so they differ from each run's headline Sharpe ratio. The definition has no rules-off baseline to take away, so a holding that earns a return on its own raises every run's figure and the level expected from luck does not allow for it.",
             "The level expected from luck treats the runs as independent. Neighbouring parameter values give related runs, which makes the level, and so the discount, larger than it need be.",
             "Each weekday is counted as a separate observation. Holidays and days on which a thinly traded instrument's price was carried forward add observations without adding information, which makes the probabilities higher than they should be.",
-            "The spread of Sharpe ratios is measured across this study's runs only, however few, and earlier runs declared in the request are assumed to have had the same spread.",
+            "The spread of Sharpe ratios is measured across this study's runs only, however few, and earlier runs, declared or counted, are assumed to have had the same spread.",
             "The best run is the one with the highest objective. When the objective is not the Sharpe ratio it need not have the highest Sharpe ratio of the study.",
-            "Only this study's runs and the earlier runs declared in the request are counted; nothing records other studies made on the same data.",
+            countedPriorTrials > 0
+                ? "Counted here: this study's runs, the earlier runs declared in the request, and the distinct variants already on record for the saved definition. Walk-forward training runs, runs made before the definition was saved and work outside Meridian are not on that record."
+                : "Only this study's runs and the earlier runs declared in the request are counted. A study run against a saved definition also counts the distinct variants on record for it.",
             "The probability describes this sample. It is not a forecast and gives no authority to trade."
         ];
         var scored = runs.Where(run => run.Summary is not null).ToArray();
-        var prior = Math.Max(priorTrials, 0);
+        var counted = Math.Max(countedPriorTrials, 0);
+
+        // Saturating: the declared count is capped by the request check, the counted one by the record.
+        var prior = (int)Math.Min((long)Math.Max(priorTrials, 0) + counted, int.MaxValue - scored.Length);
         var trials = scored.Length + prior;
         StrategyBuilderSelectionEvidence Unavailable(string reason, StrategyBuilderReturnStatistics? selected = null) => new(
-            StrategyBuilderSelectionStatus.NotComputable, scored.Length, prior, best, selected, Reason: reason, Method: method);
+            StrategyBuilderSelectionStatus.NotComputable, scored.Length, prior, best, selected, Reason: reason, Method: method,
+            CountedPriorTrials: counted);
 
         if (best is not { } index)
             return Unavailable("No run produced a result to assess.");
@@ -113,7 +135,8 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         }
 
         if (trials < 2)
-            return new StrategyBuilderSelectionEvidence(StrategyBuilderSelectionStatus.SingleTrial, scored.Length, prior, index, statistics, Method: method);
+            return new StrategyBuilderSelectionEvidence(
+                StrategyBuilderSelectionStatus.SingleTrial, scored.Length, prior, index, statistics, Method: method, CountedPriorTrials: counted);
 
         var variance = SelectionBiasStatistics.SampleVariance([.. scored.Select(run => run.ReturnStatistics?.SharpePerPeriod ?? 0d)]);
         if (variance is not > 0d)
@@ -134,7 +157,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
 
         return new StrategyBuilderSelectionEvidence(
             StrategyBuilderSelectionStatus.Computed, scored.Length, prior, index, statistics, variance, expected,
-            expected * Math.Sqrt(SelectionBiasStatistics.PeriodsPerYear), deflated, Method: method);
+            expected * Math.Sqrt(SelectionBiasStatistics.PeriodsPerYear), deflated, Method: method, CountedPriorTrials: counted);
     }
 
     /// <summary>
@@ -250,40 +273,90 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             neighbours.Count - scored.Length);
     }
 
-    /// <summary>Chooses parameters on each training period and scores them on the period after it.</summary>
-    public async Task<StrategyBuilderWalkForwardResponse> WalkForwardAsync(
+    /// <summary>
+    /// The checks a walk-forward study makes before its first backtest: the definition, the
+    /// parameter grid and the windows. Holds the refusal, or everything the study needs to start.
+    /// </summary>
+    internal async Task<StrategyBuilderWalkForwardPlan> PlanWalkForwardAsync(
         StrategyBuilderWalkForwardRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (validation, error) = await CheckAsync(request.Backtest, request.Objective, ct).ConfigureAwait(false);
+        StrategyBuilderWalkForwardPlan Refuse(string reason) =>
+            new(validation, [], [], new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: reason));
         if (error is not null)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: error);
+            return Refuse(error);
 
         var backtest = request.Backtest!;
         var (grid, gridError) = BuildGrid(backtest.Definition!, request.Parameters);
         if (gridError is not null)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: gridError);
-        if (request.TrainingDays < 1 || request.TestDays < 1 || request.StepDays < 0)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "Training and test periods must be at least one day, and the step cannot be negative.");
+            return Refuse(gridError);
+        if (request.TrainingDays < 1 || request.TestDays < 1 || request.StepDays < 0 || request.EmbargoDays < 0)
+            return Refuse("Training and test periods must be at least one day, and the step and embargo cannot be negative.");
+        if (request.WarmupDays is < 0)
+            return Refuse("The warm-up period cannot be negative.");
         if (request.StepDays > 0 && request.StepDays < request.TestDays)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "A step shorter than the test period would make test periods overlap and count days twice.");
+            return Refuse("A step shorter than the test period would make test periods overlap and count days twice.");
         if (backtest.To < backtest.From)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The end date is before the start date.");
+            return Refuse("The end date is before the start date.");
 
         var windows = WalkForwardService.BuildWindows(
-            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining);
+            backtest.From, backtest.To, request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining,
+            request.EmbargoDays);
         if (windows.Count == 0)
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error: "The window is too short for one training period followed by a test period.");
+            return Refuse("The window is too short for one training period followed by a test period.");
         if ((long)windows.Count * (grid.Count + 1) > MaxWalkForwardRuns)
         {
-            return new StrategyBuilderWalkForwardResponse(validation, request.Objective, Error:
+            return Refuse(
                 $"{windows.Count} windows of {grid.Count} combinations would need {(long)windows.Count * (grid.Count + 1)} backtests; the limit is {MaxWalkForwardRuns}. Use fewer values, longer test periods or a shorter span.");
         }
 
+        return new StrategyBuilderWalkForwardPlan(validation, grid, windows);
+    }
+
+    /// <summary>Chooses parameters on each training period and scores them on the period after it.</summary>
+    public Task<StrategyBuilderWalkForwardResponse> WalkForwardAsync(
+        StrategyBuilderWalkForwardRequest request, CancellationToken ct = default) =>
+        WalkForwardAsync(request, progress: null, ct);
+
+    /// <summary>
+    /// Runs the study and reports how far it has got after each backtest and each window. Reports
+    /// arrive on whichever thread finished the work, so two can arrive out of order.
+    /// </summary>
+    public async Task<StrategyBuilderWalkForwardResponse> WalkForwardAsync(
+        StrategyBuilderWalkForwardRequest request, IProgress<StrategyBuilderStudyProgress>? progress, CancellationToken ct)
+    {
+        var plan = await PlanWalkForwardAsync(request, ct).ConfigureAwait(false);
+        if (plan.Refusal is not null)
+            return plan.Refusal;
+
+        var (validation, grid, windows, _) = plan;
+        // The plan validates the benchmark. No training or test run reports it or needs its dividends.
+        var backtest = request.Backtest! with { BenchmarkSymbol = null };
+        var backtestsFinished = 0;
+        var windowsCompleted = 0;
+        void Report() => progress?.Report(new StrategyBuilderStudyProgress(
+            Volatile.Read(ref windowsCompleted), windows.Count, Volatile.Read(ref backtestsFinished), plan.BacktestsPlanned));
+        void RunFinished()
+        {
+            Interlocked.Increment(ref backtestsFinished);
+            Report();
+        }
+
+        void WindowFinished()
+        {
+            Interlocked.Increment(ref windowsCompleted);
+            Report();
+        }
+
+        Report();
         (backtest, var storedDividends) = await backtests.FreezeStoredDividendsAsync(backtest, ct).ConfigureAwait(false);
+        var warmupDays = request.EffectiveWarmupDays;
         var warnings = new List<string>
         {
-            "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
+            warmupDays > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"Each period replays {warmupDays} calendar days of earlier history to the rules before it opens, so rolling series with a lookback up to that long can signal from its first day. Positions are still established afresh in each period.")
+                : "Each period starts cold: positions are established afresh and rolling series need their lookback before they can signal, so short periods understate how often the rules trade."
         };
         string? dataset = null;
         var coverageGaps = new HashSet<string>(StringComparer.Ordinal);
@@ -298,11 +371,12 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
 
         const string mismatch = "Training and test runs could not verify the same sealed dataset. Repeat the study on one working set.";
         var results = new List<StrategyBuilderWalkForwardWindow>(windows.Count);
+        var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest, warmupDays);
         foreach (var window in windows)
         {
             ct.ThrowIfCancellationRequested();
             var training = await RunGridAsync(
-                backtest with { From = window.TrainFrom, To = window.TrainTo }, grid, request.Objective, ct).ConfigureAwait(false);
+                backtest with { From = window.TrainFrom, To = window.TrainTo, WarmupFrom = WalkForwardService.WarmupStart(window.TrainFrom, warmupDays) }, grid, request.Objective, studyInputs, ct, RunFinished).ConfigureAwait(false);
             if (!training.All(SameDataset))
                 return new(validation, request.Objective, Error: mismatch);
 
@@ -319,12 +393,14 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
                     Error = training.FirstOrDefault(run => run.Error is not null)?.Error
                         ?? "No combination could be scored on observed trading days in the training period."
                 });
+                WindowFinished();
                 continue;
             }
 
             var chosen = training[bestIndex];
             var test = await RunOneAsync(
-                backtest with { From = window.TestFrom, To = window.TestTo }, chosen.Parameters, request.Objective, ct).ConfigureAwait(false);
+                backtest with { From = window.TestFrom, To = window.TestTo, WarmupFrom = WalkForwardService.WarmupStart(window.TestFrom, warmupDays) }, chosen.Parameters, request.Objective, studyInputs, ct).ConfigureAwait(false);
+            RunFinished();
             if (!SameDataset(test))
                 return new(validation, request.Objective, Error: mismatch);
 
@@ -335,6 +411,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
                 Test = test,
                 Error = test.Error
             });
+            WindowFinished();
         }
 
         ct.ThrowIfCancellationRequested();
@@ -382,8 +459,10 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         if (levels.Any(level => level is < 0m or > 1_000m))
             return new StrategyBuilderCostSensitivityResponse(validation, Error: "Slippage must be between 0 and 1000 basis points.");
 
-        var (backtest, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
+        // No cost level reports a benchmark, so none of their runs measures one.
+        var (backtest, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest! with { BenchmarkSymbol = null }, ct).ConfigureAwait(false);
         var runs = new StrategyBuilderCostRun[levels.Length];
+        var studyInputs = StrategyBuilderBacktestService.ShareStoredBars(backtest);
         await Parallel.ForEachAsync(
             Enumerable.Range(0, levels.Length),
             new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = ct },
@@ -391,7 +470,7 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             {
                 var run = await RunOneAsync(
                     backtest with { SlippageBasisPoints = levels[index] },
-                    new Dictionary<string, double>(), StrategyBuilderObjective.RuleContribution, token).ConfigureAwait(false);
+                    new Dictionary<string, double>(), StrategyBuilderObjective.RuleContribution, studyInputs, token).ConfigureAwait(false);
                 runs[index] = new StrategyBuilderCostRun(levels[index], run);
             }).ConfigureAwait(false);
 
@@ -437,7 +516,33 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
             return (new StrategyBuilderValidation(false, []), "Unknown objective.");
 
         var validation = await backtests.ValidateAsync(backtest.Definition, backtest.To, ct).ConfigureAwait(false);
-        return (validation, validation.IsRunnable ? null : "The definition has errors and cannot be run.");
+        if (!validation.IsRunnable)
+            return (validation, "The definition has errors and cannot be run.");
+        // Checked as a single run checks it; each study then removes the benchmark before it runs.
+        return (validation, StrategyBuilderBacktestService.BenchmarkError(backtest.BenchmarkSymbol));
+    }
+
+    /// <summary>
+    /// The backtest each combination of a sweep runs, in grid order: the request's definition with
+    /// that combination's values in place. Null when the sweep would be refused before running.
+    /// </summary>
+    internal static IReadOnlyList<StrategyBuilderBacktestRequest>? VariantRequests(StrategyBuilderSweepRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Backtest?.Definition is not { } definition)
+            return null;
+        var (grid, error) = BuildGrid(definition, request.Parameters);
+        return error is null ? [.. grid.Select(parameters => request.Backtest with { Definition = Merge(definition, parameters) })] : null;
+    }
+
+    private static StrategyDefinition Merge(StrategyDefinition definition, IReadOnlyDictionary<string, double> parameters)
+    {
+        if (parameters.Count == 0)
+            return definition;
+        var merged = new Dictionary<string, double>(definition.Parameters);
+        foreach (var (name, value) in parameters)
+            merged[name] = value;
+        return definition with { Parameters = merged };
     }
 
     /// <summary>Every combination of the ranges, or the single empty combination when none are given.</summary>
@@ -477,14 +582,20 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         StrategyBuilderBacktestRequest backtest,
         IReadOnlyList<IReadOnlyDictionary<string, double>> grid,
         StrategyBuilderObjective objective,
-        CancellationToken ct)
+        StudyReplayInputs studyInputs,
+        CancellationToken ct,
+        Action? onRunFinished = null)
     {
         var runs = new StrategyBuilderResearchRun[grid.Count];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, grid.Count),
             // Sealed replays take an exclusive partition read lease, as in the provider study.
             new ParallelOptions { MaxDegreeOfParallelism = string.IsNullOrWhiteSpace(backtest.WorkingSetId) ? Concurrency : 1, CancellationToken = ct },
-            async (index, token) => runs[index] = await RunOneAsync(backtest, grid[index], objective, token).ConfigureAwait(false))
+            async (index, token) =>
+            {
+                runs[index] = await RunOneAsync(backtest, grid[index], objective, studyInputs, token).ConfigureAwait(false);
+                onRunFinished?.Invoke();
+            })
             .ConfigureAwait(false);
         return runs;
     }
@@ -493,25 +604,18 @@ public sealed partial class StrategyBuilderResearchService(StrategyBuilderBackte
         StrategyBuilderBacktestRequest backtest,
         IReadOnlyDictionary<string, double> parameters,
         StrategyBuilderObjective objective,
+        StudyReplayInputs studyInputs,
         CancellationToken ct)
     {
-        var definition = backtest.Definition!;
-        if (parameters.Count > 0)
-        {
-            var merged = new Dictionary<string, double>(definition.Parameters);
-            foreach (var (name, value) in parameters)
-                merged[name] = value;
-            definition = definition with { Parameters = merged };
-        }
-
-        var response = await backtests.RunAsync(backtest with { Definition = definition }, ct).ConfigureAwait(false);
+        var definition = Merge(backtest.Definition!, parameters);
+        var response = await backtests.RunAsync(backtest with { Definition = definition }, studyInputs, ct).ConfigureAwait(false);
         if (response.Summary is not { } summary)
             return new StrategyBuilderResearchRun(parameters, Error: Failure(response));
 
         if (StrategyBuilderEconomicEvidence.QualificationGap(definition, response.EconomicInputs) is { } gap)
             return new StrategyBuilderResearchRun(parameters, Error: gap);
 
-        return Score(parameters, response, summary, objective) with { WorkingSet = response.WorkingSet };
+        return Score(parameters, response, summary, objective) with { WorkingSet = response.WorkingSet, DataSources = response.DataSources };
     }
 
     /// <summary>Turns one finished backtest into a study row scored by <paramref name="objective"/>.</summary>

@@ -107,17 +107,7 @@ public sealed partial class PostgresSecurityMasterStore
             select alias_id, alias_kind, alias_value, provider, scope, reason,
                    created_by, created_at, valid_from, valid_to, is_enabled
             from (
-                select distinct on (r.alias_id)
-                       r.alias_id, r.alias_kind, r.alias_value, r.provider, r.scope, r.reason,
-                       f.recorded_by as created_by, f.recorded_at as created_at,
-                       r.valid_from, r.valid_to, r.is_enabled, r.is_retired
-                from {Qualified("security_alias_revisions")} r
-                join {Qualified("security_alias_revisions")} f
-                  on f.alias_id = r.alias_id and f.revision = 1
-                where r.security_id = @security_id
-                  and r.recorded_at <= @recorded_as_of
-                  and (r.history_available_from is null or r.history_available_from <= @recorded_as_of)
-                order by r.alias_id, r.revision desc
+                {RecordedAliasRevisionsSql(forOneSecurity: true)}
             ) latest
             where not latest.is_retired
             order by alias_kind, alias_value, alias_id;
@@ -129,23 +119,40 @@ public sealed partial class PostgresSecurityMasterStore
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            results.Add(new SecurityAliasDto(
-                reader.GetGuid(0),
-                securityId,
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3),
-                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(4), SecurityAliasScope.Unknown),
-                reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.GetString(6),
-                new DateTimeOffset(reader.GetDateTime(7), TimeSpan.Zero),
-                new DateTimeOffset(reader.GetDateTime(8), TimeSpan.Zero),
-                reader.IsDBNull(9) ? null : new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero),
-                reader.GetBoolean(10)));
+            results.Add(ReadRecordedAlias(reader, securityId, 0));
         }
 
         return results;
     }
+
+    private string RecordedAliasRevisionsSql(bool forOneSecurity)
+        => $"""
+                select distinct on (r.alias_id)
+                       r.security_id, r.alias_id, r.alias_kind, r.alias_value, r.provider, r.scope, r.reason,
+                       f.recorded_by as created_by, f.recorded_at as created_at,
+                       r.valid_from, r.valid_to, r.is_enabled, r.is_retired
+                from {Qualified("security_alias_revisions")} r
+                join {Qualified("security_alias_revisions")} f
+                  on f.alias_id = r.alias_id and f.revision = 1
+                where {(forOneSecurity ? "r.security_id = @security_id and" : string.Empty)} r.recorded_at <= @recorded_as_of
+                  and (r.history_available_from is null or r.history_available_from <= @recorded_as_of)
+                order by r.alias_id, r.revision desc
+            """;
+
+    private static SecurityAliasDto ReadRecordedAlias(NpgsqlDataReader reader, Guid securityId, int offset)
+        => new(
+                reader.GetGuid(offset),
+                securityId,
+                reader.GetString(offset + 1),
+                reader.GetString(offset + 2),
+                reader.IsDBNull(offset + 3) ? null : reader.GetString(offset + 3),
+                SecurityMasterEnumReads.ParseOrFallback(reader.GetString(offset + 4), SecurityAliasScope.Unknown),
+                reader.IsDBNull(offset + 5) ? null : reader.GetString(offset + 5),
+                reader.GetString(offset + 6),
+                new DateTimeOffset(reader.GetDateTime(offset + 7), TimeSpan.Zero),
+                new DateTimeOffset(reader.GetDateTime(offset + 8), TimeSpan.Zero),
+                reader.IsDBNull(offset + 9) ? null : new DateTimeOffset(reader.GetDateTime(offset + 9), TimeSpan.Zero),
+                reader.GetBoolean(offset + 10));
 
     private sealed record ExistingAlias(Guid SecurityId, string CreatedBy, DateTimeOffset CreatedAt, bool Unchanged);
 

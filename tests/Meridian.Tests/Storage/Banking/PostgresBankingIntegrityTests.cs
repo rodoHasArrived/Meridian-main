@@ -36,6 +36,235 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task CompanyListing_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_company", CancellationToken.None);
+        await BankingServiceContractTests.AssertCompanyScopeAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task Migration010_ReplacesTheBookConstraint_AndKeepsEarlierRows()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (options, service) = await CreateServiceAsync("banking_scope_upgrade", cts.Token);
+        var entityId = Guid.NewGuid();
+        var unowned = Guid.NewGuid();
+        var bound = Guid.NewGuid();
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync(cts.Token);
+        async Task ExecuteAsync(string sql)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(cts.Token);
+        }
+
+        string Insert(Guid id, string tenant, string company, string book) => $"""
+            INSERT INTO {options.Schema}.pending_payments
+                (pending_payment_id, entity_id, amount, effective_date, status, initiated_at, currency, tenant_id, company_id, ledger_book_id)
+            VALUES ('{id}', '{entityId}', 10, DATE '2026-02-01', 0, now(), 'USD', {tenant}, {company}, {book});
+            """;
+
+        // The state migration 004 left behind, holding rows it admitted.
+        await ExecuteAsync($"""
+            ALTER TABLE {options.Schema}.pending_payments DROP CONSTRAINT ck_pending_payments_company_scope;
+            DROP INDEX {options.Schema}.ix_pending_payments_company_pending;
+            ALTER TABLE {options.Schema}.pending_payments ADD CONSTRAINT ck_pending_payments_book_binding CHECK (
+                (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL)
+                OR (tenant_id IS NOT NULL AND company_id IS NOT NULL AND ledger_book_id IS NOT NULL)) NOT VALID;
+            DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';
+            """);
+        await ExecuteAsync(Insert(unowned, "NULL", "NULL", "NULL"));
+        await ExecuteAsync(Insert(bound, "'tenant-a'", "'company-a'", $"'{Guid.NewGuid()}'"));
+        var beforeUpgrade = () => ExecuteAsync(Insert(Guid.NewGuid(), "'tenant-a'", "'company-a'", "NULL"));
+        await Assert.ThrowsAsync<PostgresException>(beforeUpgrade);
+
+        await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
+        // The script itself is safe to apply again, not only skipped by the ledger.
+        await ExecuteAsync($"DELETE FROM {options.Schema}.schema_migrations WHERE filename = '010_payment_company_scope.sql';");
+        await new BankingMigrationRunner(options).EnsureMigratedAsync(cts.Token);
+
+        (await service.GetPaymentAsync(unowned, cts.Token))!.TenantId.Should().BeNull("no owner is inferred for an earlier payment");
+        await ExecuteAsync(Insert(Guid.NewGuid(), "'tenant-a'", "'company-a'", "NULL"));
+        var listed = await service.GetPendingPaymentsForCompanyAsync("tenant-a", "company-a", cts.Token);
+        listed.Payments.Should().HaveCount(2).And.Contain(payment => payment.PendingPaymentId == bound);
+        listed.HasUnattributed.Should().BeTrue();
+        foreach (var (tenant, company, book) in new[]
+                 { ("NULL", "NULL", $"'{Guid.NewGuid()}'"), ("'tenant-a'", "NULL", "NULL"), ("NULL", "'company-a'", "NULL"), ("'tenant-a'", "' '", "NULL") })
+        {
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(Guid.NewGuid(), tenant, company, book)));
+            refused.ConstraintName.Should().Be("ck_pending_payments_company_scope");
+        }
+    }
+
+    [BankingDatabaseFact]
+    public async Task TransferTerms_MatchSharedServiceContract_AndCannotChangeOnceRetained()
+    {
+        var (options, service) = await CreateServiceAsync("banking_terms", CancellationToken.None);
+        var store = new PostgresBankingStore(options);
+        await BankingServiceContractTests.AssertTransferTermsAsync(service);
+
+        var pending = await service.InitiatePaymentAsync(Guid.NewGuid(), new InitiatePaymentRequest(
+            10m, new DateOnly(2026, 2, 1), null, null, "USD",
+            Direction: PaymentDirection.Debit, ExternalBankAccountId: "account-1"));
+        await store.UpsertPendingPaymentAsync(pending);
+        foreach (var changed in new[] { pending with { Direction = PaymentDirection.Credit }, pending with { ExternalBankAccountId = "account-2" } })
+        {
+            var rewrite = () => store.UpsertPendingPaymentAsync(changed);
+            await rewrite.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId))!
+            .Should().BeEquivalentTo(pending, comparison => comparison.Excluding(payment => payment.InitiatedAt));
+    }
+
+    [BankingDatabaseFact]
+    public async Task BankTransaction_CanOnlyBeVoided()
+    {
+        var (options, _) = await CreateServiceAsync("banking_guard", CancellationToken.None);
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        async Task<int> RunAsync(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            return await command.ExecuteNonQueryAsync();
+        }
+        var table = $"{options.Schema}.bank_transactions";
+        await RunAsync($"""
+            INSERT INTO {table} (bank_transaction_id, entity_id, transaction_type, effective_date, transaction_date,
+                settlement_date, amount, recorded_at)
+            VALUES (gen_random_uuid(), gen_random_uuid(), 'Deposit', '2026-02-01', '2026-02-01', '2026-02-01', 10, now());
+            """);
+        async Task RefusedAsync(string sql)
+        {
+            var rewrite = () => RunAsync(sql);
+            await rewrite.Should().ThrowAsync<PostgresException>(sql).WithMessage("*append-only*");
+        }
+
+        await RefusedAsync($"UPDATE {table} SET amount = 11");
+        await RefusedAsync($"UPDATE {table} SET amount = 11, is_voided = TRUE");
+        await RefusedAsync($"DELETE FROM {table}");
+        await RefusedAsync($"TRUNCATE {table} CASCADE");
+        (await RunAsync($"UPDATE {table} SET is_voided = TRUE")).Should().Be(1);
+        await RefusedAsync($"UPDATE {table} SET is_voided = FALSE");
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentAmounts_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_amounts", CancellationToken.None);
+        await BankingServiceContractTests.AssertPaymentAmountsAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task UpgradeWithAZeroAmountPayment_KeepsItButOnlyLetsItBeClosed()
+    {
+        var (options, service) = await CreateServiceAsync("banking_zero", CancellationToken.None);
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var payment = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        // The state an earlier version could leave: a tiny amount that the column rounded to zero.
+        await using (var legacy = new NpgsqlCommand($"""
+            ALTER TABLE {options.Schema}.pending_payments DROP CONSTRAINT ck_pending_payments_amount_positive;
+            UPDATE {options.Schema}.pending_payments SET amount = 0;
+            """, connection))
+            await legacy.ExecuteNonQueryAsync();
+        var script = await File.ReadAllTextAsync(Path.Combine(
+            AppContext.BaseDirectory, "Banking", "Migrations", "008_payment_amount_positive.sql"));
+        await using (var upgrade = new NpgsqlCommand(script.Replace("__SCHEMA__", options.Schema, StringComparison.Ordinal), connection))
+            await upgrade.ExecuteNonQueryAsync();
+
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Amount.Should().Be(0m);
+        var approve = () => service.ApprovePaymentAsync(payment.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*can only be rejected*");
+        await service.RejectPaymentAsync(payment.PendingPaymentId, new RejectPaymentRequest("zero amount", "checker"));
+        (await service.GetPaymentAsync(payment.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        await using var insert = new NpgsqlCommand($"UPDATE {options.Schema}.pending_payments SET amount = -1 WHERE status = 0", connection);
+        await insert.Invoking(command => command.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>();
+    }
+
+    [BankingDatabaseFact]
+    public async Task PaymentSavedWithAnAmountItsCurrencyCannotPay_CanOnlyBeRejected()
+    {
+        var (options, service) = await CreateServiceAsync("banking_fine", CancellationToken.None);
+        var request = new InitiatePaymentRequest(100.50m, new DateOnly(2026, 2, 1), null, null, "USD") { BoundInitiatedBy = "maker" };
+        var fine = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        var noCurrency = await service.InitiatePaymentAsync(Guid.NewGuid(), request);
+        // States an earlier version could leave: a finer amount, and a payment without a currency.
+        await using var connection = new NpgsqlConnection(options.ConnectionString);
+        await connection.OpenAsync();
+        await using (var legacy = new NpgsqlCommand($"""
+            UPDATE {options.Schema}.pending_payments SET amount = 100.0050 WHERE pending_payment_id = @fine;
+            UPDATE {options.Schema}.pending_payments SET currency = NULL WHERE pending_payment_id = @no_currency;
+            """, connection))
+        {
+            legacy.Parameters.AddWithValue("fine", fine.PendingPaymentId);
+            legacy.Parameters.AddWithValue("no_currency", noCurrency.PendingPaymentId);
+            await legacy.ExecuteNonQueryAsync();
+        }
+
+        var approve = () => service.ApprovePaymentAsync(fine.PendingPaymentId, new ApprovePaymentRequest("ok", "checker"));
+        await approve.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than USD*");
+        await service.RejectPaymentAsync(fine.PendingPaymentId, new RejectPaymentRequest("too fine", "checker"));
+        (await service.GetPaymentAsync(fine.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Rejected);
+
+        var asYen = () => service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("JPY", "from the bank file", "checker"));
+        await asYen.Should().ThrowAsync<BankingException>().WithMessage("*finer amount than JPY*");
+        (await service.GetPaymentAsync(noCurrency.PendingPaymentId))!.Currency.Should().BeNull();
+        await service.RemediatePaymentCurrencyAsync(
+            noCurrency.PendingPaymentId, new RemediatePaymentCurrencyRequest("USD", "from the bank file", "checker"));
+        (await service.ApprovePaymentAsync(noCurrency.PendingPaymentId, new ApprovePaymentRequest("ok", "checker")))!
+            .Status.Should().Be(PaymentApprovalStatus.Approved);
+    }
+
+    [BankingDatabaseFact]
+    public async Task RequestKey_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_request_key", CancellationToken.None);
+        await BankingServiceContractTests.AssertRequestKeyAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task SimultaneousRequestsWithOneKey_CreateOnePayment()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var (_, service) = await CreateServiceAsync("banking_request_race", cts.Token);
+        var entity = Guid.NewGuid();
+        var request = new InitiatePaymentRequest(10m, new DateOnly(2026, 2, 1), null, null, "USD", RequestKey: "retry-storm");
+
+        var payments = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => Task.Run(() => service.InitiatePaymentAsync(entity, request, cts.Token))));
+
+        payments.Select(payment => payment.PendingPaymentId).Distinct().Should().ContainSingle();
+        (await service.GetPendingPaymentsAsync(entity, cts.Token)).Should().ContainSingle();
+    }
+
+    [BankingDatabaseFact]
+    public async Task CompetingReviews_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_reviews", CancellationToken.None);
+        await BankingServiceContractTests.AssertCompetingReviewsAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task EvidenceRacingApproval_MatchesSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_race", CancellationToken.None);
+        await BankingServiceContractTests.AssertEvidenceRacingApprovalAsync(service);
+    }
+
+    [BankingDatabaseFact]
+    public async Task UnknownPaymentsAndEvidenceKinds_MatchSharedServiceContract()
+    {
+        var (_, service) = await CreateServiceAsync("banking_kinds", CancellationToken.None);
+        await BankingServiceContractTests.AssertUnknownPaymentsAndEvidenceKindsAsync(service);
+    }
+
+    [BankingDatabaseFact]
     public async Task Migration003_ShouldPreserveGenericRowsAndLeaveLegacyPaymentCurrencyUnresolved()
     {
         var options = CreateOptions("banking_legacy");

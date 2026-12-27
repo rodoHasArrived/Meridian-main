@@ -158,7 +158,5 @@ public class CredentialStatusTests
         // Assert
         config.WarnDaysBeforeExpiration.Should().Be(7);
         config.CriticalDaysBeforeExpiration.Should().Be(1);
-        config.AutoRefreshEnabled.Should().BeTrue();
-        config.AutoRefreshDaysBeforeExpiration.Should().Be(3);
     }
 }

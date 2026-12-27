@@ -13,9 +13,6 @@ namespace Meridian.Application.Integrations;
 /// </summary>
 public sealed class ProviderIntegrationIdentityResolutionPreviewService
 {
-    private const int DefaultRecentRunLimit = 10;
-    private const int MaxRecentRunLimit = 50;
-
     private readonly IProviderIntegrationManifestStore store;
     private readonly ISecurityMasterQueryService? securityMaster;
     private readonly ILogger<ProviderIntegrationIdentityResolutionPreviewService> logger;
@@ -32,14 +29,14 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
 
     public async Task<ProviderIntegrationStagingIdentityResolutionPreviewDto> PreviewAsync(
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await PreviewAsync(null, connectionId, recentRunLimit, ct).ConfigureAwait(false);
 
     public async Task<ProviderIntegrationStagingIdentityResolutionPreviewDto> PreviewAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
@@ -98,7 +95,7 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
     private async Task<ProviderIntegrationStagingIdentityResolutionPreviewDto> PreviewCoreAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
@@ -108,7 +105,7 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
         var connection = await scopedStore.GetConnectionAsync(connectionId, ct).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Provider integration connection '{connectionId}' was not found.");
         var syncRuns = (await scopedStore.ListSyncRunsAsync(connectionId, ct).ConfigureAwait(false))
-            .Take(NormalizeLimit(recentRunLimit))
+            .Take(ProviderIntegrationRecentRunLimit.Normalize(recentRunLimit))
             .ToArray();
 
         var rows = new List<ProviderIntegrationStagingIdentityResolutionRowDto>();
@@ -447,16 +444,6 @@ public sealed class ProviderIntegrationIdentityResolutionPreviewService
             JsonValueKind.Number => current.GetRawText(),
             _ => null
         };
-    }
-
-    private static int NormalizeLimit(int recentRunLimit)
-    {
-        if (recentRunLimit <= 0)
-        {
-            return DefaultRecentRunLimit;
-        }
-
-        return Math.Min(recentRunLimit, MaxRecentRunLimit);
     }
 
     private IProviderIntegrationManifestStore ResolveStore(string? tenantId)

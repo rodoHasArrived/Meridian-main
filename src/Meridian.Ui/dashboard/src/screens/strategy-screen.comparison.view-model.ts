@@ -5,7 +5,8 @@ import { buildStrategyEquityPathCompareItem } from "./strategy-screen.equity-pat
 import { parseExactDecimal } from "@/lib/exact-decimal";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatText } from "@/screens/strategy-screen.formatters";
-import type { PromoteState, StrategyCommand, StrategyCommandState } from "@/screens/strategy-screen.view-model";
+import type { StrategyCommand, StrategyCommandState } from "@/screens/strategy-screen.view-model";
+import type { PromoteState } from "@/screens/strategy-screen.promotion-review";
 import type { EquityCurvePoint, RunComparisonRow, StrategyRunRecord } from "@/types";
 
 /** Compare holds at most this many runs. Diff stays two-run. */
@@ -411,6 +412,21 @@ export function formatArtifactCompleteness(completeness: RunComparisonRow["artif
   ].filter(Boolean);
 
   return `Ready ${ready.length}/5 (${ready.join(", ") || "none"}); missing ${missing.join(", ") || "none"}`;
+}
+
+const COMPATIBILITY_LEVELS: Record<string, string> = {
+  Compatible: "Same basis",
+  CrossStrategy: "Different strategies",
+  CrossEngine: "Different engines",
+  DifferentBasis: "Different dates, instruments, capital, data, currency, costs or fills",
+  EvidenceLimited: "Limited evidence",
+  NotEstablished: "Not established"
+};
+
+/** A run diff's compatibility in words. A level this client does not know is shown as sent; none at all is not established. */
+export function describeCompatibilityLevel(level: string | null | undefined): string {
+  const value = level?.trim();
+  return value ? COMPATIBILITY_LEVELS[value] ?? value : COMPATIBILITY_LEVELS.NotEstablished!;
 }
 
 export function formatCompatibilityWarnings(warnings: string[] | null | undefined): string {

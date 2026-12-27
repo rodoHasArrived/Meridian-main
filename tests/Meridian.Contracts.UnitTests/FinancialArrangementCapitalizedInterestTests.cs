@@ -78,7 +78,7 @@ public sealed class FinancialArrangementCapitalizedInterestTests
         var capability = preview.Capabilities.Single(c => c.Capability == FinancialArrangementCapitalizedInterest.CapabilityName);
         capability.Level.Should().Be(ArrangementSupportLevel.Supported);
         capability.Reason.Should().Contain("not determined");
-        preview.Capabilities.Single(c => c.Capability == "Accounting").Level.Should().Be(ArrangementSupportLevel.Unsupported);
+        preview.Capabilities.Single(c => c.Capability == "Accounting").Level.Should().Be(ArrangementSupportLevel.Partial);
         preview.Assumptions.Should().Contain(a => a.StartsWith("Payment-in-kind: 50%", StringComparison.Ordinal));
         preview.IsPostable.Should().BeFalse();
         preview.GrantsTransactionAuthority.Should().BeFalse();

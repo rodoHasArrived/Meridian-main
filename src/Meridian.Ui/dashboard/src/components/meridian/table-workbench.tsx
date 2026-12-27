@@ -101,6 +101,8 @@ export interface TableWorkbenchProps<T> extends Omit<DenseDataTableProps<T>, "co
   exportContext?: Record<string, string>;
   /** Name a deliberately bounded source explicitly, for example Export preview CSV. */
   exportLabel?: string;
+  /** Grouped tables count displayed rows separately from matching parent records. */
+  countUnit?: "row" | "match";
   /** Bulk-selection bar, shown only while `selection.count > 0`. */
   selection?: TableWorkbenchSelection;
   /**
@@ -114,7 +116,7 @@ export interface TableWorkbenchProps<T> extends Omit<DenseDataTableProps<T>, "co
 
 export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, searchText: controlledSearch,
   onSearchTextChange, getSearchText, filters, compactToolbar = false, filterState, onRestoreFilters, onRestoreView, completePopulation = false,
-  sourceDescription, exportContext, exportLabel = "Export CSV", onExportAll, footerExport, selection, sort, onToggleSort, defaultSort = null,
+  sourceDescription, exportContext, exportLabel = "Export CSV", countUnit = "match", onExportAll, footerExport, selection, sort, onToggleSort, defaultSort = null,
   hiddenColumnIds: controlledHiddenColumnIds, onHiddenColumnIdsChange, ...tableProps }: TableWorkbenchProps<T>) {
   const id = useId();
   const [localSearch, setLocalSearch] = useState("");
@@ -279,6 +281,12 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     const matches = query && getSearchText ? rows.filter(row => getSearchText(row).toLocaleLowerCase().includes(query)) : rows;
     return sortColumn?.sortValue && effectiveSort ? sortRowsByValue(matches, sortColumn.sortValue, effectiveSort.direction) : matches;
   }, [rows, search, getSearchText, sortColumn, effectiveSort]);
+  const resultCount = countUnit === "row"
+    ? pluralizeCount(filteredRows.length, "row")
+    : pluralizeCount(filteredRows.length, "match", { plural: "matches" });
+  const filteredCount = countUnit === "row"
+    ? pluralizeCount(filteredRows.length, "filtered row")
+    : pluralizeCount(filteredRows.length, "filtered match", { plural: "filtered matches" });
   const exportColumns = visibleColumns.filter(column => column.exportValue);
   function setSearch(value: string) {
     if (onSearchTextChange) onSearchTextChange(value);
@@ -347,7 +355,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
             return column.exportType === "decimal" && typeof value === "string" ? { kind: "decimal" as const, value } : value;
           }), ...Object.values(context)]));
         if (!downloadCsv(`${workbenchId}-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`, csv)) throw new Error("CSV downloads are unavailable in this browser.");
-        setNotice(`Exported all ${pluralizeCount(filteredRows.length, "filtered match", { plural: "filtered matches" })}. ${sourceDescription}`);
+        setNotice(`Exported all ${filteredCount}. ${sourceDescription}`);
       }
     } catch (cause) { if (current === session.current && !signal?.aborted) setError(cause instanceof Error ? cause.message : "Export failed. No complete export was produced."); }
     finally { if (current === session.current) setExporting(false); }
@@ -442,7 +450,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
     }
   };
   const exportControl = <Button size="sm" variant="outline" onClick={() => void exportAll()} disabled={exporting || !exportColumns.length || (!completePopulation && !onExportAll)}
-    title={!completePopulation && !onExportAll ? "A complete authorized source is required before export." : `Export all ${pluralizeCount(filteredRows.length, "filtered match", { plural: "filtered matches" })}. ${sourceDescription}`}>{exporting ? "Exporting…" : exportLabel}</Button>;
+    title={!completePopulation && !onExportAll ? "A complete authorized source is required before export." : `Export all ${filteredCount}. ${sourceDescription}`}>{exporting ? "Exporting…" : exportLabel}</Button>;
   const shownExportControls = <>
     <Button size="sm" variant="outline" onClick={() => void exportShown("csv")} disabled={exporting || Boolean(shownUnavailable)} disabledReason={shownUnavailable}
       title={shownUnavailable ?? "Visible columns in screen order, formatted as shown, with totals."}>Export as shown · CSV</Button>
@@ -466,7 +474,7 @@ export function TableWorkbench<T>({ workbenchId, sourceKey = "", columns, rows, 
           <input id={`${id}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)} />
         </label> : null}
         {filters}
-        {showSearch || filters ? <span className="table-workbench-count">{pluralizeCount(filteredRows.length, "match", { plural: "matches" })}</span> : null}
+        {showSearch || filters ? <span className="table-workbench-count">{resultCount}</span> : null}
         <div className="table-workbench-tools">
           {emptyColumns.map(column => <span key={`empty-${column.id}`} className="table-workbench-view-notice" data-empty-column={column.id}>{column.emptyNote ?? `${column.label}: no values`}</span>)}
           {droppedColumnCount > 0 ? <span className="table-workbench-view-notice" title="Widen the table or close the detail pane to show every column. Hidden columns are still exported.">{pluralizeCount(droppedColumnCount, "column")} hidden to fit</span> : null}

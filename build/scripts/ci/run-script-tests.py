@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Run the tests/scripts unittest suites with a visible quarantine list.
+"""Run the repository's Python script-test suites with a visible quarantine list.
 
 The repository accumulated ~75 script-test suites of which only a handful were
 wired to any CI lane; several of the never-run suites had already rotted (audit
 finding P9). This runner gates every suite by default and excludes only the
 modules named in script-test-quarantine.json — printing each exclusion on every
 run so the quarantine cannot rot silently.
+
+The default run covers tests/scripts and then every directory in
+ADDITIONAL_START_DIRS: suites that live beside the scripts they test. An explicit
+--start-dir runs that directory only.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import json
 import multiprocessing
 import os
 from datetime import date
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,6 +44,14 @@ def prioritize_repository_imports() -> None:
 prioritize_repository_imports()
 DEFAULT_START_DIR = REPO_ROOT / "tests" / "scripts"
 DEFAULT_QUARANTINE = Path(__file__).resolve().parent / "script-test-quarantine.json"
+# Suites kept beside the scripts they test. Each directory is its own import root and
+# some module names repeat a tests/scripts name, so each one runs through a fresh copy
+# of this runner. The quarantine names tests/scripts modules only: nothing here is excluded.
+ADDITIONAL_START_DIRS = (
+    REPO_ROOT / "build" / "scripts" / "tests",
+    REPO_ROOT / "build" / "scripts" / "docs" / "tests",
+    REPO_ROOT / "build" / "scripts" / "ai" / "tests",
+)
 # Both suites exercise many real PowerShell processes. Start them first so their
 # native process startup costs overlap instead of extending the end of the lane.
 LONG_RUNNING_MODULES = ("test_production_recovery", "test_recovery_evidence")
@@ -172,9 +185,52 @@ def run_modules(modules: dict[str, list[str]], start_dir: str, verbosity: int, w
     return totals
 
 
+# Written for pytest, which the lane does not install: unittest cannot import them where
+# pytest is absent and finds no tests in them where it is present. Named here and printed on
+# every run so they are not mistaken for gated suites.
+PYTEST_ONLY_MODULES = {
+    "test_audit_provider_integration_actors": "runs in no lane",
+    "test_validate_budget": "run by the pipeline-benchmark workflow",
+}
+
+
+def run_additional_start_dirs(verbosity: int, workers: int) -> bool:
+    """Run each ADDITIONAL_START_DIRS suite in its own runner process; True when all pass."""
+    successful = True
+    # The quarantine section of the job summary is written once, by this process.
+    environment = {name: value for name, value in os.environ.items() if name != "GITHUB_STEP_SUMMARY"}
+    with tempfile.TemporaryDirectory(prefix="meridian-script-test-") as temporary:
+        no_quarantine = Path(temporary) / "no-quarantine.json"
+        no_quarantine.write_text('{"quarantined_modules": {}}', encoding="utf-8")
+        for start_dir in ADDITIONAL_START_DIRS:
+            print(f"Script-test directory: {start_dir.relative_to(REPO_ROOT).as_posix()}", flush=True)
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--start-dir",
+                    str(start_dir),
+                    "--quarantine",
+                    str(no_quarantine),
+                    "--verbosity",
+                    str(verbosity),
+                    "--workers",
+                    str(workers),
+                ],
+                cwd=REPO_ROOT,
+                env=environment,
+                check=False,
+            )
+            successful = successful and completed.returncode == 0
+    return successful
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run tests/scripts suites with quarantine.")
-    parser.add_argument("--start-dir", default=str(DEFAULT_START_DIR))
+    parser.add_argument(
+        "--start-dir",
+        help="Run this directory only (default: tests/scripts, then each ADDITIONAL_START_DIRS suite).",
+    )
     parser.add_argument("--quarantine", default=str(DEFAULT_QUARANTINE))
     parser.add_argument("--verbosity", type=int, default=1)
     parser.add_argument("--workers", type=int, default=2, help="Maximum isolated test-module processes (default: 2).")
@@ -182,8 +238,14 @@ def main() -> int:
     if args.workers < 1:
         parser.error("--workers must be at least 1")
 
+    run_additional = args.start_dir is None
+    args.start_dir = args.start_dir or str(DEFAULT_START_DIR)
+
     quarantined = load_quarantine(Path(args.quarantine))
     discovered = unittest.TestLoader().discover(start_dir=args.start_dir, pattern="test_*.py")
+    discovered, pytest_only = partition_suite(discovered, PYTEST_ONLY_MODULES)
+    for module_name in sorted(pytest_only):
+        print(f"PYTEST-ONLY (not run here): {module_name} — {PYTEST_ONLY_MODULES[module_name]}", flush=True)
     suite, excluded = partition_suite(discovered, quarantined)
 
     for module_name in sorted(excluded):
@@ -211,7 +273,10 @@ def main() -> int:
         f"failures={result['failures']}, errors={result['errors']}, "
         f"skipped={result['skipped']}."
     )
-    return 0 if result["successful"] else 1
+    successful = result["successful"]
+    if run_additional:
+        successful = run_additional_start_dirs(args.verbosity, args.workers) and successful
+    return 0 if successful else 1
 
 
 if __name__ == "__main__":

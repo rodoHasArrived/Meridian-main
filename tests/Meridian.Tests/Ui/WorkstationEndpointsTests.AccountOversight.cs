@@ -232,8 +232,8 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        _ = ownership.Received(5).ResolveAsync("oversight-fund", Arg.Any<CancellationToken>());
-        ownership.ReceivedCalls().Should().HaveCount(5, "no calls beyond those verified above are expected");
+        _ = ownership.Received(6).ResolveAsync("oversight-fund", Arg.Any<CancellationToken>());
+        ownership.ReceivedCalls().Should().HaveCount(6, "no calls beyond those verified above are expected");
         pricing.ReceivedCalls().Should().BeEmpty();
         forecasts.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse();
@@ -565,6 +565,95 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task AccountOversight_ReceiptStressReadsRetainedCashWithoutPosting()
+    {
+        var bookId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var request = OversightForecastRequest(bookId, accountId);
+        var scope = request.Scope;
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("synthetic");
+        var observation = new AccountCashProvenanceDto("Bank", "row", hash, AccountCashEvidenceRole.Observation,
+            new("id", "https://example.test/row", hash, "Bank", "row", "Accepted", "reviewer",
+                OversightObservedAt.AddHours(-2), OversightDate, 1, OversightObservedAt.AddHours(-1),
+                "retainer", "AccountCash", scope.AccountId));
+        var baseline = AccountCashForecastEngine.Build(request with
+        {
+            CalculationVersion = AccountCashForecastEngine.NativeEngineVersion,
+            OpeningCash = new(scope.AccountId, scope.BookId, OversightDate, 100m, "USD", true, observation),
+            Flows = [new("due", "v1", scope.AccountId, scope.BookId, AccountCashFlowStatus.Expected,
+                "Coupon", 120.05m, "USD", OversightDate, OversightDate, OversightDate,
+                observation with { Role = AccountCashEvidenceRole.Projection })]
+        });
+        using var cash = new OversightCashFixture();
+        var store = new FileAccountCashForecastStore(cash.Root);
+        await store.InitializeAsync();
+        var service = new AccountCashForecastService(store);
+        await service.CaptureAsync(baseline.Inputs);
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton<IAccountCashForecastService>(service);
+        }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
+        var route = OversightBaseRoute(bookId, accountId) + "/cash-forecasts/" + baseline.SnapshotId + "/receipt-stress";
+        using var response = await app.GetTestClient().GetAsync(route + "?tenantId=forged");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var report = await response.Content.ReadFromJsonAsync<ReceiptStressDto>(OversightResponseJsonOptions);
+        report!.Scope.Should().Be(scope);
+        report.Currencies.Single().Receipts.Single().Amount.Should().Be(120.05m);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("\"amount\":\"120.05\"");
+        (await service.GetHistoryAsync(scope)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AccountOversight_ArrangementOverlayUsesTheScopedForecastAndRefusesUnknownTerms()
+    {
+        var bookId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+        var request = OversightForecastRequest(bookId, accountId);
+        var scope = request.Scope;
+        var hash = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8("synthetic");
+        var observation = new AccountCashProvenanceDto("Bank", "row", hash, AccountCashEvidenceRole.Observation,
+            new("id", "https://example.test/row", hash, "Bank", "row", "Accepted", "reviewer",
+                OversightObservedAt.AddHours(-2), OversightDate, 1, OversightObservedAt.AddHours(-1),
+                "retainer", "AccountCash", scope.AccountId));
+        var baseline = AccountCashForecastEngine.Build(request with
+        {
+            CalculationVersion = AccountCashForecastEngine.NativeEngineVersion,
+            OpeningCash = new(scope.AccountId, scope.BookId, OversightDate, 1000m, "USD", true, observation),
+            Flows = []
+        });
+        var forecasts = Substitute.For<IAccountCashForecastService>();
+        forecasts.GetAsync(scope, baseline.SnapshotId, Arg.Any<CancellationToken>()).Returns(baseline);
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(forecasts);
+            services.AddSingleton<Meridian.Application.SecurityMaster.CashFlow.IFinancialArrangementWorkbenchService>(
+                new Meridian.Application.SecurityMaster.CashFlow.FinancialArrangementWorkbenchService());
+        }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var repaid = baseline.Inputs.PeriodEnd;
+        // 1,000 borrowed for a year at 6% is repaid with 1,060 against 1,000 of cash.
+        var terms = $$"""{"templateId":"fixed-rate-bullet","name":"Loan","currency":"USD","startDate":"{{repaid.AddYears(-1):yyyy-MM-dd}}","maturityDate":"{{repaid:yyyy-MM-dd}}","principal":"1000","paymentMonths":12,"dayCount":"Thirty360","rateUnit":"Percent","fixedRate":"6","repayment":{"kind":"Bullet"},"perspective":"Borrower"}""";
+        async Task<HttpResponseMessage> Post(Guid account, string definition) => await client.PostAsync(OversightBaseRoute(bookId, account) + $"/cash-forecasts/{baseline.SnapshotId}/arrangement-overlay",
+            new StringContent($$"""[{"definition":{{definition}}}]""", System.Text.Encoding.UTF8, "application/json"));
+
+        using var response = await Post(accountId, terms);
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        text.Should().Contain("\"minimumCash\":\"-60\"").And.Contain("\"changesForecast\":false");
+        using var unknown = await Post(accountId, terms.Replace("\"name\"", "\"rateRevision\":[],\"name\"", StringComparison.Ordinal));
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // A ledger reader without curve access cannot read forward rates back through projected interest.
+        using var pinned = await client.PostAsync(OversightBaseRoute(bookId, accountId) + $"/cash-forecasts/{baseline.SnapshotId}/arrangement-overlay", new StringContent(
+            $$"""[{"definition":{{terms}},"curvePins":[{"benchmarkKey":"X","curveId":"{{Guid.NewGuid()}}","curveVersionId":"{{Guid.NewGuid()}}"}]}]""", System.Text.Encoding.UTF8, "application/json"));
+        pinned.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var foreign = await Post(Guid.NewGuid(), terms);
+        foreign.IsSuccessStatusCode.Should().BeFalse();
+        await forecasts.DidNotReceive().CaptureAsync(Arg.Any<AccountCashForecastRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task AccountOversight_PreviewUsesOnlyScopedRetainedInputs()
     {
         var bookId = Guid.NewGuid();
@@ -823,7 +912,8 @@ public sealed partial class WorkstationEndpointsTests
             OversightBaseRoute(bookId, accountId) + "/oversight/context",
             OversightBaseRoute(bookId, accountId) + "/close-price-sets/2026-05-31",
             OversightBaseRoute(bookId, accountId) + $"/close-price-sets/2026-05-31/{Guid.NewGuid():D}",
-            OversightBaseRoute(bookId, accountId) + "/cash-forecasts"];
+            OversightBaseRoute(bookId, accountId) + "/cash-forecasts",
+            OversightBaseRoute(bookId, accountId) + "/cash-forecasts/test/receipt-stress"];
 
     private static CreateSecurityClosePriceSetRequest OversightCreatePriceRequest(Guid bookId, Guid accountId)
         => new(accountId.ToString("D"), bookId.ToString("D"), OversightDate, OversightObservedAt,

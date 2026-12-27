@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChartCard, EquityCurve } from "@/components/charts";
+import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { useSelectionCompare, type CompareItem } from "@/components/charts/SelectionCompare";
 import { Button } from "@/components/ui/button";
 import { TechnicalDetails } from "@/components/ui/technical-details";
@@ -99,6 +100,32 @@ function RunItem({ run, title, currency }: { run: StrategyRunPortfolioMember; ti
   );
 }
 
+function WithoutEachRun({ study, titleFor }: { study: StrategyRunPortfolioStudy; titleFor: (runId: string) => string }) {
+  const combined = study.combined;
+  const rows = study.runs.filter((run) => run.without);
+  if (!combined || rows.length === 0) return null;
+  const currency = study.currency;
+  const against = (value: number, whole: number) => {
+    const change = value - whole;
+    return `${money(value, currency)} (${change === 0 ? "no change" : `${money(Math.abs(change), currency)} ${change > 0 ? "more" : "less"}`})`;
+  };
+  const columns: DenseDataTableColumn<StrategyRunPortfolioMember>[] = [
+    { id: "run", label: "Left out", rowHeader: true, render: (run) => titleFor(run.runId) },
+    { id: "gain", label: "Gain or loss of the rest", numeric: true, render: (run) => against(run.without!.netChange, combined.netChange) },
+    { id: "fall", label: "Largest fall of the rest", numeric: true, render: (run) => against(run.without!.maxDrawdownAmount, combined.maxDrawdownAmount) },
+    { id: "cash", label: "Most cash drawn by the rest", numeric: true, render: (run) => money(run.without!.peakCashDrawn, currency) }
+  ];
+  if (rows.some((run) => run.without!.datesOverSharedCash !== null))
+    columns.push({ id: "over", label: "Dates over shared cash", numeric: true, render: (run) => run.without!.datesOverSharedCash ?? VALUE_STATE_LABELS.unavailable });
+  return (
+    <section aria-label="Without each run" className="min-w-0 space-y-1">
+      <h5 className="font-medium">Without each run</h5>
+      <DenseDataTable ariaLabel="Result of the other runs when one is left out" columns={columns} rows={rows} getRowId={(run) => run.runId} emptyText="No run to leave out." />
+      <p className="text-muted-foreground">Compared with all the runs together. The others are read exactly as they ran: they are not given the capital of the run left out. This describes the past dates only.</p>
+    </section>
+  );
+}
+
 function PairItem({ pair, titleFor }: { pair: StrategyRunPortfolioPair; titleFor: (runId: string) => string }) {
   const reading = READINGS[pair.reading] ?? READINGS.unavailable;
   const names = `${titleFor(pair.firstRunId)} and ${titleFor(pair.secondRunId)}`;
@@ -177,6 +204,7 @@ function StudyResult({ study, titleFor }: { study: StrategyRunPortfolioStudy; ti
         </ChartCard>
       ) : null}
       <ul aria-label="Each run in the study" className="space-y-2">{study.runs.map((run) => <RunItem key={run.runId} run={run} title={titleFor(run.runId)} currency={currency} />)}</ul>
+      <WithoutEachRun study={study} titleFor={titleFor} />
       {study.pairs?.length
         ? <ul aria-label="How the runs moved together" className="space-y-2">{study.pairs.map((pair) => <PairItem key={`${pair.firstRunId}|${pair.secondRunId}`} pair={pair} titleFor={titleFor} />)}</ul>
         : null}

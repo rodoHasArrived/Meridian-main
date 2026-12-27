@@ -207,7 +207,7 @@ export function useQuickTradeTicket(
   const formValidation = validateQuickTicket(ticket);
   const { unconfirmed, retain, clear } = useOrderRecovery(fundAccountId);
   const recovery = ticket.phase !== "submitting" && unconfirmed
-    ? `Submission ${unconfirmed.id} is unconfirmed. Open Trading for this account and run checks again to inspect the journal. Do not resubmit.`
+    ? `Submission ${unconfirmed.id} is unconfirmed. Open Trading for this account and select Check journal. Do not resubmit.`
     : null;
   const previewRequest = activeSymbol && fundAccountId && !formValidation && !recovery
     ? buildOrderRequest(activeSymbol, ticket, fundAccountId)

@@ -40,6 +40,10 @@ public sealed class PortfolioCashLadderReadServiceTests
             .Which.Should().Match<PortfolioCashLadderContributionDto>(row =>
                 row.DisplayName == "Held Bond" && row.Amount == 300m);
         ladder.Warnings.Should().NotContainMatch("*No holdings source is wired*");
+        var constrained = await service.GetCashLadderAsync(new PortfolioCashLadderQuery(
+            HorizonDays: 30, MinimumCashThreshold: 1_000_300m));
+        constrained.LiquidityEpisodes.Should().ContainSingle().Which.Should().Be(
+            new PortfolioCashLiquidityEpisodeDto(Today, true, Today, true, 1_000_000m, 300m, Today.AddDays(10)));
         await assetOperations.DidNotReceive().GetOperationsAsync(unheldId, Arg.Any<CancellationToken>());
     }
 

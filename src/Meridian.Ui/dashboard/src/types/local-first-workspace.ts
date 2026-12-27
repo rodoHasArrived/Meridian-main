@@ -36,6 +36,8 @@ export interface PersonalWorkspaceSnapshot {
   since: number;
   watermark: number;
   items: PersonalWorkspaceItem[];
+  /** Whose items these are, so a client can refuse another operator's. */
+  operatorWorkspaceFingerprint?: string | null;
 }
 
 /** Mirror of PersonalWorkspaceChangeRequest. */
@@ -48,9 +50,11 @@ export interface PersonalWorkspaceChangeRequest {
   content: string | null;
   deviceId: string | null;
   expectedInstallationId: string;
+  /** The operator the client believes is signed in; the host refuses the change for any other. */
+  expectedOperatorFingerprint?: string | null;
 }
 
-export type PersonalWorkspaceChangeOutcome = "applied" | "already-applied" | "conflict" | "wrong-installation";
+export type PersonalWorkspaceChangeOutcome = "applied" | "already-applied" | "conflict" | "wrong-installation" | "wrong-operator";
 
 /** Mirror of PersonalWorkspaceChangeResultDto. */
 export interface PersonalWorkspaceChangeResult {

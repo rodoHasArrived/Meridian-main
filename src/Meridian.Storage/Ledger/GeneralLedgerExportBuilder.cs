@@ -5,9 +5,6 @@ using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Ledger;
 using Meridian.Storage.Export;
-using Parquet;
-using Meridian.Storage.Columnar;
-using Parquet.Schema;
 
 namespace Meridian.Storage.Ledger;
 
@@ -141,11 +138,17 @@ public static class GeneralLedgerExportBuilder
         var symbolPnl = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, unrealizedInputs);
         var artifacts = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            [$"{SchemaVersion}.csv"] = Encoding.UTF8.GetBytes(BuildCsv(dataset)),
+            [$"{SchemaVersion}.csv"] = Encoding.UTF8.GetBytes(BuildCsv(dataset.Columns, dataset.Rows)),
             [$"{SchemaVersion}.xlsx"] = BuiltInLedgerReportBinaryRenderer.Instance.RenderWorkbook(
                 [new LedgerReportTable("General Ledger", dataset.Columns, dataset.Rows)]),
-            [$"{SchemaVersion}.parquet"] = await BuildParquetAsync(dataset, ct).ConfigureAwait(false)
+            [$"{SchemaVersion}.parquet"] = await ExactDecimalParquetTable.WriteAsync(dataset.Columns, dataset.Rows, DecimalColumns,
+                new() { ["schemaVersion"] = SchemaVersion, ["snapshotSha256"] = dataset.SnapshotSha256 }, ct).ConfigureAwait(false)
         };
+        var summary = GeneralLedgerAccountSummaryBuilder.Build(book, snapshot);
+        artifacts[$"{GeneralLedgerAccountSummaryBuilder.SchemaVersion}.csv"] = Encoding.UTF8.GetBytes(BuildCsv(GeneralLedgerAccountSummaryBuilder.Columns, summary));
+        artifacts[$"{GeneralLedgerAccountSummaryBuilder.SchemaVersion}.parquet"] = await ExactDecimalParquetTable.WriteAsync(
+            GeneralLedgerAccountSummaryBuilder.Columns, summary, GeneralLedgerAccountSummaryBuilder.DecimalColumns,
+            new() { ["schemaVersion"] = GeneralLedgerAccountSummaryBuilder.SchemaVersion, ["snapshotSha256"] = dataset.SnapshotSha256 }, ct).ConfigureAwait(false);
         artifacts["symbol-pnl.v1.json"] = JsonSerializer.SerializeToUtf8Bytes(new
         {
             schemaVersion = GeneralLedgerSymbolPnlBuilder.SchemaVersion,
@@ -179,6 +182,7 @@ public static class GeneralLedgerExportBuilder
             variance = dataset.Variance,
             isExactlyBalanced = decimal.Parse(dataset.Variance, CultureInfo.InvariantCulture) == 0m,
             legacyCurrencyLineCount = dataset.LegacyCurrencyLineCount,
+            accountSummarySchemaVersion = GeneralLedgerAccountSummaryBuilder.SchemaVersion,
             symbolPnlSchemaVersion = GeneralLedgerSymbolPnlBuilder.SchemaVersion,
             unrealizedAvailability = symbolPnl.Count > 0 && symbolPnl.All(row => row.UnrealizedAvailability == "Available") ? "Available" : "Unavailable",
             unrealizedBlockers = symbolPnl.Where(row => row.UnrealizedAvailability != "Available").Select(row => row.UnrealizedReason).Distinct().ToArray(),
@@ -204,49 +208,13 @@ public static class GeneralLedgerExportBuilder
         return new(output.ToArray(), dataset.SnapshotSha256, dataset.Rows.Count);
     }
 
-    private static string BuildCsv(GeneralLedgerExportDataset dataset)
+    private static string BuildCsv(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows)
     {
         var builder = new StringBuilder();
-        builder.Append(string.Join(',', dataset.Columns)).Append("\r\n");
-        foreach (var row in dataset.Rows)
+        builder.Append(string.Join(',', columns)).Append("\r\n");
+        foreach (var row in rows)
             builder.Append(string.Join(',', row.Select(SpreadsheetFormulaGuard.EscapeCsvCell))).Append("\r\n");
         return builder.ToString();
-    }
-
-    private static async Task<byte[]> BuildParquetAsync(GeneralLedgerExportDataset dataset, CancellationToken ct)
-    {
-        var data = new List<(DataField Field, Array Values)>();
-        for (var index = 0; index < dataset.Columns.Count; index++)
-        {
-            var values = dataset.Rows.Select(row => row[index]).ToArray();
-            if (DecimalColumns.Contains(dataset.Columns[index]))
-            {
-                var amounts = values.Select(value => value.Length == 0 ? (decimal?)null : decimal.Parse(value, CultureInfo.InvariantCulture)).ToArray();
-                var scale = amounts.Where(value => value.HasValue).Select(value => (decimal.GetBits(value!.Value)[3] >> 16) & 0xff).DefaultIfEmpty(0).Max();
-                // Fail rather than truncate a mixed-scale column that exceeds the Parquet decimal contract.
-                var integerDigits = amounts.Where(value => value.HasValue).Select(value =>
-                    decimal.Truncate(decimal.Abs(value!.Value)).ToString("0", CultureInfo.InvariantCulture).Length).DefaultIfEmpty(1).Max();
-                if (integerDigits + scale > 38)
-                    throw new InvalidOperationException("The exact decimal values exceed Parquet's supported export precision.");
-                data.Add((new DecimalDataField(dataset.Columns[index], 38, scale, true, isNullable: true), amounts));
-            }
-            else
-                data.Add((new DataField<string>(dataset.Columns[index]), values));
-        }
-        // Parquet attaches repetition/definition metadata while constructing the schema; a
-        // ParquetDataColumn may only be materialized after its field has that schema ownership.
-        var schema = new ParquetSchema(data.Select(column => column.Field));
-        var columns = data.Select(column => new ParquetDataColumn(column.Field, column.Values)).ToArray();
-        using var output = new MemoryStream();
-        await using (var writer = await ParquetWriter.CreateAsync(schema, output,
-                   cancellationToken: ct).ConfigureAwait(false))
-        {
-            writer.CustomMetadata = new Dictionary<string, string> { ["schemaVersion"] = SchemaVersion, ["snapshotSha256"] = dataset.SnapshotSha256 };
-            using var group = writer.CreateRowGroup();
-            foreach (var column in columns)
-                await group.WriteColumnAsync(column, ct).ConfigureAwait(false);
-        }
-        return output.ToArray();
     }
 
     private static string Amount(decimal value) => value.ToString(CultureInfo.InvariantCulture);

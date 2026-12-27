@@ -9,12 +9,14 @@ import { getRunSweeps } from "@/lib/api";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
 import { buildRobustnessGrid, classifyRobustnessCell, fixedSlice, numericAxes, numericParameter, type RobustnessMetric } from "./strategy-robustness.model";
+import { TimeText } from "@/components/ui/time-text";
+import { formatDecimal } from "@/lib/format";
 
 const groupKey = (group: StrategySweepResultGroup) => JSON.stringify([group.sweepId, group.sweepDefinitionHash,
   group.runs[0]?.strategyId, group.runs[0]?.engine, group.runs[0]?.mode,
   group.runs[0]?.datasetReference, group.runs[0]?.feedReference, group.objective]);
 const metricLabels: Record<RobustnessMetric, string> = { totalReturn: "Total return (fraction; 0.05 = 5%)", netPnl: "Net P&L (reported units)", finalEquity: "Final equity (reported units)" };
-const displayValue = (value: number | null, metric: RobustnessMetric) => value == null ? "Unavailable" : metric === "totalReturn" ? `${(Number(value) * 100).toFixed(2)}%` : String(value);
+const displayValue = (value: number | null, metric: RobustnessMetric) => value == null ? "Unavailable" : metric === "totalReturn" ? `${formatDecimal(Number(value) * 100, 2)}%` : String(value);
 
 /** A retained experiment's parameter sensitivity; no interpolation, inferred performance or promotion authority. */
 export function StrategyRobustness() {
@@ -105,7 +107,7 @@ export function StrategyRobustness() {
           </table>
         </div>}
         {grid.unplaced.length > 0 ? <p role="status">{grid.unplaced.length} runs have missing or nonnumeric coordinates and are excluded from this grid.</p> : null}
-        {selected ? <section aria-label="Selected parameter result" aria-live="polite" className="space-y-2 rounded-sm border border-border p-3"><h3 className="font-semibold">{x} = {selected.x}; {y} = {selected.y}</h3>{selected.runs.length === 0 ? <p>No retained result at this coordinate. No performance is inferred.</p> : selected.runs.map(run => <div key={run.runId} className="space-y-1 border-b border-border py-2 text-sm"><p className="font-mono">{run.runId} · {run.status}</p><p>Total return: {displayValue(run.totalReturn, "totalReturn")} · Economic net P&amp;L: {displayValue(run.netPnl, "netPnl")} · Final equity: {displayValue(run.finalEquity, "finalEquity")}</p><p>Retained parameters: {JSON.stringify(run.parameters)}</p><p>Last updated: {run.lastUpdatedAt}</p><Link className="underline" to={{ pathname: WORKSTATION_ROUTE_CATALOG.strategyRunLedger, search: (() => { const query = new URLSearchParams(search); query.set("runId", run.runId); return query.toString(); })() }}>Inspect retained run ledger</Link></div>)}</section> : <p className="text-sm text-muted-foreground">Select any cell to inspect its retained runs or missing evidence.</p>}
+        {selected ? <section aria-label="Selected parameter result" aria-live="polite" className="space-y-2 rounded-sm border border-border p-3"><h3 className="font-semibold">{x} = {selected.x}; {y} = {selected.y}</h3>{selected.runs.length === 0 ? <p>No retained result at this coordinate. No performance is inferred.</p> : selected.runs.map(run => <div key={run.runId} className="space-y-1 border-b border-border py-2 text-sm"><p className="font-mono">{run.runId} · {run.status}</p><p>Total return: {displayValue(run.totalReturn, "totalReturn")} · Economic net P&amp;L: {displayValue(run.netPnl, "netPnl")} · Final equity: {displayValue(run.finalEquity, "finalEquity")}</p><p>Retained parameters: {JSON.stringify(run.parameters)}</p><p>Last updated: <TimeText value={run.lastUpdatedAt} precision="second" /></p><Link className="underline" to={{ pathname: WORKSTATION_ROUTE_CATALOG.strategyRunLedger, search: (() => { const query = new URLSearchParams(search); query.set("runId", run.runId); return query.toString(); })() }}>Inspect retained run ledger</Link></div>)}</section> : <p className="text-sm text-muted-foreground">Select any cell to inspect its retained runs or missing evidence.</p>}
       </> : null}
     </CardContent>
   </Card>;

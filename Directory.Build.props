@@ -23,6 +23,10 @@
     <MeridianBuildIsolationKey Condition="'$(MeridianBuildIsolationKey)' == ''"></MeridianBuildIsolationKey>
     <BaseIntermediateOutputPath Condition="'$(MeridianBuildIsolationKey)' != ''">$(MSBuildThisFileDirectory)artifacts/obj/$(MeridianBuildIsolationKey)/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
     <BaseOutputPath Condition="'$(MeridianBuildIsolationKey)' != ''">$(MSBuildThisFileDirectory)artifacts/bin/$(MeridianBuildIsolationKey)/$(MSBuildProjectName)/</BaseOutputPath>
+    <!-- FluentAssertions 8.12 copies its own agent skill into .agents/skills/fluentassertions on
+         every local build. That tree holds only reviewed Meridian skills and check-ai-inventory
+         reports any other folder as drift, so use the package's documented opt-out. -->
+    <FluentAssertionsSkill>false</FluentAssertionsSkill>
     <!-- Keep generated build output trees out of compilation when local alternate obj/bin paths exist -->
     <DefaultItemExcludes>$(DefaultItemExcludes);**\obj\**;**\obj-*\**;**\bin\**;**\bin-*\**;**\artifacts\codex-obj\**;$(MSBuildThisFileDirectory)artifacts\obj\**;$(MSBuildThisFileDirectory)artifacts\bin\**</DefaultItemExcludes>
     

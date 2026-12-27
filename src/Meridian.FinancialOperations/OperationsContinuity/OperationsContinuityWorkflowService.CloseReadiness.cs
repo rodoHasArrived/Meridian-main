@@ -5,7 +5,7 @@ namespace Meridian.FinancialOperations.OperationsContinuity;
 public sealed partial class OperationsContinuityWorkflowService
 {
     private Task<IReadOnlyList<OperationsWorkflowBlockerDto>> ValidatePublicationReadinessAsync(
-        Guid workflowId, OperationsCloseWorkflowRequestDto request, CancellationToken ct)
+        Guid workflowId, OperationsCloseWorkflowRequestDto request, Action<IReadOnlyList<string>> capture, CancellationToken ct)
     {
         var scope = request.CloseScope;
         if (scope is null || string.IsNullOrWhiteSpace(scope.FundProfileId) ||
@@ -19,6 +19,6 @@ public sealed partial class OperationsContinuityWorkflowService
             ? Task.FromResult<IReadOnlyList<OperationsWorkflowBlockerDto>>([
                 new("CLOSE_READINESS_UNAVAILABLE", "Shared close evidence authority is required before publication.",
                     OperationsGateKeyDto.Approval, "Critical", [])])
-            : _closeReadinessGuard.ValidateAsync(workflowId, request.ExpectedVersion, scope, ct: ct);
+            : _closeReadinessGuard.ValidateWithEvidenceAsync(workflowId, request.ExpectedVersion, scope, capture, ct: ct);
     }
 }

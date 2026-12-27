@@ -42,7 +42,7 @@ public sealed class BackfillMetricsIsolationTests : TempDirectoryTestBase
         Metrics.Reset();
         for (var i = 0; i < 5; i++)
             Metrics.IncPublished();
-        var succeededBefore = PrometheusMetrics.BackfillRunsValue(PrometheusMetrics.BackfillOutcome.Succeeded);
+        var succeededBefore = PrometheusMetrics.BackfillRunsValue(PrometheusMetrics.BackfillSource.OnDemand, PrometheusMetrics.BackfillOutcome.Succeeded);
 
         var result = await coordinator.RunAsync(new Request("single", ["SPY"], Session, Session));
 
@@ -53,7 +53,7 @@ public sealed class BackfillMetricsIsolationTests : TempDirectoryTestBase
             "the backfill pipeline counts into run-scoped metrics: it neither resets the live total nor adds its bars to it");
         live.HistoricalBars.Should().Be(1,
             "HistoricalBackfillService counts each written bar once; the pipeline no longer counts it a second time");
-        PrometheusMetrics.BackfillRunsValue(PrometheusMetrics.BackfillOutcome.Succeeded)
+        PrometheusMetrics.BackfillRunsValue(PrometheusMetrics.BackfillSource.OnDemand, PrometheusMetrics.BackfillOutcome.Succeeded)
             .Should().Be(succeededBefore + 1);
     }
 

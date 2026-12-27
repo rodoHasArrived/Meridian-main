@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import type { ProviderFixedIncomeConnectionEvidence, ProviderFixedIncomeTaskCapability } from "@/types";
 import type { CapabilityMatrixRowModel } from "./data-screen.capability-matrix.view-model";
+import { TimeText } from "@/components/ui/time-text";
 
 const TASK_LABELS: Record<string, string> = {
   Terms: "Terms", EvaluatedPrices: "Evaluated prices", ExecutableQuotes: "Executable quotes",
@@ -48,7 +49,7 @@ const READINESS_COLUMNS: DenseDataTableColumn<FixedIncomeReadinessRow>[] = [
     id: "verification", label: "Verification evidence", className: "max-w-80 align-top",
     render: ({ task, connection }) => <>
       {connection?.verificationState ?? (task.adapterSupport === "Unsupported" ? "unsupported" : "live-untested")}
-      {connection ? <details className="mt-1 text-muted-foreground"><summary className="cursor-pointer">Inspect evidence</summary><ul className="mt-1 grid gap-1">{connection.evidence.map((evidence, index) => <li key={`${evidence.kind}-${index}`}><strong>{evidence.kind}</strong>: {evidence.detail}{evidence.observedAt ? <time className="block" dateTime={evidence.observedAt}>{evidence.observedAt}</time> : null}</li>)}</ul></details> : null}
+      {connection ? <details className="mt-1 text-muted-foreground"><summary className="cursor-pointer">Inspect evidence</summary><ul className="mt-1 grid gap-1">{connection.evidence.map((evidence, index) => <li key={`${evidence.kind}-${index}`}><strong>{evidence.kind}</strong>: {evidence.detail}{evidence.observedAt ? <time className="block" dateTime={evidence.observedAt}><TimeText value={evidence.observedAt} precision="second" /></time> : null}</li>)}</ul></details> : null}
     </>
   }
 ];

@@ -13,6 +13,7 @@ import { describeApiError, isApiError, type ApiErrorDisplay } from "@/lib/api-er
 import type { ClosePriceLine, ClosePriceSet, CreateClosePriceSetRequest, OversightContext, OversightScope, PriceUnit } from "@/types/account-oversight";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 interface Props {
   scope: OversightScope;
   context: OversightContext;
@@ -332,7 +333,7 @@ function ScopedClosePricesPanel({ scope, context, onDirtyChange }: Props) {
 
   const historyColumns: DenseDataTableColumn<ClosePriceSet>[] = [
     { id: "version", label: "Version", render: ({ snapshot }) => `v${snapshot.version}` },
-    { id: "created", label: "Retained by / UTC", render: ({ snapshot }) => <><span>{snapshot.createdBy}</span><br /><time>{snapshot.createdAt}</time></> },
+    { id: "created", label: "Retained by / UTC", render: ({ snapshot }) => <><span>{snapshot.createdBy}</span><br /><TimeText value={snapshot.createdAt} precision="second" /></> },
     { id: "review", label: "Review", render: (set) => set.approval ? `Approved · ${set.approval.reviewer}` : set.snapshot.blockers.length ? `${set.snapshot.blockers.length} blocker(s)` : "Awaiting independent review" },
     { id: "lineage", label: "Correction", render: ({ snapshot }) => snapshot.correctsSnapshotId ? snapshot.correctionRationale : "Original version" }
   ];
@@ -415,9 +416,9 @@ function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
   return <section className="flex min-w-0 flex-col gap-3" aria-label={`Close-price version ${snapshot.version} evidence`}>
     <p className="text-sm font-semibold">Retained version {snapshot.version} · {snapshot.valuationDate}</p>
     <p className="text-xs text-muted-foreground">Close cutoff {snapshot.evaluatedAsOf} · Knowledge cutoff {snapshot.knowledgeAsOf} · Maximum dispersion {snapshot.maxSourceDispersionPercent}%</p>
-    <p className="text-xs text-muted-foreground">Created by {snapshot.createdBy} · {snapshot.createdAt}</p>
+    <p className="text-xs text-muted-foreground">Created by {snapshot.createdBy} · <TimeText value={snapshot.createdAt} precision="second" /></p>
     {snapshot.correctsSnapshotId ? <p className="break-all text-xs">Corrects {snapshot.correctsSnapshotId}: {snapshot.correctionRationale}</p> : null}
-    {approval ? <StatusBanner tone="success" title={<span className="text-foreground">Approved by {approval.reviewer}</span>} detail={<><p>{approval.rationale}</p><p>{approval.approvedAt}</p><p className="break-all">Snapshot SHA-256: {approval.snapshotSha256}</p></>} /> : <StatusBanner tone={snapshot.blockers.length ? "warning" : "info"} title={<span className="text-foreground">{snapshot.blockers.length ? "Approval blocked by retained source evidence" : "Awaiting independent review"}</span>} />}
+    {approval ? <StatusBanner tone="success" title={<span className="text-foreground">Approved by {approval.reviewer}</span>} detail={<><p>{approval.rationale}</p><p><TimeText value={approval.approvedAt} precision="second" /></p><p className="break-all">Snapshot SHA-256: {approval.snapshotSha256}</p></>} /> : <StatusBanner tone={snapshot.blockers.length ? "warning" : "info"} title={<span className="text-foreground">{snapshot.blockers.length ? "Approval blocked by retained source evidence" : "Awaiting independent review"}</span>} />}
     {snapshot.blockers.length ? <ul className="list-disc pl-5 text-sm" aria-label="Close-price approval blockers">{snapshot.blockers.map((blocker, index) => <li key={`${blocker.securityId}:${blocker.code}:${index}`}><span className="break-all font-mono">{blocker.securityId}</span> · {blocker.code}: {blocker.reason}</li>)}</ul> : null}
     <DenseDataTable columns={columns} rows={snapshot.lines} getRowId={(line) => line.securityId} ariaLabel="Retained selected close prices" emptyText="No retained price lines." />
     <TechnicalDetails label="Source observations and pricing hierarchy">
@@ -426,7 +427,7 @@ function RetainedClosePriceDetails({ set }: { set: ClosePriceSet }) {
         {line.observations.length ? <ul className="list-disc pl-5 text-xs">{line.observations.map((observation, index) => <li key={`${observation.sourceId}:${index}`}>{observation.sourceId} · <span className="font-mono">{observation.price}</span> · {unitLabel(observation.unit)} · <time>{observation.priceAsOf}</time></li>)}</ul> : <p className="text-xs">No supported retained source observations.</p>}
         {line.override ? <p className="break-all text-xs">Override evidence: {line.override.evidenceReference}. Original selected source observations remain above.</p> : null}
         {line.selection?.comparisonPrices.map((comparison) => <p className="text-xs" key={comparison.sourceId}>Comparison {comparison.sourceId}: deviation {comparison.pctDiffFromGoldenCopy === null ? "unavailable" : `${comparison.pctDiffFromGoldenCopy}%`} from selected source.</p>)}
-        {line.selection?.hierarchySnapshot ? <><p className="text-xs">Hierarchy as of {line.selection.hierarchySnapshot.asOf} · maintained by {line.selection.hierarchySnapshot.updatedBy}</p><ol className="list-decimal pl-5 text-xs">{line.selection.hierarchySnapshot.entries.map((entry) => <li key={`${entry.priority}:${entry.sourceId}`}>{entry.sourceDisplayName} ({entry.sourceId}) · priority {entry.priority} · maximum {entry.maxDaysStale} days stale</li>)}</ol></> : null}
+        {line.selection?.hierarchySnapshot ? <><p className="text-xs">Hierarchy as of <TimeText value={line.selection.hierarchySnapshot.asOf} precision="second" /> · maintained by {line.selection.hierarchySnapshot.updatedBy}</p><ol className="list-decimal pl-5 text-xs">{line.selection.hierarchySnapshot.entries.map((entry) => <li key={`${entry.priority}:${entry.sourceId}`}>{entry.sourceDisplayName} ({entry.sourceId}) · priority {entry.priority} · maximum {entry.maxDaysStale} days stale</li>)}</ol></> : null}
         <p className="break-all text-xs">Selection receipt: {line.selection?.selectionReceiptId ?? VALUE_STATE_LABELS.unavailable}</p>
       </section>)}</div>
       <p className="mt-3 break-all text-xs">Snapshot identity: {snapshot.snapshotId} · Account: {snapshot.accountId} · Book: {snapshot.bookId}</p>

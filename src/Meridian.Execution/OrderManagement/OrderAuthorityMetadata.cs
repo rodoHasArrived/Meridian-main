@@ -45,7 +45,7 @@ internal static class OrderAuthorityMetadata
         // untyped release path already follows).
         metadata["actor"] = authority.Actor;
         if (authority.Origin == OrderCommandOrigin.EscalationRelease)
-            metadata[RiskEscalationQueueService.SubmitterMetadataKey] = Submitter(authority).Actor;
+            metadata[RiskEscalationQueueService.SubmitterMetadataKey] = OrderAuthorityResolver.Root(authority).Actor;
         if (authority.RunId is { } runId)
             metadata["runId"] = runId;
         if (!string.IsNullOrWhiteSpace(authority.CorrelationId))
@@ -58,13 +58,5 @@ internal static class OrderAuthorityMetadata
             FundAccountId = order.FundAccountId ?? authority.AccountGrant?.FundAccountId,
             Metadata = metadata
         };
-    }
-
-    private static OrderSubmissionAuthority Submitter(OrderSubmissionAuthority authority)
-    {
-        var current = authority;
-        while (current.Origin == OrderCommandOrigin.EscalationRelease && current.ReleasedFrom is { } parked)
-            current = parked;
-        return current;
     }
 }

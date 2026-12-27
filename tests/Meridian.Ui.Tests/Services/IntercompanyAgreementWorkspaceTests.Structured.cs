@@ -72,6 +72,33 @@ public sealed partial class IntercompanyAgreementWorkspaceTests
     }
 
     [Fact]
+    public async Task FloatingLoanSendsTheDeclaredIndexBoundsExactly_AndAFixedLoanNeverDoes()
+    {
+        var client = new Client();
+        var view = await DraftAsync(client);
+        view.UseStructuredTerms = true;
+        view.ScheduleStart = "2026-01-01";
+        view.ScheduleEnd = "2027-01-01";
+        view.CalendarId = "WEEKENDS";
+        view.RateBasis = IntercompanyRateBasisDto.Floating;
+        view.FloatingIndexReference = "SOFR";
+        view.SpreadBps = "125";
+        view.FixingLagBusinessDays = "2";
+        view.IndexFloor = "0";
+        view.IndexCap = "0.0725";
+        await view.SaveCommand.ExecuteAsync(null);
+        var floating = Assert.Single(client.Commands).Draft!.Terms!.StructuredTerms!;
+        Assert.Equal((0m, 0.0725m), (floating.IndexFloor, floating.IndexCap));
+
+        view.RateBasis = IntercompanyRateBasisDto.Fixed;
+        view.FixedAnnualRate = "0.05";
+        await view.SaveCommand.ExecuteAsync(null);
+        var fixedTerms = client.Commands[^1].Draft!.Terms!.StructuredTerms!;
+        Assert.Null(fixedTerms.IndexFloor);
+        Assert.Null(fixedTerms.IndexCap);
+    }
+
+    [Fact]
     public async Task GuaranteeDisclosureDoesNotRequireScheduleOrBecomeLoanTerms()
     {
         var client = new Client();

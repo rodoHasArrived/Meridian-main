@@ -1,3 +1,4 @@
+import { requestConfirmation } from "@/lib/request-confirmation";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import type { StrategyBuilderEvidenceEntry, StrategyBuilderResearchFile, Strateg
 import { DIRTY_RECORD_REASON, SAVE_FIRST_EMPTY_STATE, TOLERANCE_RECORD_REASON } from "./strategy-builder-evidence.view-model";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
+vi.mock("@/lib/request-confirmation", () => ({ requestConfirmation: vi.fn() }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/strategy-builder.api")>("@/lib/api/strategy-builder.api");
   return {
@@ -129,7 +131,7 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue({ isRunnable: true, diagnostics: [] });
   vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile());
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.mocked(requestConfirmation).mockResolvedValue(true);
 });
 
 describe("Strategy Builder retained research", () => {
@@ -216,6 +218,43 @@ describe("Strategy Builder retained research", () => {
     await user.click(panel().getByRole("button", { name: /Hide windows recorded/ }));
     expect(panel().queryByRole("region", { name: "Recorded walk-forward study" })).not.toBeInTheDocument();
     expect(recordStrategyBuilderEvidence).not.toHaveBeenCalled();
+  });
+
+  it("reads a study recorded with an embargo as consistent and says how many days were left unused", async () => {
+    const user = userEvent.setup();
+    const base = { ...backtestEntry.record, backtest: null };
+    const measured = {
+      trainFrom: "2024-01-01", trainTo: "2024-01-31", testFrom: "2024-02-04", testTo: "2024-03-03",
+      trainRunsFailed: 0, trainObjective: 12, selectedParameters: { window: 10 }, tradingDays: 20, status: "Measured" as const
+    };
+    const saved: StrategyBuilderEvidenceEntry = {
+      applicability: "Current",
+      record: {
+        ...base, kind: "WalkForward", assumptions: { from: "2024-01-01", to: "2024-04-30" },
+        walkForward: {
+          trainingDays: 31, testDays: 29, stepDays: 0, anchoredTraining: true, embargoDays: 3, objective: "NetPnl",
+          parameters: [{ name: "window", values: [10, 20] }], windows: 2, windowsScored: 2, outOfSampleClosedTrades: 4,
+          meanTrainObjective: 12, meanTestObjective: 6, outOfSampleNetPnl: 12, outOfSampleRuleContribution: 2,
+          diagnostics: {
+            basis: "RuleContribution", datasetIdentity: "source-v1", measuredWindows: 2, positiveWindows: 1, pairedObjectives: 2,
+            complete: true, total: 2, strongestIndex: 0, withoutStrongest: -8, dependsOnStrongest: true,
+            windows: [
+              { ...measured, index: 0, netPnl: 15, testObjective: 15, ruleContribution: 10, result: 10, withoutWindow: -8 },
+              { ...measured, index: 1, trainTo: "2024-02-29", testFrom: "2024-03-04", testTo: "2024-04-01",
+                selectedParameters: { window: 20 }, netPnl: -3, testObjective: -3, ruleContribution: -8, result: -8, withoutWindow: 10 }
+            ]
+          }
+        }
+      }
+    };
+    vi.mocked(getStrategyBuilderResearch).mockResolvedValue(researchFile({ evidence: [saved] }));
+    await openSaved(user, { dates: false });
+    await user.click(panel().getByRole("button", { name: /Inspect windows recorded/ }));
+
+    const detail = within(panel().getByRole("region", { name: "Recorded walk-forward study" }));
+    expect(detail.getByText(/3 days left unused between training and test/)).toBeInTheDocument();
+    expect(detail.queryByText(/Inconsistent selection history/)).not.toBeInTheDocument();
+    expect(detail.getByRole("region", { name: "Parameter stability" })).toHaveTextContent("Selection changed in 1 of 1");
   });
 
   it("will not record while the editor holds unsaved edits", async () => {

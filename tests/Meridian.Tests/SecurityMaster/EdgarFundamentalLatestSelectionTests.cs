@@ -92,6 +92,45 @@ public sealed class EdgarFundamentalLatestSelectionTests
             .Status.Should().Be(EdgarFundamentalStatus.ConflictingEvidence);
     }
 
+    [Fact]
+    public void SelectYearEarlier_ReadsThePriorYearAsMostRecentlyFiled_AcrossA53WeekYear()
+    {
+        // FY2015 is a 53-week year (371 days) after a 52-week FY2014, restated from 900 to 880 in the FY2015 10-K.
+        var dataset = Dataset(
+            Fact(700m, new(2013, 1, 1), new(2013, 12, 28), "0000000201-14-000001", new(2014, 2, 1)),
+            Fact(900m, new(2013, 12, 29), new(2014, 12, 27), "0000000201-15-000001", new(2015, 2, 1)),
+            Fact(880m, new(2013, 12, 29), new(2014, 12, 27), "0000000201-16-000001", new(2016, 2, 1)),
+            Fact(1_000m, new(2014, 12, 28), new(2016, 1, 2), "0000000201-16-000001", new(2016, 2, 1)));
+        var latest = EdgarFundamentalSelection.SelectLatest(dataset, "us-gaap", "Revenues", "USD", EdgarReportingPeriod.Annual, new(2016, 3, 1));
+
+        var earlier = EdgarFundamentalSelection.SelectYearEarlier(dataset, latest, EdgarReportingPeriod.Annual);
+
+        latest.Fact!.NumericValue.Should().Be(1_000m);
+        earlier.Status.Should().Be(EdgarFundamentalStatus.Available);
+        earlier.Fact!.NumericValue.Should().Be(880m);
+        earlier.Request.EndDate.Should().Be(new DateOnly(2014, 12, 27));
+    }
+
+    [Fact]
+    public void SelectYearEarlier_NeverSkipsAMissingYear_NorGuessesBetweenTwoPeriods()
+    {
+        var skipped = Dataset(
+            Fact(700m, new(2013, 1, 1), new(2013, 12, 31), "0000000201-14-000001", new(2014, 2, 1)),
+            Fact(1_000m, new(2015, 1, 1), new(2015, 12, 31), "0000000201-16-000001", new(2016, 2, 1)));
+        var ambiguous = Dataset(
+            Fact(900m, new(2014, 1, 1), new(2014, 12, 31), "0000000201-15-000001", new(2015, 2, 1)),
+            Fact(890m, new(2013, 12, 28), new(2014, 12, 26), "0000000201-15-000001", new(2015, 2, 1)),
+            Fact(1_000m, new(2015, 1, 1), new(2015, 12, 31), "0000000201-16-000001", new(2016, 2, 1)));
+
+        YearEarlier(skipped).Status.Should().Be(EdgarFundamentalStatus.NoAdmissibleFiling);
+        YearEarlier(ambiguous).Status.Should().Be(EdgarFundamentalStatus.ConflictingEvidence);
+
+        static EdgarFundamentalObservation YearEarlier(EdgarResearchDataset dataset) =>
+            EdgarFundamentalSelection.SelectYearEarlier(dataset,
+                EdgarFundamentalSelection.SelectLatest(dataset, "us-gaap", "Revenues", "USD", EdgarReportingPeriod.Annual, new(2016, 3, 1)),
+                EdgarReportingPeriod.Annual);
+    }
+
     [Theory]
     [InlineData(null, "2015-12-31", EdgarReportingPeriod.Instant, true)]
     [InlineData("2015-01-01", "2015-12-31", EdgarReportingPeriod.Instant, false)]

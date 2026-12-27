@@ -9,6 +9,7 @@ import type { BookControlPreflight, BookControlProfile, EntityOperationScope } f
 import { EntityOperationTable, MutationFeedback, OperationError, OperationField, useEntityData, useEntityMutation } from "./accounting-screen.entity-operations.shared";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 export function EntityBookControls({ scope }: { scope: EntityOperationScope }) {
   const path = endpoints.controls(scope.book.ledgerBookId);
   const profile = useEntityData<BookControlProfile>(scope.capabilities.canManageLedger ? path : null);
@@ -35,7 +36,7 @@ export function EntityBookControls({ scope }: { scope: EntityOperationScope }) {
     {profile.loading ? <p role="status">Loading book control profile…</p> : null}
     {profile.data ? <div className="space-y-2"><p><Badge variant={profile.data.mode === "Enforced" ? "outline" : "warning"}>{profile.data.mode === "Enforced" ? "Enforced" : "Legacy warning mode"}</Badge> <span className="text-sm">Policy {profile.data.policyVersion} · profile {profile.data.version}</span></p>
       <p className="text-sm text-muted-foreground">New books enforce controls immediately. Existing books show warnings until a successful, reviewed migration activates enforcement. Balanced journals, review, source freshness and required FX evidence remain mandatory.</p>
-      {profile.data.migrationReceiptId ? <p className="break-all text-xs">Migration receipt {profile.data.migrationReceiptId} · {profile.data.activatedBy} · {profile.data.activatedAtUtc}</p> : null}</div> : null}
+      {profile.data.migrationReceiptId ? <p className="break-all text-xs">Migration receipt {profile.data.migrationReceiptId} · {profile.data.activatedBy} · <TimeText value={profile.data.activatedAtUtc} precision="second" /></p> : null}</div> : null}
     <Button type="button" variant="outline" disabled={mutation.busy || profile.loading} disabledReason={mutation.busy ? "Wait for the current book control change to finish." : "Wait for the book control profile to load."} onClick={() => void prepare()}>Run control preflight</Button>
     {preflight ? <div className="space-y-3">
       <EntityOperationTable label="Book control diagnostics" rows={preflight.decisions} getRowId={(decision) => `${decision.control}:${decision.code}`} emptyText="No preflight decisions were returned."
@@ -44,7 +45,7 @@ export function EntityBookControls({ scope }: { scope: EntityOperationScope }) {
           { id: "decision", label: "Decision", render: (decision) => `${decision.allowed ? "Ready" : "Blocked"} · ${decision.code}` },
           { id: "evidence", label: "Evidence and resolution", render: (decision) => <>{decision.message}{decision.evidenceRevision ? <p className="mt-1 break-all text-xs">Evidence revision {decision.evidenceRevision}</p> : null}</> }
         ]} />
-      <TechnicalDetails label="Preflight provenance"><p className="break-all text-xs">{preflight.preparedAtUtc} · {preflight.policyVersion} · digest {preflight.digest}</p></TechnicalDetails>
+      <TechnicalDetails label="Preflight provenance"><p className="break-all text-xs"><TimeText value={preflight.preparedAtUtc} precision="second" /> · {preflight.policyVersion} · digest {preflight.digest}</p></TechnicalDetails>
       <form onSubmit={(event) => void activate(event)} className="space-y-3"><fieldset disabled={mutation.busy || !preflight.canActivate || profile.data?.mode === "Enforced"}>
         <FormGrid><OperationField label="Control activation reason" value={reason} onChange={setReason} required /><OperationField label="Migration evidence reference" value={evidence} onChange={setEvidence} required /></FormGrid>
         <Button className="mt-3" type="submit">Activate enforced controls</Button>

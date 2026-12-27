@@ -1521,9 +1521,9 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             return Empty("Manual journal entry workbench service is not registered.");
         }
 
-        var fundProfileId = TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
-        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, context.Subject.LedgerBookId, context.CancellationToken)
-            .ConfigureAwait(false);
+        var scope = EvidenceCallerScope.Resolve(_services);
+        var fundProfileId = EvidenceContributionHelpers.TryResolveFundProfileIdFromFundEventId(context.Subject.SubjectId);
+        var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, context.Subject.LedgerBookId, context.CancellationToken, scope.TenantId, scope.CompanyId).ConfigureAwait(false);
         var record = activity.FundEventRecords.FirstOrDefault(item =>
             string.Equals(item.FundEventId, context.Subject.SubjectId, StringComparison.OrdinalIgnoreCase));
         if (record is null)
@@ -1740,20 +1740,6 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             ? Artifact(artifactId, "retained-evidence-link", route: link, generatedAt: generatedAt, retained: true)
             : Artifact(artifactId, "retained-evidence-link", path: link, generatedAt: generatedAt, retained: true);
     }
-
-    private static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
-    {
-        if (string.IsNullOrWhiteSpace(fundEventId))
-        {
-            return null;
-        }
-
-        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length >= 3 &&
-               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
-            ? parts[1]
-            : null;
-    }
 }
 
 /// <summary>
@@ -1781,7 +1767,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             return Empty("Manual journal entry workbench service is not registered.");
         }
 
-        var match = await ResolvePaymentIntentAsync(service, context.Subject.SubjectId, context.Subject.LedgerBookId, context.CancellationToken)
+        var match = await ResolvePaymentIntentAsync(service, EvidenceCallerScope.Resolve(_services), context.Subject.SubjectId, context.Subject.LedgerBookId, context.CancellationToken)
             .ConfigureAwait(false);
         if (match is null)
         {
@@ -1933,7 +1919,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
     }
 
     private static async Task<(PrivateCapitalActivityProjectionDto Activity, PaymentIntentWorkflowDto Workflow)?> ResolvePaymentIntentAsync(
-        IManualJournalEntryWorkbenchService service,
+        IManualJournalEntryWorkbenchService service, WorkstationTenantContext scope,
         string paymentIntentId,
         Guid? ledgerBookId,
         CancellationToken ct)
@@ -1941,7 +1927,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         var fundProfileId = TryResolveFundProfileIdFromPaymentIntentId(paymentIntentId);
         if (!string.IsNullOrWhiteSpace(fundProfileId))
         {
-            var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct)
+            var activity = await service.GetPrivateCapitalActivityAsync(fundProfileId, ledgerBookId, ct, scope.TenantId, scope.CompanyId)
                 .ConfigureAwait(false);
             var workflow = activity.PaymentIntents.FirstOrDefault(item =>
                 string.Equals(item.PaymentIntentId, paymentIntentId, StringComparison.OrdinalIgnoreCase));
@@ -1953,9 +1939,9 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
 
         var fundProfileIds = await service.ListFundProfileIdsAsync(ct).ConfigureAwait(false);
         var activities = fundProfileIds.Count == 0
-            ? [await service.GetPrivateCapitalActivityAsync(ct: ct).ConfigureAwait(false)]
+            ? [await service.GetPrivateCapitalActivityAsync(ct: ct, tenantId: scope.TenantId, companyId: scope.CompanyId).ConfigureAwait(false)]
             : await Task.WhenAll(fundProfileIds.Select(id =>
-                service.GetPrivateCapitalActivityAsync(id, ledgerBookId: null, ct))).ConfigureAwait(false);
+                service.GetPrivateCapitalActivityAsync(id, ledgerBookId: null, ct, scope.TenantId, scope.CompanyId))).ConfigureAwait(false);
         foreach (var activity in activities)
         {
             var workflow = activity.PaymentIntents.FirstOrDefault(item =>
@@ -2642,6 +2628,24 @@ internal static class EvidenceContributionHelpers
         => string.IsNullOrWhiteSpace(value)
             ? "artifact"
             : string.Join("-", value.Trim().Split(NodePartSeparators, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>
+    /// Reads the fund profile id out of a <c>fund-event:{fundProfileId}:{eventId}</c> subject id.
+    /// Returns <see langword="null"/> for any other shape.
+    /// </summary>
+    public static string? TryResolveFundProfileIdFromFundEventId(string fundEventId)
+    {
+        if (string.IsNullOrWhiteSpace(fundEventId))
+        {
+            return null;
+        }
+
+        var parts = fundEventId.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 3 &&
+               string.Equals(parts[0], "fund-event", StringComparison.OrdinalIgnoreCase)
+            ? parts[1]
+            : null;
+    }
 
     public static string NodeId(EvidenceSubjectDto subject, string suffix)
         => $"{subject.SubjectKind}:{subject.SubjectId}:{suffix}";

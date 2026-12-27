@@ -78,7 +78,9 @@ public static class LoanLedgerReconciliation
             (LedgerAccountRole.LoanFeeReceivable, balances.FeesAccruedUnpaid),
             (LedgerAccountRole.LoanPenaltyReceivable, balances.PenaltyAccruedUnpaid),
             (LedgerAccountRole.LoanPrepaidInterestLiability, balances.PrepaidInterest),
-            (LedgerAccountRole.LoanUnappliedCashLiability, balances.UnappliedCash)
+            (LedgerAccountRole.LoanUnappliedCashLiability, balances.UnappliedCash),
+            (LedgerAccountRole.LoanDiscount, state.Servicing.UnamortizedDiscount),
+            (LedgerAccountRole.LoanUnamortizedPremium, state.Servicing.UnamortizedPremium)
         ];
         var results = new List<ReconciliationResultDto>();
         var symbol = state.Contract.CurrentTerms.SecurityMasterReference?.Symbol;
@@ -86,6 +88,10 @@ public static class LoanLedgerReconciliation
             ? await tenancy.ResolveAsync(book.FundProfileId, ct).ConfigureAwait(false) : null;
         foreach (var measure in measures)
         {
+            // Most loans are funded at par and never touch the discount and premium accounts, so no balance
+            // on either side is agreement rather than missing evidence.
+            var absentAtPar = measure.Expected == 0m
+                && measure.Role is LedgerAccountRole.LoanDiscount or LedgerAccountRole.LoanUnamortizedPremium;
             var roleAccount = chart.Resolve(measure.Role, loanId.ToString("D"), symbol);
             ChartOfAccountsNodeDto? node = null;
             if (options.LedgerBookId.HasValue)
@@ -93,6 +99,8 @@ public static class LoanLedgerReconciliation
                 if (resolver is null || ownership is null || string.IsNullOrWhiteSpace(options.LedgerChartMappingRevision)
                     || !options.LedgerAccountPaths.TryGetValue(roleAccount.Name, out var path))
                 {
+                    if (absentAtPar)
+                        continue;
                     results.Add(Unavailable("The pinned configured account-role mapping is unavailable.", measure.Role, measure.Expected));
                     continue;
                 }
@@ -110,6 +118,8 @@ public static class LoanLedgerReconciliation
                 .Select(line => (Record: record, Line: line))).ToArray();
             if (selected.Length == 0)
             {
+                if (absentAtPar)
+                    continue;
                 results.Add(Unavailable("No retained opening or movement evidence exists for this economic account role.", measure.Role, measure.Expected));
                 continue;
             }
@@ -118,7 +128,8 @@ public static class LoanLedgerReconciliation
                 results.Add(Unavailable("The role's functional currency is absent or conflicts with the exact book.", measure.Role, measure.Expected));
                 continue;
             }
-            var actual = selected.Sum(item => roleAccount.AccountType == LedgerAccountType.Liability
+            var normalBalance = StandardChartOfAccounts.Registrations.Single(item => item.Role == measure.Role).NormalBalance;
+            var actual = selected.Sum(item => normalBalance == LedgerNormalBalance.Credit
                 ? item.Line.Credit - item.Line.Debit : item.Line.Debit - item.Line.Credit);
             results.Add(new(Guid.NewGuid(), runId, loanId, null, null,
                 Math.Abs(actual - measure.Expected) <= request.AmountTolerance ? "Matched" : "LedgerBalanceMismatch",

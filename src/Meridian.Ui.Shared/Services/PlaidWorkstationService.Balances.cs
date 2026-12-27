@@ -7,6 +7,9 @@ namespace Meridian.Ui.Shared.Services;
 
 public sealed partial class PlaidWorkstationService
 {
+    /// <summary>How far an institution's clock may run ahead of this host's before its time is not believed.</summary>
+    private static readonly TimeSpan ProviderClockTolerance = TimeSpan.FromMinutes(5);
+
     private async Task<IReadOnlyList<PlaidBalanceOutcomeDto>> RecordBalancesAsync(
         PlaidItemDto item,
         IReadOnlyList<PlaidAccountDto> accounts,
@@ -16,6 +19,14 @@ public sealed partial class PlaidWorkstationService
         CancellationToken ct,
         List<AccountBalanceSnapshotDto>? prepared = null)
     {
+        // The bank states one consent end for the item and repeats it on each balance response. A
+        // response that states none leaves the retained date alone.
+        if (balances.Select(static balance => balance.ItemConsentExpiresAt).FirstOrDefault(static at => at is not null) is { } consentExpiresAt
+            && consentExpiresAt != item.ConsentExpiresAt)
+        {
+            await _repository.UpdateConsentExpiryAsync(item.ItemId, consentExpiresAt, ct).ConfigureAwait(false);
+        }
+
         if (_fundAccountService is null)
         {
             warnings.Add("Fund account service is not registered; Plaid balances were not persisted.");
@@ -100,22 +111,59 @@ public sealed partial class PlaidWorkstationService
             (true, PlaidEnvironmentDto.Production) => BankBalanceEvidence.ValidatedPlaidSource,
             _ => BankBalanceEvidence.ValidatedPlaidTestSource
         };
+        // A bank time later than the read cannot be right, so it counts as not supplied and the retained
+        // null keeps the balance's age unknown.
+        var balanceAt = balance.ProviderUpdatedAt is { } updatedAt && updatedAt <= balance.AsOf + ProviderClockTolerance
+            ? updatedAt
+            : (DateTimeOffset?)null;
+        // The read date files the snapshot, so a newer read is always the latest one.
+        var snapshot = new AccountBalanceSnapshotDto(Guid.NewGuid(), accountId, account.FundId,
+            DateOnly.FromDateTime(balance.AsOf.UtcDateTime), currency, current, null, null, null, source,
+            DateTimeOffset.UtcNow, balance.PlaidAccountId, ProviderBalanceAt: balanceAt, FetchedAt: balance.AsOf);
         if (prepared is not null)
-        {
-            prepared.Add(new(Guid.NewGuid(), accountId, account.FundId, DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
-                currency, current, null, null, null, source, DateTimeOffset.UtcNow, balance.PlaidAccountId));
-            return PlaidBalanceOutcomeStatusDto.Recorded;
-        }
+            prepared.Add(await FindSameAnswerAsync(fundAccounts, snapshot, ct).ConfigureAwait(false) ?? snapshot);
+        else
+            await RecordUnlessStoredAsync(fundAccounts, snapshot, actor, ct).ConfigureAwait(false);
+        return PlaidBalanceOutcomeStatusDto.Recorded;
+    }
+
+    private static async Task RecordUnlessStoredAsync(
+        IFundAccountService fundAccounts, AccountBalanceSnapshotDto snapshot, string actor, CancellationToken ct)
+    {
+        if (await FindSameAnswerAsync(fundAccounts, snapshot, ct).ConfigureAwait(false) is not null)
+            return;
         await fundAccounts.RecordBalanceSnapshotAsync(
             new RecordAccountBalanceSnapshotRequest(
-                accountId,
-                DateOnly.FromDateTime(balance.AsOf.UtcDateTime),
-                currency,
-                current,
-                source,
+                snapshot.AccountId,
+                snapshot.AsOfDate,
+                snapshot.Currency,
+                snapshot.CashBalance,
+                snapshot.Source,
                 actor,
-                ExternalReference: balance.PlaidAccountId),
+                ExternalReference: snapshot.ExternalReference,
+                ProviderBalanceAt: snapshot.ProviderBalanceAt,
+                FetchedAt: snapshot.FetchedAt),
             ct).ConfigureAwait(false);
-        return PlaidBalanceOutcomeStatusDto.Recorded;
+    }
+
+    /// <summary>
+    /// The day's latest stored balance when it is the same bank answer, or null. As in brokerage sync,
+    /// reading an unchanged answer again adds no second balance for the day.
+    /// </summary>
+    private static async Task<AccountBalanceSnapshotDto?> FindSameAnswerAsync(
+        IFundAccountService fundAccounts, AccountBalanceSnapshotDto snapshot, CancellationToken ct)
+    {
+        var latest = (await fundAccounts.GetBalanceHistoryAsync(snapshot.AccountId, snapshot.AsOfDate, snapshot.AsOfDate, ct)
+            .ConfigureAwait(false)).MaxBy(static stored => stored.RecordedAt);
+        return latest is not null
+            && latest.Source == snapshot.Source
+            && latest.ExternalReference == snapshot.ExternalReference
+            && latest.Currency == snapshot.Currency
+            && latest.CashBalance == snapshot.CashBalance
+            // PostgreSQL keeps microseconds.
+            && latest.ProviderBalanceAt?.UtcTicks / TimeSpan.TicksPerMicrosecond
+                == snapshot.ProviderBalanceAt?.UtcTicks / TimeSpan.TicksPerMicrosecond
+            ? latest
+            : null;
     }
 }

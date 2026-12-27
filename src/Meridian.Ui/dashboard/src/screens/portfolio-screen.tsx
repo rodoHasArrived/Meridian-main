@@ -1,8 +1,15 @@
+import { RunInvestigation } from "./run-investigation";
+import { investigationPath, runContext } from "@/lib/run-context";
 import { InfoNote } from "@/components/ui/info-note";
 import { Select } from "@/components/ui/select";
 import { RunAttributionPeriodComparison } from "@/screens/portfolio-screen.attribution-comparison";
+import { BrokerageLinkFlow } from "@/screens/portfolio-screen.brokerage-link";
 import { BrokerDiscovery, BrokerageAccountReview } from "@/screens/portfolio-screen.brokerage-review";
+import { BrokerageSyncNow } from "@/screens/portfolio-screen.brokerage-sync-run";
+import { PortfolioRiskStudies } from "@/screens/portfolio-risk-studies";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { PortfolioRebalancePlanPanel } from "@/screens/portfolio-rebalance-plan";
+import { PortfolioWholeUnitsPanel } from "@/screens/portfolio-whole-units";
 import { PortfolioWatchConditionsPanel } from "@/screens/portfolio-watch-conditions";
 import { PortfolioClassificationsPanel } from "@/screens/portfolio-classifications";
 import { PageHeading } from "@/components/ui/page-heading";
@@ -99,6 +106,7 @@ import { readTradingPositions } from "@/lib/trading-book-availability";
 import { describeBrokerageHouseholdSource, describeBrokerageSessionSource, describeLiveHoldingsSource, describeRetainedRunSource, positionSourceAttributes } from "@/lib/position-source";
 import { withPortfolioMarkEvidence } from "@/screens/portfolio-screen.headline-evidence";
 import { toSeverity } from "@/design-system/status-styles";
+import { TimeText } from "@/components/ui/time-text";
 
 interface PortfolioScreenProps {
   portfolio?: PortfolioWorkspaceResponse | null;
@@ -109,6 +117,8 @@ interface PortfolioScreenProps {
   brokeragePortfolio?: BrokerageHouseholdPortfolio | null;
   multiAssetCoverage?: MultiAssetCoverageSummary | null;
   refreshStatus?: RequestLifecycleStatus | null;
+  /** Reloads the household after a broker sync. */
+  onBrokerageSynced?: () => void | Promise<unknown>;
 }
 
 export const PORTFOLIO_FRESHNESS_BUDGET_MS = 5 * 60_000;
@@ -320,7 +330,7 @@ const brokerageAccountColumns: DenseDataTableColumn<PortfolioBrokerageAccountRow
   {
     id: "synced",
     label: "Synced",
-    render: (row) => <span className="font-mono text-xs text-muted-foreground">{row.syncedAt}</span>
+    render: (row) => <span className="font-mono text-xs text-muted-foreground"><TimeText value={row.syncedAt} precision="second" /></span>
   },
   {
     id: "warnings",
@@ -442,6 +452,13 @@ const portfolioRouteViewCopy: Record<PortfolioRouteViewId, { title: string; desc
 };
 
 export function PortfolioScreen(props: PortfolioScreenProps) {
+  const { pathname, search } = useLocation();
+  const context = runContext(search);
+  const id = context.get("runId");
+  if (resolvePortfolioRouteView(pathname) === "attribution" && id) {
+    return <RunInvestigation key={JSON.stringify([id, context.get("fundAccountId")])} runId={id} chart={PortfolioDrillInChart} />;
+  }
+
   return (
     <KpiProvider models={{ portfolio: props.portfolio, trading: props.trading }}>
       <PortfolioScreenContent {...props} />
@@ -457,7 +474,8 @@ function PortfolioScreenContent({
   brokerageConnection,
   brokeragePortfolio,
   multiAssetCoverage,
-  refreshStatus
+  refreshStatus,
+  onBrokerageSynced
 }: PortfolioScreenProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -492,8 +510,17 @@ function PortfolioScreenContent({
     ? linkedSnapshot : null;
   const household = positionProvider ? activeLinkedSnapshot?.portfolio : brokeragePortfolio;
 
+  const [linkedSnapshotVersion, setLinkedSnapshotVersion] = useState(0);
+  const handleBrokerageSynced = useCallback(() => {
+    setLinkedSnapshotVersion((version) => version + 1);
+    return onBrokerageSynced?.();
+  }, [onBrokerageSynced]);
+
+  // Only another provider or account clears the page. A sync reloads the same one in place, so its
+  // result stays on screen while the new snapshot loads.
+  useEffect(() => setLinkedSnapshot(null), [positionProvider, linkedAccount]);
+
   useEffect(() => {
-    setLinkedSnapshot(null);
     if (!positionProvider || !linkedAccount) return;
     const controller = new AbortController();
     void getBrokerageHouseholdPortfolio(positionProvider, {
@@ -510,7 +537,7 @@ function PortfolioScreenContent({
       }
     });
     return () => controller.abort();
-  }, [positionProvider, linkedAccount]);
+  }, [positionProvider, linkedAccount, linkedSnapshotVersion]);
 
   // On the brokerage route the household is narrowed to the scope's fund (or entity) when the
   // organization graph places its accounts; accounts it does not place are counted, never hidden
@@ -1176,6 +1203,8 @@ function PortfolioScreenContent({
 
           <BrokerDiscovery />
 
+          <BrokerageLinkFlow onSynced={handleBrokerageSynced} />
+
           {brokerageFundScope?.note ? (
             <p
               role="status"
@@ -1212,7 +1241,11 @@ function PortfolioScreenContent({
             ))}
           </div>
 
-          {brokerageAccount && brokerageInspector === "account" ? <BrokerageAccountReview account={brokerageAccount} /> : null}
+          {brokerageAccount && brokerageInspector === "account" ? <>
+            <BrokerageSyncNow key={brokerageAccount.fundAccountId} fundAccountId={brokerageAccount.fundAccountId}
+              accountLabel={brokerageAccount.displayName} environment={brokerageAccount.environment} onSynced={handleBrokerageSynced} />
+            <BrokerageAccountReview account={brokerageAccount} />
+          </> : null}
 
           {requestedBrokerageAccount && requestedBrokerageAccount !== "all" && scopedBrokeragePortfolio
             && !scopedBrokeragePortfolio.accounts.some((account) => account.fundAccountId === requestedBrokerageAccount) ? (
@@ -1469,9 +1502,11 @@ function PortfolioScreenContent({
         </WorkspaceWorkbenchShell>
         ) : null}
 
+      {showOverview && !retainedSource ? <PortfolioRiskStudies /> : null}
       {showOverview && !retainedSource ? <PortfolioWatchConditionsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioClassificationsPanel /> : null}
       {showOverview && !retainedSource ? <PortfolioRebalancePlanPanel /> : null}
+      {showOverview && !retainedSource ? <PortfolioWholeUnitsPanel /> : null}
 
       {showOverview && !retainedSource ? <AccountBalanceHistoryChart accountId={new URLSearchParams(location.search).get("fundAccountId") ?? new URLSearchParams(location.search).get("accountId")} /> : null}
 
@@ -1508,6 +1543,7 @@ function PortfolioScreenContent({
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <PortfolioChip label="Runs" value={vm.runCountLabel} />
+                {vm.selectedRun && <Link className="underline" to={investigationPath(vm.selectedRun.id, new URLSearchParams([...new URLSearchParams(location.search), ["origin", "portfolio"]]))}>Investigate result · {vm.selectedRun.title}</Link>}
                 <PortfolioChip label={vm.selectedRunChip.label} value={vm.selectedRunChip.value} />
               </div>
             </div>
@@ -1556,6 +1592,7 @@ function PortfolioScreenContent({
                     <div className="min-w-0">
                       <div className={eyebrowClassName(vm.runDrillInSummary.title)}>{vm.runDrillInSummary.title}</div>
                       <p role="status" className="mt-2 text-sm leading-6 text-muted-foreground">{vm.runDrillInSummary.description}</p>
+                      <CashForecastGuide current="run" />
                     </div>
                     <Button
                       size="sm"
@@ -1620,7 +1657,7 @@ function PortfolioScreenContent({
                             <span className="font-mono text-muted-foreground">{row.quantity}</span>
                             <span className="font-mono text-muted-foreground">{row.price}</span>
                             <span className="font-mono text-muted-foreground">{row.commission}</span>
-                            <span className="font-mono text-muted-foreground">{row.filledAt}</span>
+                            <span className="font-mono text-muted-foreground"><TimeText value={row.filledAt} precision="second" /></span>
                             <span className="break-words font-mono text-muted-foreground">{row.accountId}</span>
                           </div>
                         ))}
@@ -1857,6 +1894,10 @@ function PortfolioDrillInReturnDistribution({ profile, runTitle }: { profile: Eq
             ariaDescription={`${returns.length} daily returns. Mean ${drillInSignedPercent(mean)}, best ${drillInSignedPercent(
               best
             )}, worst ${drillInSignedPercent(worst)}, ${positiveShareLabel} positive days.`}
+            accessibleData={{
+              columns: ["Return from", "Up to", "Days"],
+              rows: bins.map((bin) => [drillInSignedPercent(bin.x0), drillInSignedPercent(bin.x1), bin.count])
+            }}
             bins={bins}
             mean={mean}
             inspection={inspection}

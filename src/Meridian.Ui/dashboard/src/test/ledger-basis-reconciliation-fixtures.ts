@@ -14,11 +14,22 @@ export function measurementFixture(): LedgerBasisReconciliation {
         attributions: [{ kind: "RecognitionOrTiming", eventKeyKind: "SourceEvent", eventKey: "event-2", primaryAmount: "0", comparisonAmount: "10", difference: "10", primaryJournalEntryIds: [], comparisonJournalEntryIds: ["journal-3"] }] }
     ],
     bridge: [
-      { section: "Assets", accountCount: 2, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" },
-      { section: "Revenue", accountCount: 1, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" },
-      { section: "NetAssets", accountCount: 2, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" }
+      { section: "Assets", accountCount: 2, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", notRecognized: "0", awaitingPosting: "0", periodClose: "0", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" },
+      { section: "Revenue", accountCount: 1, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", notRecognized: "0", awaitingPosting: "0", periodClose: "0", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" },
+      { section: "NetAssets", accountCount: 2, primaryTotal: "0", measurement: "0", classification: "0", recognitionOrTiming: "10", notRecognized: "0", awaitingPosting: "0", periodClose: "0", unexplainedResidual: "0", comparisonTotal: "10", difference: "10" }
     ],
-    economicEvents: [], contentHash: "a".repeat(64), methodology: "ledger-basis-reconciliation-v1",
-    accountsWithDifference: 2, accountsWithUnexplainedResidual: 0
+    economicEvents: [], contentHash: "a".repeat(64), methodology: "ledger-basis-reconciliation-v2",
+    accountsWithDifference: 2, accountsWithUnexplainedResidual: 0, eventsAwaitingPosting: 0
   };
+}
+
+/** The same 10 difference, settled by Book A's declaration: required there but not posted, or outside its policy. */
+export function settledFixture(kind: "NotRecognized" | "AwaitingPosting"): LedgerBasisReconciliation {
+  const result = measurementFixture();
+  for (const line of result.lines) {
+    line.attributions = line.attributions.map((attribution) => ({ ...attribution, kind, eventType: "synthetic.fair-value-mark", accountingDate: "2026-06-30" }));
+  }
+  result.bridge = result.bridge.map((section) => ({ ...section, recognitionOrTiming: "0", [kind === "NotRecognized" ? "notRecognized" : "awaitingPosting"]: "10" }));
+  result.eventsAwaitingPosting = kind === "AwaitingPosting" ? 1 : 0;
+  return result;
 }

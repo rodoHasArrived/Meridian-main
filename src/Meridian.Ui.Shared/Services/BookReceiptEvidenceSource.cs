@@ -161,7 +161,7 @@ public sealed partial class BookReceiptEvidenceSource(
                 .DistinctBy(p => p.PostingId).ToArray();
             var overallocated = uniquePostings.GroupBy(p => (p.JournalEntryId, p.Currency))
                 .Where(g => g.Sum(p => p.Amount) > ledger.Records(g.Key.JournalEntryId)
-                    .SelectMany(r => r.Entry.Lines).Where(IsCashLine)
+                    .SelectMany(r => r.Entry.Lines).Where(static line => LedgerCashAccounts.IsPostingChartCash(line.Account))
                     .Where(l => Equal(Currency(l, book.BaseCurrency), g.Key.Currency)).Sum(CashAmount))
                 .Select(g => g.Key.JournalEntryId).ToHashSet(StringComparer.Ordinal);
             if (overallocated.Count > 0)

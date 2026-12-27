@@ -17,13 +17,17 @@ public sealed record ArrangementRecordedAmendment(string RevisionId, DateOnly Re
 /// <para><c>OriginalRecordedOn</c>: When the original terms were recorded; nothing is known before it.</para>
 /// <para><c>Amendments</c>: Recorded amendments in recording order (non-decreasing <c>RecordedOn</c>).</para>
 /// <para><c>AsRecordedOn</c>: Optional recording date to reconstruct; amendments recorded later are ignored. Absent means the latest revision.</para>
+/// <para><c>AsOfDate</c>: Lines on or after this date are shown; defaults to the start date. It cannot follow any amendment's effective date, so every revised line stays in view.</para>
+/// <para><c>CurvePins</c>: Governed forward curves for floating resets after the as-of date. Every revision uses the same curves, so differences come from the terms alone.</para>
 /// </remarks>
 public sealed record FinancialArrangementRevisionHistoryRequest(
     FinancialArrangementDefinition Original,
     DateOnly OriginalRecordedOn,
     IReadOnlyList<ArrangementRecordedAmendment>? Amendments = null,
     DateOnly? AsRecordedOn = null,
-    DateTimeOffset? KnowledgeCutoff = null);
+    DateTimeOffset? KnowledgeCutoff = null,
+    DateOnly? AsOfDate = null,
+    IReadOnlyList<CashFlowCurvePin>? CurvePins = null);
 
 /// <summary>
 /// One immutable revision of the terms. Revision 0 is the original. <see cref="ChangesFromPrior"/>
@@ -77,8 +81,8 @@ public sealed record FinancialArrangementRevisionHistory(
 /// <summary>
 /// Builds a revision history by applying recorded amendments one at a time through
 /// <see cref="FinancialArrangementAnalysis.PreviewAmendment"/>, so each revision obeys the same
-/// supported-amendment rules (fixed-rate revisions, bullet maturity changes, no change before the
-/// effective date). It adds the recording dimension: an amendment may not change cash dated before
+/// supported-amendment rules (fixed-rate revisions, spread steps, commitment cancellations, dated
+/// fee, floor and cap steps, maturity changes, no change before the effective date). It adds the recording dimension: an amendment may not change cash dated before
 /// it was recorded, and the terms in force can be reconstructed as known on any recording date.
 /// </summary>
 public static class FinancialArrangementRevisions
@@ -89,13 +93,14 @@ public static class FinancialArrangementRevisions
 
     public const string Methodology =
         "Revision 0 is the original definition. Each recorded amendment is applied, in recording order, to the revision before it "
-        + "through the amendment preview: a rate change becomes a dated contractual rate revision and a maturity change is limited to bullet "
-        + "repayment. An amendment is refused when it changes cash dated before its effective date or before its recording date. "
+        + "through the amendment preview: a rate change becomes a dated contractual rate revision, a spread change a dated spread step, "
+        + "a cancellation a dated commitment reduction, and a fee, floor or cap change a dated step. A maturity change to "
+        + "amortizing repayment states how remaining principal is repaid. An amendment is refused when it changes cash dated before its effective date or before its recording date. "
         + "Terms as recorded on a date use only amendments recorded on or before that date; later amendments are not visible. "
-        + "Each revision is calculated over the full life from its start date with installed calendars and no forward curves.";
+        + "Each revision is calculated from the same as-of date (the start date unless another is stated) with installed calendars and the same pinned forward curves, if any.";
 
     public static FinancialArrangementRevisionHistory Reconstruct(FinancialArrangementRevisionHistoryRequest request,
-        IBusinessDayCalendarSource? calendars = null)
+        IBusinessDayCalendarSource? calendars = null, IReadOnlyList<CashFlowCurveSnapshot>? curves = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Original);
@@ -113,7 +118,8 @@ public static class FinancialArrangementRevisions
         }
 
         var original = request.Original;
-        var originalPreview = FinancialArrangementBuilder.Preview(new(original, original.StartDate, request.KnowledgeCutoff), calendars);
+        var originalPreview = FinancialArrangementBuilder.Preview(
+            new(original, request.AsOfDate ?? original.StartDate, request.KnowledgeCutoff, CurvePins: request.CurvePins), calendars, curves);
         if (!originalPreview.IsCalculated || originalPreview.Totals is null)
         {
             Add("OriginalNotCalculated", ArrangementDiagnosticSeverity.Error, "original", "The original arrangement must be valid and calculable before its history can be reconstructed.");
@@ -143,7 +149,7 @@ public static class FinancialArrangementRevisions
             }
             if (seen.TryGetValue(id, out var prior))
             {
-                if (prior.RecordedOn == recorded.RecordedOn && prior.Amendment == recorded.Amendment)
+                if (prior.RecordedOn == recorded.RecordedOn && prior.Amendment.SameTermsAs(recorded.Amendment))
                 {
                     Add("DuplicateRevisionIgnored", ArrangementDiagnosticSeverity.Info, field, $"Revision '{id}' was already applied with identical content; it has no further effect.");
                     continue;
@@ -160,8 +166,11 @@ public static class FinancialArrangementRevisions
             }
 
             var current = revisions[^1];
-            var preview = FinancialArrangementAnalysis.PreviewAmendment(new(current.Definition, recorded.Amendment, request.KnowledgeCutoff), calendars);
-            var refused = preview.Diagnostics.Where(d => d.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported).ToArray();
+            var preview = FinancialArrangementAnalysis.PreviewAmendment(
+                new(current.Definition, recorded.Amendment, request.KnowledgeCutoff, request.AsOfDate, request.CurvePins), calendars, curves);
+            // The amended terms' own reasons are included: "could not be calculated" alone names nothing to correct.
+            var refused = preview.Diagnostics.Concat(preview.Amended?.Diagnostics ?? [])
+                .Where(d => d.Severity is ArrangementDiagnosticSeverity.Error or ArrangementDiagnosticSeverity.Unsupported).ToArray();
             if (refused.Length > 0 || preview.Amended is not { IsCalculated: true, Totals: not null } amended)
             {
                 Add("RevisionRefused", ArrangementDiagnosticSeverity.Error, field, $"Revision '{id}' could not be applied to revision {current.RevisionNumber}; see the diagnostics.");
@@ -201,21 +210,21 @@ public static class FinancialArrangementRevisions
             inForce = revisions.FindLastIndex(r => r.RecordedOn <= asRecorded);
         }
 
-        return Result(inForce, previews[inForce], Governing(revisions, previews[inForce], inForce));
+        return Result(inForce, previews[inForce], Governing(revisions, previews, inForce));
     }
 
     /// <summary>
     /// Attributes each cash line of the terms in force to the latest revision (up to and including the
-    /// one in force) that changed the amount on that date and component; otherwise to the original.
+    /// one in force) that changed that fee, interest or principal amount on that date; otherwise to the original.
     /// </summary>
     private static IReadOnlyList<ArrangementGoverningRevision> Governing(IReadOnlyList<ArrangementRevision> revisions,
-        FinancialArrangementPreview terms, int inForce)
-        => terms.CashFlows.Select(line =>
+        IReadOnlyList<FinancialArrangementPreview> previews, int inForce)
+        => previews[inForce].CashFlows.Select(line =>
         {
             var owner = revisions[0];
             for (var r = inForce; r >= 1; r--)
             {
-                if (revisions[r].ChangesFromPrior.Any(d => d.Date == line.Date && d.Component == line.Component))
+                if (Amount(previews[r], line) != Amount(previews[r - 1], line))
                 {
                     owner = revisions[r];
                     break;
@@ -223,4 +232,8 @@ public static class FinancialArrangementRevisions
             }
             return new ArrangementGoverningRevision(line.Date, line.Component, line.ComponentId, line.Amount, owner.RevisionNumber, owner.RevisionId);
         }).ToArray();
+
+    /// <summary>One component's total on a date. Matched by identifier too, so one changed fee does not claim another paid that day.</summary>
+    private static decimal Amount(FinancialArrangementPreview preview, ArrangementCashFlowLine line)
+        => preview.CashFlows.Where(l => l.Date == line.Date && l.Component == line.Component && l.ComponentId == line.ComponentId).Sum(l => l.Amount);
 }

@@ -47,7 +47,7 @@ public sealed record LedgerEconomicEventCoverageBookDto(
     int UnattributedJournalCount)
 {
     /// <summary>
-    /// Period-close closing entries read for this book. They finalize the book's own period and are
+    /// Period-close closing entries, and reversals of them, read for this book. They finalize the book's own period and are
     /// never another book's consequence of an economic event, so they are counted here, not as events.
     /// </summary>
     public int ClosingEntryJournalCount { get; init; }
@@ -76,7 +76,10 @@ public sealed record LedgerEconomicEventCoverageEventDto(
     /// </summary>
     public IReadOnlyList<Guid> ReversedBookIds { get; init; } = [];
 
-    /// <summary>The event's accounting date: the UTC date of its earliest original posting in any book.</summary>
+    /// <summary>
+    /// The event's accounting date: the earliest date an original posting in any book was placed in a period
+    /// by. That is the posting's UTC date, or the exchange trade date of an automatic fill.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateOnly? AccountingDate { get; init; }
 
@@ -111,7 +114,7 @@ public sealed record LedgerEconomicEventCoverageDto(
     IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events,
     string? ContentHash)
 {
-    public const string MethodologyVersion = "ledger-economic-event-coverage-v4";
+    public const string MethodologyVersion = "ledger-economic-event-coverage-v6";
 
     public IReadOnlyList<LedgerEconomicEventCoverageBookDto> Books { get; init; } = Books ?? [];
     public IReadOnlyList<LedgerEconomicEventCoverageEventDto> Events { get; init; } = Events ?? [];

@@ -16,6 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="THIRD-PARTY-NOTICES.HiGHS.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
     <None Include="THIRD-PARTY-NOTICES.MathNet.txt" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
   </ItemGroup>
 

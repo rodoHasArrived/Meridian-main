@@ -59,7 +59,7 @@ public static partial class FinancialArrangementEvidence
         Require(evidence.EngineVersion == ContractualCashFlowVersions.Engine
             && evidence.MappingVersion == ContractualCashFlowVersions.Mapping
             && evidence.KernelVersion == ScheduleGenerator.KernelVersion
-            && evidence.SourceVersion == FinancialArrangementVersions.Builder
+            && evidence.SourceVersion == FinancialArrangementDelayedDraw.SourceVersion(request.Definition)
             && ContractualCashFlowVersions.IsSupportedPrepayment(evidence.PrepaymentVersion)
             && evidence.HasContractOverride && evidence.SourceTermsHash == preview.DefinitionHash,
             "The retained methodology or source identity is unsupported.");

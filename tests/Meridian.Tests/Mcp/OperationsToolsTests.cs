@@ -30,6 +30,7 @@ public sealed class OperationsToolsTests
 
         await tools.GetOperatorInboxAsync(Account.ToString());
         await tools.GetSetupReadinessAsync();
+        await tools.GetPageReadinessAsync(" /accounting/close ");
         await tools.GetFeatureCapabilitiesAsync();
         await tools.ListReconciliationBreaksAsync(status: "open", fundAccountId: "acct-7", ledgerBookId: Book.ToString(), assignee: "ops lead");
         await tools.GetReconciliationBreakAsync("brk:2026-12-01#7");
@@ -39,14 +40,17 @@ public sealed class OperationsToolsTests
         await tools.GetSecurityMasterRecordAsync(Security.ToString());
         await tools.GetSecurityMasterHistoryAsync(Security.ToString(), take: 5);
         await tools.SearchAuditTrailAsync(searchText: "override", objectKind: "order", fromUtc: DateTimeOffset.Parse("2026-12-01T09:00:00+02:00"), limit: 20);
+        await tools.ListInvestigationsAsync();
+        await tools.GetInvestigationChangesAsync(" inv-0123456789ab ");
 
-        handler.Requests.Should().HaveCount(11);
+        handler.Requests.Should().HaveCount(14);
         handler.Requests.Should().OnlyContain(request => request.Method == HttpMethod.Get);
         handler.Requests.Should().OnlyContain(request => request.Cookie.StartsWith("mdc-session=", StringComparison.Ordinal));
         handler.Requests.Should().OnlyContain(request => !request.HasAuthorization);
         handler.Requests.Select(request => request.Uri.PathAndQuery).Should().Equal(
             $"/api/workstation/operator/inbox?fundAccountId={Account:D}",
             "/api/workstation/setup-assistant",
+            "/api/workstation/setup-assistant/page-readiness?page=%2Faccounting%2Fclose",
             "/api/workstation/settings/feature-capabilities",
             $"/api/workstation/reconciliation/break-queue?status=Open&fundAccountId=acct-7&ledgerBookId={Book:D}&assignee=ops%20lead",
             "/api/workstation/reconciliation/break-queue/brk%3A2026-12-01%237",
@@ -55,7 +59,24 @@ public sealed class OperationsToolsTests
             "/api/workstation/security-master/securities?query=ACME%20%26%20Co&take=10&activeOnly=false",
             $"/api/workstation/security-master/securities/{Security:D}",
             $"/api/workstation/security-master/securities/{Security:D}/history?take=5",
-            "/api/execution/audit/search?searchText=override&objectKind=Order&fromUtc=2026-12-01T07%3A00%3A00.0000000%2B00%3A00&limit=20");
+            "/api/execution/audit/search?searchText=override&objectKind=Order&fromUtc=2026-12-01T07%3A00%3A00.0000000%2B00%3A00&limit=20",
+            "/api/workstation/operator/investigations",
+            "/api/workstation/operator/investigations/inv-0123456789ab/freshness");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("../inbox")]
+    [InlineData("inv/1")]
+    public async Task GetInvestigationChanges_RefusesAnIdentifierThatIsNotAnInvestigationId(string investigationId)
+    {
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        var read = () => tools.GetInvestigationChangesAsync(investigationId);
+
+        await read.Should().ThrowAsync<ArgumentException>();
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -86,6 +107,7 @@ public sealed class OperationsToolsTests
             .Message.Should().Contain("Open, InReview, Resolved, Dismissed, SignedOff");
         await Assert.ThrowsAsync<ArgumentException>(() => tools.SearchAuditTrailAsync(objectKind: "Trade"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetCloseReadinessAsync("not-a-guid"));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetPageReadinessAsync("accounting"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetSecurityMasterRecordAsync(Guid.Empty.ToString()));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync("../other"));
         await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync("brk\n7"));
@@ -137,6 +159,41 @@ public sealed class OperationsToolsTests
         (await tools.ListReconciliationBreaksAsync()).Should().Contain("exceeds the MCP response size limit; narrow the filters");
     }
 
+    [Theory]
+    [InlineData(" ..")]
+    [InlineData(".. ")]
+    [InlineData("\u00A0..")]
+    [InlineData(" . ")]
+    public async Task BreakTools_RefuseADotSegmentHiddenByWhitespace_WithoutCallingTheServer(string breakId)
+    {
+        // The identifier is trimmed before it is sent, so " .." would reach the URL as ".." and the
+        // HTTP client would collapse break-queue/../audit into a route that is not allowlisted.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync(breakId));
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakHistoryAsync(breakId));
+
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("taxonomy")]
+    [InlineData(" Taxonomy ")]
+    public async Task GetReconciliationBreak_RefusesTheTaxonomyRouteName_WithoutCallingTheServer(string breakId)
+    {
+        // break-queue/taxonomy is a sibling route; as an identifier it would return the case
+        // taxonomy presented as one break.
+        var handler = new RecordingHandler(HttpStatusCode.OK, "{}");
+        var tools = CreateTools(handler);
+
+        (await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakAsync(breakId)))
+            .Message.Should().Contain("list_reconciliation_breaks");
+        await Assert.ThrowsAsync<ArgumentException>(() => tools.GetReconciliationBreakHistoryAsync(breakId));
+
+        handler.Requests.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task OperationsRead_RefusesRoutesOutsideTheAllowlistAndIncompleteRouteValues()
     {
@@ -163,9 +220,10 @@ public sealed class OperationsToolsTests
             .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
             .OfType<string>()
             .Should().BeEquivalentTo(
-                "get_operator_inbox", "get_setup_readiness", "get_feature_capabilities", "list_reconciliation_breaks", "get_reconciliation_break",
+                "get_operator_inbox", "get_setup_readiness", "get_page_readiness", "get_feature_capabilities", "list_reconciliation_breaks", "get_reconciliation_break",
                 "get_reconciliation_break_history", "get_close_readiness", "search_security_master",
-                "get_security_master_record", "get_security_master_history", "search_audit_trail");
+                "get_security_master_record", "get_security_master_history", "search_audit_trail",
+                "list_investigations", "get_investigation_changes");
     }
 
     [Theory]

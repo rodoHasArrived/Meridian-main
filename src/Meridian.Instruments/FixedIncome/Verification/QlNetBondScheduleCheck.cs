@@ -10,8 +10,8 @@ using QlDate = QLNet.Date;
 namespace Meridian.Instruments.FixedIncome.Verification;
 
 /// <summary>
-/// Schedule-level independent check: rebuilds a fixed-rate or zero-coupon bond from its declared
-/// terms as a QLNet <c>FixedRateBond</c>/<c>ZeroCouponBond</c> (BSD-3-Clause, a C# port of
+/// Schedule-level independent check: rebuilds a fixed-rate, zero-coupon or floating-rate bond from its declared
+/// terms as a QLNet <c>FixedRateBond</c>, <c>ZeroCouponBond</c> or <c>Bond</c> of <c>FloatingRateCoupon</c>s (BSD-3-Clause, a C# port of
 /// QuantLib) and compares the generated coupon schedule, coupon amounts, accrued interest, prices,
 /// re-solved yield, durations, convexity and DV01 with what Meridian reported.
 /// </summary>
@@ -34,7 +34,8 @@ namespace Meridian.Instruments.FixedIncome.Verification;
 /// <para>
 /// Out of scope (reported as <see cref="BondPricingIndependentCheckStatus.NotComparable"/>): business-day
 /// adjusted ICMA accruals, long stubs, IMM or non-anchor rolls, compounded month-end anchors,
-/// day counts without a QLNet equivalent, simple-yield coupon bonds, and exercise scenarios.
+/// day counts without a QLNet equivalent, simple-yield coupon bonds, and exercise scenarios. Floating
+/// coupons (see the <c>Floating</c> part) reset at accrual start with unit gearing and intrinsic bounds.
 /// QLNet uses binary floating point; tolerances below are per measure and looser than Meridian's
 /// twelve-decimal rounding. Provenance: docs/reference/third-party-components.md.
 /// </para>
@@ -63,21 +64,27 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
         var version = QlNetBondPricingCheck.EngineVersion;
         if (ct.IsCancellationRequested)
             return BondScheduleIndependentCheckResult.Unavailable(engine, version, "The independent check was cancelled.");
-        var method = NeedsCalendar(input.Spec) ? CalendarMethod : MethodDescription;
+        var method = DescribeMethod(input);
         var previous = Settings.evaluationDate();
+        // Floating coupons, indexes and pricers subscribe to each other and to process-wide lists; nothing here
+        // outlives the call or needs notifying, so skip that bookkeeping on this thread.
+        using var quiet = input.Floating is null ? default : WeakEventSource.SuppressNotifications();
         try
         {
             if (!TryMapContract(input, out var plan, out var reason))
                 return BondScheduleIndependentCheckResult.NotComparable(engine, version, method, reason!);
             var settlement = ToQl(input.SettlementDate);
             // QLNet's evaluation date is thread-static; every call below also passes settlement explicitly.
-            Settings.setEvaluationDate(settlement);
+            // For floating bonds it separates observed resets from projected ones, so it is the economic date.
+            Settings.setEvaluationDate(input.Floating is { } floating ? ToQl(floating.EconomicDate) : settlement);
             if (NeedsCalendar(input.Spec))
                 return CheckCalendarSchedule(input, plan, settlement, ct);
             var bond = plan.BuildBond();
             ct.ThrowIfCancellationRequested();
 
             var flows = CompareFlows(input, bond, settlement);
+            var floatingCoupons = plan.Floating is null ? null : CompareFloatingCoupons(input,
+                bond.cashflows().OfType<FloatingRateCoupon>().Where(coupon => coupon.date() > settlement));
             var yield = (double)input.AnnualYield;
             var rate = new InterestRate(yield, plan.DiscountDayCounter, plan.Compounding, plan.Frequency);
             var accrued = bond.accruedAmount(settlement);
@@ -98,7 +105,7 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
 
             var meridian = input.MeridianMeasures;
             var convexityTolerance = Math.Max(0.000001m, Math.Abs(meridian.Convexity) * ConvexityRelativeTolerance);
-            IReadOnlyList<BondPricingMeasureComparison> comparisons =
+            List<BondPricingMeasureComparison> comparisons =
             [
                 Compare("AccruedInterest", input.AccruedInterest, accrued, AccruedTolerance),
                 Compare("DirtyPrice", meridian.DirtyPrice, dirty, PriceTolerance),
@@ -109,9 +116,13 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
                 Compare("Convexity", meridian.Convexity, convexity, convexityTolerance),
                 Compare("Dv01", meridian.Dv01, dv01, Dv01Tolerance)
             ];
+            if (plan.Floating is { } coupons && input.Floating!.SpreadDv01 is { } spreadDv01)
+                comparisons.Add(Compare("SpreadDv01", spreadDv01,
+                    BondFunctions.dirtyPrice(coupons.BuildBond(OneBasisPoint), rate, settlement) - dirty, Dv01Tolerance));
             var failedMeasures = comparisons.Where(static c => !c.WithinTolerance).Select(static c => c.Measure).ToList();
             var failedFlows = flows.Count(static f => !f.Matches);
-            var status = failedMeasures.Count == 0 && failedFlows == 0
+            var failedResets = floatingCoupons?.Count(static c => !c.Matches) ?? 0;
+            var status = failedMeasures.Count == 0 && failedFlows == 0 && failedResets == 0
                 ? BondPricingIndependentCheckStatus.Agreed
                 : BondPricingIndependentCheckStatus.Diverged;
             string? why = null;
@@ -120,11 +131,13 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
                 var parts = new List<string>();
                 if (failedFlows > 0)
                     parts.Add($"{failedFlows} cash-flow date(s) differ");
+                if (failedResets > 0)
+                    parts.Add($"{failedResets} floating reset(s) differ");
                 if (failedMeasures.Count > 0)
                     parts.Add("measures outside tolerance: " + string.Join(", ", failedMeasures));
                 why = string.Join("; ", parts) + ".";
             }
-            return new(status, engine, version, MethodDescription, comparisons, flows, why);
+            return ForFloating(new(status, engine, version, method, comparisons, flows, why), floatingCoupons);
         }
         catch (OperationCanceledException)
         {
@@ -148,7 +161,7 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
         Func<Bond> BuildBond,
         DayCounter DiscountDayCounter,
         Compounding Compounding,
-        Frequency Frequency, Schedule? Grid = null);
+        Frequency Frequency, Schedule? Grid = null, FloatingLeg? Floating = null);
 
     private static bool TryMapContract(BondScheduleIndependentCheckInput input, out ContractPlan plan, out string? reason)
     {
@@ -208,6 +221,9 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
         if (!IsMappedDayCount(input.DayCount))
             return Fail($"Day count {input.DayCount} has no QLNet equivalent in this check.", out reason);
 
+        if (input.Floating is not null && !TryValidateFloating(input.Floating, out reason))
+            return false;
+
         var rule = spec.Direction == ScheduleDirection.Backward ? DateGeneration.Rule.Backward : DateGeneration.Rule.Forward;
         var level = input.CouponCashBasis == "Level";
         var schedule = new Schedule(ToQl(input.IssueDate), ToQl(input.MaturityDate), new Period(frequency), new NullCalendar(),
@@ -221,9 +237,12 @@ public sealed partial class QlNetBondScheduleCheck : IBondScheduleIndependentChe
         Bond Build() => new FixedRateBond(0, Face, schedule, [coupon], level ? periodRatio : dayCounter,
             QlBusinessDayConvention.Unadjusted, Face, issue, new NullCalendar(), null, null,
             QlBusinessDayConvention.Unadjusted, false);
+        var floatingLeg = input.Floating is null ? null
+            : new FloatingLeg(input.Floating, ToQl(input.SettlementDate), issue, Build, level ? periodRatio : dayCounter);
+        Func<Bond> build = floatingLeg is null ? Build : () => floatingLeg.BuildBond(0d);
         plan = input.Convention == BondYieldConvention.NominalPeriodic
-            ? new ContractPlan(Build, periodRatio, Compounding.Compounded, frequency, schedule)
-            : new ContractPlan(Build, new Actual365Fixed(), Compounding.Compounded, Frequency.Annual, schedule);
+            ? new ContractPlan(build, periodRatio, Compounding.Compounded, frequency, schedule, floatingLeg)
+            : new ContractPlan(build, new Actual365Fixed(), Compounding.Compounded, Frequency.Annual, schedule, floatingLeg);
         return true;
     }
 

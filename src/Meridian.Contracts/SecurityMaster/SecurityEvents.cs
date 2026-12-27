@@ -73,6 +73,16 @@ public static class SecurityMasterEventPayloads
     /// </summary>
     public const string ValidFromMetadataKey = "validFrom";
 
+    /// <summary>Set only by a governed canonical publication. Its change awaits that revision's routing decision.</summary>
+    public const string ApprovedRevisionIdMetadataKey = "approvedRevisionId";
+
+    /// <summary>The authority reference recorded by a governed creation or amendment, when present.</summary>
+    public static Guid? ApprovedRevisionId(JsonElement metadata)
+        => metadata.ValueKind == JsonValueKind.Object
+           && metadata.TryGetProperty(ApprovedRevisionIdMetadataKey, out var id)
+           && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var revisionId)
+            ? revisionId : null;
+
     /// <summary>Every payload family this node can replay, with its newest supported version.</summary>
     public static IReadOnlyDictionary<string, int> SupportedVersions { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
     {

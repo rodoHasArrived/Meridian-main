@@ -1,5 +1,6 @@
 import { openBreaksHref } from "@/lib/reconciliation-break-links";
 import { buildCloseBoard } from "@/lib/close-board";
+import { buildCloseIssueNaming, lateAdjustmentName, reportPackageName } from "./accounting-screen.close-record-names";
 import { accountingCloseReadinessBlockReason, accountingCloseScopeKey } from "./accounting-screen.close-scope";
 import type { CloseWorkflowQuery } from "./accounting-screen.close-sources";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -258,7 +259,7 @@ export function useAccountingCloseReportPackageViewModel(
       ]);
       setSelectedPackageId(bundle.financialStatements.packageId);
       setExportManifest(null);
-      setBuildStatusText(`Built report package ${bundle.financialStatements.packageId}.`);
+      setBuildStatusText(`Built: ${reportPackageName(bundle)}.`);
       setBuildStatusTone("success");
     } catch (error) {
       setBuildStatusText(formatAccountingWorkflowError(error, "Report package could not be built."));
@@ -288,7 +289,7 @@ export function useAccountingCloseReportPackageViewModel(
       ]);
       setSelectedPackageId(certified.financialStatements.packageId);
       setExportManifest(null);
-      setCertifyStatusText(`Certified report package ${certified.financialStatements.packageId}.`);
+      setCertifyStatusText(`Certified: ${reportPackageName(certified)}.`);
       setCertifyStatusTone("success");
     } catch (error) {
       setCertifyStatusText(formatAccountingWorkflowError(error, "Report package could not be certified."));
@@ -681,13 +682,13 @@ export function useAccountingCloseReportPackageViewModel(
 
     const adjustment = closePlan.lateAdjustments.find((item) => item.requestId === requestId) ?? null;
     if (!adjustment) {
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} is no longer loaded.`);
+      setReviewLateAdjustmentStatusText("That late adjustment is no longer loaded.");
       setReviewLateAdjustmentStatusTone("danger");
       return;
     }
 
     if (adjustment.approvalState === "Approved" || adjustment.approvalState === "Rejected") {
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} is already ${adjustment.approvalState.toLowerCase()}.`);
+      setReviewLateAdjustmentStatusText(`${lateAdjustmentName(adjustment)} is already ${adjustment.approvalState.toLowerCase()}.`);
       setReviewLateAdjustmentStatusTone("danger");
       return;
     }
@@ -710,7 +711,7 @@ export function useAccountingCloseReportPackageViewModel(
         correlationId: `browser-late-adjustment-review-${workflow.workflowId}-${requestId}-${decision.toLowerCase()}`
       });
       setClosePlan(nextPlan);
-      setReviewLateAdjustmentStatusText(`Late adjustment ${requestId} ${action}.`);
+      setReviewLateAdjustmentStatusText(`${lateAdjustmentName(adjustment)} ${action}.`);
       setReviewLateAdjustmentStatusTone("success");
     } catch (error) {
       setReviewLateAdjustmentStatusText(formatAccountingWorkflowError(error, "Late adjustment review could not be retained."));
@@ -1311,14 +1312,17 @@ function buildAccountingCloseReportPackageViewState({
   const blockedCalendarCount = closeCalendar.filter((item) => item.statusTone === "danger").length;
   const closeValidationIssues = closePlan?.validationIssues ?? [];
   const packageValidationIssues = selectedBundle?.validationIssues ?? [];
+  const issueNaming = buildCloseIssueNaming(closePlan, packages);
   const validationIssues = [
     ...closeValidationIssues,
     ...packageValidationIssues
   ].map<AccountingConfigurationIssueViewModel>((issue, index) => ({
     id: `${issue.code}-${issue.targetId ?? index}`,
     label: `${issue.severity} | ${issue.code}`,
-    message: issue.message,
+    message: issueNaming.message(issue.message),
     detail: issue.targetId ?? "No target",
+    targetId: issue.targetId ?? null,
+    targetLabel: issueNaming.targetLabel(issue.targetId),
     tone: issue.severity === "Critical" ? "danger" : issue.severity === "Warning" ? "warning" : "default"
   }));
   const evidenceReviewRows = buildCloseEvidenceReviewRows(closePlan, selectedBundle, validationIssues, locked);
@@ -1588,7 +1592,7 @@ function buildAccountingCloseReportPackageViewState({
         id: "packages",
         label: "Packages",
         value: String(packageRows.length),
-        detail: selectedPackage ? `${selectedPackage.packageId} is selected.` : "No certified package history is available.",
+        detail: selectedPackage ? `${selectedPackage.name} is selected.` : "No certified package history is available.",
         tone: packageRows.length > 0 ? certificationTone : "default"
       },
       {
@@ -2228,7 +2232,7 @@ function buildCloseEvidenceReviewRows(
       rowId: `late-adjustment-evidence-${adjustment.requestId}`,
       issueCode: null,
       targetId: adjustment.requestId,
-      label: adjustment.journalEntryId,
+      label: lateAdjustmentName(adjustment),
       categoryLabel: "Late adjustment",
       evidenceLabel: formatCount(adjustment.evidenceLinks.length, "evidence link"),
       statusLabel: adjustment.approvalState,
@@ -2249,7 +2253,7 @@ function buildCloseEvidenceReviewRows(
       rowId: `report-package-evidence-${bundle.financialStatements.packageId}`,
       issueCode: null,
       targetId: bundle.financialStatements.packageId,
-      label: bundle.financialStatements.packageId,
+      label: reportPackageName(bundle),
       categoryLabel: "Report package",
       evidenceLabel: formatCount(evidenceCount, "evidence link"),
       statusLabel: formatAccountingCertificationState(bundle.certification.state),
@@ -2276,7 +2280,7 @@ function buildCloseEvidenceReviewRows(
       categoryLabel: "Blocker review",
       evidenceLabel: latestReview
         ? `${formatCount(latestReview.evidenceLinks.length, "review evidence link")} retained`
-        : issue.detail,
+        : issue.targetLabel ?? issue.detail,
       statusLabel: latestReview ? "Review retained" : "Review required",
       statusTone: latestReview ? "success" : issue.tone,
       detailLabel: issue.message,
@@ -2312,6 +2316,7 @@ function buildLateAdjustmentRow(
       : null;
 
   return {
+    name: lateAdjustmentName(adjustment),
     requestId: adjustment.requestId,
     journalEntryId: adjustment.journalEntryId,
     amountLabel: formatCurrencyWithCode(adjustment.amount, adjustment.currency, { signed: true }),
@@ -2347,6 +2352,7 @@ function buildAccountingReportPackageRow(
   ]).size;
 
   return {
+    name: reportPackageName(bundle),
     packageId,
     periodLabel: bundle.financialStatements.periodId,
     certificationLabel: formatAccountingCertificationState(certificationState),

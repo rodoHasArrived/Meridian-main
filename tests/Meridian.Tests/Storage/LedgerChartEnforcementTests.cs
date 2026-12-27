@@ -22,6 +22,7 @@ public sealed class LedgerChartEnforcementTests
     [Fact]
     public void NameOnlyAccount_IsReportedByDefaultAndRefusedWhenEnforced()
     {
+        var sourceEventId = Guid.NewGuid();
         var entry = Journal(
             (StandardChartOfAccounts.Instance.Resolve(LedgerAccountRole.Cash), null),
             (new LedgerAccount("Made Up Expense", LedgerAccountType.Expense), null));
@@ -29,8 +30,9 @@ public sealed class LedgerChartEnforcementTests
         LedgerChartEnforcement.Apply(LedgerChartEnforcementMode.Off, entry).Should().BeEmpty();
         LedgerChartEnforcement.Apply(LedgerChartEnforcementMode.Report, entry)
             .Should().ContainSingle().Which.Account.Name.Should().Be("Made Up Expense");
-        var enforce = () => LedgerChartEnforcement.Apply(LedgerChartEnforcementMode.Enforce, entry);
-        enforce.Should().Throw<LedgerValidationException>().WithMessage("*no chart of accounts vouches for: 'Made Up Expense' (Expense)*");
+        var enforce = () => LedgerChartEnforcement.Apply(LedgerChartEnforcementMode.Enforce, entry, sourceEventId: sourceEventId);
+        enforce.Should().Throw<LedgerValidationException>().WithMessage(
+            $"*'{entry.JournalEntryId}'*source event '{sourceEventId:D}'*no chart of accounts vouches for: 'Made Up Expense' (Expense)*");
     }
 
     [Theory]

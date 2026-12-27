@@ -461,7 +461,7 @@ public sealed class AccountingMigrationRunExecutionService
             return false;
         }
 
-        var kindCode = MigrationKindCode(request.Kind);
+        var kindCode = AccountingMigrationRolloutRules.KindCode(request.Kind);
         var ledgerBookId = request.LedgerBookId.Value.ToString("D");
         return request.EvidenceLinks.Any(reference =>
             ReferencesEvidenceToken(reference, tenantId) &&
@@ -537,7 +537,7 @@ public sealed class AccountingMigrationRunExecutionService
             ledgerBookId.HasValue)
         {
             evidence.Add(
-                $"evidence://migration/tenant/{tenantId}/company/{companyId}/fund/{fundProfileId}/ledger-book/{ledgerBookId:D}/{MigrationKindCode(request.Kind)}/{status.ToString().ToLowerInvariant()}/run/{runId}");
+                $"evidence://migration/tenant/{tenantId}/company/{companyId}/fund/{fundProfileId}/ledger-book/{ledgerBookId:D}/{AccountingMigrationRolloutRules.KindCode(request.Kind)}/{status.ToString().ToLowerInvariant()}/run/{runId}");
         }
 
         if (!string.IsNullOrWhiteSpace(request.CorrelationId))
@@ -653,7 +653,7 @@ public sealed class AccountingMigrationRunExecutionService
         string fundProfileId,
         Guid? ledgerBookId,
         DateTimeOffset timestamp)
-        => $"migration-run-{MigrationKindCode(kind)}-{Sanitize(fundProfileId)}-{ledgerBookId?.ToString("N") ?? "unscoped"}-{timestamp:yyyyMMddHHmmss}";
+        => $"migration-run-{AccountingMigrationRolloutRules.KindCode(kind)}-{Sanitize(fundProfileId)}-{ledgerBookId?.ToString("N") ?? "unscoped"}-{timestamp:yyyyMMddHHmmss}";
 
     private static string BuildSummary(
         AccountingMigrationRunKindDto kind,
@@ -683,17 +683,6 @@ public sealed class AccountingMigrationRunExecutionService
             ? $"{MigrationKindLabel(kind)} migration run completed, but certification was not retained."
             : $"{MigrationKindLabel(kind)} migration run completed as a retained rollout artifact.";
     }
-
-    private static string MigrationKindCode(AccountingMigrationRunKindDto kind)
-        => kind switch
-        {
-            AccountingMigrationRunKindDto.LedgerBookScope => "ledger-book-scope",
-            AccountingMigrationRunKindDto.HistoricalJournalBackfill => "historical-journal-backfill",
-            AccountingMigrationRunKindDto.DimensionalBackfill => "dimensional-backfill",
-            AccountingMigrationRunKindDto.AccountingConfigurationPromotion => "configuration-promotion",
-            AccountingMigrationRunKindDto.CloseReportingEvidence => "close-reporting-evidence",
-            _ => kind.ToString().ToLowerInvariant()
-        };
 
     private static string MigrationKindLabel(AccountingMigrationRunKindDto kind)
         => kind switch

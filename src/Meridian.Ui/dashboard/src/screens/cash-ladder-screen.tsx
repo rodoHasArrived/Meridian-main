@@ -2,6 +2,7 @@ import { CashLadderLiquidity } from "./cash-ladder-screen.liquidity";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { CashInTransitPanel } from "@/screens/cash-ladder-screen.cash-in-transit";
 import { CashLadderPeriodComparison } from "@/screens/cash-ladder-screen.comparison";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { AccountBondPlanningPanel } from "@/components/meridian/account-bond-planning-panel";
 import { BankBalanceReviewPanel } from "@/components/meridian/bank-balance-review-panel";
 import { useEffect, useRef, useState } from "react";
@@ -166,21 +167,24 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
   const [scenarioId, setScenarioId] = useState("base");
   const [minimumCashInput, setMinimumCashInput] = useState("");
   const [appliedMinimumCash, setAppliedMinimumCash] = useState<number | undefined>(undefined);
-  const [selection, setSelection] = useState<{ requestKey: string; index: number; date?: string } | null>(null);
+  const [selection, setSelection] = useState<{ requestKey: string; index: number; date?: string; milestone?: string } | null>(null);
   const [evidenceSelection, setEvidenceSelection] = useState<{ requestKey: string; row: CashLadderDrillRow } | null>(null);
   const requestKey = JSON.stringify([fundAccountId, scenarioId, appliedMinimumCash]);
   const ladder = result?.requestKey === requestKey ? result.ladder : null;
   const status = result?.requestKey === requestKey ? result.status : "loading";
   const selectedBucket = selection?.requestKey === requestKey ? selection.index : null;
-  const setSelectedBucket = (index: number | null, date?: string) => {
-    setSelection(index === null ? null : { requestKey, index, date });
+  const flowCard = useRef<HTMLDivElement>(null);
+  const drillOrigin = useRef<HTMLAnchorElement | null>(null);
+  const setSelectedBucket = (index: number | null, date?: string, milestone?: string, origin?: HTMLAnchorElement) => {
+    drillOrigin.current = origin ?? null;
+    setSelection(index === null ? null : { requestKey, index, date, milestone });
     setEvidenceSelection(null);
+    if (origin) flowCard.current?.focus();
   };
   const minimumCashDirty = useRef(false);
-  const flowsCard = useRef<HTMLDivElement>(null);
   const inspectFlows = (index: number, date?: string) => {
     setSelectedBucket(index, date);
-    flowsCard.current?.focus();
+    flowCard.current?.focus();
   };
 
   useEffect(() => {
@@ -265,6 +269,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             <p className="text-sm text-muted-foreground">
               Projected portfolio inflows and outflows by source, joined with opening cash and capital activity.
             </p>
+            <CashForecastGuide current="portfolio" />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -356,7 +361,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
             ))}
           </div>
 
-          {ladder ? <CashLadderLiquidity ladder={ladder} selectBucket={inspectFlows} /> : null}
+          {ladder ? <CashLadderLiquidity ladder={ladder} selectBucket={setSelectedBucket} /> : null}
 
           <Card>
             <CardHeader className="pb-2">
@@ -564,18 +569,22 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
           </Card>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <Card id="cash-ladder-contributing-flows" ref={flowsCard} role="region" aria-labelledby="cash-ladder-flow-title"
-              tabIndex={-1} className="min-w-0 xl:col-span-2">
+            <Card ref={flowCard} id="cash-ladder-contributing-flows" tabIndex={-1}
+              role="region" aria-label="Settlement evidence" className="min-w-0 xl:col-span-2 focus-visible:outline">
               <CardHeader className="pb-2">
                 <CardTitle id="cash-ladder-flow-title" aria-live="polite">
                   {selectedBucketLabel ? `Contributing flows · ${selectedBucketLabel}` : "Contributing flows"}
                 </CardTitle>
                 <CardDescription>
                   {selectedBucketLabel
-                    ? selectedDate ? `${dailyEvents} · ${activeScenario?.displayName ?? ladder?.scenarioId}. All projected flows due that day, including offsets. The balance also reflects opening cash and prior days.`
+                    ? selectedDate ? `${selection?.milestone} · ${dailyEvents} · ${activeScenario?.displayName ?? ladder?.scenarioId}. All projected flows due that day, including offsets. The balance also reflects opening cash and prior days.`
                       : "Every flow in the selected bucket, traceable to its projection run and Security Master terms version."
                     : "Select a bar or a daily liquidity date to inspect its projected flows."}
                 </CardDescription>
+                {selectedDate && (
+                  <Button type="button" size="sm" variant="outline" className="mb-2"
+                    onClick={() => drillOrigin.current?.focus()}>Return to daily liquidity</Button>
+                )}
                 {selectedBucket !== null && ladder?.liquidity ? (
                   <div className="flex flex-wrap items-center gap-3">
                     {selectedDate ? (
@@ -592,7 +601,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
                   getRowId={(row) => row.id}
                   emptyText={
                     selectedBucketLabel
-                      ? selectedDate ? "No matching dated flows returned." : "No flows in the selected bucket."
+                      ? selectedDate ? "Settlement evidence unavailable for this date." : "No flows in the selected bucket."
                       : "Select a bucket in the chart to inspect its contributing flows."
                   }
                   ariaLabel="Cash ladder contributing flows"

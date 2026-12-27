@@ -1,5 +1,7 @@
+import { ProviderSetupWorkflowSteps } from "./data-screen.provider-setup-steps";
 import { PlaidConnectionEvidence, PlaidConnections } from "./data-screen.plaid-evidence";
 import { FinancialSyncPanel } from "./data-screen.financial-sync";
+import { PlaidLinkEvidence } from "./data-screen.plaid-link-evidence";
 import { ProviderRecovery } from "./data-screen.provider-recovery";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
@@ -14,10 +16,8 @@ import {
   Plus,
   RadioTower,
   RefreshCcw,
-  ShieldCheck,
-  TimerReset
+  ShieldCheck
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StatStrip } from "@/components/meridian/stat-strip";
@@ -58,15 +58,15 @@ import {
 import { CapabilityMatrixRegion } from "@/screens/data-screen.capability-matrix";
 import { useInstrumentAvailabilityPanel } from "@/screens/data-screen.instrument-availability.view-model";
 import { InstrumentAvailabilityRegion } from "@/screens/data-screen.instrument-availability";
-import {
-  useCorporateActionInboxPanel
-} from "@/screens/data-screen.corporate-action-inbox.view-model";
+import { useCorporateActionInboxPanel } from "@/screens/data-screen.corporate-action-inbox.view-model";
 import { CorporateActionInboxRegion } from "@/screens/data-screen.corporate-action-inbox";
 import { useCoverageGapsPanel } from "@/screens/data-screen.coverage-gaps.view-model";
 import { CoverageGapsRegion, DataQualityRegion } from "@/screens/data-screen.data-regions";
 import { DataOverviewHub, RouteFocusCard } from "@/screens/data-screen-navigation-panels";
 import { CanonicalSymbolRegistryRegion } from "@/screens/data-screen.canonical-symbols";
 import { ProviderAccountingRegion } from "@/screens/data-screen.provider-accounting";
+import { useBankSetupLink } from "@/screens/data-screen.bank-setup-link";
+import { useHistoryLoadLink } from "@/screens/data-screen.history-load-link";
 import { FailoverRegion } from "@/screens/data-screen.failover";
 import { AlpacaFeedRegion } from "@/screens/data-screen.alpaca-feed";
 import { canTestProviderDraft } from "@/screens/data-screen.draft-verification";
@@ -92,6 +92,7 @@ import {
   DATA_PROVIDER_DETAIL_PANEL_ID,
   useDataViewModel
 } from "@/screens/data-screen.view-model";
+import { ProviderSetupElsewhere, ProviderSetupNextAction } from "@/screens/data-screen.provider-setup.sections";
 import type { DataWorkspaceResponse } from "@/types";
 import type {
   BackfillLiveProgressState,
@@ -103,9 +104,7 @@ import type {
   DataOperationsProviderDetailState,
   DataOperationsProviderRow,
   DataOperationsProviderSummaryCardState,
-  ProviderSetupInstitutionSearchState,
-  ProviderSetupWorkflowStepState,
-  ProviderSetupNextActionState
+  ProviderSetupInstitutionSearchState
 } from "@/screens/data-screen.view-model";
 import type { DataUploadWorkbookReviewState } from "@/screens/data-screen.workbook-review";
 import { ProviderConnectionTemplatesDialog } from "@/components/data/provider-connection-templates-dialog";
@@ -123,7 +122,7 @@ import { applyCrossScreenCounts, countProviderHealth, formatProviderHealth, sele
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { statusPanelClass, statusTextClass } from "@/design-system/status-styles";
 
-import { VALUE_STATE_LABELS } from "@/lib/format";
+import { VALUE_STATE_LABELS, formatTimestamp } from "@/lib/format";
 interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
@@ -281,7 +280,8 @@ function DataScreenContent({
     providerRoutingTrustSnapshots
   ]);
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
-  const vm = useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence);
+  const vm = useHistoryLoadLink(useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence), Boolean(data));
+  const bankSetupLinked = useBankSetupLink(vm);
   // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
   const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });
@@ -611,7 +611,7 @@ function DataScreenContent({
         ) : null}
       </section>
 
-      {vm.providerSetupOpen ? <ProviderSetupEntry vm={vm}
+      {vm.providerSetupOpen ? bankSetupLinked ? <ProviderSetupDialog vm={vm} /> : <ProviderSetupEntry vm={vm}
         connections={providerRoutingConnections ?? []} onSaved={onProviderSetupConfigured} /> : null}
       <BackfillTriggerDialog vm={vm} onBackfillCompleted={() => void onBackfillCompleted?.("data")} />
     </div>
@@ -1272,21 +1272,56 @@ function ProviderSetupEntry({ vm, connections, onSaved }: {
 
 function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
   const draftRejected = vm.providerDraftTest.result !== null && vm.providerDraftTest.result.status !== "Verified";
+  const bankSearch = vm.providerSetupDialogState.institutionSearch;
+  const connection = bankSearch && vm.plaidConnections.find(item => item.connectionId === vm.plaidConnectionId);
+  const linking = Boolean(bankSearch?.linkTokenAction.busy);
+  const pending = bankSearch?.linkedEvidence?.pendingMapping ? bankSearch.linkedEvidence : null;
+  const bankOnly = Boolean(connection || linking || pending);
+  const bankSetup = bankSearch && (
+    <>
+      {vm.plaidConnections.length > 0 ? (
+        <label className="grid gap-1 text-sm">
+          Plaid connection for a new bank
+          <Select value={vm.plaidConnectionId} onChange={event => vm.selectPlaidConnection(event.currentTarget.value)}
+            disabled={bankSearch.linkTokenAction.busy || vm.providerPhase === "submitting"}>
+            <option value="">Use host settings</option>
+            {vm.plaidConnections.map(item => (
+              <option key={item.connectionId} value={item.connectionId}>
+                {item.displayName} ({item.connectionId}) · {item.credentialEnvironment ?? "Unknown environment"}
+              </option>
+            ))}
+          </Select>
+        </label>
+      ) : null}
+      <ProviderSetupInstitutionSearch
+        state={bankSearch}
+        onQueryChange={vm.updatePlaidInstitutionQuery}
+        onSearch={vm.searchPlaidInstitutions}
+        onSelect={vm.selectPlaidInstitution}
+        onCreateLinkToken={vm.createPlaidLinkToken}
+      />
+    </>
+  );
   return (
-    <Dialog open={vm.providerSetupOpen} onOpenChange={(open) => { if (!open) vm.closeProviderSetup(); }}>
+    <Dialog open={vm.providerSetupOpen} onOpenChange={(open) => { if (!open && !linking) vm.closeProviderSetup(); }}>
       <DialogContent aria-labelledby={vm.providerSetupDialogState.titleId} aria-describedby={vm.providerSetupDialogState.descriptionId}>
         <div className="flex items-start justify-between gap-4">
           <DialogHeader className="mb-0">
             <div className="eyebrow-label">Data providers</div>
-            <DialogTitle id={vm.providerSetupDialogState.titleId}>Configure provider</DialogTitle>
+            <DialogTitle id={vm.providerSetupDialogState.titleId}>
+              {pending ? "Review bank accounts" : bankOnly ? "Link a bank" : "Configure provider"}
+            </DialogTitle>
             <DialogDescription id={vm.providerSetupDialogState.descriptionId}>
-              Register a data or brokerage provider with Meridian and seed routing for selected capabilities.
+              {pending ? bankSearch?.linkTokenStatusLabel : connection
+                ? `Plaid Link uses the credentials saved for ${connection.displayName} (${connection.credentialEnvironment ?? "unknown environment"}).`
+                : linking ? "Complete the secure bank connection in Plaid Link."
+                : "Register a data or brokerage provider with Meridian and seed routing for selected capabilities."}
             </DialogDescription>
           </DialogHeader>
           <DialogCloseButton
             label={vm.providerSetupDialogState.closeButtonLabel}
-            disabled={vm.providerPhase === "submitting"}
-            disabledReason={vm.providerSetupDialogState.closeButtonDisabledReason}
+            disabled={vm.providerPhase === "submitting" || linking}
+            disabledReason={linking ? "Finish or exit Plaid Link first." : vm.providerSetupDialogState.closeButtonDisabledReason}
             onClick={vm.closeProviderSetup}
           />
         </div>
@@ -1349,6 +1384,30 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
               <Button onClick={vm.openProviderSetup}>Configure another</Button>
             </div>
           </div>
+        ) : bankOnly ? (
+          <div className="mt-5 grid gap-4">
+            {pending ? (
+              <div>
+                {connection ? (
+                  <p className="break-words text-sm text-muted-foreground">
+                    {connection.displayName} ({connection.connectionId}) · {connection.credentialEnvironment ?? "Unknown environment"}
+                  </p>
+                ) : null}
+                <PlaidLinkEvidence evidence={pending} />
+              </div>
+            ) : <>
+              {vm.providerForm.environment === "live" || connection?.credentialEnvironment?.toLowerCase() === "production" ? (
+                <Checkbox label={connection ? "Acknowledge live Plaid access for this connection" : "Acknowledge live provider access before setup"}
+                  checked={Boolean(vm.providerForm.liveAcknowledged)}
+                  disabled={bankSearch?.linkTokenPhase === "exchanging" || bankSearch?.linkTokenPhase === "linked"}
+                  onCheckedChange={vm.setProviderLiveAcknowledged} />
+              ) : null}
+              {bankSetup}
+            </>}
+            <div className="flex justify-end">
+              <Button onClick={vm.closeProviderSetup} disabled={linking}>{bankSearch?.connectionEvidence || bankSearch?.linkedEvidence ? "Done" : "Close"}</Button>
+            </div>
+          </div>
         ) : (
           <>
             <div className="mt-5 grid gap-4" role="group" aria-label={vm.providerSetupDialogState.formLabel}>
@@ -1376,6 +1435,8 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                   disabledReasonId={`${vm.providerSetupDialogState.providerKindField.id}-disabled-reason`}
                 />
               </label>
+
+              <ProviderSetupElsewhere />
 
               <div
                 className="rounded-lg border border-border/70 bg-secondary/25 px-3 py-3"
@@ -1405,15 +1466,7 @@ function ProviderSetupDialog({ vm }: { vm: DataOperationsVm }) {
                 ) : null}
               </div>
 
-              {vm.providerSetupDialogState.institutionSearch ? (
-                <ProviderSetupInstitutionSearch
-                  state={vm.providerSetupDialogState.institutionSearch}
-                  onQueryChange={vm.updatePlaidInstitutionQuery}
-                  onSearch={vm.searchPlaidInstitutions}
-                  onSelect={vm.selectPlaidInstitution}
-                  onCreateLinkToken={vm.createPlaidLinkToken}
-                />
-              ) : null}
+              {bankSetup}
 
               <ProviderSetupWorkflowSteps steps={vm.providerSetupDialogState.workflowSteps} />
 
@@ -1734,9 +1787,9 @@ function ProviderSetupInstitutionSearch({
             <FieldTile field={{ id: "plaid-link-expiration", label: "Link token expiry", value: state.linkTokenResult.expirationLabel }} />
           </div>
         ) : null}
-        {state.linkedEvidence ? (
+        {state.connectionEvidence ? (
           <div className="mt-3 rounded-md border border-border p-3" role="status" aria-label="Plaid linked account evidence">
-            <PlaidConnectionEvidence {...state.linkedEvidence} />
+            <PlaidConnectionEvidence {...state.connectionEvidence} />
             <p className="mt-2 text-xs leading-5">To check again, select Plaid under Data → Providers and choose Review Plaid connections.</p>
           </div>
         ) : null}
@@ -1765,71 +1818,6 @@ function ProviderSetupInstitutionSearch({
     </div>
   );
 }
-
-function ProviderSetupWorkflowSteps({ steps }: { steps: ProviderSetupWorkflowStepState[] }) {
-  return (
-    <div
-      className="rounded-lg border border-border/70 bg-secondary/25 px-3 py-3"
-      role="region"
-      aria-label="Data integration workflow"
-    >
-      <div className="eyebrow-label eyebrow-label--sentence">Data integration flow</div>
-      <ol className="mt-3 grid gap-2 sm:grid-cols-2">
-        {steps.map((step) => (
-          <li
-            key={step.id}
-            className={cn(
-              "rounded-md border px-3 py-2",
-              step.status === "complete"
-                ? "border-success/35 bg-success/10"
-                : step.status === "current"
-                  ? "border-primary/40 bg-primary/[0.08]"
-                  : "border-border/70 bg-background/40"
-            )}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{step.label}</span>
-              <Badge
-                variant={step.status === "complete" ? "success" : step.status === "current" ? "default" : "outline"}
-              >
-                {step.statusLabel}
-              </Badge>
-            </div>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">{step.description}</p>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function ProviderSetupNextAction({
-  action,
-  onNavigate
-}: {
-  action: ProviderSetupNextActionState;
-  onNavigate: () => void;
-}) {
-  const Icon = providerSetupNextActionIcons[action.id];
-
-  return (
-    <Button asChild variant={action.variant} size="sm" className="justify-start">
-      <Link to={action.href} aria-label={action.ariaLabel} onClick={onNavigate}>
-        <Icon className="h-4 w-4" aria-hidden="true" />
-        {action.label}
-      </Link>
-    </Button>
-  );
-}
-
-const providerSetupNextActionIcons: Record<ProviderSetupNextActionState["id"], LucideIcon> = {
-  "live-quotes": RadioTower,
-  backfill: TimerReset,
-  readiness: ShieldCheck,
-  "security-master": DatabaseZap,
-  "plaid-link": KeyRound,
-  "plaid-transfers": RefreshCcw
-};
 
 function BackfillTriggerDialog({ vm, onBackfillCompleted }: { vm: DataOperationsVm; onBackfillCompleted: () => void }) {
   const providerField = useRef<HTMLSelectElement>(null);
@@ -2160,7 +2148,7 @@ function BackfillLiveProgress({ state }: { state: BackfillLiveProgressState }) {
           {state.droppedNotificationWarning}
         </p>
       ) : null}
-      <p className="text-right text-xs text-muted-foreground">Observed {state.observedAt}</p>
+      <p className="text-right text-xs text-muted-foreground">Observed {formatTimestamp(state.observedAt, { precision: "second" })}</p>
     </section>
   );
 }

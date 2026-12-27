@@ -66,6 +66,7 @@ export const WORKSTATION_API_ENDPOINTS = {
   accountingConfigurationActivate: UI_API_ROUTES.LedgerAccountingConfigurationActivate,
   accountingConfigurationAudit: UI_API_ROUTES.LedgerAccountingConfigurationAudit,
   ledgerAuditIntegrity: UI_API_ROUTES.LedgerAuditIntegrity,
+  ledgerAuditChecks: UI_API_ROUTES.LedgerAuditChecks,
   closeManagementPeriodPlan: UI_API_ROUTES.LedgerCloseManagementPeriodPlan,
   closeManagementPeriodPlanConfiguration: UI_API_ROUTES.LedgerCloseManagementPeriodPlanConfiguration,
   closeManagementLateAdjustments: UI_API_ROUTES.LedgerCloseManagementLateAdjustments,
@@ -249,6 +250,7 @@ export function bankingTransactionsEndpoint(entityId?: string): string {
 
 export const RISK_API_ENDPOINTS = {
   rules: "/api/risk/rules",
+  headroom: "/api/risk/headroom",
   escalations: "/api/risk/escalations"
 } as const;
 
@@ -271,7 +273,8 @@ export const PROMOTION_API_ENDPOINTS = {
   approve: UI_API_ROUTES.PromotionApprove,
   evaluate: "/api/promotion/evaluate",
   reject: UI_API_ROUTES.PromotionReject,
-  history: UI_API_ROUTES.PromotionHistory
+  history: UI_API_ROUTES.PromotionHistory,
+  readiness: UI_API_ROUTES.PromotionApprovalReadiness
 } as const;
 
 export const PORTFOLIO_API_ENDPOINTS = {
@@ -295,6 +298,7 @@ export const BROKERAGE_CONNECTION_API_ENDPOINTS = {
 } as const;
 
 export const STRATEGY_API_ENDPOINTS = {
+  paperReplay: UI_API_ROUTES.WorkstationPaperReplay,
   base: "/api/strategies"
 } as const;
 
@@ -321,7 +325,8 @@ export const SECURITY_MASTER_API_ENDPOINTS = {
   workstationSecurities: UI_API_ROUTES.WorkstationSecurityMasterSearch,
   workstationConflictsBulkResolve: UI_API_ROUTES.WorkstationSecurityMasterBulkResolveConflicts,
   corporateActionInbox: UI_API_ROUTES.SecurityMasterCorporateActionsInbox,
-  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest
+  qualityReportLatest: UI_API_ROUTES.SecurityMasterQualityReportLatest,
+  qualityReportRun: UI_API_ROUTES.SecurityMasterQualityReportRun
 } as const;
 
 /** Coverage draft route carries a `{symbol}` path segment substituted client-side. */
@@ -364,10 +369,16 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
   );
 }
 
+export function securityMasterCorporateActionSourceProposalImpactEndpoint(proposalId: string): string {
+  return UI_API_ROUTES.SecurityMasterCorporateActionSourceProposalImpact.replace("{proposalId:guid}", encodeURIComponent(proposalId));
+}
+
 export * from "./workstation-endpoints.security-master-review";
 export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 export * from "./workstation-endpoints.obligation-agenda";
+export * from "./workstation-endpoints.activity-exchange";
+export * from "./workstation-endpoints.lot-exchange";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -491,7 +502,8 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
   marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
   financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
-  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns,
+  marginStressCompare: UI_API_ROUTES.ReconciliationMarginStressCompare
 } as const;
 
 export function marginStressRunEndpoint(runId: string): string {
@@ -602,7 +614,7 @@ export const SYMBOL_API_ENDPOINTS = {
   bulkAdd: UI_API_ROUTES.SymbolsBulkAdd
 } as const;
 
-/** Direct-lending read surface. Servicing writes stay desktop-owned for now. */
+/** Direct-lending read surface. Servicing commands are in api/loan-servicing.api.ts. */
 export const DIRECT_LENDING_API_ENDPOINTS = {
   portfolioSummary: UI_API_ROUTES.DirectLendingPortfolioSummary,
   obligations: UI_API_ROUTES.DirectLendingObligations,
@@ -1286,6 +1298,14 @@ export function promotionEvaluateEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionEvaluate, "runId", runId);
 }
 
+export function promotionWalkForwardReportsEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionWalkForwardReports, "runId", runId);
+}
+
+export function promotionWalkForwardEvidenceEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.PromotionWalkForwardEvidence, "runId", runId);
+}
+
 export function promotionLiveAuthorizationRevokeEndpoint(authorizationId: string): string {
   return routeWithParam(UI_API_ROUTES.PromotionLiveAuthorizationRevoke, "id", authorizationId);
 }
@@ -1530,12 +1550,14 @@ export function workstationSecurityMasterEconomicDefinitionEndpoint(securityId: 
   return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterEconomicDefinition, "securityId", securityId);
 }
 
-export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+export function workstationSecurityMasterTrustSnapshotEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterTrustSnapshot, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
-export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string): string {
-  return routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+export function workstationSecurityMasterInstrumentPassportEndpoint(securityId: string, fundProfileId?: string | null): string {
+  const path = routeWithParam(UI_API_ROUTES.WorkstationSecurityMasterInstrumentPassport, "securityId", securityId);
+  return withReferenceQuery(path, { fundProfileId: fundProfileId?.trim() || undefined });
 }
 
 export function securityMasterEntryEndpoint(): string {
@@ -2026,19 +2048,6 @@ export function holdingsMigrationStageAcceptEndpoint(stageId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioHoldingsMigrationStageAccept, "stageId", stageId);
 }
 
-export function holdingsMigrationReconciliationEndpoint(query: {
-  sourceStageId: string;
-  destinationStageId?: string | null;
-  destinationRunId?: string | null;
-}): string {
-  pathSegment(query.sourceStageId, "sourceStageId");
-  return `${UI_API_ROUTES.PortfolioHoldingsMigrationReconciliations}${queryString({
-    sourceStageId: query.sourceStageId,
-    destinationStageId: query.destinationStageId,
-    destinationRunId: query.destinationRunId
-  })}`;
-}
-
 export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format: "csv" | "xlsx"): string {
   const route = format === "xlsx"
     ? UI_API_ROUTES.PortfolioHoldingsMigrationRunHoldingsXlsx
@@ -2048,4 +2057,8 @@ export function holdingsMigrationRunHoldingsExportEndpoint(runId: string, format
 
 export function portfolioImportRunEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.PortfolioImportRunById, "runId", runId);
+}
+
+export function workstationRunPortfolioDrillInEndpoint(runId: string): string {
+  return routeWithParam(UI_API_ROUTES.RunsPortfolioDrillIn, "runId", runId);
 }

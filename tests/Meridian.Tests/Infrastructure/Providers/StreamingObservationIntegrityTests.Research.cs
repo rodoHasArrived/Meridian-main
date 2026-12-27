@@ -391,6 +391,21 @@ public sealed partial class StreamingObservationIntegrityTests
         trigger.Count.Should().Be(4);
     }
 
+    [Fact]
+    public async Task ExecutionTap_HandsStrategiesTheProviderAndSequenceOfTheObservation()
+    {
+        var hub = new Meridian.Execution.Live.LiveMarketEventHub();
+        var tap = new LiveTradingMarketEventTap(new Meridian.Execution.Adapters.LiveMarketDataCache(), hub);
+        await using var received = hub.SubscribeAsync(["PREF"]).GetAsyncEnumerator();
+        var next = received.MoveNextAsync();
+
+        tap.TryPublish(MarketEvent.Trade(Time, "PREF", new Trade(Time, "PREF", 25m, 100, AggressorSide.Buy, 41), source: "POLYGON"));
+
+        (await next.AsTask().WaitAsync(TimeSpan.FromSeconds(10))).Should().BeTrue();
+        received.Current.Source.Should().Be("POLYGON");
+        received.Current.Sequence.Should().Be(41);
+    }
+
     private sealed class AdmissionSwitch : IMarketEventPublisher
     {
         public bool Admitted { get; set; } = true;

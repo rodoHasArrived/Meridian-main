@@ -1,3 +1,4 @@
+using Meridian.FinancialOperations.Ledger;
 using Meridian.Contracts.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
@@ -19,6 +20,42 @@ namespace Meridian.Ui.Shared.Services;
 /// </remarks>
 public sealed partial class AccountingConfigurationService
 {
+    /// <summary>A fund rule may change account paths, but cannot change or omit a source measurement.</summary>
+    public static ActivityJournalPreview PreviewMeasuredActivity(
+        AccountingConfigurationWorkspaceDto workspace, ActivityJournalPreview draft, DateOnly effectiveDate,
+        string actor, LedgerDimensionSetDto dimensions, string? instrument, string correlationId)
+    {
+        if (draft.ReviewReason is not null || draft.JournalLines.Count == 0)
+            return draft;
+
+        var request = new RuleDryRunRequestDto(workspace.FundProfileId,
+            draft.Classification == MeasuredActivityJournal.Purchase ? "SecurityPurchaseSettled" : "LoanPaymentReceived",
+            Math.Abs(draft.Cash.Amount!.Value), draft.Cash.Currency!, effectiveDate, actor, workspace.LedgerBookId,
+            dimensions, InstrumentSymbol: instrument, CorrelationId: correlationId,
+            EconomicComponents: draft.Components.ToDictionary(c => c.ComponentId, c => c.Amount!.Value));
+        var result = DryRunAgainst(workspace, request);
+        var selected = result.RuleMatches.FirstOrDefault(m => m.IsMatched && m.RuleId == result.SelectedRuleId);
+        var issue = result.ValidationIssues.FirstOrDefault(i => i.Severity == AccountingConfigurationValidationSeverityDto.Critical);
+        var lines = result.GeneratedPostingLines;
+        var ruleId = selected is null ? "unresolved" : $"{selected.RuleId}/{selected.RuleVersion}";
+        var rule = workspace.PostingRules.FirstOrDefault(r => r.RuleId == selected?.RuleId && r.RuleVersion == selected?.RuleVersion);
+        var sourceCash = lines.Any(line => line.EconomicComponentId is null && rule?.Formulas.Any(f =>
+            f.Kind == AccountingRuleFormulaKindDto.SourceAmount
+            && string.Equals(f.FormulaId, line.AmountFormulaId, StringComparison.OrdinalIgnoreCase)) == true);
+        if (!sourceCash || issue is not null || selected is null || !result.IsPostingBalanced || lines.Count != draft.JournalLines.Count
+            || draft.JournalLines.Any(expected => lines.Count(line =>
+                line.EconomicComponentId == expected.EconomicComponentId && line.Side == expected.Side
+                && line.Amount == expected.Amount && line.Currency == expected.Currency) != 1))
+            return draft with
+            {
+                RuleId = ruleId,
+                ReviewReason = issue?.Message ?? "The selected rule must map every measurement and the observed cash once.",
+                JournalLines = []
+            };
+
+        return draft with { RuleId = ruleId, JournalLines = lines };
+    }
+
     private static IReadOnlyList<AccountingConfigurationValidationIssueDto> ValidateDryRunEconomicComponents(
         PostingRuleDto? selectedRule,
         RuleDryRunRequestDto request)
@@ -162,27 +199,6 @@ public sealed partial class AccountingConfigurationService
             item.Kind == AccountingRuleFormulaKindDto.EconomicComponent &&
             string.Equals(item.FormulaId?.Trim(), formulaId?.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    private static decimal ResolveEconomicComponent(
-        string formulaId,
-        IReadOnlyDictionary<string, decimal>? economicComponents)
-    {
-        var canonical = AccountingEconomicComponents.Canonicalize(formulaId);
-        if (canonical is null || economicComponents is null)
-        {
-            return 0m;
-        }
-
-        foreach (var (key, amount) in economicComponents)
-        {
-            if (string.Equals(AccountingEconomicComponents.Canonicalize(key), canonical, StringComparison.Ordinal))
-            {
-                return amount;
-            }
-        }
-
-        return 0m;
-    }
-
     private static bool IsZeroEconomicComponent(
         GeneratedPostingLineDto line,
         IReadOnlyList<AccountingRuleFormulaDto> formulas,
@@ -190,7 +206,7 @@ public sealed partial class AccountingConfigurationService
     {
         if (FindEconomicComponentFormula(line.AmountFormulaId, formulas) is { } formula)
         {
-            return ResolveEconomicComponent(formula.FormulaId, economicComponents) == 0m;
+            return AccountingEconomicComponents.ResolveAmount(formula.FormulaId, economicComponents) == 0m;
         }
 
         return formulas.Any(item => item.Kind == AccountingRuleFormulaKindDto.EconomicComponentTotal &&

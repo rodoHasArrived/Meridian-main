@@ -29,6 +29,12 @@ public sealed class LedgerBasisReconciliationService(ILedgerJournalStore journal
         var primary = await LoadOwnedBookAsync(tenantId, companyId, primaryBookId, ct).ConfigureAwait(false);
         var comparison = await LoadOwnedBookAsync(tenantId, companyId, comparisonBookId, ct).ConfigureAwait(false);
 
+        // The books' own declarations settle whether an event only one of them carries is a missing
+        // posting or outside the other basis. A store that keeps none leaves that question open.
+        var declarations = journals is ILedgerBookEventRecognitionStore and ILedgerBookIdentityHistory
+            ? await LedgerEconomicEventCoverageService.LoadRequirementsAsync(journals, [primary, comparison], ct).ConfigureAwait(false)
+            : null;
+
         // Bracket the read: a concurrent append, period change or book revision between the two
         // reads means there is no single source population to reconcile.
         var first = await ReadAsync(primary, comparison, asOf, ct).ConfigureAwait(false);
@@ -42,7 +48,7 @@ public sealed class LedgerBasisReconciliationService(ILedgerJournalStore journal
                 asOf, null, Summary(primary), Summary(comparison), [], [], null);
         }
 
-        return LedgerBasisReconciliation.Reconcile(primary, second.Primary, comparison, second.Comparison, asOf);
+        return LedgerBasisReconciliation.Reconcile(primary, second.Primary, comparison, second.Comparison, asOf, declarations);
     }
 
     private async Task<LedgerBookRecord> LoadOwnedBookAsync(string tenantId, string companyId, Guid bookId, CancellationToken ct)

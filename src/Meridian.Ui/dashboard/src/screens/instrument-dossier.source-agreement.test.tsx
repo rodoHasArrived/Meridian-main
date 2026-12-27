@@ -72,6 +72,45 @@ describe("Instrument dossier source agreement", () => {
     expect((await axe(container)).violations).toHaveLength(0);
   });
 
+  it("shows saved differences after a restart cleared the detail, and says when some are missing", async () => {
+    vi.mocked(getSourceAgreement).mockResolvedValue(agreement({
+      status: "no-observations", statusExplanation: "No provider recorded trade observations.", comparisonsPerformed: 0,
+      alertingDisagreementCount: 0, disagreementsReturned: 0, providers: [], disagreements: [],
+      saved: { rowCount: 2, unreadableRows: 1, rows: [{ symbol: "AAPL", field: "Price", provider1: "Alpaca", provider2: "Polygon",
+        firstAt: "2026-12-04T15:01:02Z", lastAt: "2026-12-04T15:01:58Z", occurrences: 412, largestAt: "2026-12-04T15:01:30Z",
+        value1: "190", value2: "200", relativeDifferencePercent: 5, tolerancePercent: 0.5, severity: "Critical", informational: false }] }
+    }));
+    const { container } = renderDossier("?tab=sources&sourceDate=2026-12-04");
+    const saved = within(await screen.findByRole("region", { name: "Saved differences" }));
+    expect(saved.getByText(/newest 1 of 2 rows.*1 saved row\(s\) for this day could not be read/)).toBeInTheDocument();
+    const row = saved.getByRole("row", { name: /15:01:02 UTC/ });
+    expect(row).toHaveTextContent("412");
+    expect(row).toHaveTextContent("Alpaca 190");
+    expect(row).toHaveTextContent("5%");
+    await waitForAsyncEffects();
+    expect((await axe(container)).violations).toHaveLength(0);
+  });
+
+  it("explains an apparent rounded tie across midnight and clears the inspector on date change", async () => {
+    const response = agreement();
+    response.disagreements = [{ ...response.disagreements[0], observedAt: "2026-12-04T00:00:00Z",
+      value1: "0.0000", value2: "0.0000", absoluteDifference: 0.00001, relativeDifferencePercent: 25,
+      inputs: { triggerProvider: "Polygon", firstAt: "2026-12-03T23:59:59.5Z", secondAt: "2026-12-04T00:00:00Z",
+        firstValue: "0.00003", secondValue: "0.00004", absoluteDifference: "0.00001", separationMilliseconds: "500" } }];
+    vi.mocked(getSourceAgreement).mockResolvedValueOnce(response);
+    renderDossier("?tab=sources&sourceDate=2026-12-04");
+    await userEvent.selectOptions(await screen.findByLabelText("Observation inputs"), "apart");
+    await userEvent.click(screen.getByRole("button", { name: /Inspect 500 ms/ }));
+    const panel = screen.getByRole("region", { name: "Observation inputs" });
+    expect(panel).toHaveTextContent("2026-12-03 23:59:59.5 UTC");
+    expect(panel).toHaveTextContent("Verify ticker identity");
+    expect(panel).toHaveTextContent("0.00003");
+    expect(panel).toHaveTextContent("0.00004");
+    expect(panel).toHaveTextContent("Relative 25%");
+    await userEvent.clear(screen.getByLabelText("Date (UTC)"));
+    expect(screen.queryByRole("region", { name: "Observation inputs" })).toBeNull();
+  });
+
   it("keeps the question in the URL when the operator switches to quotes", async () => {
     renderDossier("?tab=sources&sourceDate=2026-12-04");
     await screen.findByText("Disagreement recorded");

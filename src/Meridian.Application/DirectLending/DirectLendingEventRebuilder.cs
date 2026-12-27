@@ -141,6 +141,8 @@ public sealed partial class DirectLendingEventRebuilder
                         var settleDate = Deserialize<DateOnly>(root, "settleDate");
                         var externalRef = GetOptionalString(root, "externalRef");
 
+                        servicing = AddOriginationBasis(servicing!, root, amount, lifecycleContext);
+
                         var lot = new DrawdownLotDto(lotId, tradeDate, settleDate, amount, amount, externalRef);
                         var updatedTotalDrawn = servicing!.TotalDrawn + amount;
                         servicing = servicing with

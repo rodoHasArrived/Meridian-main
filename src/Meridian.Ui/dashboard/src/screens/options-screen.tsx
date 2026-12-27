@@ -15,6 +15,7 @@ import { candidateLeg, comparableBasket, DEFAULT_OPTION_CRITERIA, EMPTY_OPTION_B
 import type { OptionAssessmentBasket, OptionBasketLeg, OptionScreenCandidate, OptionScreenCriteria, OptionScreenResult } from "@/types/option-visualization.types";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 const columns: DenseDataTableColumn<OptionScreenCandidate>[] = [
   { id: "contract", label: "Contract", render: row => row.symbol },
   { id: "right", label: "Right", render: row => row.right },
@@ -139,7 +140,7 @@ export function OptionsScreen() {
       {error ? <StatusBanner role="alert" tone="danger" title="Screen unavailable" detail={error} /> : null}</CardContent></Card>
 
     {data ? <Card><CardHeader><CardTitle>Days to expiry × signed delta</CardTitle><CardDescription>{data.authorityNote}</CardDescription></CardHeader><CardContent className="grid gap-4">
-      <p className="text-xs">{data.coverageNote} Screened {data.screenedAt}.</p>
+      <p className="text-xs">{data.coverageNote} Screened <TimeText value={data.screenedAt} precision="second" />.</p>
       {data.failedExpirations.length || data.omittedExpirations.length ? <StatusBanner tone="warning" title="Partial chain coverage" detail={`Failed: ${data.failedExpirations.join(", ") || "none"}. Omitted by expiration limit: ${data.omittedExpirations.join(", ") || "none"}.`} /> : null}
       <OptionsMap data={data} selectedId={selectedId} onSelect={setSelectedId} />
       <p className="text-xs text-muted-foreground">Circle: call. Triangle: put. Filled: passes screen; outline: rejected. Numbered marks contain coincident contracts; fill describes the active contract. Missing delta stays in the table. The dashed boundary shows DTE and delta only; liquidity, premium and spread are evaluated separately.</p>

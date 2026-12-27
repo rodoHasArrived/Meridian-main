@@ -41,6 +41,7 @@ import type {
   StatementRunValidation
 } from "@/types/statement-run-detail.types";
 import type { ReconciliationRunDetailTabViewModel } from "@/screens/accounting-screen.view-model";
+import { TimeText } from "@/components/ui/time-text";
 
 export interface StatementRunDetailTabsProps {
   bankReportWorkflowId?: string | null;
@@ -402,7 +403,7 @@ const breakColumns: DenseDataTableColumn<StatementRunBreakRowViewModel>[] = [
   {
     id: "created",
     label: "Raised",
-    render: (row) => <span className="font-mono text-muted-foreground">{row.createdAtUtc}</span>
+    render: (row) => <span className="font-mono text-muted-foreground"><TimeText value={row.createdAtUtc} precision="second" /></span>
   }
 ];
 

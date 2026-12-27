@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { getLedgerPeriodAccountRunningBalance } from "@/lib/ledger-reports-api";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { AccountingBasisKind, LedgerAccountRunningBalance, LedgerDimensionSet } from "@/types";
 
 export interface LedgerAccountRunningBalancePanelProps {
@@ -95,30 +96,21 @@ export function LedgerAccountRunningBalancePanel({
             {state.data.points.length} posting{state.data.points.length === 1 ? "" : "s"}; ending balance{" "}
             <span className="font-mono font-semibold text-foreground">{formatAmount(state.data.endingBalance)}</span>
           </p>
-          <div className="mt-3 max-h-80 overflow-auto">
-            <table className="w-full text-sm">
-              <caption className="sr-only">{title}</caption>
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground">
-                  <th scope="col" className="py-1 pr-3 font-medium">Posted</th>
-                  <th scope="col" className="py-1 pr-3 font-medium">Description</th>
-                  <th scope="col" className="py-1 pr-3 text-right font-medium">Debit</th>
-                  <th scope="col" className="py-1 pr-3 text-right font-medium">Credit</th>
-                  <th scope="col" className="py-1 text-right font-medium">Balance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.points.map((point) => (
-                  <tr key={point.entryId} className="border-t border-border">
-                    <td className="py-1 pr-3 font-mono text-xs">{point.timestamp.slice(0, 10)}</td>
-                    <td className="py-1 pr-3">{point.description}</td>
-                    <td className="py-1 pr-3 text-right font-mono">{point.debit ? formatAmount(point.debit) : ""}</td>
-                    <td className="py-1 pr-3 text-right font-mono">{point.credit ? formatAmount(point.credit) : ""}</td>
-                    <td className="py-1 text-right font-mono">{formatAmount(point.balance)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="mt-3">
+            <DenseDataTable
+              ariaLabel={title}
+              caption={title}
+              emptyText="No postings to this account in the selected period."
+              rows={state.data.points}
+              getRowId={(point) => point.entryId}
+              columns={[
+                { id: "posted", label: "Posted", className: "font-mono text-xs", render: (point) => point.timestamp.slice(0, 10) },
+                { id: "description", label: "Description", render: (point) => point.description },
+                { id: "debit", label: "Debit", numeric: true, className: "font-mono", render: (point) => point.debit ? formatAmount(point.debit) : "" },
+                { id: "credit", label: "Credit", numeric: true, className: "font-mono", render: (point) => point.credit ? formatAmount(point.credit) : "" },
+                { id: "balance", label: "Balance", numeric: true, className: "font-mono", render: (point) => formatAmount(point.balance) }
+              ]}
+            />
           </div>
         </>
       )}

@@ -1,4 +1,9 @@
 using Meridian.Contracts.Ledger;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Ledger;
+using Meridian.PortfolioRecords.Accounts;
+using Meridian.PortfolioRecords.FundAccounts;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,9 +18,20 @@ public static class ReconciliationBreakAdjustmentRegistration
 {
     public static IServiceCollection AddReconciliationBreakAdjustment(this IServiceCollection services)
     {
+        services.TryAddSingleton(sp => new BankJournalReviewAdapter(
+            sp.GetService<IStatementRunWorkflowService>(),
+            sp.GetService<IStatementReconciliationIntakeAuthority>(),
+            sp.GetService<IAccountingConfigurationService>(),
+            sp.GetService<IReconciliationBreakQueueRepository>(),
+            sp.GetService<IAccountQueryService>() ?? sp.GetService<IFundAccountService>() as IAccountQueryService,
+            sp.GetService<IPrivateCapitalStore>(),
+            WorkstationServiceCollectionExtensions.FindPrivateCapitalBankStore(sp),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILedgerJournalStore>()));
         services.TryAddSingleton(sp =>
         {
             var workbench = sp.GetRequiredService<IManualJournalEntryWorkbenchService>();
+            var bank = sp.GetRequiredService<BankJournalReviewAdapter>();
             var casework = sp.GetService<IStatementReconciliationCaseworkHandoffService>();
             return new ReconciliationBreakAdjustmentService(
                 sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
@@ -24,7 +40,9 @@ public static class ReconciliationBreakAdjustmentRegistration
                 workbench is ManualJournalEntryWorkbenchService trusted
                     ? trusted.SaveAutomatedDraftAsync
                     : workbench.SaveDraftAsync,
-                casework is null ? null : casework.ApplyAsync);
+                casework is null ? null : casework.ApplyAsync,
+                bank.ReviewProposalAsync,
+                bank.PrepareSettlementAsync);
         });
         return services;
     }

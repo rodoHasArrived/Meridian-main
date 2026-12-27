@@ -42,6 +42,7 @@ export interface StatementFetchDraft {
   fundAccountId: string;
   mappingProfileId: string;
   periodEnd: string;
+  rollForward: boolean;
   scheduleId: string;
   sinceDate: string;
   sourceInstitution: string;
@@ -413,6 +414,7 @@ function createStatementFetchDraft(
     fundAccountId: schedule?.fundAccountId ?? current?.fundAccountId ?? "",
     mappingProfileId: schedule ? schedule.mappingProfileId ?? "" : connector?.defaultProfileId ?? "",
     periodEnd: schedule?.periodEnd ?? current?.periodEnd ?? defaultPeriodEnd,
+    rollForward: schedule?.rollForward ?? false,
     scheduleId: schedule?.scheduleId ?? "",
     sinceDate: schedule?.periodStart ?? current?.sinceDate ?? defaultSinceDate,
     sourceInstitution: schedule?.sourceInstitution ?? connector?.displayName ?? current?.sourceInstitution ?? "",
@@ -441,7 +443,8 @@ function toScheduleRequest(draft: StatementFetchDraft): StatementFetchScheduleUp
     enabled: draft.enabled,
     sourceKind: draft.sourceKind,
     periodStart: draft.sinceDate,
-    periodEnd: draft.periodEnd
+    periodEnd: draft.periodEnd,
+    rollForward: draft.rollForward
   };
 }
 

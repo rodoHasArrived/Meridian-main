@@ -66,9 +66,24 @@ public sealed class OrderManagementSystemFactoryTests
     }
 
     [Fact]
+    public async Task HostedWorkstation_WithoutTheSecurityMasterGate_RefusesToCompose()
+    {
+        var services = PaperServices();
+        services.AddSingleton(Substitute.For<IRiskValidator>());
+        services.AddSingleton(Substitute.For<IPortfolioState>());
+        services.AddSingleton(new OrderManagementSystemOptions());
+        await using var provider = services.BuildServiceProvider();
+
+        var create = () => OrderManagementSystemFactory.Create(provider, OrderManagementSystemComposition.HostedWorkstation);
+
+        create.Should().Throw<InvalidOperationException>().WithMessage($"*{nameof(ISecurityMasterGate)}*");
+    }
+
+    [Fact]
     public async Task HostedWorkstation_WithRequiredDependencies_Composes()
     {
         var services = PaperServices();
+        services.AddSingleton(Substitute.For<ISecurityMasterGate>());
         services.AddSingleton(Substitute.For<IRiskValidator>());
         services.AddSingleton(Substitute.For<IPortfolioState>());
         services.AddSingleton(new OrderManagementSystemOptions());

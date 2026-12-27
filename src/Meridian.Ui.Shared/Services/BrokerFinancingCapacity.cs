@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Workstation;
 using Meridian.Infrastructure.Adapters.Core;
 
@@ -28,29 +29,7 @@ public static class BrokerFinancingCapacity
         if (staleAfter <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(staleAfter), "The staleness limit must be positive.");
 
-        // One broker account linked to two fund accounts is one debt. The most recent report that
-        // can enter a total stands for it; the others stay visible and are left out of the totals.
-        // A link that states no environment cannot prove it is a different account from another
-        // link to the same number, so it is taken as the same one.
-        var represented = new Dictionary<Guid, bool>();
-        foreach (var sameNumber in states.GroupBy(static state => (Provider: NormalizeProvider(state.ProviderId), state.ExternalAccountId)))
-        {
-            var rows = sameNumber.ToArray();
-            var sets = rows.Any(static state => NormalizeEnvironment(state.Environment) == UnknownEnvironment)
-                ? [rows]
-                : rows.GroupBy(static state => NormalizeEnvironment(state.Environment), StringComparer.Ordinal)
-                    .Select(static group => group.ToArray());
-            foreach (var set in sets)
-            {
-                var representative = set
-                    .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
-                    .ThenByDescending(static state => state.ReportedAt)
-                    .ThenBy(static state => state.FundAccountId)
-                    .First();
-                foreach (var state in set)
-                    represented[state.FundAccountId] = ReferenceEquals(state, representative);
-            }
-        }
+        var represented = ChooseRepresentatives(states);
 
         var accounts = states
             .Select(state => BuildAccount(state, generatedAt, staleAfter, represented[state.FundAccountId]))
@@ -89,6 +68,67 @@ public static class BrokerFinancingCapacity
             generatedAt, Minutes(staleAfter), currencies, accounts, notReported, notes);
     }
 
+    /// <summary>
+    /// For each fund account, whether its row stands for the broker account it is linked to. Exactly
+    /// one of several links to the same broker account does.
+    /// </summary>
+    internal static IReadOnlyDictionary<Guid, bool> ChooseRepresentatives(IEnumerable<BrokerReportedAccountStateDto> states)
+    {
+        // One broker account linked to two fund accounts is one debt. The most recent report that
+        // can enter a total stands for it; the others stay visible and are left out of the totals.
+        var represented = new Dictionary<Guid, bool>();
+        foreach (var set in GroupSameAccount(states))
+        {
+            var representative = Representative(set);
+            foreach (var state in set)
+                represented[state.FundAccountId] = ReferenceEquals(state, representative);
+        }
+
+        return represented;
+    }
+
+    /// <summary>The links that name the same broker account, one array per account.</summary>
+    internal static IEnumerable<BrokerReportedAccountStateDto[]> GroupSameAccount(IEnumerable<BrokerReportedAccountStateDto> states)
+    {
+        // A link that states no environment cannot prove it is a different account from another
+        // link to the same number, so it is taken as the same one.
+        foreach (var sameNumber in states.GroupBy(static state => (Provider: NormalizeProvider(state.ProviderId), state.ExternalAccountId)))
+        {
+            var rows = sameNumber.ToArray();
+            var sets = rows.Any(static state => NormalizeEnvironment(state.Environment) == UnknownEnvironment)
+                ? [rows]
+                : rows.GroupBy(static state => NormalizeEnvironment(state.Environment), StringComparer.Ordinal)
+                    .Select(static group => group.ToArray());
+            foreach (var set in sets)
+                yield return set;
+        }
+    }
+
+    /// <summary>The most recent of several reports on one account that can enter a total.</summary>
+    internal static BrokerReportedAccountStateDto Representative(IEnumerable<BrokerReportedAccountStateDto> sameAccount)
+        => sameAccount
+            .OrderByDescending(static state => state.ReportedAt.HasValue && !string.IsNullOrWhiteSpace(state.Currency))
+            .ThenByDescending(static state => state.ReportedAt)
+            .ThenBy(static state => state.FundAccountId)
+            .First();
+
+    /// <summary>
+    /// Equity above the maintenance requirement on one report's own figures, and where the figure
+    /// came from: the excess-liquidity figure the sync supplied, or reported equity less reported
+    /// maintenance margin. Null without a report time and a currency, or when neither basis is reported.
+    /// </summary>
+    public static (decimal? Headroom, BrokerHeadroomBasisDto Basis) MaintenanceHeadroom(BrokerReportedAccountStateDto state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.ReportedAt is null || string.IsNullOrWhiteSpace(state.Currency))
+            return (null, BrokerHeadroomBasisDto.NotAvailable);
+        if (state.ExcessLiquidity is { } excess)
+            return (excess, BrokerHeadroomBasisDto.ExcessLiquidityFromSync);
+        return state.Equity is { } equity && state.MaintenanceMargin is { } maintenance
+            ? (equity - maintenance, BrokerHeadroomBasisDto.EquityLessMaintenanceMargin)
+            : (null, BrokerHeadroomBasisDto.NotAvailable);
+    }
+
     private static BrokerFinancingAccountDto BuildAccount(
         BrokerReportedAccountStateDto state, DateTimeOffset generatedAt, TimeSpan staleAfter, bool counted)
     {
@@ -96,22 +136,15 @@ public static class BrokerFinancingCapacity
         // Without a report time or a denomination no amount can be placed in time or in a currency.
         var reported = state.ReportedAt is not null && currency is not null;
         // A report dated further ahead than clocks differ cannot be placed in time, so it is not current.
-        var futureDated = reported && state.ReportedAt!.Value - generatedAt > BrokeragePortfolioSyncService.MaximumProviderFutureSkew;
-        var freshness = !reported
-            ? BrokerObservationFreshnessDto.NotReported
-            : futureDated || generatedAt - state.ReportedAt!.Value > staleAfter
-                ? BrokerObservationFreshnessDto.Stale
-                : BrokerObservationFreshnessDto.Current;
+        var futureDated = reported && BrokerObservationFreshness.IsFutureDated(state.ReportedAt!.Value, generatedAt);
+        var freshness = reported
+            ? BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter)
+            : BrokerObservationFreshnessDto.NotReported;
 
         decimal? Amount(decimal? value) => reported ? value : null;
         var equity = Amount(state.Equity);
         var maintenance = Amount(state.MaintenanceMargin);
-        var excess = Amount(state.ExcessLiquidity);
-        var (headroom, basis) = excess is not null
-            ? (excess, BrokerHeadroomBasisDto.ExcessLiquidityFromSync)
-            : equity is not null && maintenance is not null
-                ? (equity - maintenance, BrokerHeadroomBasisDto.EquityLessMaintenanceMargin)
-                : ((decimal?)null, BrokerHeadroomBasisDto.NotAvailable);
+        var (headroom, basis) = MaintenanceHeadroom(state);
         var borrowed = Amount(state.MarginDebit);
 
         var notes = new List<string>(4);

@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Meridian.Application.Backfill;
 using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Contracts.Lifecycle;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Services;
 using Meridian.Contracts.Workstation;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Storage;
@@ -132,6 +135,24 @@ public sealed class SetupAssistantService
         var evidence = await CollectEvidenceAsync(ct).ConfigureAwait(false);
         var progress = SetupAssistantProgress.Empty with { ProfileId = profile, AdditionalCapabilityIds = capabilities };
         return SetupAssistantPlanner.Build(evidence, progress, _time.GetUtcNow());
+    }
+
+    /// <summary>
+    /// Evaluates the capabilities a workstation page needs, without reading or writing any
+    /// operator's stored progress. A page with no declared capability returns an empty list, which
+    /// means it was not assessed. A value that is not a page path is rejected with
+    /// <see cref="ArgumentException"/>.
+    /// </summary>
+    public async Task<SetupPageReadinessDto> EvaluatePageAsync(string? page, CancellationToken ct = default)
+    {
+        var path = SetupPageCapabilities.NormalizePage(page)
+            ?? throw new ArgumentException("A workstation page path such as /accounting is required.", nameof(page));
+        var capabilityIds = SetupPageCapabilities.Resolve(path);
+        if (capabilityIds.Count == 0)
+            return new SetupPageReadinessDto(_time.GetUtcNow(), _evaluatedBy, path, []);
+
+        var evidence = await CollectEvidenceAsync(ct).ConfigureAwait(false);
+        return SetupAssistantPlanner.BuildPage(path, capabilityIds, evidence, _time.GetUtcNow());
     }
 
     /// <summary>
@@ -302,7 +323,8 @@ public sealed class SetupAssistantService
         var receipt = _services.GetService<DatabaseMigrationReadinessReceipt>();
         var schemas = receipt is null
             ? null
-            : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady);
+            : new SetupSchemaEvidence(receipt.LedgerReady, receipt.FundAccountsReady, receipt.FundStructureReady,
+                receipt.DirectLendingReady, receipt.BankingReady, receipt.MoneyMarketReady, receipt.AssetOperationsReady);
 
         SetupBrokerageEvidence? brokerage;
         try
@@ -314,6 +336,8 @@ public sealed class SetupAssistantService
             brokerage = null;
         }
 
+        var priceHistory = await ReadPriceHistoryAsync(ct).ConfigureAwait(false);
+        var instrumentIdentity = await ReadInstrumentIdentityAsync(priceHistory, persistence, ct).ConfigureAwait(false);
         var providers = await ReadProviderEvidenceAsync(ct).ConfigureAwait(false);
         var marketDataProvider = marketDataSource is null || marketDataSource.Equals("synthetic", StringComparison.OrdinalIgnoreCase)
             ? null
@@ -335,8 +359,99 @@ public sealed class SetupAssistantService
             brokerage,
             marketDataProvider,
             brokerageProvider,
-            _evaluatedBy);
+            _evaluatedBy,
+            priceHistory,
+            IsMarketDataSourceChangePending(),
+            instrumentIdentity);
     }
+
+    /// <summary>
+    /// Asks the gate a backtest asks, for the example instruments only. Nothing is recorded. A
+    /// missing gate, failure or timeout yields no evidence, never acceptance.
+    /// </summary>
+    private async Task<SetupInstrumentIdentityEvidence?> ReadInstrumentIdentityAsync(
+        SetupPriceHistoryEvidence history, PersistenceStatusSnapshot persistence, CancellationToken ct)
+    {
+        if (history.ExampleSymbols.Count == 0
+            || !persistence.ConfiguredDomains.Contains("security-master", StringComparer.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_readinessTimeout);
+        try
+        {
+            if (_services.GetService<ISecurityValidationGateService>() is not { } gate)
+                return null;
+
+            var accepted = new List<string>();
+            var refused = new List<string>();
+            foreach (var symbol in history.ExampleSymbols)
+            {
+                var result = await gate
+                    .ValidateSymbolAsync(symbol, SecurityValidationWorkflowDto.StrategyRunPreflight, persistSnapshot: false, ct: timeout.Token)
+                    .WaitAsync(timeout.Token).ConfigureAwait(false);
+                (result.IsBlocked ? refused : accepted).Add(symbol);
+            }
+
+            return new SetupInstrumentIdentityEvidence(accepted, refused);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Looks for stored bars where a backtest started now would read them. A timeout yields
+    /// unknown, never "none stored".
+    /// </summary>
+    private async Task<SetupPriceHistoryEvidence> ReadPriceHistoryAsync(CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_readinessTimeout);
+        SetupPriceHistoryEvidence history;
+        try
+        {
+            var root = EffectiveDataRoot(_services) ?? Path.GetFullPath(_configStore.GetDataRoot());
+            history = await Task.Run(() => SetupPriceHistoryInspector.Inspect(root, timeout.Token), timeout.Token)
+                .WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            history = SetupPriceHistoryEvidence.Unknown;
+        }
+
+        return history with { HistoricalSources = ReadHistoricalSources() };
+    }
+
+    /// <summary>
+    /// The sources a newly started backfill can use, from the routing the running host applied.
+    /// Null when no host is running, or its routing has not started.
+    /// </summary>
+    private IReadOnlyList<SetupHistoricalSourceEvidence>? ReadHistoricalSources()
+    {
+        try
+        {
+            return _services.GetService<BackfillRoutingRuntime>()?.Current?.Providers
+                .Select(entry => new SetupHistoricalSourceEvidence(
+                    entry.ProviderId, entry.Provider.DisplayName, entry.Provider.IsSimulated))
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True when this host saved a different market data source than the one it started with.
+    /// The change record holds setting names only, never values.
+    /// </summary>
+    private bool IsMarketDataSourceChangePending() =>
+        _configStore.GetChangeStatus().PendingChanges
+            .Any(change => change.Path.Equals("dataSource", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Reads the host's provider readiness rows. Any failure or timeout yields no evidence,
@@ -420,7 +535,7 @@ public sealed class SetupAssistantService
         }
 
         var dataRootExists = Directory.Exists(dataRoot);
-        var effectiveDataRoot = EffectiveDataRoot();
+        var effectiveDataRoot = EffectiveDataRoot(_services);
         var pendingRestart = effectiveDataRoot is not null
             && dataRoot != "(unreadable)"
             && !SetupDataRootService.SamePath(effectiveDataRoot, dataRoot);
@@ -465,11 +580,11 @@ public sealed class SetupAssistantService
     /// The directory the running host's storage was composed with, or <see langword="null"/>
     /// when the host does not register storage options (then only the saved setting is known).
     /// </summary>
-    private string? EffectiveDataRoot()
+    internal static string? EffectiveDataRoot(IServiceProvider services)
     {
         try
         {
-            var root = _services.GetService<StorageOptions>()?.RootPath;
+            var root = services.GetService<StorageOptions>()?.RootPath;
             return string.IsNullOrWhiteSpace(root) ? null : Path.GetFullPath(root);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -568,7 +683,7 @@ public sealed class SetupAssistantService
     /// operator's plan look reset before the change is in effect.
     /// </summary>
     internal string ProgressPath(string username) =>
-        Path.Combine(EffectiveDataRoot() ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
+        Path.Combine(EffectiveDataRoot(_services) ?? _configStore.GetDataRoot(), "workspaces", SafeSegment(username), "setup-assistant.json");
 
     private static string SafeSegment(string value) =>
         string.Concat(value.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-'));

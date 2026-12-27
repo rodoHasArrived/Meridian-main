@@ -148,7 +148,7 @@ public sealed class ScopedDesignerArtifactTests
     private sealed class Fixture : IDisposable
     {
         public DirectoryInfo Root { get; } = Directory.CreateTempSubdirectory("meridian-scoped-artifact-");
-        public StrategyRunRepositoryScope Scope { get; } = new("synthetic-tenant", "synthetic-company");
+        public StrategyRunReadScope Scope { get; } = new("synthetic-tenant", "synthetic-company");
         public StrategyDesignService DesignService { get; } = new();
         public BacktestRequest Request { get; } = new(new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 5),
             Symbols: ["SPY"], SlippageBasisPoints: 0m, AdjustForCorporateActions: false, FillTiming: FillTiming.NextBar);

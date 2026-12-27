@@ -570,6 +570,98 @@ class RunScriptTestsTests(unittest.TestCase):
                 output,
             )
 
+    def test_every_tests_directory_under_build_is_in_the_lane(self):
+        # A suite in a directory this runner does not visit runs in no lane and rots unnoticed.
+        repo_root = MODULE.REPO_ROOT
+        covered = {MODULE.DEFAULT_START_DIR, *MODULE.ADDITIONAL_START_DIRS}
+        for start_dir in MODULE.ADDITIONAL_START_DIRS:
+            self.assertTrue(any(start_dir.glob("test_*.py")), f"no test modules in {start_dir}")
+        stray = sorted(
+            path.relative_to(repo_root).as_posix()
+            for path in (repo_root / "build").rglob("tests/test_*.py")
+            if path.parent not in covered
+        )
+        self.assertEqual([], stray, "add the directory to ADDITIONAL_START_DIRS or move the suite")
+
+    def test_pytest_only_modules_are_exactly_the_lane_modules_that_import_pytest(self):
+        # The lane has no pytest. A module that needs it must be named, not silently empty.
+        importing = sorted(
+            path.stem
+            for start_dir in (MODULE.DEFAULT_START_DIR, *MODULE.ADDITIONAL_START_DIRS)
+            for path in start_dir.glob("test_*.py")
+            if any(
+                line.startswith(("import pytest", "from pytest"))
+                for line in path.read_text(encoding="utf-8").splitlines()
+            )
+        )
+        self.assertEqual(importing, sorted(MODULE.PYTEST_ONLY_MODULES))
+
+    def test_pytest_only_module_is_reported_and_not_run(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            fixture = Path(tmp)
+            (fixture / "test_validate_budget.py").write_text(
+                "import a_module_the_lane_does_not_install\n", encoding="utf-8"
+            )
+            (fixture / "test_kept.py").write_text(
+                textwrap.dedent(
+                    """
+                    import unittest
+
+                    class KeptTests(unittest.TestCase):
+                        def test_kept(self):
+                            pass
+                    """
+                ),
+                encoding="utf-8",
+            )
+            result = self.run_fixture(fixture)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("PYTEST-ONLY (not run here): test_validate_budget", result.stdout)
+        self.assertIn("ran 1 tests", result.stdout)
+
+    def test_default_run_visits_each_additional_directory_and_reports_any_failure(self):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            start_dir = Path(command[command.index("--start-dir") + 1])
+            quarantine = Path(command[command.index("--quarantine") + 1])
+            self.assertEqual({"quarantined_modules": {}}, json.loads(quarantine.read_text(encoding="utf-8")))
+            self.assertEqual("3", command[command.index("--workers") + 1])
+            self.assertNotIn("GITHUB_STEP_SUMMARY", kwargs["env"])
+            calls.append(start_dir)
+            return subprocess.CompletedProcess(command, 1 if len(calls) == 1 else 0)
+
+        with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": "summary.md"}), patch.object(
+            MODULE.subprocess, "run", side_effect=fake_run
+        ):
+            self.assertFalse(MODULE.run_additional_start_dirs(verbosity=1, workers=3))
+        self.assertEqual(list(MODULE.ADDITIONAL_START_DIRS), calls)
+
+        with patch.object(
+            MODULE.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
+        ):
+            self.assertTrue(MODULE.run_additional_start_dirs(verbosity=1, workers=1))
+
+    def test_explicit_start_dir_runs_that_directory_only(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            fixture = Path(tmp)
+            (fixture / "test_only.py").write_text(
+                textwrap.dedent(
+                    """
+                    import unittest
+
+                    class OnlyTests(unittest.TestCase):
+                        def test_only(self):
+                            pass
+                    """
+                ),
+                encoding="utf-8",
+            )
+            result = self.run_fixture(fixture)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("ran 1 tests", result.stdout)
+        self.assertNotIn("Script-test directory:", result.stdout)
+
     def test_workers_must_be_positive(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             result = self.run_fixture(Path(temp_dir), "--workers", "0")

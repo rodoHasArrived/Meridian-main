@@ -120,6 +120,28 @@ public sealed class BondAnalyticsEndpointsTests
         Assert.InRange(result.SpreadDv01!.Value, expectedSpreadDv01 - 0.00000001m, expectedSpreadDv01 + 0.00000001m);
     }
 
+    [Fact]
+    public async Task Analytics_V3IndependentCheck_ServesTheQlNetRebuildOfTheFloaterOverHttp()
+    {
+        await using var app = await CreateAppAsync(SyntheticService(
+            scheduleCheck: new Meridian.Instruments.FixedIncome.Verification.QlNetBondScheduleCheck()));
+        var response = await app.GetTestClient().GetAsync(SyntheticUrl("bond-analytics-v3") + "&independentCheck=true");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var check = json.RootElement.GetProperty("independentScheduleCheck");
+        Assert.Equal("Agreed", check.GetProperty("status").GetString());
+        Assert.Equal("QLNet", check.GetProperty("engine").GetString());
+        var resets = check.GetProperty("floatingCoupons").EnumerateArray().ToArray();
+        Assert.Equal(4, resets.Length);
+        Assert.Equal("2026-01-15", resets[0].GetProperty("resetDate").GetString());
+        Assert.True(resets[0].GetProperty("independentObserved").GetBoolean());
+        Assert.False(resets[1].GetProperty("independentObserved").GetBoolean());
+        var result = (await response.Content.ReadFromJsonAsync<BondAnalyticsResult>())!;
+        Assert.Equal(0.04m, result.IndependentScheduleCheck!.FloatingCoupons![0].IndependentCouponRate);
+        Assert.Equal(0.02m, result.IndependentScheduleCheck.FloatingCoupons[1].IndependentIndexRate);
+    }
+
     [Theory]
     [InlineData(false, true, "MissingFixing")]
     [InlineData(true, false, "ForwardCurveRequired")]
@@ -189,7 +211,8 @@ public sealed class BondAnalyticsEndpointsTests
         $"/api/reference-data/bonds/{SyntheticSecurityId}/analytics?asOf=2026-02-15T00:00:00Z&settlementDate=2026-02-15&yield=0.03&yieldConvention=NominalPeriodic"
         + (version is null ? string.Empty : "&calculationVersion=" + version);
 
-    private static BondAnalyticsService SyntheticService(string couponType = "Floating", bool includeFixing = true, bool includeCurve = true)
+    private static BondAnalyticsService SyntheticService(string couponType = "Floating", bool includeFixing = true, bool includeCurve = true,
+        IBondScheduleIndependentCheck? scheduleCheck = null)
     {
         var terms = new Dictionary<string, object?>
         {
@@ -220,7 +243,7 @@ public sealed class BondAnalyticsEndpointsTests
                 RetainedInput = new("ForwardCurveVersion", "SYNTHETIC-SOFR", Version: 1, ContentSha256: new string('a', 64),
                     VersionId: SyntheticCurveVersionId, AsOf: new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero))
             });
-        return new BondAnalyticsService(query, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), forwardCurves: curves);
+        return new BondAnalyticsService(query, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), forwardCurves: curves, scheduleCheck: scheduleCheck);
     }
 
     [Fact]

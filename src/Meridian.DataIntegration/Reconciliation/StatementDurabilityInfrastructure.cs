@@ -234,7 +234,7 @@ public sealed class FileStatementRunMatchArtifactStore : IStatementRunMatchArtif
                     artifact,
                     StatementDurabilityJsonContext.Default.StatementRunMatchArtifact);
                 await _atomicFileWriter.WriteAsync(temporaryPath, json, ct).ConfigureAwait(false);
-                File.Move(temporaryPath, path, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporaryPath, path);
             }
             catch (IOException) when (File.Exists(path))
             {
@@ -489,7 +489,7 @@ public sealed class FileStatementCaseworkCommitStore : IStatementCaseworkCommitS
                     envelope,
                     StatementDurabilityJsonContext.Default.StatementCaseworkCommitEnvelope);
                 await _atomicFileWriter.WriteAsync(temporaryPath, json, ct).ConfigureAwait(false);
-                File.Move(temporaryPath, path, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporaryPath, path);
                 retained = envelope;
             }
             catch (IOException) when (File.Exists(path))
@@ -610,7 +610,7 @@ public sealed class FileStatementCaseworkCommitStore : IStatementCaseworkCommitS
                             StatementDurabilityJsonContext.Default.StatementCaseworkCompletion),
                         ct)
                     .ConfigureAwait(false);
-                File.Move(temporaryPath, path, overwrite: false);
+                ExclusiveFilePublisher.PublishNew(temporaryPath, path);
             }
             catch (IOException) when (File.Exists(path))
             {

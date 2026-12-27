@@ -36,12 +36,9 @@ internal static class BacktestMetricsEngine
         var years = Math.Max((snapshots[^1].Date.ToDateTime(TimeOnly.MinValue) - snapshots[0].Date.ToDateTime(TimeOnly.MinValue)).TotalDays / 365.0, 1.0 / 365.0);
 
         var totalReturn = initial == 0 ? 0m : (final - initial) / initial;
-        // A loss of 100% or more (equity at or below zero, possible with leverage or shorts) has no
-        // real annualised root: Math.Pow returns NaN and the decimal cast throws, which aborted the
-        // whole metrics build. Report it as a total loss (-100%) instead.
-        var annualisedReturn = totalReturn <= -1m
-            ? -1m
-            : ReportedReturn.FromDouble(Math.Pow(1.0 + (double)totalReturn, 1.0 / years) - 1.0);
+        // A loss of 100% or more (equity at or below zero, possible with leverage or shorts) is
+        // reported as a total loss (-100%), and a short run's compounded gain is capped.
+        var annualisedReturn = PerformanceStatistics.AnnualizedReturn(totalReturn, years);
         var (sharpe, sortino) = PerformanceStatistics.RiskAdjustedReturns(
             datedDailyReturns, request.RiskFreeRate, request.RiskFreeRateSeries);
         var drawdown = PerformanceStatistics.MaxDrawdown(initial, snapshots.Select(s => s.TotalEquity));

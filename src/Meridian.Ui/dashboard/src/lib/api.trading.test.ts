@@ -511,6 +511,21 @@ describe("trading endpoint wiring", () => {
     });
   });
 
+  it("keeps counts the host status response never sent distinct from counted zeros", async () => {
+    const respond = (body: unknown) => fetchMock.mockResolvedValue({
+      ok: true, headers: { get: () => null }, json: async () => body, text: async () => "{}"
+    });
+    const unknown = { activeRuns: null, openPositions: null, activeBackfills: null, symbolsMonitored: null };
+
+    // The shape StatusResponse actually serializes: connection, metrics and pipeline, no counts.
+    respond({ isConnected: true, metrics: { published: 1 }, pipeline: {} });
+    await expect(getSystemStatus()).resolves.toMatchObject(unknown);
+    respond(null);
+    await expect(getSystemStatus()).resolves.toMatchObject(unknown);
+    respond({ systemStatus: "Healthy", activeRuns: 0, symbolsMonitored: 12 });
+    await expect(getSystemStatus()).resolves.toMatchObject({ ...unknown, activeRuns: 0, symbolsMonitored: 12 });
+  });
+
   it("does not invent a current heartbeat when the typed status payload omits timestamps", async () => {
     fetchMock.mockResolvedValue({
       ok: true,

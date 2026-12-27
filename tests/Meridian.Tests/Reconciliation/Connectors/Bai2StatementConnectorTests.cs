@@ -227,6 +227,7 @@ public sealed class Bai2StatementConnectorTests
     [Theory]
     [InlineData("JPY", "10000", "25000")]
     [InlineData("UYI", "10000", "25000")]
+    [InlineData("BYR", "10000", "25000")] // retired in 2016, still accepted for historic statements
     [InlineData("USD", "100", "250")]
     [InlineData("USN", "100", "250")]
     [InlineData("BOV", "100", "250")]
@@ -265,6 +266,10 @@ public sealed class Bai2StatementConnectorTests
 
         var transaction = result.Records.Single(record => record.Kind == StatementRecordKind.Transaction);
         transaction.CashAmount.Should().Be(decimal.Parse(expectedCredit, CultureInfo.InvariantCulture));
+
+        // A decimal keeps trailing zeros when it is serialized, so check the written form as well.
+        balance.CashAmount.ToString(CultureInfo.InvariantCulture).Should().Be(expectedBalance);
+        transaction.CashAmount.ToString(CultureInfo.InvariantCulture).Should().Be(expectedCredit);
     }
 
     [Theory]

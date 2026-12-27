@@ -17,7 +17,7 @@ import strategyIconUrl from "@/assets/icons/strategy-builder.svg";
 import tradingIconUrl from "@/assets/icons/trading.svg";
 
 export const DESIGN_SYSTEM_PACKAGE_ROOT = "../../../Meridian Design System" as const;
-export const DESIGN_SYSTEM_VERSION = "4.3.0" as const;
+export const DESIGN_SYSTEM_VERSION = "4.4.0" as const;
 export const DESIGN_SYSTEM_RELEASE_FILE = `${DESIGN_SYSTEM_PACKAGE_ROOT}/release.json` as const;
 export const DESIGN_SYSTEM_MANIFEST_FILE = `${DESIGN_SYSTEM_PACKAGE_ROOT}/_ds_manifest.json` as const;
 

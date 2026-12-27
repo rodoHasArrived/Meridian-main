@@ -46,14 +46,14 @@ public static partial class LedgerCashFlowAttribution
 
     internal static IEnumerable<CashContribution> CashCounterparts(JournalEntry entry, Func<LedgerEntry, bool> matchesScope)
     {
-        if (!entry.Lines.Any(line => IsCashAccount(line.Account) && matchesScope(line)))
+        if (!entry.Lines.Any(line => LedgerCashAccounts.IsCash(line.Account) && matchesScope(line)))
             yield break;
 
         var groups = ReadGroups(entry);
         foreach (var group in groups ?? [new ActivityGroup(entry.Description, entry.Lines, null)])
         {
             var scoped = group.Lines.Where(matchesScope).ToArray();
-            if (!scoped.Any(line => IsCashAccount(line.Account)))
+            if (!scoped.Any(line => LedgerCashAccounts.IsCash(line.Account)))
                 continue;
 
             // A partial scope must not produce a signed/exportable statement that cannot reconcile.
@@ -64,7 +64,7 @@ public static partial class LedgerCashFlowAttribution
             {
                 if (scoped.Length != group.Lines.Count)
                     throw new LedgerValidationException($"Journal '{entry.JournalEntryId}' has incomplete cash-flow attribution in the report scope.");
-                var actualTypes = scoped.Where(line => !IsCashAccount(line.Account))
+                var actualTypes = scoped.Where(line => !LedgerCashAccounts.IsCash(line.Account))
                     .Select(line => line.Account.AccountType).Distinct().ToArray();
                 // The retained investing activity's carrying leg identifies the counterparty.
                 // A fully relieved asset may leave only the actual realized-result account.
@@ -78,11 +78,11 @@ public static partial class LedgerCashFlowAttribution
                     : actualTypes.Length == 1 ? actualTypes[0]
                     : throw InvalidAttribution(entry);
                 yield return new CashContribution(category, group.Name, counterpartyType,
-                    scoped.Where(line => IsCashAccount(line.Account)).Sum(line => line.Debit - line.Credit));
+                    scoped.Where(line => LedgerCashAccounts.IsCash(line.Account)).Sum(line => line.Debit - line.Credit));
                 continue;
             }
 
-            var counterparts = scoped.Where(line => !IsCashAccount(line.Account)).ToArray();
+            var counterparts = scoped.Where(line => !LedgerCashAccounts.IsCash(line.Account)).ToArray();
             // Opposing noncash legs can be either real gross cash activity or an unrelated accrual /
             // reclassification. The same booked amounts describe both, even when net cash is nonzero.
             // Without retained attribution it is not possible to choose an accounting treatment.
@@ -96,10 +96,6 @@ public static partial class LedgerCashFlowAttribution
                 yield return new CashContribution(null, line.Account.Name, line.Account.AccountType, line.Credit - line.Debit);
         }
     }
-
-    internal static bool IsCashAccount(LedgerAccount account)
-        => account.AccountType == LedgerAccountType.Asset
-           && account.Name.StartsWith("Cash", StringComparison.OrdinalIgnoreCase);
 
     internal static JournalEntry RemapReversal(JournalEntry original, JournalEntry reversal)
     {
@@ -118,8 +114,8 @@ public static partial class LedgerCashFlowAttribution
 
     private static IReadOnlyList<ActivityGroup>? ReadGroups(JournalEntry entry)
     {
-        var tags = entry.Metadata.Tags?.Where(pair => IsAttributionTag(pair.Key)).ToArray();
-        if (tags is not { Length: > 0 })
+        var tags = TagsWhere(entry, IsAttributionTag).ToArray();
+        if (tags.Length == 0)
         {
             if (entry.Metadata.Tags?.Keys.Any(IsCategoryTag) is true)
                 throw InvalidAttribution(entry);

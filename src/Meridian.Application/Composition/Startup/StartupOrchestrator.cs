@@ -60,12 +60,21 @@ public sealed class StartupOrchestrator
             // Phase 1 — Command dispatch
             var commandRunner = new CommandModeRunner(_log);
             var commandStopwatch = StartPhase(correlationId, "command-dispatch");
-            var commandResult = await commandRunner.TryRunAsync(ctx, ctx.CancellationToken);
+            int? commandResult;
+            using (MissingConfigurationGuard.RecordCommand(ctx.ConfigPath))
+                commandResult = await commandRunner.TryRunAsync(ctx, ctx.CancellationToken);
             CompletePhase(correlationId, "command-dispatch", commandStopwatch, commandResult.HasValue ? "one-shot-command" : "continue");
             if (commandResult.HasValue)
             {
                 return CompleteStartup(correlationId, startupStopwatch, commandResult.Value, "command-dispatch");
             }
+
+            // Before validation creates or fills the data directory. Collector and backfill runs do not
+            // host the API, so they only record what they started with.
+            if (ctx.Deployment.Mode is DeploymentMode.Workstation or DeploymentMode.Desktop)
+                MissingConfigurationGuard.EnsureCanStart(ctx.ConfigPath);
+            else
+                MissingConfigurationGuard.RecordStart(ctx.ConfigPath);
 
             // Phase 2 — Validation
             runtimeLifecycle?.TransitionTo(RuntimeLifecycleState.Validating, "validation");

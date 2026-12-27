@@ -1,5 +1,6 @@
 using System.Windows.Media;
 using Meridian.Ui.Services.DataQuality;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.Models;
 
@@ -72,7 +73,7 @@ public sealed class AnomalyModel
     public string Description { get; set; } = string.Empty;
     public string Timestamp { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
-    public SolidColorBrush SeverityColor { get; set; } = new(Colors.Gray);
+    public SolidColorBrush SeverityColor { get; set; } = BrushRegistry.MutedText;
 }
 
 /// <summary>Model for symbol drilldown issue display.</summary>
@@ -80,5 +81,5 @@ public sealed class DrilldownIssue
 {
     public string Description { get; set; } = string.Empty;
     public string Timestamp { get; set; } = string.Empty;
-    public SolidColorBrush SeverityBrush { get; set; } = new(Colors.Gray);
+    public SolidColorBrush SeverityBrush { get; set; } = BrushRegistry.MutedText;
 }

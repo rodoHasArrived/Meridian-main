@@ -31,3 +31,21 @@ test("keeps the same display checks after moving a screen into a nested feature"
   assert.equal(after.rule, before.rule);
   assert.notEqual(after.id, before.id);
 });
+
+test("flags money formatted to text in JSX, but not inside a passport primitive", () => {
+  const source = 'function View(){const label=formatMoney(total); return <div><span>{formatMoney(total)}</span>'
+    + '<AmountPassportTrigger selection={{ displayValue: formatAmountWithCode(total, "USD") }}>{formatAmountWithCode(total, "USD")}</AmountPassportTrigger>'
+    + '<FinancialValue value={total} currency="USD" /></div>}';
+  assert.deepEqual(scanSource("src/screens/view.tsx", source).map(item => item.rule), ["bareMoneyFormatter"]);
+});
+test("lets the primitives format the figure they wrap", () => {
+  const source = 'function AmountCell(){return <span>{formatMoney(value)}</span>}';
+  assert.equal(scanSource("src/components/accounting/AmountCell.tsx", source).length, 0);
+  assert.equal(scanSource("src/components/accounting/OtherCell.tsx", source).length, 1);
+});
+test("passport-default screens may not carry a bare money formatter even when it is baselined", async () => {
+  const { passportDefaultFiles } = await import("./workstation-governance.mjs");
+  assert.ok(passportDefaultFiles.has("src/screens/portfolio-screen.tsx"));
+  assert.ok(passportDefaultFiles.has("src/components/accounting/TrialBalanceTable.tsx"));
+  assert.ok(passportDefaultFiles.has("src/screens/reporting-retained-amounts.tsx"));
+});

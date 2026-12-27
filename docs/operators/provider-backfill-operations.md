@@ -72,9 +72,16 @@ cannot verify it, the summary remains available. Files above the interactive ver
 limit require inspection on the host. Reading a receipt consumes no provider quota.
 
 The workstation queue is retained on the single host that owns the data root. Pending jobs survive
-a restart. Jobs interrupted during execution are marked failed so operators can inspect partial
-coverage before submitting again. Provider request counts cover observed adapter attempts.
+a restart. Jobs interrupted during execution are marked failed. Open the job under **Workstation
+backfill receipts** and choose **Show missing dates** to compare it with stored coverage. If dates are
+missing, **Submit only these dates** queues them once, with the normal quota checks. It does not
+download stored dates again. If coverage cannot be read, nothing is offered. Provider request counts cover observed adapter attempts.
 Receipts show unavailable counts when an adapter cannot expose its individual requests.
+
+The preview also shows free space on the data volume and warns below 2 GB, the same level the host's
+readiness check uses. It never blocks a job. Meridian keeps one free-space reading a day when someone
+previews; after three days of shrinking space it adds an estimate of when the volume fills. It does
+not estimate the size of the download.
 
 ### Provider administrator budgets
 
@@ -334,6 +341,29 @@ mode:
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
   signals.
 
+## Downloading stored sessions again
+
+A download never replaces a stored bar. When a source reports a session again:
+
+- **The same values** as its last report: a scheduled backfill skips the bar, and any other identical copy
+  counts once when it is read.
+- **Other values:** the bar is kept as a new version with the time it was received.
+
+Daily backtests, Designer replays, Strategy Builder discovery, QuantScript prices and CSV import previews use
+one version of each session per source:
+
+| Price basis | Version used | Why |
+| --- | --- | --- |
+| Raw (as traded) | The latest | A vendor's correction takes effect |
+| Adjusted, or not declared by the source | The original | After a split a source restates its whole history. Using only the sessions downloaded again would mix two price scales and show a jump that never happened |
+
+A backtest names every symbol for which versions were set aside in its data coverage warnings. To move an
+adjusted series to its restated values, load the whole series into an empty data root.
+
+Limits: a backtest cannot yet be rerun with only the versions received by a given time, so a correction to raw
+prices can change a rerun. Data queries, stored-bar endpoints and Parquet files still show every version. Bars
+stored before versions existed carry no received time and count as the oldest.
+
 ## Execution commands
 
 Choose one execution command for the approved scope. These examples use the configured provider;
@@ -483,6 +513,17 @@ timers and escalation end to end:
 - Honor rate-limit pressure by widening intervals rather than forcing retries.
 - Use incremental backfill windows when a full range is high risk.
 - Escalate unresolved critical breaks only with evidence attached.
+- Check **Data → Providers → Provider recovery → Paused connections** when one vendor stops
+  returning data. After five consecutive failed calls (HTTP 5xx or 408 responses, or network failures)
+  Meridian refuses calls on that connection for 30 seconds:
+  - **Paused**: calls are refused until the time shown.
+  - **Waiting to retry**: the pause has ended, but nothing has called the connection since.
+  - **Testing**: a test call decides whether calls resume.
+  - **Resumed**: calls are allowed again.
+
+  The list covers HTTP connections since the host started and clears on restart. An empty list does
+  not show that providers are healthy. Rate-limit responses (HTTP 429) do not cause a pause, and
+  streaming connections are not listed.
 
 ### Cost-estimate and execution partition planning
 

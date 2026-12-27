@@ -118,6 +118,10 @@ public sealed record WorkstationStrategyRunCard(
     public WorkstationFinancialValueDto TotalReturnValue => WorkstationFinancialValueDto.FromDecimal(TotalReturn, "TotalReturn");
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SharpeMethodology { get; init; }
+
+    /// <summary>One of <see cref="StrategyRunReproducibility"/> for a backtest; null for paper and live runs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reproducibility { get; init; }
 }
 
 public sealed record WorkstationModeComparisonRun(
@@ -815,7 +819,8 @@ public sealed record WorkstationReportingPayload(
     IReadOnlyList<ReportingStarterKitDto>? StarterKits = null,
     ReportingStarterKitStateDto? StarterKitState = null,
     ReportingDeploymentCapabilityDto? DeploymentCapability = null,
-    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null);
+    IReadOnlyList<WorkstationReportingDeliveryPayload>? CanonicalDeliveries = null,
+    string? RecordLimitWarning = null);
 
 /// <summary>
 /// Canonical tenant/company reporting history over durable run and delivery authorities.
@@ -1196,6 +1201,13 @@ public sealed record WorkstationDataProviderRecord(
     IReadOnlyList<WorkstationDataProviderDiagnostic> Diagnostics)
 {
     public string Provider => ProviderId;
+
+    /// <summary>
+    /// True only when nobody has set this provider up: no credentials, no verification attempt, no
+    /// metrics, and no enabled source or connection in the configuration. It is an available integration, not one that is failing,
+    /// so it is left out of provider health and of the count of things that need attention.
+    /// </summary>
+    public bool SetupNotStarted { get; init; }
 }
 
 /// <summary>

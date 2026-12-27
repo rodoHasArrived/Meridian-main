@@ -276,6 +276,7 @@ public static class ErrorCodeExtensions
             // Domain exception types (Meridian.Core.Exceptions namespace)
             _ when ex.GetType().Name == "RateLimitException" => ErrorCode.RateLimitExceeded,
             _ when ex.GetType().Name == "ConfigurationException" => ErrorCode.ConfigurationInvalid,
+            _ when ex.GetType().Name == "LostConfigurationException" => ErrorCode.ConfigurationMissing,
             _ when ex.GetType().Name == "ValidationException" => ErrorCode.ValidationFailed,
             _ when ex.GetType().Name == "ConnectionException" => ErrorCode.ConnectionFailed,
             _ when ex.GetType().Name == "StorageException" => ErrorCode.StorageError,

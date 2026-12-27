@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Meridian.Backtesting.Portfolio;
+using Meridian.Contracts.Backtesting;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 
@@ -10,9 +11,17 @@ namespace Meridian.Backtesting.Engine;
 internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot snapshot)
 {
     public BacktestCanonicalActionSnapshot Snapshot { get; } = snapshot;
+    public IReadOnlyDictionary<string, (Guid SecurityId, long Version)> Identities { get; private init; } = new Dictionary<string, (Guid, long)>();
     // Keep every effective canonical source ID in evidence, but execute agreeing economics once.
     private readonly IReadOnlyList<BacktestCanonicalAction> _instructions = snapshot.Actions
         .DistinctBy(static item => CorporateActionEconomicFingerprint.Compute(item.Action)).ToArray();
+
+    /// <summary>The executed terms on their ex-dates, as the price-effect view used to screen for missing splits.</summary>
+    public IEnumerable<AssetEvent> PriceEffects() => _instructions.Select(static item => new AssetEvent(
+        new DateTimeOffset(item.Action.ExDate, TimeOnly.MinValue, TimeSpan.Zero), item.Symbol,
+        IsSplit(item.Action) ? AssetEventType.Split : AssetEventType.Dividend,
+        CashPerShare: IsSplit(item.Action) ? 0m : item.Action.DividendPerShare ?? 0m,
+        PositionFactor: IsSplit(item.Action) ? item.Action.SplitRatio ?? 1m : 1m));
 
     public static async Task<CanonicalBacktestActions> PrepareAsync(
         BacktestRequest request,
@@ -31,20 +40,20 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
         var through = new DateTimeOffset(request.To, TimeOnly.MaxValue, TimeSpan.Zero);
         var retained = new List<BacktestCanonicalAction>();
         var securities = new HashSet<Guid>();
+        var resolved = new Dictionary<string, (Guid SecurityId, long Version)>(StringComparer.OrdinalIgnoreCase);
         var effectiveIds = new HashSet<Guid>();
         foreach (var symbol in universe.Order(StringComparer.OrdinalIgnoreCase))
         {
             var security = await identities.GetByIdentifierAsync(
                 SecurityIdentifierKind.Ticker, symbol, null, ct, through).ConfigureAwait(false)
                 ?? throw new InvalidOperationException($"Canonical replay requires a mastered security for '{symbol}'.");
-            if (security.SecurityId == Guid.Empty || security.Version <= 0 || security.Status != SecurityStatusDto.Active ||
-                !SecurityAssetClassCatalog.TryGet(security.AssetClass, out var descriptor) || !descriptor.SupportsEquityClassification ||
-                !string.Equals(security.AssetClass, descriptor.AssetClass, StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(security.Currency, "USD", StringComparison.OrdinalIgnoreCase))
+            if (security.SecurityId == Guid.Empty || security.Version <= 0 ||
+                !BacktestInstrumentSupport.CanReplayCanonically(security.AssetClass, security.Currency, security.Status == SecurityStatusDto.Active))
                 throw new NotSupportedException($"Canonical replay requires an active USD cash equity: '{symbol}'.");
             if (!securities.Add(security.SecurityId))
                 throw new InvalidOperationException("Canonical replay cannot replay multiple aliases for the same security.");
 
+            resolved.Add(symbol, (security.SecurityId, security.Version));
             var queried = await actions.GetCorporateActionsAsync(security.SecurityId, ct).ConfigureAwait(false);
             var unique = new Dictionary<Guid, CorporateActionDto>();
             foreach (var action in queried)
@@ -103,7 +112,8 @@ internal sealed class CanonicalBacktestActions(BacktestCanonicalActionSnapshot s
             Actions = ordered
         }));
         return new CanonicalBacktestActions(new BacktestCanonicalActionSnapshot(
-            through, hash, new ReadOnlyCollection<BacktestCanonicalAction>(ordered)));
+            through, hash, new ReadOnlyCollection<BacktestCanonicalAction>(ordered)))
+        { Identities = resolved };
     }
 
     public void Apply(DateOnly date, SimulatedPortfolio portfolio, IReadOnlyList<Order>? pendingOrders)

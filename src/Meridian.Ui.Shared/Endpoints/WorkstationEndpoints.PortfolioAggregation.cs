@@ -111,7 +111,7 @@ public static partial class WorkstationEndpoints
     private static decimal ContributionGross(RunPositionContribution contribution)
         => Math.Abs(contribution.Quantity)
            * Math.Abs(contribution.CostBasis)
-           * (contribution.ContractMultiplier > 0m ? contribution.ContractMultiplier : 1m);
+           * Meridian.Execution.Sdk.ContractSizing.MultiplierOrOne(contribution.ContractMultiplier);
 
     /// <summary>Gross exposure per symbol, on the same basis as <see cref="BuildExposureReport"/>.</summary>
     internal static IReadOnlyList<(string Symbol, decimal Gross)> SymbolGrossExposure(IReadOnlyList<AggregatedPosition> positions)

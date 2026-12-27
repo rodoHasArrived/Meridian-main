@@ -85,6 +85,11 @@ public sealed class PortfolioCashLadderLiquidityTests
             Start, Start.AddDays(6), "EUR", 1m, [], 2m, 7, DateTimeOffset.UnixEpoch, []);
         account.Buckets.Single().BreachesMinimumBalance.Should().BeTrue();
         JsonSerializer.Serialize(account).Should().NotContain("Liquidity");
+
+        var daily = PortfolioCashLadderEngine.BuildFromRetainedContributions(
+            Start, Start.AddDays(6), "EUR", 1m, [], 2m, 7, DateTimeOffset.UnixEpoch, [], daily: true);
+        daily.Liquidity!.AdditionalFundingRequired.Should().Be(1m);
+        JsonSerializer.Serialize(daily).Should().NotContain("LiquidityEpisodes");
     }
 
     [Theory]
@@ -109,6 +114,35 @@ public sealed class PortfolioCashLadderLiquidityTests
         var crossing = PortfolioCashLadderEngine.Build(Inputs(0.00005m, 0m, 7, Flow(1, -0.0001m)));
         crossing.Liquidity!.MinimumCash.Should().Be(-0.0001m);
         crossing.Buckets.Single().CumulativeCash.Should().Be(-0.0001m);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(31)]
+    public void RecurrencesUseNetSettlementsAndKeepTheEarliestLowWithinEachShortfall(int width)
+    {
+        var ladder = PortfolioCashLadderEngine.Build(Inputs(5m, 10m, width,
+            Flow(7, -1.0001m), Flow(1, 5m), Flow(2, -25m), Flow(2, 25m),
+            Flow(3, -4m), Flow(4, -3m), Flow(5, 0m), Flow(6, 7m), Flow(8, 100m)));
+
+        ladder.LiquidityEpisodes.Should().Equal(
+            new PortfolioCashLiquidityEpisodeDto(Start, true, Start, true, 5m, 5m, Start),
+            new PortfolioCashLiquidityEpisodeDto(Start.AddDays(2), false, Start.AddDays(3), false, 3m, 7m, Start.AddDays(5)),
+            new PortfolioCashLiquidityEpisodeDto(Start.AddDays(6), false, Start.AddDays(6), false, 8.9999m, 1.0001m, null));
+        ladder.Liquidity!.AdditionalFundingRequired.Should().Be(7m);
+        var wire = JsonSerializer.SerializeToElement(ladder, JsonSerializerOptions.Web);
+        wire.GetProperty("liquidityEpisodes")[2].GetProperty("additionalFundingRequired").GetString().Should().Be("1.0001");
+    }
+
+    [Fact]
+    public void NoBreachIsDistinctFromUnavailableEvidence()
+    {
+        var inputs = Inputs(10m, 10m, 7);
+        PortfolioCashLadderEngine.Build(inputs).LiquidityEpisodes.Should().BeEmpty();
+        PortfolioCashLadderEngine.Build(inputs with { DecisionBlockers = ["No terms"] }).LiquidityEpisodes.Should().BeNull();
+        PortfolioCashLadderEngine.Build(inputs with { CashBalances = [] }).LiquidityEpisodes.Should().BeNull();
+        PortfolioCashLadderEngine.Build(Inputs(10m, 0m, 7, Flow(2, -50m, "EUR"))).LiquidityEpisodes.Should().BeNull();
     }
 
     [Fact]

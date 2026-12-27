@@ -4149,7 +4149,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null,
             ISecurityMasterRevisionStore? revisions = null,
             Microsoft.Extensions.Options.IOptionsMonitor<SecurityMasterWorkbenchOptions>? workbenchOptions = null,
-            ISecurityMasterGovernanceRequirements? governanceRequirements = null)
+            ISecurityMasterGovernanceRequirements? governanceRequirements = null,
+            ISecurityMasterEventStore? eventStore = null,
+            ISecurityMasterChangeOutbox? changeOutbox = null)
         {
             Revisions = new InMemorySecurityMasterRevisionStore(Time);
             _assetProfileCatalog = assetProfileCatalog
@@ -4180,7 +4182,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 .Returns(call => AffectedBooks.ResolveAsync(call.ArgAt<SecurityMasterDownstreamImpactDto>(1), call.ArgAt<CancellationToken>(2)));
 
             Service = new SecurityMasterWorkbenchCommandService(
-                EventStore,
+                eventStore ?? EventStore,
                 Overrides,
                 Policy,
                 ConflictService,
@@ -4196,7 +4198,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 _assetProfileCatalog,
                 // Options reach the service through the governance seam, as in the composed graph.
                 governanceRequirements
-                    ?? (workbenchOptions is null ? null : GovernanceRequirementsFor.NonProduction(workbenchOptions)));
+                    ?? (workbenchOptions is null ? null : GovernanceRequirementsFor.NonProduction(workbenchOptions)),
+                changeOutbox: changeOutbox);
         }
 
         private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog _assetProfileCatalog;

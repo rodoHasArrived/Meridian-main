@@ -78,6 +78,11 @@ public sealed class AssetLiabilityFundingStressTests
 
         var row = result.FundingStresses!.Single().Currencies.Single();
         row.LiabilityFlowsStressed.Should().Be(1);
+        var withdrawal = row.Movements!.Single(m => m.FlowId == "withdrawals");
+        withdrawal.OriginalAmount.Should().Be(-200m);
+        withdrawal.StressedAmount.Should().Be(-300m);
+        withdrawal.StressedEffectiveDate.Should().Be(Start);
+        row.Movements!.Single(m => m.FlowId == "loan").StressedAmount.Should().Be(-100m);
         row.FirstShortfallDate.Should().Be(Start.AddDays(30));
         row.LargestShortfall.Should().Be(50m);
         row.ClosingLiquidity.Should().Be(-50m);
@@ -115,6 +120,10 @@ public sealed class AssetLiabilityFundingStressTests
         var stress = AssetLiabilityEngine.Build(inputs).FundingStresses!.Single();
         var row = stress.Currencies.Single();
         row.ReceiptsRemoved.Should().Be(1);
+        var removed = row.Movements!.Single(m => m.SecurityId == HeldB);
+        removed.Reason.Should().Be("Security default");
+        removed.StressedEffectiveDate.Should().BeNull();
+        removed.StressedAmount.Should().BeNull();
         row.ClosingLiquidity.Should().Be(10m);
         row.FirstShortfallDate.Should().Be(Start.AddDays(25));
         row.LargestShortfall.Should().Be(10m);
@@ -172,6 +181,11 @@ public sealed class AssetLiabilityFundingStressTests
         var row = AssetLiabilityEngine.Build(inputs).FundingStresses!.Single().Currencies.Single();
         row.ReceiptsRemoved.Should().Be(1);
         row.ClosingLiquidity.Should().Be(-20m);
+        var excluded = row.Movements!.Single(m => m.Basis == "Forecast");
+        excluded.FlowId.Should().Be("asset:0:1");
+        excluded.OriginalAmount.Should().Be(50m);
+        excluded.StressedEffectiveDate.Should().BeNull();
+        excluded.Reason.Should().Be("Forecast excluded");
         row.ClosingLiquidityChange.Should().Be(-50m);
         row.LargestShortfall.Should().Be(20m);
     }
@@ -190,6 +204,10 @@ public sealed class AssetLiabilityFundingStressTests
         row.ClosingLiquidity.Should().BeNull("a missing payment is never read as zero");
         row.ClosingLiquidityChange.Should().BeNull();
         row.NewShortfall.Should().BeNull();
+        var unknown = row.Movements!.Single(m => m.FlowId == "unknown");
+        unknown.StressedAmount.Should().BeNull();
+        unknown.StressedEffectiveDate.Should().Be(Start.AddDays(10));
+        unknown.Reason.Should().Contain("unavailable");
     }
 
     [Fact]
@@ -205,6 +223,8 @@ public sealed class AssetLiabilityFundingStressTests
         };
 
         var rows = AssetLiabilityEngine.Build(inputs).FundingStresses!.Single().Currencies;
+        rows.Single(r => r.Currency == "EUR").Movements.Should().ContainSingle().Which.FlowId.Should().Be("eur");
+        rows.Single(r => r.Currency == "USD").Movements.Should().ContainSingle().Which.SecurityId.Should().Be(HeldA);
         rows.Single(r => r.Currency == "EUR").LargestShortfall.Should().Be(15_000m);
         rows.Single(r => r.Currency == "EUR").NewShortfall.Should().BeFalse();
         rows.Single(r => r.Currency == "USD").ClosingLiquidity.Should().Be(101_000m);
@@ -243,6 +263,20 @@ public sealed class AssetLiabilityFundingStressTests
     public void DuplicateStressNames_AreRefused()
         => AssetLiabilityEngine.ValidateFundingStresses([new("late", AssetReceiptDelayDays: 1), new("late", AssetReceiptDelayDays: 2)])
             .Should().ContainSingle(e => e.Contains("used more than once"));
+
+    [Fact]
+    public void ChangedPaymentOutsideTheWindow_ExplainsTheCountWithoutChangingLiquidity()
+    {
+        var projected = Flow("future", Start.AddDays(90), "USD", 50m) with { Basis = AlmLiabilityBasis.Projected };
+        var inputs = Inputs(Profile(projected), [], [new("USD", 0m, "statement")], Start.AddDays(30)) with
+        {
+            FundingStresses = [new("early", ProjectedLiabilityAccelerationDays: 10)]
+        };
+        var row = AssetLiabilityEngine.Build(inputs).FundingStresses!.Single().Currencies.Single();
+        row.LiabilityFlowsStressed.Should().Be(1);
+        row.Movements.Should().ContainSingle().Which.Reason.Should().Contain("Outside funding horizon");
+        row.ClosingLiquidity.Should().Be(0m);
+    }
 
     private static AlmEngineInputs FixtureA()
         => Inputs(Profile(Flow("jan", new(2027, 1, 20), "USD", 50_000m), Flow("feb", new(2027, 2, 20), "USD", 40_000m)),

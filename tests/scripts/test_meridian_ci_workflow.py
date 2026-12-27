@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -27,6 +30,29 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         self.assertIn("Evaluate Meridian CI lanes", self.workflow)
         # The docs and workflow lanes share a job but still report as separate lanes.
         self.assertIn("for lane in verify-dotnet verify-browser verify-docs verify-workflows; do", self.workflow)
+
+    def test_quality_gate_passes_only_when_every_lane_reports_success(self) -> None:
+        import yaml
+        step = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]["quality-gate"]["steps"][0]
+        green = {"DOTNET_LANE_DECISION": "true", "DOTNET_RESULT": "success", "BROWSER_RESULT": "success",
+                 "DOCS_WORKFLOWS_JOB_RESULT": "success", "DOCS_RESULT": "success", "WORKFLOWS_RESULT": "success"}
+        self.assertEqual(set(step["env"]), set(green))
+        bash = shutil.which("bash")
+        if bash is None:
+            self.fail("bash is required to run the gate's script")
+
+        def gate(**changes: str) -> int:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+                environment = {**os.environ, **green, **changes, "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary.md")}
+                return subprocess.run([bash, "-c", step["run"]], env=environment, capture_output=True, check=False).returncode
+
+        self.assertEqual(gate(), 0)
+        self.assertEqual(gate(DOTNET_LANE_DECISION="false"), 0)
+        for name in green:
+            # An empty value is a lane whose output never arrived, for example a renamed step id.
+            for value in ("", "failure", "cancelled", "skipped"):
+                with self.subTest(name=name, value=value):
+                    self.assertNotEqual(gate(**{name: value}), 0)
 
     def test_parallel_lanes_use_scripts_ci_named_lanes(self) -> None:
         for lane in ("verify-dotnet", "verify-browser", "verify-docs", "verify-workflows"):
@@ -138,6 +164,44 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         )
         self.assertNotIn("continue-on-error", str(job))
 
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_lane_evidence_keeps_the_original_summary_without_a_second_copy_of_results(self):
+        import yaml
+        jobs = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]
+        cases = (
+            ("verify-dotnet", "Require the complete roster", "python build/", "dotnet",
+             ("ci-dotnet-test-summary.json", "ci-dotnet-test-summary.md"), "core/core.trx",
+             "artifacts/dotnet-shards/shard-1/dotnet", "artifacts/dotnet-shards/"),
+            ("verify-browser", "Require every dashboard test file", "node src/", "browser",
+             ("summary.json", "summary.md"), "run-1/batch-1.json",
+             "artifacts/browser-shards/shard-1/artifacts/test-results/browser", "artifacts/browser-shards/"),
+        )
+        for job, step_name, merge_command, lane, summaries, result, kept, uploaded in cases:
+            steps = {step["name"]: step for step in jobs[job]["steps"]}
+            staging, merge = steps[step_name]["run"].split(merge_command, 1)
+            self.assertIn("--expected-shards 1", merge)
+            upload = next(step for name, step in steps.items() if name.startswith("Upload "))
+            paths = upload["with"]["path"].split()
+            # The lane results and the original summary both stay in the uploaded evidence.
+            self.assertIn(f"artifacts/test-results/{lane}/", paths)
+            self.assertIn(uploaded, paths)
+            for present in (True, False):
+                with self.subTest(job=job, summary_present=present), \
+                        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+                    root = Path(directory)
+                    source = root / "artifacts/test-results" / lane
+                    (source / result).parent.mkdir(parents=True)
+                    (source / result).write_text("result")
+                    if present:
+                        for name in summaries:
+                            (source / name).write_text(f"original {name}")
+                    subprocess.run(["bash", "-c", staging], cwd=root, check=True)
+                    copied = {path.name: path.read_text() for path in (root / uploaded).rglob("*") if path.is_file()}
+                    # A lane that produced no summary stages none, so the merge still rejects it.
+                    self.assertEqual(copied, {name: f"original {name}" for name in summaries} if present else {})
+                    self.assertTrue((root / kept).is_dir())
+                    self.assertTrue((source / result).is_file())
+
     def provider_repeat_step(self):
         import yaml
         job = yaml.load(self.workflow, Loader=yaml.BaseLoader)["jobs"]["verify-dotnet"]
@@ -246,7 +310,8 @@ class MeridianCiWorkflowTests(unittest.TestCase):
         self.assertIn("run typecheck:strict", between[0])
         self.assertIn("npm --prefix src/Meridian.Ui/dashboard run test", between[1])
         self.assertIn('-- --shard ${MERIDIAN_CI_BROWSER_SHARD}', between[1])
-        self.assertIn("run build", guarded[2])
+        self.assertIn("run build", between[0])
+        self.assertIn("check-workstation-assets.py", guarded[2])
         self.assertIn("check-workstation-assets.py", guarded[2])
         self.assertIn('browser_shard_index="$(parse_lane_shard MERIDIAN_CI_BROWSER_SHARD verify-browser)" || exit 2', ci_script)
         # The runner and the verdict share one definition of the test-file roster.

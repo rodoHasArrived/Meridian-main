@@ -10,6 +10,19 @@ namespace Meridian.Ui.Tests.Services;
 public sealed class SystemHealthServiceTests
 {
     [Fact]
+    public void SystemEvent_NamesTheObjectiveAndClearsTriageOnlyOnRecovery()
+    {
+        var raised = new SystemEvent { Id = "SLO-ING-002:1:raised", Title = "Event Drop Rate is past its critical limit", Message = "Reading 2.5%." };
+        var unmeasured = new SystemEvent { Id = "SLO-ING-002:1:unmeasured" };
+        var recovered = new SystemEvent { Id = "SLO-ING-002:1:recovered" };
+
+        raised.Describe().Should().Be("Event Drop Rate is past its critical limit. Reading 2.5%.");
+        raised.HasRecovered([raised, unmeasured]).Should().BeFalse("losing the reading does not confirm a fix");
+        raised.HasRecovered([raised, recovered]).Should().BeTrue();
+        new SystemEvent { Id = "other", Message = "Plain." }.Describe().Should().Be("Plain.");
+    }
+
+    [Fact]
     public void Instance_ReturnsNonNullSingleton()
     {
         // Act

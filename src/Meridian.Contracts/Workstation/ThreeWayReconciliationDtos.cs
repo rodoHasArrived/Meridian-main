@@ -41,12 +41,38 @@ public sealed record ThreeWaySourceSnapshotDto(
     public bool TransactionIdentityCoverageComplete { get; init; }
     public long? AccountingPeriodVersion { get; init; }
 
+    /// <summary>First day of the ledger's accounting period. Null for other sources and older receipts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? AccountingPeriodStart { get; init; }
+
+    /// <summary>
+    /// When the account's opening balances were declared. Cash activity stamped at or before this is
+    /// listed only when the broker gave it a date without a time, so it may already be in the opening cash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? OpeningDeclaredAtUtc { get; init; }
+
     /// <summary>
     /// Fill-level operands within the comparison period. Empty with
     /// <see cref="FillCoverageComplete"/> false means fill evidence is unavailable, never "no fills".
     /// </summary>
     public IReadOnlyList<ThreeWayFillDto> Fills { get; init; } = [];
     public bool FillCoverageComplete { get; init; }
+
+    /// <summary>
+    /// Corporate-action operands within the comparison period. Null means the source captured no
+    /// corporate-action evidence, never "no corporate actions". Omitted when null so receipts and
+    /// source files retained before this field existed keep their content hash.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ThreeWayCorporateActionDto>? CorporateActions { get; init; }
+
+    /// <summary>
+    /// Why this source does not exist for the account, so it is left out of the comparison instead of
+    /// blocking it. Null for a source that is expected, including one that could not be read.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotApplicableReason { get; init; }
 }
 
 public sealed record ThreeWayReconciliationCheckDto(
@@ -65,7 +91,10 @@ public sealed record ThreeWayReconciliationCheckDto(
     /// <summary>Operator-facing difference type, for example MissingFillInLedger or FeeMismatch.</summary>
     public string? Classification { get; init; }
 
-    /// <summary>Broker activity ids and journal entry ids that this check compared.</summary>
+    /// <summary>
+    /// Prefixed trace ids for the operands of this check: <c>broker-activity:</c>, <c>broker-order:</c>,
+    /// <c>order:</c> (client order id), <c>fill:</c> (Meridian fill id) and <c>journal-entry:</c>.
+    /// </summary>
     public IReadOnlyList<string> EvidenceIds { get; init; } = [];
 }
 
@@ -89,6 +118,24 @@ public sealed record ThreeWayFillDto(
     public IReadOnlyList<string> JournalEntryIds { get; init; } = [];
 }
 
+/// <summary>
+/// One corporate action as one source recorded it. A broker row carries the provider activity id; a
+/// ledger row is a posted journal that can evidence one, with its cash effect on the account.
+/// </summary>
+public sealed record ThreeWayCorporateActionDto(
+    string ActionKey,
+    string ActionType,
+    string? Symbol,
+    DateOnly EffectiveDate,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? CashAmount,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? ShareQuantity,
+    string Currency,
+    string EvidenceReference)
+{
+    public string? BrokerActivityId { get; init; }
+    public IReadOnlyList<string> JournalEntryIds { get; init; } = [];
+}
+
 public sealed record ThreeWayReconciliationResultDto(
     string RunId,
     string OperationId,
@@ -109,6 +156,10 @@ public sealed record ThreeWayCashActivityDto(string TransactionId, string Transa
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount,
     string Currency, DateTimeOffset PostedAtUtc, string EvidenceReference);
 
+/// <summary>
+/// A suggested correction. <c>Ready</c> can prepare an unposted draft; <c>ManualReview</c> names the
+/// evidence and amount for a person to book; <c>InsufficientEvidence</c> explains why neither applies.
+/// </summary>
 public sealed record ThreeWayAdjustmentProposalDto(string CheckId, string Status, string Description,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal? Amount,
     string Currency, IReadOnlyList<string> EvidenceIds, string EvidenceHash);
@@ -123,4 +174,12 @@ public sealed record ThreeWayFeeCorrectionEvidenceDto(string EconomicKey, string
     string ProviderId, string ExternalAccountId, string FeeTransactionId, Guid FinancialAccountId, Guid LedgerBookId,
     string SourceRunId, string SourceEvidenceHash,
     [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString | JsonNumberHandling.WriteAsString)] decimal Amount,
-    string Currency, DateTimeOffset FeePostedAtUtc);
+    string Currency, DateTimeOffset FeePostedAtUtc)
+{
+    /// <summary>
+    /// The day the correction posts when the fee belongs to an earlier period than the one it is
+    /// corrected in. Null means it posts on the fee's own date.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? LaterPeriodPostingDate { get; init; }
+}

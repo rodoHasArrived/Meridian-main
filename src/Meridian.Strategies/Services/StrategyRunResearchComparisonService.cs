@@ -57,8 +57,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(scope);
 
-        var repositoryScope = new StrategyRunRepositoryScope(scope.TenantId, scope.CompanyId);
-        var run = await GetVisibleRunAsync(runId, repositoryScope, ct).ConfigureAwait(false);
+        var run = await repository.GetVisibleRunAsync(runId, scope, ct).ConfigureAwait(false);
         if (run is null)
             return null;
 
@@ -71,7 +70,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         StrategyRunEntry? research;
         if (!string.IsNullOrWhiteSpace(researchRunId))
         {
-            research = await GetVisibleRunAsync(researchRunId, repositoryScope, ct).ConfigureAwait(false);
+            research = await repository.GetVisibleRunAsync(researchRunId, scope, ct).ConfigureAwait(false);
             if (research is null)
                 return null;
             if (research.RunType != RunType.Backtest)
@@ -82,7 +81,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         }
         else
         {
-            research = await FindResearchParentAsync(run, repositoryScope, ct).ConfigureAwait(false);
+            research = await FindResearchParentAsync(run, scope, ct).ConfigureAwait(false);
             if (research is null)
             {
                 return Unavailable(run, null, Tokens.StatusNoResearchRun,
@@ -311,6 +310,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             BacktestCommissionKind.Free => "free",
             BacktestCommissionKind.Percentage => FormattableString.Invariant($"{request.CommissionRate:G29} bp, minimum {request.CommissionMinimum:G29} per order"),
             BacktestCommissionKind.PerShare => FormattableString.Invariant($"{request.CommissionRate:G29} per share, minimum {request.CommissionMinimum:G29} per order, {maximum}"),
+            BacktestCommissionKind.BrokerSchedule => $"broker fee schedule {request.CommissionScheduleId} version {request.CommissionScheduleVersion}",
             _ => request.CommissionKind.ToString()
         };
         notes.Add($"Research request commission setting: {model}. The research rate uses retained result amounts.");
@@ -437,16 +437,49 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 : metrics.MaxDrawdownPercent);
     }
 
-    private async Task<StrategyRunEntry?> FindResearchParentAsync(
+    /// <summary>
+    /// Reads a running run's interim figures against <paramref name="research"/> with the same
+    /// measures and ranges as an ended run. Null when the backtest retained no result.
+    /// </summary>
+    internal static StrategyRunInterimComparison? CompareInterim(StrategyRunEntry research, StrategyRunInterimFigures figures)
+    {
+        ArgumentNullException.ThrowIfNull(research);
+        ArgumentNullException.ThrowIfNull(figures);
+        if (ReadSide(research) is not { } researchSide)
+            return null;
+
+        var observed = ToSide(figures);
+        return new StrategyRunInterimComparison(researchSide.ToWindow(), BuildMeasures(researchSide, observed));
+    }
+
+    internal static StrategyRunBehaviourWindowDto InterimWindow(StrategyRunInterimFigures figures) => ToSide(figures).ToWindow();
+
+    private static Side ToSide(StrategyRunInterimFigures figures) => new(
+        figures.From,
+        figures.To,
+        figures.Weekdays,
+        figures.StartingCapital,
+        figures.FillCount,
+        figures.TradedNotional,
+        figures.Commissions,
+        figures.FillsWithReportedCommission,
+        // As for an ended run: a rate needs a reported commission and a principal for every fill.
+        figures.FillCount > 0 && figures.FillsWithReportedCommission == figures.FillCount && figures.FillPrincipal > 0m
+            ? figures.Commissions / figures.FillPrincipal * 10_000m
+            : null,
+        figures.TotalReturn,
+        figures.MaxDrawdownFraction);
+
+    internal async Task<StrategyRunEntry?> FindResearchParentAsync(
         StrategyRunEntry run,
-        StrategyRunRepositoryScope scope,
+        StrategyRunReadScope scope,
         CancellationToken ct)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal) { run.RunId };
         var parentId = run.ParentRunId;
         for (var depth = 0; depth < MaxLineageDepth && !string.IsNullOrWhiteSpace(parentId) && seen.Add(parentId); depth++)
         {
-            var parent = await GetVisibleRunAsync(parentId, scope, ct).ConfigureAwait(false);
+            var parent = await repository.GetVisibleRunAsync(parentId, scope, ct).ConfigureAwait(false);
             if (parent is null)
                 return null;
             if (parent.RunType == RunType.Backtest)
@@ -455,15 +488,6 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         }
 
         return null;
-    }
-
-    private async Task<StrategyRunEntry?> GetVisibleRunAsync(
-        string runId,
-        StrategyRunRepositoryScope scope,
-        CancellationToken ct)
-    {
-        var run = await repository.GetRunByIdAsync(runId, ct).ConfigureAwait(false);
-        return run is not null && StrategyRunRepositoryVisibility.IsVisible(run, scope) ? run : null;
     }
 
     private static StrategyRunResearchComparisonDto Unavailable(
@@ -521,3 +545,25 @@ internal sealed record StrategyRunRetainedFigures(
     int? FillCount,
     decimal? TotalReturn,
     decimal? MaxDrawdownFraction);
+
+/// <summary>
+/// What a running run has done so far. A null return or drawdown is not measured for the run; it
+/// is not zero.
+/// </summary>
+/// <param name="Weekdays">Weekdays on which the run was active, so days between activations do not lower a rate.</param>
+internal sealed record StrategyRunInterimFigures(
+    DateOnly From,
+    DateOnly To,
+    int Weekdays,
+    decimal StartingCapital,
+    int FillCount,
+    decimal TradedNotional,
+    decimal FillPrincipal,
+    decimal Commissions,
+    int FillsWithReportedCommission,
+    decimal? TotalReturn,
+    decimal? MaxDrawdownFraction);
+
+internal sealed record StrategyRunInterimComparison(
+    StrategyRunBehaviourWindowDto Research,
+    IReadOnlyList<StrategyRunBehaviourMeasureDto> Measures);

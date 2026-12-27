@@ -749,6 +749,16 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("Open positions").parentElement).not.toHaveTextContent("5");
   });
 
+  it("shows the Runs chip as unavailable, not zero, when the host reports no run count", () => {
+    renderWithRouter(<SettingsScreen session={session} overview={{ ...overview, activeRuns: null }} />, {
+      initialEntries: ["/settings/access"]
+    });
+
+    const runs = screen.getByText("Runs").parentElement!;
+    expect(runs).toHaveTextContent("RunsUnavailable");
+    expect(runs).toHaveAttribute("data-kpi-id", "system.active-runs");
+  });
+
   it("renders profile authentication posture with authority handoffs", async () => {
     // The profile/system row is scoped to the Access view.
     renderWithRouter(
@@ -2391,6 +2401,24 @@ describe("SettingsScreen", () => {
       }));
     });
     expect(await within(workbench).findByText("CSV dry-run completed: 1 accepted / 0 quarantined.")).toBeInTheDocument();
+
+    apiMocks.runRestProviderIntegrationDryRun.mockResolvedValueOnce({
+      syncRunId: "settings-rest-refused",
+      rawPayloadId: "raw-rest-refused",
+      capability: "Positions",
+      recordsReceived: 0,
+      recordsAccepted: 0,
+      recordsQuarantined: 0,
+      status: "Blocked",
+      issues: [{
+        code: "http.status.failed",
+        severity: "Critical",
+        message: "Provider endpoint returned HTTP 401.",
+        suggestedFix: "No credential was sent. Set the synthetic variable."
+      }]
+    });
+    await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
+    expect(await within(workbench).findByText("Provider endpoint returned HTTP 401. No credential was sent. Set the synthetic variable.")).toBeInTheDocument();
 
     await user.click(within(workbench).getByRole("button", { name: "Run provider integration REST dry-run for Polygon.io" }));
     await waitFor(() => {

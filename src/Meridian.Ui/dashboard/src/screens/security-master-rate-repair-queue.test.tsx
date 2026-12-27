@@ -43,6 +43,18 @@ describe("rate-unit repair queue", () => {
     vi.clearAllMocks(); vi.mocked(discoverRateRepairs).mockResolvedValue(discovery());
     vi.mocked(listRateRepairBatches).mockResolvedValue([]); vi.mocked(getRateRepairBatch).mockResolvedValue(retainedBatch());
   });
+  it("loads detail only after selecting a summary", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listRateRepairBatches).mockResolvedValue([{ batchId: repairBatchId, createdAtUtc: retainedBatch().createdAtUtc,
+      sourceSystem: "Synthetic vendor", itemCount: 500 }]);
+    renderWithRouter(<SecurityRateRepairQueueRegion />, { initialEntries: ["/accounting/security-master?rateRepair=queue"] });
+    const option = await screen.findByRole("option", { name: /Synthetic vendor · 500 records/ });
+    expect(discoverRateRepairs).toHaveBeenCalledTimes(1);
+    expect(listRateRepairBatches).toHaveBeenCalledTimes(1);
+    expect(getRateRepairBatch).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText(/Recent repair batch/), option);
+    await waitFor(() => expect(getRateRepairBatch).toHaveBeenCalledWith(repairBatchId, expect.anything()));
+  });
   it("loads only on explicit opening and exposes real discovery failures", async () => {
     const user = userEvent.setup();
     vi.mocked(discoverRateRepairs).mockRejectedValue(new ApiError({ path: "/rate-repairs", status: 403, detail: "Your scope cannot inspect this queue." }));

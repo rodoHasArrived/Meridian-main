@@ -1,4 +1,6 @@
+import { useSecurityReviewEvidence, type ScopedSecurityRequest, type SecurityReviewScope } from "./security-master-review-evidence";
 import {
+  bulkResolveSecurityConflicts,
   getCorporateActions,
   getReferenceDataWorkbenchCoverage,
   getSecurityConflicts,
@@ -12,8 +14,8 @@ import {
   type ReferenceDataWorkbenchCoverage
 } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
-import { formatCount as formatCountValue, VALUE_STATE_LABELS } from "@/lib/format";
-import { useOnGlobalRefresh } from "@/lib/global-refresh";
+import { formatCount as formatCountValue, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { useSecurityConflictQueue } from "./security-master-conflict-queue";
 import { type ReferenceDataWorkbenchEndpointSeed } from "@/lib/workstation-endpoints";
 import type {
   CorporateAction,
@@ -74,17 +76,18 @@ export interface SecurityMasterServices {
   search: (query: string) => Promise<SecurityMasterEntry[]>;
   getIdentity: (securityId: string) => Promise<SecurityIdentityDrillIn>;
   getDetail?: (securityId: string) => Promise<SecurityMasterEntry>;
-  getConflicts: () => Promise<SecurityMasterConflict[]>;
-  resolveConflict: (request: ResolveConflictRequest) => Promise<SecurityMasterConflict>;
+  getConflicts: typeof getSecurityConflicts;
+  resolveBulk?: typeof bulkResolveSecurityConflicts;
+  resolveConflict: typeof resolveSecurityConflict;
 }
 
 
 export interface SecurityMasterDrillInServices {
   getCorporateActions: (securityId: string) => Promise<CorporateAction[]>;
   getReferenceDataCoverage: (seed: ReferenceDataWorkbenchEndpointSeed) => Promise<ReferenceDataWorkbenchCoverage>;
-  getInstrumentPassport: (securityId: string) => Promise<InstrumentPassport>;
+  getInstrumentPassport: (securityId: string, options: ScopedSecurityRequest) => Promise<InstrumentPassport>;
   getTradingParameters: (securityId: string) => Promise<TradingParameters>;
-  getTrustSnapshot: (securityId: string) => Promise<SecurityMasterTrustSnapshot>;
+  getTrustSnapshot: (securityId: string, options: ScopedSecurityRequest) => Promise<SecurityMasterTrustSnapshot>;
 }
 
 
@@ -153,14 +156,11 @@ export interface SecurityMasterPageViewState {
   title: string;
   description: string;
   coveragePosture: SecurityMasterCoveragePostureViewModel;
+  conflictMetric: SecurityMasterPageMetricViewModel & { openCount: number | null };
   metrics: SecurityMasterPageMetricViewModel[];
-  detailEyebrow: string;
-  detailTitle: string;
   detailSubtitle: string;
-  detailDescription: string;
   detailStatusLabel: string;
   detailStatusBadgeVariant: "success" | "warning" | "outline";
-  detailToolbarAriaLabel: string;
   detailSections: SecurityMasterDetailSectionViewModel[];
 }
 
@@ -258,17 +258,18 @@ export const defaultSecurityMasterServices: SecurityMasterServices = {
   search: (query) => searchSecurities(query),
   getIdentity: (securityId) => getSecurityIdentity(securityId),
   getDetail: (securityId) => getSecurityDetail(securityId, { allowDevelopmentFallback: false }),
-  getConflicts: () => getSecurityConflicts(),
-  resolveConflict: (request) => resolveSecurityConflict(request)
+  getConflicts: options => getSecurityConflicts(options),
+  resolveBulk: (request, options) => bulkResolveSecurityConflicts(request, options),
+  resolveConflict: (request, options) => resolveSecurityConflict(request, options)
 };
 
 
 export const defaultSecurityMasterDrillInServices: SecurityMasterDrillInServices = {
   getCorporateActions: (securityId) => getCorporateActions(securityId),
   getReferenceDataCoverage: (seed) => getReferenceDataWorkbenchCoverage(seed),
-  getInstrumentPassport: (securityId) => getSecurityInstrumentPassport(securityId),
+  getInstrumentPassport: (securityId, options) => getSecurityInstrumentPassport(securityId, { ...options, requireCompleteResponse: true }),
   getTradingParameters: (securityId) => getTradingParameters(securityId),
-  getTrustSnapshot: (securityId) => getSecurityTrustSnapshot(securityId)
+  getTrustSnapshot: (securityId, options) => getSecurityTrustSnapshot(securityId, { ...options, requireCompleteResponse: true })
 };
 
 
@@ -276,7 +277,8 @@ export function useSecurityMasterViewModel(
   active: boolean,
   services: SecurityMasterServices = defaultSecurityMasterServices,
   drillInServices: SecurityMasterDrillInServices = defaultSecurityMasterDrillInServices,
-  searchDelayMs = 350
+  searchDelayMs = 350,
+  scope: SecurityReviewScope = { fundProfileId: null, operator: null, sessionKey: "" }
 ) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SecurityMasterEntry[] | null>(null);
@@ -287,11 +289,7 @@ export function useSecurityMasterViewModel(
   const [identity, setIdentity] = useState<SecurityIdentityDrillIn | null>(null);
   const [identityLoading, setIdentityLoading] = useState(false);
   const [identityError, setIdentityError] = useState<ApiErrorDisplay | null>(null);
-  const [conflicts, setConflicts] = useState<SecurityMasterConflict[] | null>(null);
-  const [conflictsLoading, setConflictsLoading] = useState(false);
-  const [conflictsError, setConflictsError] = useState<ApiErrorDisplay | null>(null);
-  const [conflictResolvingId, setConflictResolvingId] = useState<string | null>(null);
-  const [conflictActionError, setConflictActionError] = useState<ApiErrorDisplay | null>(null);
+  const reviewKey = JSON.stringify([scope.sessionKey, scope.operator, scope.fundProfileId, selectedSecurityId]);
   const [corporateActions, setCorporateActions] = useState<CorporateAction[] | null>(null);
   const [corporateActionsLoading, setCorporateActionsLoading] = useState(false);
   const [corporateActionsError, setCorporateActionsError] = useState<ApiErrorDisplay | null>(null);
@@ -302,20 +300,20 @@ export function useSecurityMasterViewModel(
   const [selectedReferenceDataEndpointId, setSelectedReferenceDataEndpointId] = useState<string | null>(null);
   const [selectedScheduleEventId, setSelectedScheduleEventId] = useState<string | null>(null);
   const [selectedOpenLotId, setSelectedOpenLotId] = useState<string | null>(null);
-  const [trustSnapshot, setTrustSnapshot] = useState<SecurityMasterTrustSnapshot | null>(null);
-  const [trustSnapshotLoading, setTrustSnapshotLoading] = useState(false);
-  const [trustSnapshotError, setTrustSnapshotError] = useState<ApiErrorDisplay | null>(null);
-  const [instrumentPassport, setInstrumentPassport] = useState<InstrumentPassport | null>(null);
-  const [instrumentPassportLoading, setInstrumentPassportLoading] = useState(false);
-  const [instrumentPassportError, setInstrumentPassportError] = useState<ApiErrorDisplay | null>(null);
+  const {
+    trustSnapshot, trustSnapshotLoading, trustSnapshotError, instrumentPassport, instrumentPassportLoading,
+    instrumentPassportError, refreshEvidence
+  } = useSecurityReviewEvidence(active, selectedSecurityId, scope, drillInServices);
   const [tradingParameters, setTradingParameters] = useState<TradingParameters | null>(null);
   const [tradingParametersLoading, setTradingParametersLoading] = useState(false);
   const [tradingParametersError, setTradingParametersError] = useState<ApiErrorDisplay | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchGenerationRef = useRef(0);
   const identityGenerationRef = useRef(0);
-  const conflictGenerationRef = useRef(0);
-  const conflictResolvingIdRef = useRef<string | null>(null);
+  const {
+    conflicts, conflictsLoading, conflictsError, conflictResolvingId, conflictActionError,
+    refreshConflicts, resolveConflict, bulkReview
+  } = useSecurityConflictQueue(active, reviewKey, scope, services, trustSnapshot, refreshEvidence);
   const selectedSearchResult = useMemo(
     () => selectedSecurityId ? selectedEntry ?? (services.getDetail ? null : results?.find((entry) => entry.securityId === selectedSecurityId) ?? null) : null,
     [results, selectedSecurityId, selectedEntry, services.getDetail]
@@ -333,8 +331,6 @@ export function useSecurityMasterViewModel(
     }
     searchGenerationRef.current += 1;
     identityGenerationRef.current += 1;
-    conflictGenerationRef.current += 1;
-    conflictResolvingIdRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -349,18 +345,12 @@ export function useSecurityMasterViewModel(
 
     searchGenerationRef.current += 1;
     identityGenerationRef.current += 1;
-    conflictGenerationRef.current += 1;
     setSearching(false);
     setSelectedSecurityId(null);
     resetDetail();
     setIdentity(null);
     setIdentityLoading(false);
     setIdentityError(null);
-    setConflictsLoading(false);
-    setConflictsError(null);
-    setConflictResolvingId(null);
-    conflictResolvingIdRef.current = null;
-    setConflictActionError(null);
     setCorporateActions(null);
     setCorporateActionsLoading(false);
     setCorporateActionsError(null);
@@ -368,52 +358,11 @@ export function useSecurityMasterViewModel(
     resetReferenceDataCoverage();
     setSelectedScheduleEventId(null);
     setSelectedOpenLotId(null);
-    setTrustSnapshot(null);
-    setTrustSnapshotLoading(false);
-    setTrustSnapshotError(null);
-    setInstrumentPassport(null);
-    setInstrumentPassportLoading(false);
-    setInstrumentPassportError(null);
     setTradingParameters(null);
     setTradingParametersLoading(false);
     setTradingParametersError(null);
   }, [active, resetReferenceDataCoverage, resetDetail]);
 
-  const refreshConflicts = useCallback(async () => {
-    if (!active) {
-      return;
-    }
-
-    if (conflictResolvingIdRef.current) {
-      return;
-    }
-
-    const generation = conflictGenerationRef.current + 1;
-    conflictGenerationRef.current = generation;
-    setConflictsLoading(true);
-    setConflictsError(null);
-
-    try {
-      const rows = await services.getConflicts();
-      if (conflictGenerationRef.current === generation) {
-        setConflicts(rows);
-      }
-    } catch (err) {
-      if (conflictGenerationRef.current === generation) {
-        setConflicts([]);
-        setConflictsError(describeApiError(err, "Identifier conflicts failed to load."));
-      }
-    } finally {
-      if (conflictGenerationRef.current === generation) {
-        setConflictsLoading(false);
-      }
-    }
-  }, [active, resetReferenceDataCoverage, services]);
-
-  useEffect(() => {
-    void refreshConflicts();
-  }, [refreshConflicts]);
-  useOnGlobalRefresh(refreshConflicts);
   useEffect(() => {
     if (!active || !selectedSecurityId) {
       setCorporateActions(null);
@@ -423,9 +372,6 @@ export function useSecurityMasterViewModel(
       resetReferenceDataCoverage();
       setSelectedScheduleEventId(null);
       setSelectedOpenLotId(null);
-      setTrustSnapshot(null);
-      setTrustSnapshotLoading(false);
-      setTrustSnapshotError(null);
       setTradingParameters(null);
       setTradingParametersLoading(false);
       setTradingParametersError(null);
@@ -435,10 +381,6 @@ export function useSecurityMasterViewModel(
     let cancelled = false;
     setCorporateActionsLoading(true);
     setCorporateActionsError(null);
-    setTrustSnapshotLoading(true);
-    setTrustSnapshotError(null);
-    setInstrumentPassportLoading(true);
-    setInstrumentPassportError(null);
     setTradingParametersLoading(true);
     setTradingParametersError(null);
 
@@ -457,42 +399,6 @@ export function useSecurityMasterViewModel(
       .finally(() => {
         if (!cancelled) {
           setCorporateActionsLoading(false);
-        }
-      });
-
-    drillInServices.getTrustSnapshot(selectedSecurityId)
-      .then((snapshot) => {
-        if (!cancelled) {
-          setTrustSnapshot(snapshot);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setTrustSnapshot(null);
-          setTrustSnapshotError(describeApiError(err, "Trust snapshot failed to load."));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setTrustSnapshotLoading(false);
-        }
-      });
-
-    drillInServices.getInstrumentPassport(selectedSecurityId)
-      .then((passport) => {
-        if (!cancelled) {
-          setInstrumentPassport(passport);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setInstrumentPassport(null);
-          setInstrumentPassportError(describeApiError(err, "Instrument passport failed to load."));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setInstrumentPassportLoading(false);
         }
       });
 
@@ -557,12 +463,6 @@ export function useSecurityMasterViewModel(
     resetReferenceDataCoverage();
     setSelectedScheduleEventId(null);
     setSelectedOpenLotId(null);
-    setTrustSnapshot(null);
-    setTrustSnapshotLoading(false);
-    setTrustSnapshotError(null);
-    setInstrumentPassport(null);
-    setInstrumentPassportLoading(false);
-    setInstrumentPassportError(null);
     identityGenerationRef.current += 1;
 
     if (searchTimerRef.current) {
@@ -611,6 +511,7 @@ export function useSecurityMasterViewModel(
     const generation = identityGenerationRef.current + 1;
     identityGenerationRef.current = generation;
     setSelectedSecurityId(securityId);
+    refreshEvidence();
     resetDetail();
     setIdentity(null);
     setIdentityError(null);
@@ -621,12 +522,6 @@ export function useSecurityMasterViewModel(
     resetReferenceDataCoverage();
     setSelectedScheduleEventId(null);
     setSelectedOpenLotId(null);
-    setTrustSnapshot(null);
-    setTrustSnapshotLoading(false);
-    setTrustSnapshotError(null);
-    setInstrumentPassport(null);
-    setInstrumentPassportLoading(false);
-    setInstrumentPassportError(null);
     setTradingParameters(null);
     setTradingParametersError(null);
 
@@ -647,32 +542,7 @@ export function useSecurityMasterViewModel(
       }
       await detailTask;
     }
-  }, [active, resetReferenceDataCoverage, resetDetail, loadDetail, services]);
-
-  const resolveConflict = useCallback(async (
-    conflictId: string,
-    resolution: ResolveConflictRequest["resolution"],
-    reason: string
-  ): Promise<SecurityConflictResolutionResult> => {
-    conflictResolvingIdRef.current = conflictId;
-    setConflictResolvingId(conflictId);
-    setConflictActionError(null);
-
-    try {
-      // The reason is the operator's own text from the review step; the server records who decided.
-      const updated = await services.resolveConflict({ conflictId, resolution, resolvedBy: "operator", reason: reason.trim() });
-      setConflicts((current) => current?.map((conflict) => (
-        conflict.conflictId === conflictId ? updated : conflict
-      )) ?? current);
-      return { ok: true, conflict: updated };
-    } catch (err) {
-      setConflictActionError(describeApiError(err, "Conflict resolution failed."));
-      return { ok: false, error: err };
-    } finally {
-      conflictResolvingIdRef.current = null;
-      setConflictResolvingId(null);
-    }
-  }, [services]);
+  }, [active, resetReferenceDataCoverage, resetDetail, loadDetail, services, refreshEvidence]);
 
   const searchState = useMemo(
     () => buildSecuritySearchState({
@@ -858,7 +728,6 @@ export function useSecurityMasterViewModel(
       setSelectedReferenceDataEndpointId(referenceDataWorkbenchView.rows[0].rowId);
     }
   }, [referenceDataWorkbenchView.rows, selectedReferenceDataEndpointId]);
-  const openConflictCount = countOpenSecurityConflicts(conflicts);
   const conflictRefreshCommand = useMemo(
     () => buildSecurityConflictRefreshCommand(conflictsLoading, conflictsError, conflictResolvingId),
     [conflictResolvingId, conflictsError, conflictsLoading]
@@ -875,6 +744,7 @@ export function useSecurityMasterViewModel(
       identityLoading,
       conflicts,
       conflictsLoading,
+      conflictsError,
       corporateActions,
       instrumentPassport,
       instrumentPassportLoading,
@@ -891,6 +761,7 @@ export function useSecurityMasterViewModel(
     [
       conflicts,
       conflictsLoading,
+      conflictsError,
       corporateActions,
       instrumentPassport,
       instrumentPassportError,
@@ -942,8 +813,12 @@ export function useSecurityMasterViewModel(
     conflictRefreshCommand,
     refreshConflicts,
     resolveConflict,
-    openConflictCount,
-    conflictCountLabel: `${openConflictCount} open`,
+    bulkReview,
+    reviewKey,
+    openConflictCount: pageView.conflictMetric.openCount,
+    conflictCountLabel: pageView.conflictMetric.openCount === null
+      ? pageView.conflictMetric.value
+      : `${pageView.conflictMetric.value} open`,
     corporateActions,
     corporateActionRows,
     corporateActionsView,
@@ -1003,6 +878,7 @@ export function buildSecurityMasterPageViewState({
   identityLoading,
   conflicts,
   conflictsLoading,
+  conflictsError = null,
   corporateActions,
   instrumentPassport,
   instrumentPassportLoading = false,
@@ -1026,6 +902,7 @@ export function buildSecurityMasterPageViewState({
   identityLoading: boolean;
   conflicts: SecurityMasterConflict[] | null;
   conflictsLoading: boolean;
+  conflictsError?: ApiErrorDisplay | string | null;
   corporateActions: CorporateAction[] | null;
   instrumentPassport?: InstrumentPassport | null;
   instrumentPassportLoading?: boolean;
@@ -1041,7 +918,23 @@ export function buildSecurityMasterPageViewState({
 }): SecurityMasterPageViewState {
   const hasQuery = query.trim().length > 0;
   const resultCount = results?.length ?? 0;
-  const openConflictCount = countOpenSecurityConflicts(conflicts);
+  const openConflictCount = conflictsError || conflictsLoading || conflicts === null
+    ? null
+    : countOpenSecurityConflicts(conflicts);
+  const conflictMetric: SecurityMasterPageViewState["conflictMetric"] = {
+    id: "conflicts",
+    label: "Open conflicts",
+    openCount: openConflictCount,
+    value: conflictsError ? VALUE_STATE_LABELS.unavailable : openConflictCount === null ? "Loading" : formatCountValue(openConflictCount),
+    detail: conflictsError
+      ? "Identifier conflicts are unavailable. Retry conflicts to verify coverage."
+      : openConflictCount === null
+        ? "Refreshing provider conflict evidence."
+        : openConflictCount > 0
+          ? `${formatCount(openConflictCount, "open conflict")} requiring operator review.`
+          : "No open conflicts need operator review.",
+    tone: openConflictCount === 0 ? "success" : "warning"
+  };
   const selectedName = selectedDisplayName?.trim() || (selectedSecurityId ? "Selected security" : "None selected");
   const selectedClass = selectedAssetClass?.trim() || "Unclassified";
   const statusLabel = selectedStatus?.trim() || (selectedSecurityId ? "Pending" : "No selection");
@@ -1050,7 +943,7 @@ export function buildSecurityMasterPageViewState({
     : identityLoading
       ? "Loading identifiers"
       : "No identifiers loaded";
-  const aliasesLabel = identity ? formatCount(identity.aliases?.length ?? 0, "alias") : "No aliases loaded";
+  const aliasesLabel = identity ? pluralizeCount(identity.aliases?.length ?? 0, "alias", { plural: "aliases" }) : "No aliases loaded";
   const corporateActionLabel = corporateActions
     ? formatCount(corporateActions.length, "corporate action")
     : selectedSecurityId
@@ -1135,7 +1028,10 @@ export function buildSecurityMasterPageViewState({
   let coverageHasIssue = false;
   let coverageHasPendingCheck = false;
 
-  if (conflictsLoading || conflicts === null) {
+  if (conflictsError) {
+    coverageDetails.push("conflict checks are unavailable");
+    coverageHasIssue = true;
+  } else if (openConflictCount === null) {
     coverageDetails.push("conflict checks are pending");
     coverageHasPendingCheck = true;
   } else if (openConflictCount > 0) {
@@ -1206,6 +1102,7 @@ export function buildSecurityMasterPageViewState({
     title: "Security Master command deck",
     description: "Search, inspect, and reconcile trusted security reference records from one dense master-detail page.",
     coveragePosture,
+    conflictMetric,
     metrics: [
       {
         id: "selected",
@@ -1218,17 +1115,7 @@ export function buildSecurityMasterPageViewState({
             : "Search by ticker, ISIN, CUSIP, FIGI, or display name.",
         tone: selectedSecurityId ? "success" : "default"
       },
-      {
-        id: "conflicts",
-        label: "Open conflicts",
-        value: conflictsLoading ? "Loading" : formatCountValue(openConflictCount),
-        detail: conflictsLoading
-          ? "Refreshing provider conflict evidence."
-          : openConflictCount > 0
-            ? `${formatCount(openConflictCount, "open conflict")} requiring operator review.`
-            : "No open conflicts need operator review.",
-        tone: openConflictCount > 0 || conflictsLoading ? "warning" : "success"
-      },
+      conflictMetric,
       {
         id: "reference",
         label: "Reference coverage",
@@ -1252,26 +1139,22 @@ export function buildSecurityMasterPageViewState({
         tone: passportControlTone
       }
     ],
-    detailEyebrow: "Security detail",
-    detailTitle: "Security detail page",
     detailSubtitle: selectedSecurityId ? `${selectedClass} · ${statusLabel}` : "Select a security",
-    detailDescription: selectedSecurityId
-      ? `${selectedName} reference data, schedules, trading controls, lots, and audit evidence are grouped below the selected master row.`
-      : "Select a security from the master table to inspect its reference record.",
     detailStatusLabel: statusLabel,
     detailStatusBadgeVariant: selectedSecurityId
       ? statusLabel.toLowerCase() === "active"
         ? "success"
         : "warning"
       : "outline",
-    detailToolbarAriaLabel: selectedSecurityId ? `Security detail sections for ${selectedName}` : "Security detail sections",
     detailSections: [
       { id: "overview", label: "Overview", value: identifiersLabel, active: true },
       { id: "reference", label: "Reference", value: referenceDataLabel },
       { id: "schedules", label: "Schedules", value: scheduleLabel },
       { id: "lots", label: "Open lots", value: openLotLabel },
       { id: "controls", label: "Controls", value: tradingParameters ? "Trading set" : selectedSecurityId ? "Pending" : "No selection" },
-      { id: "audit", label: "Audit", value: openConflictCount > 0 ? formatCount(openConflictCount, "conflict") : aliasesLabel }
+      { id: "audit", label: "Audit", value: openConflictCount === null
+        ? `Conflicts ${conflictMetric.value.toLowerCase()}`
+        : openConflictCount > 0 ? formatCount(openConflictCount, "conflict") : aliasesLabel }
     ]
   };
 }
@@ -1423,7 +1306,7 @@ export function buildSecurityIdentityDrillInState(
     panelId: SECURITY_IDENTITY_DETAIL_PANEL_ID,
     title: `Identity drill-in · ${identity.displayName}`,
     subtitle: `${identity.assetClass || "Unclassified"} · ${identity.status || "Status unavailable"}`,
-    description: `${formatCount(identifiers.length, "identifier")} · ${formatCount(aliases.length, "alias")} · effective ${effectiveRange}`,
+    description: `${formatCount(identifiers.length, "identifier")} · ${pluralizeCount(aliases.length, "alias", { plural: "aliases" })} · effective ${effectiveRange}`,
     ariaLabel: `Security identity detail for ${identity.displayName}`,
     statusLabel: identity.status || "Unknown",
     statusBadgeVariant: statusBadgeVariantForSecurityIdentity(identity.status),

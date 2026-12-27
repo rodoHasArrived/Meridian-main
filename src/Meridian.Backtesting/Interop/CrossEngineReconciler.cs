@@ -41,6 +41,12 @@ public sealed record CrossEngineReconciliation(
     bool AssumptionsComparable,
     IReadOnlyList<EngineDiscrepancy> Discrepancies)
 {
+    /// <summary>Largest per-unit price difference the comparison treated as equal; 0 is an exact match.</summary>
+    public decimal PriceTolerance { get; init; }
+
+    /// <summary>Largest fee or cash difference the comparison treated as equal; 0 is an exact match.</summary>
+    public decimal CashTolerance { get; init; }
+
     /// <summary>Discrepancies no declared assumption difference explains.</summary>
     public IReadOnlyList<EngineDiscrepancy> Unexplained
         => Discrepancies.Where(d => d.Category != EngineDiscrepancyCategory.AssumptionMismatch && d.AttributedTo is null).ToList();
@@ -163,7 +169,11 @@ public static class CrossEngineReconciler
 
         if (!bothCompleted)
         {
-            return new CrossEngineReconciliation(left.Engine, right.Engine, false, differingAssumptions.Count == 0, discrepancies);
+            return new CrossEngineReconciliation(left.Engine, right.Engine, false, differingAssumptions.Count == 0, discrepancies)
+            {
+                PriceTolerance = priceTolerance,
+                CashTolerance = cashTolerance
+            };
         }
 
         var orderType = ScenarioOrderType.Market;
@@ -259,7 +269,11 @@ public static class CrossEngineReconciler
                 Add(EngineDiscrepancyCategory.Position, $"position {symbol}", Format(lp), Format(rp), rp - lp);
         }
 
-        return new CrossEngineReconciliation(left.Engine, right.Engine, true, differingAssumptions.Count == 0, discrepancies);
+        return new CrossEngineReconciliation(left.Engine, right.Engine, true, differingAssumptions.Count == 0, discrepancies)
+        {
+            PriceTolerance = priceTolerance,
+            CashTolerance = cashTolerance
+        };
     }
 
     private sealed record FillGroup(decimal Quantity, decimal AveragePrice, decimal Fee, string FeeCurrency, DateTimeOffset? LastEventTimeUtc);

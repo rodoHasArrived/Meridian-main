@@ -57,13 +57,13 @@ public static class TreasuryCashBasis
 
     // An observed balance is in the currency its source reported; an unobserved account can only be
     // placed by the currency the account is expected to report in.
-    private static string ObservationCurrency(FundAccountSummary account)
+    internal static string ObservationCurrency(FundAccountSummary account)
         => NormalizeCurrency(
             HasObservation(account) && account.BalanceCurrency is not null
                 ? account.BalanceCurrency
                 : account.BaseCurrency);
 
-    private static bool HasObservation(FundAccountSummary account) => account.LastSnapshotDate is not null;
+    internal static bool HasObservation(FundAccountSummary account) => account.LastSnapshotDate is not null;
 
     // BrokeragePortfolioSyncService.EnrichSharedReadServicesAsync records a zero
     // placeholder, without observing a settlement value. Preserve the stored record.

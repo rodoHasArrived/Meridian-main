@@ -38,7 +38,7 @@ internal static class ContinuousOptimality
         var stationarity = 0d;
         var complementarity = 0d;
         var maxSlack = 0d;
-        var linearScale = problem.LinearObjective.Max(Math.Abs);
+        var linearScales = ConnectedLinearCostScales(problem);
 
         // For min with l <= Ax <= u and L <= x <= U, gradient = Aᵀy + z.
         // Each multiplier selects the bound contributing to the dual objective.
@@ -87,21 +87,33 @@ internal static class ContinuousOptimality
             // could otherwise hide an arbitrary error in the primal gradient.
             var dualGradient = new CompensatedSum();
             dualGradient.Add(reduced);
-            var largestDualTerm = Math.Abs(reduced);
+            var localDualMagnitude = Math.Abs(reduced);
+            var contributingTerms = reduced == 0 ? 0 : 1;
             for (var i = 0; i < m; i++)
             {
                 var term = problem.Constraints[i].Coefficients[j] * duals.Rows[i];
                 dualGradient.Add(term);
-                largestDualTerm = Math.Max(largestDualTerm, Math.Abs(term));
+                localDualMagnitude += Math.Abs(term);
+                if (term != 0)
+                    contributingTerms++;
             }
             var residual = c + qx.Value - dualGradient.Value;
-            if (!double.IsFinite(magnitude) || !double.IsFinite(residual))
+            if (!double.IsFinite(magnitude) || !double.IsFinite(residual) || !double.IsFinite(localDualMagnitude))
                 return Refuse($"Non-finite stationarity arithmetic for '{variable.Name}'.");
             // A zero-cost carry variable may have a zero gradient and opposing row
-            // multipliers that cancel to a few ulps. Cap the rounding allowance by
-            // primal data so arbitrarily large multipliers cannot expand the budget.
+            // multipliers that cancel to a few ulps. A small multiplier can be formed as
+            // the difference of unit-scale costs elsewhere (e.g. a CVaR threshold), so
+            // its inherited roundoff may exceed that final term's size. Cap the allowance
+            // by both original primal cost scale and the sum of local dual term magnitudes:
+            // neither large cancelling duals nor an unrelated cost block can inflate it alone.
+            // Allocate eight binary64 epsilons per contributing term for inherited native
+            // elimination roundoff. This is a bounded numerical budget, not an exact proof or
+            // a change to user feasibility tolerances. Magnitudes never normalize the residual;
+            // a zero objective has no allowance. Primal, complementarity and gap checks still apply.
             const double epsilon = 2.2204460492503131e-16;
-            var rounding = magnitude == 0 ? 8 * epsilon * Math.Min(linearScale, largestDualTerm) : 0;
+            var rounding = magnitude == 0
+                ? 8 * epsilon * Math.Max(1, contributingTerms) * Math.Min(linearScales[j], localDualMagnitude)
+                : 0;
             var scaled = Math.Abs(residual) <= rounding ? 0 :
                 Relative(Math.Abs(residual), Math.Max(magnitude, Math.Abs(dualGradient.Value)));
             stationarity = Math.Max(stationarity, scaled);
@@ -134,6 +146,63 @@ internal static class ContinuousOptimality
             Issues = issues,
             Optimality = new(issues.Count == 0, duals, stationarity, slack, dualObjective, gap)
         };
+    }
+
+    // A disconnected optimization block cannot supply roundoff scale to another block.
+    // Exactly fixed variables are constants, neither cost scales nor links between blocks.
+    private static double[] ConnectedLinearCostScales(OptimizationProblem problem)
+    {
+        var n = problem.Variables.Count;
+        var parents = Enumerable.Range(0, n).ToArray();
+        int Root(int index)
+        {
+            while (parents[index] != index)
+            {
+                parents[index] = parents[parents[index]];
+                index = parents[index];
+            }
+            return index;
+        }
+        void Join(int left, int right) => parents[Root(right)] = Root(left);
+        foreach (var row in problem.Constraints)
+        {
+            var first = -1;
+            for (var j = 0; j < n; j++)
+            {
+                if (row.Coefficients[j] == 0 || problem.Variables[j].Lower == problem.Variables[j].Upper)
+                    continue;
+                if (first < 0)
+                    first = j;
+                else
+                    Join(first, j);
+            }
+        }
+        if (problem.Quadratic is { } q)
+            for (var j = 0; j < n; j++)
+                for (var k = j + 1; k < n; k++)
+                    if ((q[j, k] != 0 || q[k, j] != 0)
+                        && problem.Variables[j].Lower != problem.Variables[j].Upper
+                        && problem.Variables[k].Lower != problem.Variables[k].Upper)
+                        Join(j, k);
+        var scales = new double[n];
+        for (var j = 0; j < n; j++)
+            if (problem.Variables[j].Lower != problem.Variables[j].Upper)
+                scales[Root(j)] = Math.Max(scales[Root(j)], Math.Abs(problem.LinearObjective[j]));
+        var result = Enumerable.Range(0, n).Select(j => scales[Root(j)]).ToArray();
+        // Fixed coordinates still have reported reduced costs with inherited roundoff.
+        // They may receive a scale from adjacent decision blocks without joining those blocks
+        // or feeding that scale back into any free coordinate.
+        foreach (var row in problem.Constraints)
+        {
+            var adjacent = 0d;
+            for (var j = 0; j < n; j++)
+                if (row.Coefficients[j] != 0 && problem.Variables[j].Lower != problem.Variables[j].Upper)
+                    adjacent = Math.Max(adjacent, result[j]);
+            for (var j = 0; j < n; j++)
+                if (row.Coefficients[j] != 0 && problem.Variables[j].Lower == problem.Variables[j].Upper)
+                    result[j] = Math.Max(result[j], adjacent);
+        }
+        return result;
     }
 
     // Neumaier summation retains small terms between large opposing multipliers.

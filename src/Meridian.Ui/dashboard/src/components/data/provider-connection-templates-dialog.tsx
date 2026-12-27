@@ -12,6 +12,10 @@ import {
   type ProviderConnectionTemplateOption, type ProviderTemplateSetupDraft, type ProviderTemplateSetupResult,
   type SavedTemplateConnection
 } from "@/lib/api/provider-connection-templates.api";
+import { ConnectionRoutingStatus } from "@/components/data/connection-routing-status";
+import { ProviderAccountLookup } from "@/components/data/provider-account-lookup";
+import { supportsAccountLookup } from "@/lib/provider-credential-scope";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { ProviderRoutingConnection } from "@/types";
 
 const buttonRow = "flex flex-wrap justify-end gap-2";
@@ -238,8 +242,12 @@ export function ProviderConnectionTemplatesDialog({ connections, onClose, onManu
             <Input value={account} maxLength={512} autoComplete="off" disabled={busy} onChange={event => setAccount(event.target.value)} />
             <span className="text-xs text-muted-foreground">This identifies the account for this connection.</span>
           </label> : null}
+          {reviewed.requiresExternalAccount && supportsAccountLookup(reviewed.template.providerKind) ? <ProviderAccountLookup
+            providerId={reviewed.template.providerKind} environment={reviewed.template.environment} fields={reviewed.credentialFields} disabled={busy}
+            // The vault step starts from the credentials that found the account, so they are entered once.
+            onFound={(found, entered) => { setAccount(found); setCredentials(entered); }} /> : null}
           <div className={buttonRow}>
-            <Button variant="outline" disabled={busy} onClick={() => leaveSetup(() => { setReviewed(null); setAccount(""); })}>Back</Button>
+            <Button variant="outline" disabled={busy} onClick={() => leaveSetup(() => { setReviewed(null); setAccount(""); setCredentials({}); })}>Back</Button>
             <Button disabled={busy || (reviewed.requiresExternalAccount && !account.trim())} onClick={openVault}>Continue to vault</Button>
           </div>
         </div> : null}
@@ -275,7 +283,8 @@ export function ProviderConnectionTemplatesDialog({ connections, onClose, onManu
 
         {saved ? <div className="grid gap-3">
           <h3 ref={stageHeading} tabIndex={-1} className="font-semibold">{saved.displayName} saved</h3>
-          <p className="text-sm text-muted-foreground">Connection ID {saved.connectionId}. Routing and runtime activation require a separate binding.</p>
+          <p className="text-sm text-muted-foreground">Connection ID {saved.connectionId}. Saving routes nothing to it and does not change what the running host uses.</p>
+          <ConnectionRoutingStatus connectionId={saved.connectionId} />
           <div className={buttonRow}>
             <Button variant="outline" onClick={onClose}>Done</Button>
             <Button onClick={() => { setSaved(null); setDraft(null); setReviewed(null); setTest(null); setAcknowledged(false); }}>Add another connection</Button>
@@ -288,15 +297,17 @@ export function ProviderConnectionTemplatesDialog({ connections, onClose, onManu
 
 function TemplateReview({ option }: { option: ProviderConnectionTemplateOption }) {
   return <div className="grid gap-3">
-    <table className="w-full table-fixed text-left text-sm">
-      <thead className="text-xs text-muted-foreground"><tr><th className="w-2/5 px-2 py-1" scope="col">Field</th><th className="px-2 py-1" scope="col">Value to create</th></tr></thead>
-      <tbody className="divide-y divide-border/70 border-y border-border">
-        {option.reviewRows.map(row => <tr key={row.field}>
-          <th className="px-2 py-1.5 align-top font-medium" scope="row">{row.field}</th>
-          <td className="px-2 py-1.5 align-top break-words"><span aria-hidden="true" className="mr-2 text-success">+</span>{row.value}</td>
-        </tr>)}
-      </tbody>
-    </table>
+    <DenseDataTable
+      ariaLabel={`Values to create for ${option.template.name}`}
+      emptyText="No values to create"
+      maxVisibleRows={null}
+      rows={option.reviewRows}
+      getRowId={row => row.field}
+      columns={[
+        { id: "field", label: "Field", rowHeader: true, className: "w-2/5 align-top", render: row => row.field },
+        { id: "value", label: "Value to create", className: "align-top break-words", render: row => <><span aria-hidden="true" className="mr-2 text-success">+</span>{row.value}</> }
+      ]}
+    />
     <div>
       <h4 className="text-sm font-semibold">Verification checklist</h4>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">

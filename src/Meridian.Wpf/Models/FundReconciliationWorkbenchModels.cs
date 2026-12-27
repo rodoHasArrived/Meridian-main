@@ -25,7 +25,8 @@ public enum FundReconciliationScopeFilter : byte
 public enum FundReconciliationSourceType : byte
 {
     StrategyRun = 0,
-    AccountRun = 1
+    AccountRun = 1,
+    BankStatement = 2
 }
 
 public enum FundReconciliationReadAvailability : byte
@@ -171,6 +172,7 @@ public sealed record FundReconciliationBreakQueueRow(
     public ReconciliationBreakLineageDto? Lineage { get; init; }
     public IReadOnlyList<ReconciliationPermittedCommandDto>? PermittedCommands { get; init; }
     public bool HasLinkedAdjustment { get; init; }
+    public bool HasBankEvidence { get; init; }
 
     // Older hosts omit this projection. When present, the authenticated server decision wins.
     public bool Allows(string action) => PermittedCommands is null ||
@@ -254,6 +256,7 @@ public sealed record FundReconciliationDetailModel(
     IReadOnlyList<FundReconciliationSecurityCoverageRow> SecurityCoverageRows,
     IReadOnlyList<FundReconciliationAuditTrailRow> AuditRows)
 {
+    public ReconciliationBreakQueueItem? BankCase { get; init; }
     public string? BreakAmountDisplayOverride { get; init; }
 }
 

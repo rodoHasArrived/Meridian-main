@@ -1,9 +1,9 @@
 import {
   DesignSystemMasthead,
-  DesignSystemTrustStrip,
   type DesignSystemMastheadCommandTrigger,
   type DesignSystemMastheadProps
-} from "@/design-system/primitives";
+} from "@/design-system/masthead";
+import { DesignSystemTrustStrip } from "@/design-system/trust-strip";
 
 export type WorkstationTopbarCommandTrigger = DesignSystemMastheadCommandTrigger;
 export type WorkstationTopbarProps = DesignSystemMastheadProps;

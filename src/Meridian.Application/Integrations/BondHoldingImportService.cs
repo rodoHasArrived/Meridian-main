@@ -77,20 +77,25 @@ public sealed class BondHoldingImportService(IProviderIntegrationManifestStore m
         var handoffs = await store.ListReconciliationHandoffRecordsAsync(request.ConnectionId, ct).ConfigureAwait(false);
         var reviewed = handoffs.Where(h => h.SyncRunId == request.SyncRunId && h.ConnectionId == request.ConnectionId
             && Guid.TryParse(h.InternalAccountId, out var id) && id == request.AccountId).ToArray();
+        var reviewedIds = reviewed.Select(h => h.StagingRecordId).ToHashSet(StringComparer.Ordinal);
         var rows = staged.Where(s => s.ConnectionId == request.ConnectionId
             && s.Capability is ProviderCapabilityKindDto.Holdings or ProviderCapabilityKindDto.Positions
-            && reviewed.Any(h => h.StagingRecordId == s.StagingRecordId)).OrderBy(s => s.StagingRecordId, StringComparer.Ordinal).ToArray();
+            && reviewedIds.Contains(s.StagingRecordId)).OrderBy(s => s.StagingRecordId, StringComparer.Ordinal).ToArray();
         if (rows.Length == 0)
             throw new InvalidOperationException("No reviewed holding population is retained for this account and run.");
-        foreach (var row in staged.Where(s => !rows.Any(r => r.StagingRecordId == s.StagingRecordId)))
+        var selectedIds = rows.Select(r => r.StagingRecordId).ToHashSet(StringComparer.Ordinal);
+        foreach (var row in staged.Where(s => !selectedIds.Contains(s.StagingRecordId)))
             if (!await ProvesDifferentAccountAsync(row.MappedRecord, row.ValidationWarnings, request.AccountId, ct).ConfigureAwait(false))
                 throw new InvalidOperationException("A full snapshot cannot omit unreviewed rows for this account or rows with unknown account identity.");
+        var decisionsByRow = handoffs.Where(h => h.SyncRunId == request.SyncRunId && h.ConnectionId == request.ConnectionId)
+            .ToLookup(h => h.StagingRecordId, StringComparer.Ordinal);
+        // Rows of one statement usually share a payload; prove each distinct payload is retained once.
+        var retainedPayloads = new HashSet<(string SyncRunId, string RawPayloadId)>();
         var lines = new List<CustodianPositionLineDto>();
         var evidence = new List<string>();
         foreach (var row in rows)
         {
-            var decisions = handoffs.Where(h => h.SyncRunId == request.SyncRunId && h.ConnectionId == request.ConnectionId
-                && h.StagingRecordId == row.StagingRecordId).OrderByDescending(h => h.RequestedAt).ToArray();
+            var decisions = decisionsByRow[row.StagingRecordId].OrderByDescending(h => h.RequestedAt).ToArray();
             var decision = decisions[0];
             if (decisions.Length > 1 && decisions[1].RequestedAt == decision.RequestedAt
                 || string.IsNullOrWhiteSpace(decision.ApprovalEvidenceId)
@@ -102,8 +107,9 @@ public sealed class BondHoldingImportService(IProviderIntegrationManifestStore m
                     or ProviderIntegrationProcessingStatusDto.Loaded or ProviderIntegrationProcessingStatusDto.Published)
                 || !Guid.TryParse(decision.InternalSecurityId, out var securityId))
                 throw new InvalidOperationException("A holding row lacks unique, valid retained review and identity evidence.");
-            _ = await store.GetRawPayloadAsync(row.SyncRunId, row.RawPayloadId, ct).ConfigureAwait(false)
-                ?? throw new InvalidOperationException("Original provider payload is unavailable.");
+            if (retainedPayloads.Add((row.SyncRunId, row.RawPayloadId)))
+                _ = await store.GetRawPayloadAsync(row.SyncRunId, row.RawPayloadId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("Original provider payload is unavailable.");
             var source = row.MappedRecord;
             if (Read(source, "valuationBasis") == "CostDerived")
                 throw new InvalidOperationException("Cost-derived values cannot establish observed bond valuations.");

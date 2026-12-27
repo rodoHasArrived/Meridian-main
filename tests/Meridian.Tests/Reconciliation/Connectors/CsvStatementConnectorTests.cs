@@ -19,6 +19,47 @@ public sealed class CsvStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task AccountingProfileRetainsClassificationEvidenceWithoutChangingTheLegacyShape()
+    {
+        var csv = System.Text.Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + "cash,,0,0,15.20,interest,2026-05-01,USD,id-1,Credit Interest");
+        var result = await _connector.ParseAsync(new("activity.csv", csv, StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+        result.HasErrors.Should().BeFalse();
+        result.Records.Single().Should().BeEquivalentTo(new
+        {
+            ProviderActivityCode = "interest",
+            Description = "Credit Interest",
+            CashAmount = 15.20m,
+            ExternalTransactionId = "id-1"
+        });
+        var legacy = await _connector.ParseAsync(new("legacy.csv", csv));
+        legacy.Records.Single().Description.Should().BeNull();
+        legacy.ExecutedMappingFingerprint.Should().NotBe(result.ExecutedMappingFingerprint);
+    }
+
+    [Theory]
+    [InlineData("commission", StatementRecordKind.Fee)]
+    [InlineData("borrow-fee", StatementRecordKind.Fee)]
+    [InlineData("withholding-tax", StatementRecordKind.Fee)]
+    [InlineData("payment-in-lieu", StatementRecordKind.Dividend)]
+    [InlineData("dividend-receipt", StatementRecordKind.Dividend)]
+    [InlineData("dividend-declaration", StatementRecordKind.Dividend)]
+    [InlineData("transfer", StatementRecordKind.Transaction)]
+    public async Task AccountingActivityPreservesTypeAndRequiresNarrative(string code, StatementRecordKind kind)
+    {
+        async Task<StatementParseResult> Parse(string memo) => await _connector.ParseAsync(new("activity.csv", Encoding.UTF8.GetBytes(
+            "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,description\n"
+            + $"broker,,0,0,-75,{code},2026-05-01,USD,id-1,{memo}"), StatementBuiltInProfiles.ClassifiedCsvV1ProfileId));
+
+        var activity = await Parse("Reviewed terms");
+        activity.HasErrors.Should().BeFalse();
+        activity.Records.Single().Kind.Should().Be(kind);
+        activity.Records.Single().ProviderActivityCode.Should().Be(code);
+        (await Parse(" ")).HasErrors.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Executed_mapping_proof_tracks_semantics_but_not_display_metadata()
     {
         var profile = (await _catalog.FindAsync(StatementMappingProfileRegistry.CanonicalCsvV1ProfileId))!;

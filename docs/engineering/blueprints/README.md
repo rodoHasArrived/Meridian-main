@@ -36,6 +36,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 |---|---|---|---|
 | [P1: Intercompany Agreement Registry](intercompany-agreement-registry.md) | `docs/engineering/blueprints/` | Entity management / Accounting and Ledger | Implemented source slice: approved revisions, effective-dated authority, evidence, guarded journal provenance and shared operator workflows; focused validation tracked in the blueprint |
 | [P2: Intercompany Agreement Overview (Agreement 360)](intercompany-agreement-overview.md) | `docs/engineering/blueprints/` | Accounting and Ledger / shared workstation | Draft: read-only per-agreement overview endpoint, shared section gates with authorization parity tests, browser and WPF surfaces |
+| [P3: Entity Overview and Entity Readiness Checklist](entity-overview-and-onboarding-readiness.md) | `docs/engineering/blueprints/` | Accounting and Ledger / shared workstation | Draft: read-only entity-master overview and name search under Accounting (entity-master stage 3) and a per-entity setup readiness checklist in Accounting, with shared gates and browser and WPF surfaces |
 | [Repo Engine, Depreciation Schedule, and Borrower-Side Debt](financing-liabilities-depreciation-blueprint.md) | `docs/engineering/blueprints/` | Ledger / financing | Repo agreements, fixed-asset depreciation, and borrower-side debt workflows |
 | [Direct Lending: Term-Driven Excess Payment Application](direct-lending-excess-payment-application.md) | `docs/engineering/blueprints/` | Direct lending / ledger | Excess-payment rule on loan terms, prepaid-interest and unapplied-cash balances, split payment journals (`PRD-115`) |
 | [Direct Lending: PIK Capitalization Policy and Floating-Rate Reset Scheduling](direct-lending-pik-capitalization-and-rate-resets.md) | `docs/engineering/blueprints/` | Direct lending / ledger | Declared-unit PIK capitalization policy and reset schedule on loan terms, index-fixing store, worker ordering, PIK receivable journals (direct-lending migration 011) |
@@ -68,7 +69,10 @@ the dated decisions in one place.
 | [Carta-Inspired Commitment-to-Cash](../plans/carta-inspired-capital-lifecycle.md) | `docs/engineering/plans/` | Accounting and Ledger | Active first-slice delivery plan; later capabilities remain candidates; roadmap registry owns delivery status |
 | [Intercompany Gaps and Proposals (2026-11)](../plans/intercompany-gaps-and-proposals-2026-11.md) | `docs/engineering/plans/` | Accounting and Ledger | Draft; read-only gap review and ranked proposals; roadmap registry owns status |
 | [Browser Workstation UX Implementation (2026-11)](../plans/browser-workstation-ux-roadmap-2026-11.md) | `docs/engineering/plans/` | Browser / shared financial controls | Active implementation evidence; source limitations remain explicit |
+| [Design-System Adoption Wave 2](../plans/design-system-adoption-wave-2.md) | `docs/engineering/plans/` | Browser workstation | Partial control inventory and prioritized follow-up |
 | [Security Master Review Remediation](../plans/security-master-review-remediation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; consolidates dated review evidence; domain-policy and migration approvals remain open |
+| [Security Master institutional review (2026-12-13)](../plans/security-master-review-2026-12-13.md) | `docs/engineering/plans/` | Security Master / audit | Draft for Level 2 human review; dated evidence for the remediation plan |
+| [Security Master correction evidence review (2026-12-14)](../plans/security-master-review-2026-12-14.md) | `docs/engineering/plans/` | Security Master / audit | Level 2 draft for independent review; read with the 13 December review |
 | [Entity Master Adoption](../plans/entity-master-adoption-plan.md) | `docs/engineering/plans/` | Security Master / fund structure | Draft; counterparty and fund-structure adoption of ADR-033, gated on ADR acceptance |
 | [Security Master Class-Plumbing Codegen](../plans/security-master-class-plumbing-codegen.md) | `docs/engineering/plans/` | Security Master | Active; generated code (`W11-PACK-002`, `DEC-PACK-CODEGEN-001`); the declaration is authoritative |
 | [Security Master Integrity and Traceability](../plans/security-master-integrity-implementation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; phased slices from the 2026-11-18 review; six owner decisions (D-XCCY, D-DUP, D-LIN, D-PERM, D-FIX, D-VT) gate later phases |
@@ -85,6 +89,8 @@ the dated decisions in one place.
 | [Financial Scenario Resilience](../plans/financial-scenario-resilience.md) | `docs/engineering/plans/` | Risk / fixed income | Joint rate/spread stress, retained comparison and validation |
 | [Margin Stress Cures and Proposals](../plans/margin-stress-cure-and-proposals.md) | `docs/engineering/plans/` | Risk / margin | Minimum deposit and de-leveraging cures, hypothetical proposal previews |
 | [Financial Scenario Opportunities](../plans/financial-scenario-opportunities.md) | `docs/engineering/plans/` | Risk / treasury / instruments | Ranked cross-domain opportunities and discovery evidence |
+| [Retained Margin Scenario Exploration](../plans/retained-margin-scenario-exploration.md) | `docs/engineering/plans/` | Risk / shared workstation | Implemented on task branch; frozen-baseline revisions, compatible comparisons and immutable retention; Level 2 review required |
+| [Financial Scenario Assessment (2026-12-20)](../plans/financial-scenario-opportunities-20261220.md) | `docs/engineering/plans/` | Risk / treasury / instruments | Dated architecture, scenario challenges and 24 opportunity dispositions; roadmap remains authoritative |
 | [Browser Workstation UX Review and Improvement Plan (2026-11)](../plans/web-workstation-ux-review-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 3) |
 | [Browser Workstation UX Consolidation Plan (2026-11-13)](../plans/workstation-ux-consolidation-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 1) |
 | [Workstation Review Step and Consolidation Plan (2026-11-30)](../plans/workstation-review-step-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation / shared approval contracts | In progress (Phase 0) |
@@ -134,7 +140,7 @@ filenames by `python build/scripts/schema-control.py generate-migration-docs`.
 <!-- migration-reservations:start -->
 <!-- Generated by schema-control generate-migration-docs; do not edit this block. -->
 
-**Highest Ledger ordinal on disk: `V_ledger_093__ledger_book_event_recognition_declarations.sql`.**
+**Highest Ledger ordinal on disk: `V_ledger_102__statement_accounting_decisions.sql`.**
 
 Historical Ledger ordinal `008` is shared by `V_ledger_008__closing_entry_posting_kind.sql` and `V_ledger_008__operations_continuity.sql`. Preserve these applied filenames and ordinals.
 
@@ -151,6 +157,7 @@ Retired ordinals are never reused; scaffolding and validation refuse them.
 
 | Migration set | Retired ordinal | Reason |
 |---|---:|---|
+| `ledger` | `096` | No 096 script ever shipped; 097 followed 095 directly. Never reuse: the migration runner refuses an unapplied ordinal below the highest applied one. |
 | `security-master` | `061` | No 061 script ever shipped; 062 followed 060 directly. Never reuse: the migration runner refuses an unapplied ordinal below the highest applied one. |
 | `security-master` | `063` | No 063 script ever shipped; 064 followed 062 directly. Never reuse: the migration runner refuses an unapplied ordinal below the highest applied one. |
 

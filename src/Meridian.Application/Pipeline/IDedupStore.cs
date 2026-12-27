@@ -82,4 +82,10 @@ public interface IDedupStore
 
     /// <summary>Compacts the backing store by discarding expired entries.</summary>
     Task CompactAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// The identity this store would claim for <paramref name="evt"/>, or <see langword="null"/> when the
+    /// store does not expose identities. Performs no lookup and claims nothing.
+    /// </summary>
+    string? GetIdentity(MarketEvent evt) => null;
 }

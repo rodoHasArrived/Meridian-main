@@ -32,6 +32,8 @@ public interface IHostDashboardServer : IAsyncDisposable
 /// </summary>
 public static class SharedStartupBootstrapper
 {
+    private static int _faultHandlersRegistered;
+
     public static async Task<int> RunAsync(string[] args, DashboardServerFactory dashboardServerFactory, CancellationToken ct = default)
     {
         // A standalone catalog query needs neither prepared configuration nor host logging.
@@ -72,6 +74,7 @@ public static class SharedStartupBootstrapper
 
         // Levels and the JSON sink switch come from the Serilog section of the same config file.
         LoggingSetup.Initialize(LoggingOptions.FromJsonFile(cfgPath), initialCfg.DataRoot);
+        RegisterFaultHandlers();
         var log = LoggingSetup.ForContext("Program");
         var deploymentContext = SharedStartupHelpers.ResolveDeployment(args, cfgPath);
 
@@ -93,6 +96,35 @@ public static class SharedStartupBootstrapper
 
         return await RunCoreAsync(cliArgs, cfgPath, log, deploymentContext, dashboardServerFactory, ct);
     }
+
+    /// <summary>
+    /// Logs faults that no caller can catch, so a crash leaves its exception in the host log.
+    /// </summary>
+    private static void RegisterFaultHandlers()
+    {
+        if (Interlocked.Exchange(ref _faultHandlersRegistered, 1) != 0)
+            return;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+    }
+
+    internal static void OnUnhandledException(object? sender, UnhandledExceptionEventArgs e)
+    {
+        LoggingSetup.ForContext("Program").Fatal(
+            e.ExceptionObject as Exception,
+            "Meridian host is terminating on an unhandled exception (IsTerminating={IsTerminating})",
+            e.IsTerminating);
+        LoggingSetup.CloseAndFlush();
+    }
+
+    /// <remarks>
+    /// Does not close the logger: .NET keeps the process running after an unobserved task exception,
+    /// and closing would silence the host's log until restart. The sinks write each event through.
+    /// </remarks>
+    internal static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+        => LoggingSetup.ForContext("Program").Fatal(
+            e.Exception,
+            "A background task failed and nothing observed its exception; the host continues");
 
     private static async Task<int> RunCoreAsync(
         CliArguments cliArgs,

@@ -38,13 +38,30 @@ public sealed class SymbolConcentrationRule : IRiskRule
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
+    /// <summary>Code for an order that would take one name above its share of the portfolio.</summary>
+    public const string ExceededCode = "SYMBOL_CONCENTRATION_EXCEEDED";
+
+    /// <summary>
+    /// Code for an order refused because there is no portfolio value left to measure a share of, when no
+    /// smaller order on the same side would reduce the position either.
+    /// </summary>
+    public const string PortfolioValueExhaustedCode = "SYMBOL_CONCENTRATION_PORTFOLIO_VALUE_EXHAUSTED";
+
+    private const string ConcentrationMeasure = "projected share of portfolio value, percent";
+
+    // A reducing order is admitted while the name is still over its cap, so a pass can carry a
+    // share above the limit. The evidence says so in words.
+    private static string Measure(decimal? share, decimal cap) => share > cap
+        ? $"{ConcentrationMeasure}; above the cap, admitted because the order reduces the position"
+        : ConcentrationMeasure;
+
     /// <inheritdoc />
     public Task<RiskValidationResult> EvaluateAsync(OrderRequest request, CancellationToken ct = default)
     {
         var maxPercent = _maxConcentrationPercent();
         if (maxPercent is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         var context = OrderNotionalResolver.CreateContext(
@@ -61,7 +78,18 @@ public sealed class SymbolConcentrationRule : IRiskRule
         {
             var reason = decision.Reasons.FirstOrDefault() ?? "Symbol concentration limit exceeded.";
             _logger.LogWarning("Concentration rule rejected the order; the projected single-name share exceeds the configured cap");
-            return Task.FromResult(RiskValidationResult.Rejected(reason));
+            // Null when portfolio value is not positive: there is no share to report.
+            var projected = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+            // An order that crosses through the held position is refused for its size: a smaller one reduces.
+            var opposesPosition = context.SignedSymbolExposure?.Value is { } held && context.SignedOrderNotional?.Value is { } order
+                && Math.Sign(held) * Math.Sign(order) < 0;
+            return Task.FromResult(RiskValidationResult.Rejected(reason) with
+            {
+                Code = projected is null && !opposesPosition ? PortfolioValueExhaustedCode : ExceededCode,
+                ObservedValue = projected,
+                LimitValue = maxPercent.Value,
+                Measure = ConcentrationMeasure,
+            });
         }
 
         if (Interop.RiskInterop.ConcentrationWarning(context, ObserveBandFraction) is { } projectedPercent)
@@ -69,9 +97,17 @@ public sealed class SymbolConcentrationRule : IRiskRule
             var warning = string.Create(
                 CultureInfo.InvariantCulture,
                 $"SymbolConcentration: {request.Symbol} at {projectedPercent:F2}% of portfolio value is approaching the {maxPercent.Value:F2}% cap.");
-            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning));
+            return Task.FromResult(RiskValidationResult.ApprovedWithWarnings(warning) with
+            {
+                ObservedValue = projectedPercent,
+                LimitValue = maxPercent.Value,
+                Measure = Measure(projectedPercent, maxPercent.Value),
+            });
         }
 
-        return Task.FromResult(RiskValidationResult.Approved());
+        // A zero band asks for the projected share whenever portfolio value is measured and
+        // positive; otherwise there is no percentage to report and the figure stays null.
+        var share = Interop.RiskInterop.ConcentrationWarning(context, 0m);
+        return Task.FromResult(RiskValidationResult.ApprovedMeasured(share, maxPercent.Value, Measure(share, maxPercent.Value)));
     }
 }

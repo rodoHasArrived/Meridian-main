@@ -32,4 +32,4 @@ provider-health, …).
 - `meridian-mark-light.svg` — light mark for dark/colored contexts
 - `meridian-mark-monochrome.svg` — single-color contexts
 - `meridian-wordmark.svg`, `meridian-wordmark-stacked.svg`
-- `meridian-tile-256.png`, `meridian-tile.svg`, `meridian-hero.svg`
+- `meridian-tile-256.png`, `meridian-tile.svg`, `meridian-symbol.svg`, `meridian-hero.svg`

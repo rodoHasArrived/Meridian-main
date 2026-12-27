@@ -7,6 +7,7 @@ import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import type { ClosePeriodPlan } from "@/types";
 import type { CaptureClosePlanTemplateRequest, CloseDeadlineRule, ClosePlanTemplate } from "@/types/close-preparation";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -55,19 +56,20 @@ export function ClosePreparationCalendarForm({ plan, previous, busy, onCapture }
       </FormRow>
       <p className="text-sm text-muted-foreground">Define each deadline explicitly. Day offsets exclude the anchor date; the selected adjustment applies after the offset. The service calculates all target dates.</p>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm" aria-label="Reusable deadline rules">
-          <thead><tr className="border-b border-border"><th className="p-2">Task / source deadline</th><th className="p-2">Anchor</th><th className="p-2">Offset</th><th className="p-2">Day count</th><th className="p-2">Adjustment</th></tr></thead>
-          <tbody>{plan.tasks.map((task, index) => {
-            const rule = rules[index];
-            return <tr key={task.taskId} className="border-b border-border">
-              <th scope="row" className="p-2 font-medium">{task.displayName}<div className="font-mono text-xs text-muted-foreground"><LocalDateText value={task.dueDate} fallback={task.dueDate} /></div></th>
-              <td className="min-w-36 p-2"><Select aria-label={`${task.displayName} deadline anchor`} value={rule.anchor} onChange={event => update(task.taskId, { anchor: event.target.value as CloseDeadlineRule["anchor"] })}><option value="PeriodEnd">Period end</option><option value="PeriodStart">Period start</option></Select></td>
-              <td className="min-w-24 p-2"><Input required type="number" step="1" aria-label={`${task.displayName} day offset`} value={rule.offsetDays} onChange={event => update(task.taskId, { offsetDays: event.target.value })} /></td>
-              <td className="min-w-40 p-2"><Select aria-label={`${task.displayName} day count`} value={rule.dayCount} onChange={event => update(task.taskId, { dayCount: event.target.value as CloseDeadlineRule["dayCount"] })}><option value="BusinessDays">Business days</option><option value="CalendarDays">Calendar days</option></Select></td>
-              <td className="min-w-52 p-2"><Select aria-label={`${task.displayName} deadline adjustment`} value={rule.adjustment} onChange={event => update(task.taskId, { adjustment: event.target.value as CloseDeadlineRule["adjustment"] })}><option value="FollowingBusinessDay">Following business day</option><option value="PrecedingBusinessDay">Preceding business day</option><option value="None">No adjustment</option></Select></td>
-            </tr>;
-          })}</tbody>
-        </table>
+        <DenseDataTable
+          ariaLabel="Reusable deadline rules"
+          emptyText="No tasks in this plan"
+          maxVisibleRows={null}
+          rows={plan.tasks.map((task, index) => ({ task, rule: rules[index] }))}
+          getRowId={({ task }) => task.taskId}
+          columns={[
+            { id: "task", label: "Task / source deadline", rowHeader: true, render: ({ task }) => <>{task.displayName}<div className="font-mono text-xs text-muted-foreground"><LocalDateText value={task.dueDate} fallback={task.dueDate} /></div></> },
+            { id: "anchor", label: "Anchor", className: "min-w-36", render: ({ task, rule }) => <Select aria-label={`${task.displayName} deadline anchor`} value={rule.anchor} onChange={event => update(task.taskId, { anchor: event.target.value as CloseDeadlineRule["anchor"] })}><option value="PeriodEnd">Period end</option><option value="PeriodStart">Period start</option></Select> },
+            { id: "offset", label: "Offset", className: "min-w-24", render: ({ task, rule }) => <Input required type="number" step="1" aria-label={`${task.displayName} day offset`} value={rule.offsetDays} onChange={event => update(task.taskId, { offsetDays: event.target.value })} /> },
+            { id: "dayCount", label: "Day count", className: "min-w-40", render: ({ task, rule }) => <Select aria-label={`${task.displayName} day count`} value={rule.dayCount} onChange={event => update(task.taskId, { dayCount: event.target.value as CloseDeadlineRule["dayCount"] })}><option value="BusinessDays">Business days</option><option value="CalendarDays">Calendar days</option></Select> },
+            { id: "adjustment", label: "Adjustment", className: "min-w-52", render: ({ task, rule }) => <Select aria-label={`${task.displayName} deadline adjustment`} value={rule.adjustment} onChange={event => update(task.taskId, { adjustment: event.target.value as CloseDeadlineRule["adjustment"] })}><option value="FollowingBusinessDay">Following business day</option><option value="PrecedingBusinessDay">Preceding business day</option><option value="None">No adjustment</option></Select> }
+          ]}
+        />
       </div>
       <Button type="submit" disabled={!valid || busy}>{busy ? "Capturing configuration…" : previous ? "Capture new template version" : "Capture template"}</Button>
     </fieldset>

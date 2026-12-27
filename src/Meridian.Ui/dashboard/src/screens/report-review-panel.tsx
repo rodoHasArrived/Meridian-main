@@ -13,7 +13,18 @@ import { parseExactDecimal } from "@/lib/exact-financial-value";
 import { workstationRouteWithQuery } from "@/lib/workspace";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
-export function ReportReviewPanel({ runId, version, onReview }: {
+interface ReviewScope {
+  periodId?: string;
+  snapshotHash?: string;
+}
+
+function matchesReview(review: ReportRunReview, runId: string, version?: number, periodId?: string, snapshotHash?: string) {
+  return review.runId === runId && (version === undefined || review.version === version)
+    && (periodId === undefined || review.periodId === periodId)
+    && (snapshotHash === undefined || review.snapshotHash === snapshotHash);
+}
+
+export function ReportReviewPanel({ runId, version, periodId, snapshotHash, onReview }: ReviewScope & {
   runId: string; version?: number; onReview?: (review: ReportRunReview | null) => void;
 }) {
   const [review, setReview] = useState<ReportRunReview | null>(null);
@@ -24,11 +35,11 @@ export function ReportReviewPanel({ runId, version, onReview }: {
     setReview(null); setError(false); onReview?.(null);
     getReportRunReview(runId, { signal: controller.signal }).then((value) => {
       if (controller.signal.aborted) return;
-      if (version !== undefined && value.version !== version) throw new Error("Review version mismatch");
+      if (!matchesReview(value, runId, version, periodId, snapshotHash)) throw new Error("Review scope or revision mismatch");
       setReview(value); onReview?.(value);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, [runId, version, retry, onReview]);
+  }, [runId, version, periodId, snapshotHash, retry, onReview]);
   return <Card className="panel-surface" aria-label="Changes since prior approved run">
     <CardHeader><CardTitle>Changes since prior approved run</CardTitle><CardDescription>
       Compare retained parameters, certified rows and report lines before approval.
@@ -75,6 +86,7 @@ export function ReportReviewEvidence({ review }: { review: ReportRunReview }) {
     <Changes title="Parameter changes" changes={review.parameters} comparable={Boolean(review.baselineRunId)} />
     <Changes title="Certified dataset revisions" changes={review.sourceChanges} comparable={Boolean(review.baselineRunId)} />
     <section aria-label="Report line amounts"><h3 className="font-semibold">Line amounts</h3>
+      <p className="text-sm text-muted-foreground">Evidence covers the run and snapshot. Individual amount references are unavailable.</p>
       <p className="text-sm text-muted-foreground">Variance = current − prior; percentage uses the absolute prior. A zero or missing prior has no percentage.</p>
       {review.lines.length === 0 ? <p className="text-sm text-muted-foreground">{review.baselineRunId ? "No changed line amounts were returned. Check evidence availability above." : "No comparison baseline."}</p>
         : <DenseDataTable<ReportReviewLine>
@@ -118,17 +130,22 @@ export function describeRetainedReviewFailure(reason: unknown): { title: string;
  * It is loaded only when asked for and never recomputed: if the evidence cannot be read or verified,
  * this says so rather than showing today's comparison in its place.
  */
-export function ApprovedReviewEvidencePanel({ runId, evidence }: { runId: string; evidence: ReportingGovernanceReviewEvidence }) {
+export function ApprovedReviewEvidencePanel({ runId, evidence, periodId, snapshotHash }: ReviewScope & { runId: string; evidence: ReportingGovernanceReviewEvidence }) {
   const [state, setState] = useState<{ phase: "loading" } | { phase: "ready"; review: ReportRunReview } | { phase: "failed"; title: string; detail: string }>({ phase: "loading" });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     setState({ phase: "loading" });
     getRetainedReportRunReview(runId, evidence.reviewId, { signal: controller.signal })
-      .then((review) => { if (!controller.signal.aborted) setState({ phase: "ready", review }); })
+      .then((review) => {
+        if (controller.signal.aborted) return;
+        if (review.reviewId !== evidence.reviewId || !matchesReview(review, runId, evidence.reviewedVersion, periodId, snapshotHash))
+          throw new Error("The retained review does not match the approved scope and version.");
+        setState({ phase: "ready", review });
+      })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setState({ phase: "failed", ...describeRetainedReviewFailure(reason) }); });
     return () => controller.abort();
-  }, [runId, evidence.reviewId, retry]);
+  }, [runId, evidence.reviewId, evidence.reviewedVersion, periodId, snapshotHash, retry]);
   return <section className="space-y-4 rounded-md border border-border/70 p-3" aria-label="Approved review evidence">
     <div className="space-y-1">
       <h3 className="font-semibold">Review evidence the approval was bound to</h3>

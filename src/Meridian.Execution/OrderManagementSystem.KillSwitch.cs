@@ -102,11 +102,12 @@ public sealed partial class OrderManagementSystem
         // Include pending cancellations and retained replacements even when their predecessor is
         // terminal. A terminal predecessor does not prove that its possible successor is inactive.
         var sweepTargets = _orders.Values
-            .Where(order => order.Status is OrderStatus.PendingNew
-                or OrderStatus.Accepted
-                or OrderStatus.PartiallyFilled
-                or OrderStatus.PendingCancel || GetPendingAmendmentForRecovery(order.OrderId) is not null)
+            .Where(order => OrderStatusFacts.IsWorking(order.Status)
+                || GetPendingAmendmentForRecovery(order.OrderId) is not null)
             .ToList();
+
+        // An order is listed before its dispatch flush, and every incident record below can name one.
+        await EnsureJournalDurableBeforeSweepAsync().ConfigureAwait(false);
 
         // A submission the settle window did not resolve is working as far as this sweep can
         // tell: its dispatch may reach the broker after every cancellation below has been sent.
@@ -589,10 +590,7 @@ public sealed partial class OrderManagementSystem
         var reducingSide = held > 0m ? OrderSide.Sell : OrderSide.Buy;
 
         return _orders.Values
-            .Where(order => order.Status is OrderStatus.PendingNew
-                or OrderStatus.Accepted
-                or OrderStatus.PartiallyFilled
-                or OrderStatus.PendingCancel)
+            .Where(static order => OrderStatusFacts.IsWorking(order.Status))
             .Where(order => string.Equals(order.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
             .Where(order => order.Side == reducingSide)
             .Where(order => fundAccountId is null || order.FundAccountId == fundAccountId)

@@ -87,6 +87,17 @@ public static partial class WorkstationEndpoints
         catch (JsonException ex) { return Results.BadRequest(new { error = $"Check study assumptions at {ex.Path}." }); }
 
         var services = context.RequestServices;
+        var connected = input.Economics != null || input.ReceiptId != null;
+        var receipts = connected ? services.GetService<EconomicStudyReceipts>() : null;
+        var receiptOwner = new ReviewOwner(id, ResolveStrategyRunReadScope(context), actor);
+        if (connected)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (receipts == null)
+                return WorkstationServiceUnavailable("Economic studies are disabled on this host.");
+            if (string.IsNullOrWhiteSpace(receiptOwner.Scope.TenantId) || string.IsNullOrWhiteSpace(receiptOwner.Scope.CompanyId))
+                return EndpointHelpers.Forbidden();
+        }
         if (input.Withdrawal is { } withdrawal)
         {
             var runs = services.GetService<StrategyRunReadService>();
@@ -109,6 +120,19 @@ public static partial class WorkstationEndpoints
 
             var provider = link.ProviderId;
             var external = link.ExternalAccountId;
+            if (connected && !await links.MatchesStudyLinkAsync(link, null, ct))
+                return Results.Conflict(new { error = "Save an explicit brokerage account link before comparing economics." });
+            if (input.ReceiptId is { } receiptId)
+            {
+                if (request.Refresh || receiptId == Guid.Empty)
+                    return Results.BadRequest(new { error = "Open a valid receipt without refreshing the broker." });
+                var historical = await receipts!.ReadAsync(receiptOwner, link, receiptId, ct);
+                if (historical == null)
+                    return Results.NotFound();
+                if (!await CanStudyAsync(context, id, false) || !await links.MatchesStudyLinkAsync(link, null, ct))
+                    return EndpointHelpers.Forbidden();
+                return Results.Ok(new { portfolio = historical, receiptId, historical = true });
+            }
             BrokeragePortfolioSnapshotDto snapshot;
             IReadOnlyList<OrderState>? orders = null;
             if (sync?.IsActive == true && provider.Equals("alpaca", StringComparison.OrdinalIgnoreCase))
@@ -118,8 +142,8 @@ public static partial class WorkstationEndpoints
                     return Results.Conflict(new { error = "Synchronize and reconcile this account before evaluation." });
                 snapshot = status.Snapshot;
                 orders = sync.StudyOrders(id, snapshot);
-                if (input.Withdrawal is not null && sync.GetExposureReservingOrders(id).Count != 0)
-                    return Results.Conflict(new { error = "Resolve working orders before reconstructing run withdrawal." });
+                if ((input.Withdrawal is not null || connected) && sync.GetExposureReservingOrders(id).Count != 0)
+                    return Results.Conflict(new { error = "Resolve working orders before this study." });
             }
             else
             {
@@ -128,7 +152,8 @@ public static partial class WorkstationEndpoints
                 snapshot = await links.ObserveForStudyAsync(id, provider, external, ct);
             }
             var current = await links.GetStatusAsync(id, ct);
-            if (!current.IsLinked || current.ProviderId != provider || current.ExternalAccountId != external)
+            if (!current.IsLinked || current.ProviderId != provider || current.ExternalAccountId != external ||
+                (connected && (current.LinkId != link.LinkId || current.Environment != link.Environment)))
                 return StudyChanged();
 
             if (orders is not null && (sync!.GetStatus(id) is not { IsReady: true } ready
@@ -144,6 +169,22 @@ public static partial class WorkstationEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
             catch (InvalidDataException ex) { return Results.Conflict(new { error = ex.Message }); }
             catch (ArithmeticException) { return Results.BadRequest(new { error = "Unsupported numeric range." }); }
+
+            if (connected)
+            {
+                if (!await CanStudyAsync(context, id, request.Refresh))
+                    return EndpointHelpers.Forbidden();
+                async Task<bool> StillCurrentAsync() =>
+                    await links.MatchesStudyLinkAsync(link, snapshot, ct) && StudyNow(context) < portfolio.Scope.ValidThrough &&
+                    (orders == null || (sync!.GetStatus(id) is { IsReady: true } active &&
+                        ReferenceEquals(active.Snapshot, snapshot) && sync.GetExposureReservingOrders(id).Count == 0));
+                if (!await StillCurrentAsync())
+                    return StudyChanged();
+                var saved = await receipts!.SaveAsync(receiptOwner, current, portfolio, ct);
+                if (!await CanStudyAsync(context, id, request.Refresh) || !await StillCurrentAsync())
+                    return StudyChanged();
+                return Results.Ok(new { portfolio, receiptId = saved, historical = false });
+            }
 
             CoverReview? review = null;
             if (orders is not null && sync is not null && portfolio.Result?.Short is { } candidate
@@ -172,7 +213,8 @@ public static partial class WorkstationEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (InvalidDataException) { return StudyChanged(); }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or HttpRequestException
-            or TimeoutException or OperationCanceledException or NotSupportedException or JsonException)
+            or TimeoutException or OperationCanceledException or NotSupportedException or JsonException
+            or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException)
         {
             return WorkstationServiceUnavailable("Brokerage evidence unavailable. Check the linked provider and reconciliation.");
         }

@@ -366,6 +366,36 @@ public sealed class BondHoldingImportServiceTests
         finally { fixture.Dispose(); }
     }
 
+    [Fact]
+    public async Task RowsSharingAPayload_ProveItRetainedOnce_AndAMissingPayloadStillBlocks()
+    {
+        var fixture = await Fixture();
+        var source = fixture.Factory.ForTenant("tenant-alpha");
+        var row = Assert.Single(await source.ListStagingRecordsAsync("run"));
+        var handoff = Assert.Single(await source.ListReconciliationHandoffRecordsAsync("connection"));
+        var run = (await source.GetSyncRunAsync("run"))!;
+        source.GetSyncRunAsync("run", Arg.Any<CancellationToken>()).Returns(run with { RecordsReceived = 3, RecordsAccepted = 3 });
+        source.ListStagingRecordsAsync("run", Arg.Any<CancellationToken>()).Returns(
+            [row, row with { StagingRecordId = "row-2" }, row with { StagingRecordId = "row-3" }]);
+        source.ListReconciliationHandoffRecordsAsync("connection", Arg.Any<CancellationToken>()).Returns(
+        [
+            handoff,
+            handoff with { HandoffId = "handoff-2", StagingRecordId = "row-2", InternalSecurityId = Guid.NewGuid().ToString() },
+            handoff with { HandoffId = "handoff-3", StagingRecordId = "row-3", InternalSecurityId = Guid.NewGuid().ToString() }
+        ]);
+        source.ClearReceivedCalls();
+
+        await fixture.Service.AcceptAsync("tenant-alpha", "operator", fixture.Request);
+
+        await source.Received(1).GetRawPayloadAsync("run", "raw", Arg.Any<CancellationToken>());
+
+        source.ListStagingRecordsAsync("run", Arg.Any<CancellationToken>()).Returns(
+            [row, row with { StagingRecordId = "row-2" }, row with { StagingRecordId = "row-3", RawPayloadId = "missing" }]);
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.AcceptAsync("tenant-alpha", "operator",
+            fixture.Request with { BatchId = Guid.NewGuid(), Revision = 2, SupersedesBatchId = fixture.Request.BatchId }));
+        Assert.Contains("payload is unavailable", missing.Message, StringComparison.Ordinal);
+    }
+
     private static async Task<ImportFixture> Fixture(string valuationBasis = "ProviderReported", bool critical = false)
     {
         var accounts = new InMemoryFundAccountService();

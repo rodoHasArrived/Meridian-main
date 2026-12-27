@@ -56,6 +56,15 @@ public interface ISecurityMasterEventStore
     Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionsAsync(Guid securityId, CancellationToken ct = default);
 
     /// <summary>
+    /// Returns the same rows as <see cref="LoadCorporateActionsAsync"/> with
+    /// <see cref="CorporateActionDto.RecordedAtUtc"/> populated where the store can establish
+    /// record time. Used only by record-time cut-off replay; stores that cannot establish record
+    /// time leave it unset and cut-off replay fails closed.
+    /// </summary>
+    Task<IReadOnlyList<CorporateActionDto>> LoadCorporateActionRevisionsAsync(Guid securityId, CancellationToken ct = default)
+        => LoadCorporateActionsAsync(securityId, ct);
+
+    /// <summary>
     /// Reports — and when <paramref name="apply"/> is true, rewrites in one transaction —
     /// stored corporate-action EventType values that are non-canonical aliases of the
     /// catalog vocabulary (e.g. legacy "Split" rows becoming "StockSplit"). Values that do

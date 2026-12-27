@@ -1,5 +1,6 @@
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Consolidation;
+using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -12,7 +13,7 @@ internal static class ConsolidationChartValidation
         var workspace = await configuration.GetWorkspaceAsync(draft.FundProfileId, draft.LedgerBookId,
             ct, draft.TenantId, draft.CompanyId).ConfigureAwait(false);
         var evidence = ConsolidationService.ReadEvidence(draft.ConsolidationEvidenceJson);
-        if (evidence?.RuleVersion is "w10-v2" or "w10-v3" or "w10-v4")
+        if (ConsolidationRuleVersions.IsGoverned(evidence?.RuleVersion))
         {
             foreach (var line in draft.Lines)
             {

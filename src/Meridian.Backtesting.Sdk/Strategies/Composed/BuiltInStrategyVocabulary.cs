@@ -3,7 +3,7 @@ using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 
 /// <summary>The functions, instrument fields, and variables every definition can use.</summary>
-internal static class BuiltInStrategyVocabulary
+internal static partial class BuiltInStrategyVocabulary
 {
     private static readonly StrategyFunctionParameter Value = new("value", "Value to measure, evaluated each trading day.");
     private static readonly StrategyFunctionParameter Window = new("window", "Number of trading days, including today.", Constant: true);
@@ -18,6 +18,7 @@ internal static class BuiltInStrategyVocabulary
         RegisterFields(extensions);
         RegisterReferenceFields(extensions);
         RegisterVariables(extensions);
+        RegisterComposition(extensions);
     }
 
     // ------------------------------------------------------------------ //
@@ -158,7 +159,7 @@ internal static class BuiltInStrategyVocabulary
             [Value, level], _ => new CrossInstance(above: false)));
         extensions.Register(new StatefulStrategyFunction(
             "days_since", "Event", "Trading days since the condition last held (0 on a day it holds); missing until it first holds.",
-            [new("condition", "Condition, evaluated each trading day.")], _ => new DaysSinceInstance()));
+            [new("condition", "Condition, evaluated each trading day.", Condition: true)], _ => new DaysSinceInstance()));
     }
 
     // ------------------------------------------------------------------ //

@@ -499,7 +499,7 @@ describe("planIssuerLimit", () => {
 describe("planDiscovery", () => {
   it("sends percent thresholds as fractions and refuses price levels on adjusted prices", () => {
     const form = { ...createDiscoveryForm("2016-04-08"), symbolsText: "a, b" };
-    form.criteria = [{ metric: "AnnualizedVolatility", comparison: "Between", value: "5", upperValue: "30", window: "63", currency: "" , concept: "", unit: "", period: "Annual" }];
+    form.criteria = [{ metric: "AnnualizedVolatility", comparison: "Between", value: "5", upperValue: "30", window: "63", currency: "" , concept: "", unit: "", period: "Annual", denominatorConcept: "", denominatorIsBalance: false }];
     const plan = planDiscovery(form);
     expect(plan.ok && plan.request.criteria).toEqual([
       { metric: "AnnualizedVolatility", comparison: "Between", value: 0.05, upperValue: 0.3, window: 63, currency: null }
@@ -511,7 +511,7 @@ describe("planDiscovery", () => {
 
   it("needs a currency for currency-denominated thresholds, and a universe", () => {
     const form = { ...createDiscoveryForm("2016-04-08"), symbolsText: "a" };
-    form.criteria = [{ metric: "MedianDollarVolume", comparison: "AtLeast", value: "1000000", upperValue: "", window: "20", currency: " " , concept: "", unit: "", period: "Annual" }];
+    form.criteria = [{ metric: "MedianDollarVolume", comparison: "AtLeast", value: "1000000", upperValue: "", window: "20", currency: " " , concept: "", unit: "", period: "Annual", denominatorConcept: "", denominatorIsBalance: false }];
     expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1 needs the currency its threshold is in." });
     expect(planDiscovery({ ...form, symbolsText: "" })).toEqual({ ok: false, error: "List the symbols to screen, or screen every symbol with stored bars." });
   });
@@ -595,5 +595,71 @@ describe("StrategyBuilderDiscoveryPanel reported facts", () => {
     const plan = planDiscovery(form);
     expect(plan.ok && plan.request.criteria?.[0].fact).toEqual({ concept: "Revenues", unit: "USD/shares", period: "Quarterly", taxonomy: "us-gaap" });
     expect(plan.ok && plan.request.ranking?.[0].fact).toBeUndefined();
+  });
+
+  it("plans a ratio with its denominator and an earnings yield on annual EPS, and refuses either half-filled", () => {
+    const form = createDiscoveryForm("2016-04-08");
+    form.symbolsText = "ALFA";
+    const base = form.criteria[0];
+    form.criteria = [{ ...base, metric: "ReportedRatio", value: "12", denominatorConcept: "StockholdersEquity", denominatorIsBalance: true }];
+    form.ranking = [{ ...form.ranking[0], metric: "EarningsYield", concept: "EarningsPerShareDiluted", unit: "USD/shares", period: "Quarterly" }];
+    const plan = planDiscovery(form);
+    expect(plan.ok && plan.request.criteria?.[0]).toMatchObject({
+      metric: "ReportedRatio", value: 0.12,
+      fact: { concept: "NetIncomeLoss", unit: "USD", period: "Annual", denominator: { concept: "StockholdersEquity", unit: "USD", period: "Instant" } }
+    });
+    expect(plan.ok && plan.request.ranking?.[0].fact).toMatchObject({ concept: "EarningsPerShareDiluted", period: "Annual" });
+
+    form.criteria = [{ ...form.criteria[0], denominatorConcept: " " }];
+    expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1 needs the XBRL concept to divide by, such as Revenues." });
+    form.criteria = [{ ...base, metric: "EarningsYield", concept: "NetIncomeLoss", unit: "USD/shares" }];
+    expect(planDiscovery(form)).toEqual({ ok: false, error: "Criterion 1: an earnings yield reads an earnings-per-share concept." });
+    form.priceBasis = "Adjusted";
+    expect(planDiscovery(form).ok).toBe(false);
+  });
+
+  it("screens on a margin and an earnings yield, then compares ticked candidates on the same fundamentals", async () => {
+    const user = userEvent.setup();
+    const margin = { concept: "NetIncomeLoss", unit: "USD", period: "Annual" as const, taxonomy: "us-gaap", denominator: { concept: "Revenues", unit: "USD", period: "Annual" as const, taxonomy: "us-gaap" } };
+    const eps = { concept: "EarningsPerShareDiluted", unit: "USD/shares", period: "Annual" as const, taxonomy: "us-gaap" };
+    const reported = { cik: "0000000101", datasetId: "0123456789abcdef", form: "10-K", accessionNumber: "0000000101-16-000001", filedDate: "2016-02-25", periodStart: "2015-01-01", periodEnd: "2015-12-31", fiscalYear: 2015, fiscalPeriod: "FY" };
+    const marginValue = { metric: "ReportedRatio" as const, value: 0.12, unit: "fraction", basis: "Calculated: 120 over 1,000 USD.", fact: margin, reported };
+    const yieldMissing = { metric: "EarningsYield" as const, value: null, unit: "fraction", fact: eps, reported, unavailable: "The issuer also lists ALFB, another common share." };
+    vi.mocked(runStrategyBuilderDiscoveryScreen).mockResolvedValue({ ...reportedResult, rows: [row("ALFA", { metrics: [marginValue] }), row("BETA", { metrics: [marginValue] })] });
+    vi.mocked(compareStrategyBuilderDiscoveryCandidates).mockResolvedValue({
+      dates: [],
+      series: [
+        { symbol: "ALFA", identityKey: "id-ALFA", currency: "USD", growth: null, metrics: [], quality, fundamentals: [marginValue, { ...yieldMissing, value: 0.1, unavailable: null, basis: "Calculated: 2.69 USD/shares over the close." }] },
+        { symbol: "BETA", identityKey: "id-BETA", currency: "USD", growth: null, metrics: [], quality, fundamentals: [{ ...marginValue, value: -0.075 }, yieldMissing] }
+      ],
+      warnings: []
+    });
+    const { container } = renderPanel();
+
+    await user.type(screen.getByLabelText("Symbols"), "alfa beta");
+    const criteria = within(screen.getByTestId("discovery-criteria"));
+    await user.selectOptions(criteria.getByLabelText("Metric"), "ReportedRatio");
+    expect(criteria.getByLabelText("Divided by (us-gaap)")).toHaveValue("Revenues");
+    expect(criteria.getByLabelText("Threshold %")).toBeInTheDocument();
+    const ranking = within(screen.getByTestId("discovery-ranking"));
+    await user.selectOptions(ranking.getByLabelText("Metric"), "EarningsYield");
+    expect(ranking.getByLabelText("Earnings per share")).toHaveValue("EarningsPerShareDiluted");
+    expect(ranking.getByLabelText("Reported unit")).toHaveValue("USD/shares");
+    await user.click(screen.getByRole("button", { name: "Run screen" }));
+
+    const alfa = within(await screen.findByRole("row", { name: "ALFA" }));
+    expect(alfa.getByText((_, element) => element?.tagName === "LI" && (element.textContent ?? "").startsWith("NetIncomeLoss / Revenues FY 2015: 12.00%"))).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Compare ALFA"));
+    await user.click(screen.getByLabelText("Compare BETA"));
+    await user.click(screen.getByRole("button", { name: "Compare ticked candidates" }));
+
+    const table = within(await screen.findByRole("table", { name: "Compared fundamentals" }));
+    expect(vi.mocked(compareStrategyBuilderDiscoveryCandidates).mock.calls[0][0].fundamentals).toEqual([
+      { metric: "ReportedRatio", fact: margin }, { metric: "EarningsYield", fact: eps }
+    ]);
+    expect(table.getByText("-7.50%")).toBeInTheDocument();
+    expect(table.getByText("10.00%")).toBeInTheDocument();
+    expect(table.getByText("The issuer also lists ALFB, another common share.")).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

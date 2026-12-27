@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using Meridian.Contracts.Integrity;
@@ -66,13 +65,13 @@ public sealed class Camt053StatementConnector : IStatementConnector
         RequiresMappingProfile: false,
         DefaultProfileId: null);
 
+    public StatementDocumentMatch Match(StatementSourceDocument document) =>
+        CanHandle(document) ? StatementDocumentMatch.Structure : StatementDocumentMatch.None;
+
     public bool CanHandle(StatementSourceDocument document)
     {
-        // Content sniff, not just extension: camt.053 shares the .xml extension with IB Flex, so match
-        // on the camt namespace or the Bank-to-Customer Statement root element and let Flex claim its own.
-        var text = Sniff(document);
-        return text.Contains("camt.053", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("BkToCstmrStmt", StringComparison.OrdinalIgnoreCase);
+        var prefix = StatementXmlEnvelope.Prefix(document);
+        return prefix.Content.Span.Contains((byte)'<') && HasStatementEnvelope(prefix);
     }
 
     public Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)
@@ -1124,12 +1123,6 @@ public sealed class Camt053StatementConnector : IStatementConnector
         return string.IsNullOrWhiteSpace(endToEnd) || string.Equals(endToEnd, "NOTPROVIDED", StringComparison.OrdinalIgnoreCase)
             ? null
             : endToEnd.Trim();
-    }
-
-    private static string Sniff(StatementSourceDocument document)
-    {
-        var span = document.Content.Span;
-        return Encoding.UTF8.GetString(span.Length > 1024 ? span[..1024] : span);
     }
 
     // Namespace-agnostic navigation: camt.053 ships in several versions (001.02, 001.08, ...) under

@@ -100,6 +100,7 @@ public sealed class ReconciliationRunProjectionEquivalenceTests
         IReadOnlyList<ReconciliationRunDetail> indexedRetained = [];
         IReadOnlyList<ReconciliationRunDetail> legacyRetained = [];
         var issuedIds = new List<string>();
+        var originals = new Dictionary<string, ReconciliationRunDetail>(StringComparer.Ordinal);
 
         for (var save = 0; save < saves; save++)
         {
@@ -109,12 +110,26 @@ public sealed class ReconciliationRunProjectionEquivalenceTests
             issuedIds.Add(reconciliationRunId);
             var runId = random.Next(6) == 0 ? "other-run" : "strategy-run";
             var createdAt = At.AddMinutes(random.Next(4) == 0 ? save - 1 : save);
-            var incoming = CreateRun(random, reconciliationRunId, runId, createdAt, checkIds, checksPerRun);
+            // Reuse an ID only within its original ownership boundary. Exercise invalid
+            // transfers independently in the shared repository contract tests.
+            originals.TryGetValue(reconciliationRunId, out var prior);
+            var incoming = CreateRun(random, reconciliationRunId, prior?.Summary.RunId ?? runId, createdAt, checkIds, checksPerRun);
+            if (prior is not null)
+                incoming = incoming with { Summary = incoming.Summary with { BankEntityId = prior.Summary.BankEntityId } };
+            originals[reconciliationRunId] = incoming;
 
+            // Give the old scan the original observation times for the history it
+            // will recompute. It has no separate field for a previously carried age.
+            var scanInputs = legacyRetained.Select(run => run.Summary.RunId == incoming.Summary.RunId
+                && run.Summary.ReconciliationRunId != reconciliationRunId ? originals[run.Summary.ReconciliationRunId] : run).ToArray();
             var indexed = ReconciliationRunContinuity.UpsertAndNormalize(indexedRetained, incoming);
-            var legacy = LegacyReconciliationRunContinuity.UpsertAndNormalize(legacyRetained, incoming);
+            var legacy = LegacyReconciliationRunContinuity.UpsertAndNormalize(scanInputs, incoming);
 
-            Serialize(indexed).Should().Be(Serialize(legacy), "save {0} of seed {1} must normalize identically", save, seed);
+            var comparable = indexed.Select(run => run with
+            {
+                Breaks = run.Breaks.Select(row => row with { SourceFirstObservedAt = null }).ToArray()
+            }).ToArray();
+            Serialize(comparable).Should().Be(Serialize(legacy), "save {0} of seed {1} must normalize identically", save, seed);
             indexedRetained = indexed;
             legacyRetained = legacy;
         }
@@ -185,7 +200,8 @@ public sealed class ReconciliationRunProjectionEquivalenceTests
 
         return new ReconciliationRunDetail(
             new ReconciliationRunSummary(reconciliationRunId, runId, createdAt, createdAt, createdAt,
-                matches.Count, breaks.Count, breaks.Count, false, 0.01m, 5)
+                matches.Count, breaks.Count, breaks.Count(row => row.Status is not ReconciliationBreakStatus.Matched
+                    and not ReconciliationBreakStatus.Resolved), false, 0.01m, 5)
             { BankEntityId = banks[random.Next(banks.Length)] },
             matches, breaks);
     }

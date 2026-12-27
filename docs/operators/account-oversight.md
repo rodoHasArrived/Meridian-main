@@ -125,6 +125,31 @@ cutoffs to retain it for review. The routes are `POST /api/security-master/{secu
 `GET .../price-comparison` and `GET .../price-golden-copy?accountId=&asOf=&knownAt=` (or
 `&receiptId=` to replay).
 
+Daily closes can be recorded for you. In **Maintain pricing sources**, add a source ID of the form
+`<provider>-<feed>-close` to the security's hierarchy, for example `alpaca-iex-close` or
+`alpaca-sip-close`. That entry is the opt-in: securities without one are never fetched. From four
+hours after each US session closes, the workstation host checks every hour and records the raw,
+unadjusted close at the session's closing time. It also fills gaps in the last five sessions, for
+example after downtime. The IEX feed is one exchange, so its close can differ from the official
+close; the source ID keeps the two feeds apart.
+
+The feed records a price only for active equities and investment funds in USD, and only when the
+provider and feed that answered match the hierarchy's source ID. Other asset classes, and securities
+whose recorded listing market is outside the US, are skipped. A simulated price, or
+a close that an independent provider contradicts, is not recorded either; the host log gives the
+reason and the source evidence reference.
+
+Each close is fetched by the ticker that was valid at that close, using the security's current record.
+Enter ticker changes with their true effective date: a security with no ticker valid at the close, or
+whose ticker another security also held then, is skipped. A change entered after the close was already
+recorded does not correct it, and neither does a correction the provider publishes later. Prices belong
+to the security, not to one account. A close recorded because one account's hierarchy names the source
+is therefore also compared in other accounts' close-price sets, and can take them over their dispersion
+limit and hold up approval.
+
+The feed never prepares or approves a close-price set, and
+never replaces a recorded price. A manual entry under the same source ID and time therefore wins.
+
 Use **Cash forecast** to import a scoped forecast handoff, inspect its opening/closing cash,
 expected and actual flows, three dates, declared FX, source reviews and factor revisions, then
 capture it explicitly. The downloadable template leaves required amounts and reviewed evidence
@@ -247,7 +272,8 @@ Linked revisions retain prior predictions, including factor restatements.
 Each flow `versionId` identifies one immutable source revision throughout the retained
 account/book/period history, including snapshots that temporarily omit the flow. Changed
 economics, status or identity require a new version and the applicable supersession link.
-Valid older receipts replay unchanged. Previously certified receipts violating the boundary or
+Valid older receipts replay unchanged, except those affected by the
+[CLF, UYW and BYR rounding correction](#forecasts-saved-with-the-former-clf-uyw-and-byr-rounding). Previously certified receipts violating the boundary or
 security-link rules fail replay closed. Preserve those receipts, review their source observations
 and append a linked correction with the required independent evidence; never rewrite old history.
 If a run temporarily omitted a flow, `supersedesVersionId` still names its last retained revision
@@ -329,3 +355,37 @@ retained history.
 Acceptance proof is in `AccountCashReconciliationContinuityTests`,
 `SecurityMasterClosePriceServiceTests`, `PostgresSecurityMasterClosePriceTests`,
 `AccountCashForecastTests` and the account oversight endpoint/source-adapter tests.
+
+## Forecasts saved with the former CLF, UYW and BYR rounding
+
+Forecasts used to round CLF, UYW and BYR cash to 2 decimals. They now use the ISO 4217 minor unit:
+4 decimals for CLF and UYW, and none for BYR. No other currency changed.
+
+Saved forecasts are never rewritten. Reading a forecast history replays every snapshot in it and
+requires identical output, so one affected snapshot makes every read of that scope's history answer
+`503`: the list, a single forecast, funding preview, receipt delays, arrangement overlay, correction
+impact and bond performance. The scope is the tenant, company, account, book and base currency, so a
+USD book with one CLF flow can be affected. Other scopes are not. A snapshot is affected when it
+contains:
+
+- a CLF or UYW amount with more than 2 decimals, including trailing zeros such as `1.230`;
+- an amount converted into CLF or UYW whose unrounded product has more than 2 decimals, again
+  including trailing zeros; or
+- a BYR amount with decimals, including `100.00`, because replay compares the saved text.
+
+The `503` text says to restore the evidence. Here the evidence is intact, so there is nothing to restore.
+
+The scope file keeps its original bytes. Capturing the same run ID again is refused as changed content.
+A linked correction can still be saved, but it does not make the history readable again, because the
+affected snapshot stays in it. Keep the scope file as evidence and escalate; do not edit or delete it.
+
+## Compare receipt delays
+
+1. Open **Reconciliation casework → Account oversight → Cash forecast** for an owned account book. Select an open v4 forecast recorded within its inclusive period. Inspect recording time, source versions, corrections, settlement dates and cash receipts. Use the latest applicable evidence for a current investigation. Older selections reproduce historical assumptions.
+2. Under **Funding by currency**, choose **Compare receipt delays**. This sends an authenticated read to `GET cash-forecasts/{snapshotId}/receipt-stress` under the book/account prefix. Ledger report read permission suffices. The comparison starts after observed movements, including receipts already observed on the recording day. The retained ladder below spans the full period and may include earlier deficits.
+3. Read each currency separately. The reserve is the retained minimum in the book currency and zero elsewhere. The funding gap is the positive shortfall at the lowest projected balance, including the opening point. The increase is relative to the forward baseline. Inspect the first breach even when the peak gap stays unchanged. A joint increase can occur when either credit alone would suffice.
+4. Expand individual rows to match the source version to retained inputs. Confirm disputed dates and any further deductions with the source. Enter plausible dates in **Preview funding** for a separate full-period scenario. The scan keeps the original evidence and ignores manual edits.
+
+This hypothetical calculation withholds positive included residuals through the end date. All obligations stay fixed. Already allocated gross cash reduces the claim, actual cash enters net once, and remaining gross cash assumes no further deductions. Overdue or out-of-window credits excluded by v4 remain excluded. A missing close blocks certification and missing FX blocks translation. Neither is required for native scenarios. Other evidence blockers, closing observations, unsupported precision, more than 2,000 flows or more than 250 included credits prevent analysis. Resolve evidence or choose an appropriate retained period. Never omit obligations to fit a limit.
+
+The comparison gives no assurance about unreported movements, current freshness, intraday order, transfer rights, restricted cash or available borrowing. It cannot certify, post, trade or initiate payments. See the [synthetic example](../product/receipt-dependency-review.md).

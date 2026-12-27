@@ -1,3 +1,4 @@
+import { StatementJournalPreview } from "./statement-import-preview";
 import { useEffect, useRef, useState } from "react";
 import { apiGetJson } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
@@ -69,6 +70,12 @@ export function StatementImportRows({ preview, decisions, onChange, disabled }: 
       ]} />
     </div>
     {error ? <p role="alert">{error}</p> : null}
+    {page.rows.map(row => row.record.journalPreview && (
+      <details key={row.rowId} className="mt-2">
+        <summary>Record {row.normalizedIndex + 1} · {row.record.externalTransactionId} · {row.record.journalPreview.reviewReason ? "Review components" : "Preview journal"}</summary>
+        <StatementJournalPreview record={row.record} />
+      </details>
+    ))}
     <RowPaging offset={page.offset} count={page.rows.length} total={page.totalRows} busy={busy} available={Boolean(preview.rowsRoute)} onPage={load} />
     <p className="mt-2 text-xs">{Object.keys(decisions).length} row decisions across all pages.</p>
   </section>;

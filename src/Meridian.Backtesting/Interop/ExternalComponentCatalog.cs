@@ -1,3 +1,5 @@
+using Meridian.Platform.Scheduling;
+
 namespace Meridian.Backtesting.Interop;
 
 /// <summary>How an external component reaches Meridian.</summary>
@@ -16,7 +18,10 @@ public enum ExternalIntegrationMechanism
     IsolatedProcess,
 
     /// <summary>Meridian's own implementation, listed so every run names its engine the same way.</summary>
-    MeridianNative
+    MeridianNative,
+
+    /// <summary>Upstream reference data is embedded with its values unchanged and only compared against.</summary>
+    EmbeddedReferenceData
 }
 
 /// <summary>
@@ -156,6 +161,17 @@ public static class ExternalComponentCatalog
     };
 
     /// <summary>
+    /// US-equity per-share and broker schedules ported from LEAN's <c>Common/Orders/Fees</c> in batch 6
+    /// (Wolverine, Axos, RBI, TD Ameritrade, Exante US branches), at a newer commit than the first port.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanUsEquityFeeModels { get; } = LeanFeeModels with
+    {
+        Id = "quantconnect.lean.us-equity-fee-models",
+        DisplayName = "LEAN US-equity broker fee models (Wolverine, Axos, RBI, TD Ameritrade, Exante)",
+        UpstreamCommit = "8d37eb82315f2c806a82cf467a72e335c78bdda8"
+    };
+
+    /// <summary>
     /// Technical and market-breadth indicators ported from LEAN's <c>Indicators</c> directory into
     /// QuantScript (<c>LeanIndicatorExtensions</c>, <c>MarketBreadth</c>) where Skender.Stock.Indicators
     /// has no equivalent. <c>IndicatorCatalog</c> lists each one with its upstream file.
@@ -172,5 +188,21 @@ public static class ExternalComponentCatalog
         ModifiedByMeridian: true,
         RequiresOperatorInstall: false);
 
-    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader, LeanIndicators];
+    /// <summary>
+    /// LEAN's US equity closures, early closes and session hours, embedded in <c>Meridian.Platform</c> so
+    /// <see cref="ExchangeHoursCheck"/> can compare Meridian's own calendar with them.
+    /// </summary>
+    public static ExternalComponentDescriptor LeanUsEquityMarketHours { get; } = new(
+        Id: "quantconnect.lean.us-equity-market-hours",
+        DisplayName: "QuantConnect LEAN US equity exchange hours",
+        UpstreamRepository: LeanUsEquityHours.UpstreamRepository,
+        UpstreamPath: LeanUsEquityHours.UpstreamPath,
+        PinnedVersion: null,
+        UpstreamCommit: LeanUsEquityHours.UpstreamCommit,
+        License: LeanUsEquityHours.License,
+        Mechanism: ExternalIntegrationMechanism.EmbeddedReferenceData,
+        ModifiedByMeridian: false,
+        RequiresOperatorInstall: false);
+
+    public static IReadOnlyList<ExternalComponentDescriptor> All { get; } = [LeanFeeModels, LeanUsEquityFeeModels, PublicCryptoFees, BinanceSpotFees, LeanEquityLimitFill, LeanEquityStopFill, LeanDayTimeInForce, NautilusTrader, LeanIndicators, LeanUsEquityMarketHours];
 }

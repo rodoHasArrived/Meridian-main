@@ -84,6 +84,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
     private int _selectedSecurityLoadRevision;
 
     private Guid? _selectedSecurityLoadTargetId;
+    private string? _selectedSecurityLoadFund;
 
     private readonly SecurityMasterSearchSectionViewModel _searchSection = new(AllAssetClassesFilterLabel, AllProvidersFilterLabel);
 
@@ -610,7 +611,6 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
 
     private readonly Dictionary<Guid, SecurityConflictSecurityContext> _conflictSecurityContextCache = new();
 
-    private readonly Dictionary<Guid, SecurityMasterConflictAssessmentDto> _conflictAssessmentById = new();
 
     private bool _suppressConflictLaneSelectionSync;
 
@@ -679,6 +679,9 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
         {
             if (SetProperty(ref _isTrustSnapshotLoading, value))
             {
+                RaisePropertyChanged(nameof(CanApplyBulkRecommendedResolutions));
+                if (ApplyBulkRecommendedResolutionsCommand is not null)
+                    NotifyConflictWorkflowCommandsChanged();
                 RaiseScheduleAndOpenLotStateChanged();
                 OpenPassportEditorCommand?.NotifyCanExecuteChanged();
             }
@@ -890,17 +893,13 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
 
     public bool CanApplyRecommendedConflictResolution
     {
-        get => _canApplyRecommendedConflictResolution;
+        get => !_conflictListUnavailable && _canApplyRecommendedConflictResolution;
         private set => SetProperty(ref _canApplyRecommendedConflictResolution, value);
     }
 
-    private bool _canApplyBulkRecommendedResolutions;
-
-    public bool CanApplyBulkRecommendedResolutions
-    {
-        get => _canApplyBulkRecommendedResolutions;
-        private set => SetProperty(ref _canApplyBulkRecommendedResolutions, value);
-    }
+    public bool CanApplyBulkRecommendedResolutions =>
+        !_disposed && !_conflictListUnavailable && !IsTrustSnapshotLoading
+        && _conflictSection.CanApply(SelectedSecurity?.SecurityId, GetCurrentFundProfileId());
 
     // ── Derived display helpers ─────────────────────────────────────────────
     public bool HasSelectedSecurity => SelectedSecurity is not null;
@@ -1300,11 +1299,15 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
         ? BackfillStatus
         : $"{_securityMasterRuntimeStatus.AvailabilityDescription} {WorkflowStatusText}".Trim();
 
-    public string ConflictSummaryText => HasOpenConflicts
+    public string ConflictSummaryText => _conflictListUnavailable
+        ? $"Conflict list unavailable. Last known open count {OpenConflictCount}."
+        : HasOpenConflicts
         ? $"{OpenConflictCount} open conflict{(OpenConflictCount == 1 ? string.Empty : "s")} across {ConflictGroupCount} securit{(ConflictGroupCount == 1 ? "y" : "ies")} require triage."
         : "No open identifier conflicts detected.";
 
-    public string ConflictQueueSummaryText => HasOpenConflicts
+    public string ConflictQueueSummaryText => _conflictListUnavailable
+        ? "Refresh the conflict queue before resolving conflicts."
+        : HasOpenConflicts
         ? $"{ConflictGroupCount} securit{(ConflictGroupCount == 1 ? "y" : "ies")} remain in the operator queue. Review the grouped impact before accepting a provider value."
         : "Conflict queue is clear. New ingest mismatches will appear here.";
 
@@ -1622,7 +1625,7 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
     public bool HasOpenConflicts => OpenConflictCount > 0;
 
     public bool CanResolveSelectedConflict =>
-        SelectedConflict is not null &&
+        !_disposed && !_conflictListUnavailable && !IsTrustSnapshotLoading && SelectedConflict is not null &&
         !string.IsNullOrWhiteSpace(ConflictOperatorText);
 
     private bool SetSectionProperty<T>(
@@ -1669,6 +1672,8 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
         _workflowClient = workflowClient ?? throw new ArgumentNullException(nameof(workflowClient));
         _workstationSecurityMasterApiClient = workstationSecurityMasterApiClient ?? throw new ArgumentNullException(nameof(workstationSecurityMasterApiClient));
         _fundContextService = fundContextService ?? throw new ArgumentNullException(nameof(fundContextService));
+        WeakEventManager<WpfServices.FundContextService, EventArgs>.AddHandler(
+            _fundContextService, nameof(WpfServices.FundContextService.CurrentFundChanged), OnFundSelectionChanged);
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
         _queryService = queryService;
         _service = service;
@@ -1821,6 +1826,8 @@ public sealed partial class SecurityMasterViewModel : BindableBase, IDisposable
                 OnAuthenticationSessionAuthenticationChanged);
         }
 
+        WeakEventManager<WpfServices.FundContextService, EventArgs>.RemoveHandler(
+            _fundContextService, nameof(WpfServices.FundContextService.CurrentFundChanged), OnFundSelectionChanged);
         CashDividendAttestation.Dispose();
         ReviewInbox?.Dispose();
         HeldAmendments?.Dispose();

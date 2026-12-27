@@ -14,7 +14,7 @@ import type { WorkstationCrossScreenCounts } from "@/types/cross-screen-counts";
 export const OPEN_ORDERS_DEFINITION =
   "Orders the order manager reports open (working, partially filled or pending routing) for the fund account in scope.";
 export const PROVIDERS_DEFINITION =
-  "Providers in use (with metrics, a saved connection, a routing connection or a trust snapshot) whose status is Healthy. A provider's status is the worse of its listed status and its readiness status, and it is not Healthy on evidence older than three days.";
+  "Providers in use (with metrics, a saved connection, a routing connection or a trust snapshot) whose status is Healthy. Providers nobody has set up are not counted. A provider's status is the worse of its listed status and its readiness status, and it is not Healthy on evidence older than three days.";
 export const OPEN_BREAKS_DEFINITION = "Break-queue items not yet resolved, dismissed or signed off.";
 
 const CLOSED_BREAK_STATUSES = new Set(["resolved", "dismissed", "signedoff", "closed"]);
@@ -97,16 +97,22 @@ export function capHealthyOnStaleEvidence<TStatus extends string>(
   return times.length > 0 && now - Math.max(...times) > PROVIDER_EVIDENCE_STALE_AFTER_MS ? "Warning" : status;
 }
 
-/** Healthy providers out of every provider row listed. */
+/** A provider row somebody has set up. The server decides; a row without the flag counts. */
+export function isProviderSetUp(provider: { setupNotStarted?: boolean }): boolean {
+  return provider.setupNotStarted !== true;
+}
+
+/** Healthy providers out of every listed provider that somebody has set up. */
 export function countProviderHealth(
-  providers: readonly { status?: string | null }[] | null | undefined
+  providers: readonly { status?: string | null; setupNotStarted?: boolean }[] | null | undefined
 ): ProviderHealthCount | null {
   if (!providers) {
     return null;
   }
+  const setUp = providers.filter(isProviderSetUp);
   return {
-    healthy: providers.filter((provider) => isHealthyProviderStatus(provider.status)).length,
-    total: providers.length
+    healthy: setUp.filter((provider) => isHealthyProviderStatus(provider.status)).length,
+    total: setUp.length
   };
 }
 
@@ -129,7 +135,7 @@ export interface CrossScreenCountSources {
   /** The trading blotter's open-order list, when the trading workspace is loaded. */
   openOrders?: readonly unknown[] | null;
   /** The Data workspace's provider rows, when loaded. */
-  providers?: readonly { status?: string | null }[] | null;
+  providers?: readonly { status?: string | null; setupNotStarted?: boolean }[] | null;
   /** The accounting break queue, when loaded. */
   breakQueue?: readonly { status?: string | null }[] | null;
   /**
@@ -178,7 +184,7 @@ export function countAccountingOpenBreaks(accounting: {
  */
 export function selectSharedProviderHealth(
   shared: WorkstationCrossScreenCounts | null | undefined,
-  providers: readonly { status?: string | null }[] | null | undefined
+  providers: readonly { status?: string | null; setupNotStarted?: boolean }[] | null | undefined
 ): ProviderHealthCount | null {
   return selectCrossScreenCounts({ shared }).providers ?? countProviderHealth(providers);
 }

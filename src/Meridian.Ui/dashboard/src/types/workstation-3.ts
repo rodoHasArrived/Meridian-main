@@ -866,6 +866,9 @@ export interface AccountingSystemReconciliationSummary {
   totalExternalCreditsExact?: string | null;
   totalMeridianDebitsExact?: string | null;
   totalMeridianCreditsExact?: string | null;
+  /** The certified mapping profile that paired accounts; null when they were paired by code only. */
+  appliedMappingProfileId?: string | null;
+  mappedAccountCount?: number;
   postingEnabled: boolean;
   postingDisabledReason: string;
   rows: AccountingSystemReconciliationRow[];
@@ -1113,10 +1116,24 @@ export interface OrderResult {
   requiresApproval?: boolean;
   escalationId?: string | null;
   riskWarnings?: string[] | null;
+  /** The pre-trade verdict on this submission, rule by rule, when the risk checks produced one. */
+  riskDecision?: OrderRiskDecision | null;
   intentId?: string;
   intentStatus?: "Retained" | "Conflict" | "ReconciliationRequired" | "Blocked";
   /** Set when order authority refused the order, and when a typed submission was admitted. */
   authorityDecision?: AuthorityDecisionSummary | null;
+}
+
+/** Mirrors `RiskDecisionSummary`: what each pre-trade rule raised, and what each measured. */
+export interface OrderRiskDecision {
+  decision: string;
+  violations: Array<{
+    ruleName: string; severity: string; code: string; message: string;
+    observedValue?: number | null; limitValue?: number | null;
+  }>;
+  evaluations?: Array<{
+    ruleName: string; outcome: string; observedValue?: number | null; limitValue?: number | null; measure?: string | null;
+  }> | null;
 }
 
 /** Who or what originated an order (OMS `OrderCommandOrigin`, serialized by name). */
@@ -1281,6 +1298,8 @@ export interface StrategyPlotToolPayload {
 }
 
 export interface DataProviderRecord {
+  /** Nobody has set this provider up: no credentials, no attempt, no routing. Not a failure. */
+  setupNotStarted?: boolean;
   providerId?: string;
   displayName?: string;
   provider: string;
@@ -1545,7 +1564,8 @@ export interface BrokerageWiringStatus {
   lastHeartbeat: string;
   orderIngress: string;
   fillFeed: string;
-  notes: string;
+  /** The workstation host returns a list. Older snapshots and fixtures may carry a single note. */
+  notes: string[] | string;
 }
 
 export interface TradingWorkspaceResponse {
@@ -1798,6 +1818,7 @@ export type AssetOperationsProjection = AssetOperationsDetail;
 
 export interface StatementRunSummary {
   bankReview?: {
+    categories?: Array<{ category: string; movements: number; reviewRequired: number }> | null;
     receiptId: string; digest?: string | null; current: boolean; matchedMovements: number;
     reportWorkflowId?: string | null;
     corroboratedMovements: number; cashMatches: number; unallocatedFeedMovements: number;
@@ -1897,7 +1918,32 @@ export interface StatementImportIssue {
   message: string;
 }
 
+interface ActivityMeasurement {
+  componentId: string;
+  sourceField: string;
+  sourceTransactionId: string | null;
+  sourceRevision: number;
+  amount: number | null;
+  currency: string | null;
+}
+
 export interface StatementRecordPreview {
+  journalPreview?: {
+    classification: string;
+    ruleId: string;
+    reviewReason?: string | null;
+    cash: ActivityMeasurement;
+    components: ActivityMeasurement[];
+    remainingCashDifference: number | null;
+    journalLines: {
+      lineId: string;
+      accountPath: string;
+      amount: number;
+      currency: string;
+      economicComponentId?: string | null;
+      side: "Debit" | "Credit";
+    }[];
+  } | null;
   bankSource?: {
     rowNumber: number; sequence: number; reference: string | null; counterparty: string | null;
     runningBalance: string | null; statementDate: string | null; revision: number; rowDigest: string;

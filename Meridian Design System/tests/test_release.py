@@ -22,7 +22,7 @@ class ReleaseTests(unittest.TestCase):
         cls.release = EXPORT.validate(cls.data)
 
     def test_actual_release_metadata_and_assets_agree(self):
-        self.assertEqual("4.3.0", self.release["version"])
+        self.assertEqual("4.4.0", self.release["version"])
         self.assertGreaterEqual(self.release["counts"]["exports"], 351)
         self.assertGreaterEqual(self.release["counts"]["templates"], 30)
 

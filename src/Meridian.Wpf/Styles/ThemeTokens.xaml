@@ -30,19 +30,19 @@
 
     <!-- Accents: premium institutional palette -->
     <Color x:Key="ConsoleAccentGreen">#2E7655</Color>
-    <Color x:Key="ConsoleAccentGreenDim">#255E44</Color>
+    <Color x:Key="ConsoleAccentGreenDim">#225840</Color>
     <Color x:Key="ConsoleAccentGreenLight">#65A983</Color>
     <Color x:Key="ConsoleAccentBlue">#2D6FB3</Color>
     <Color x:Key="ConsoleAccentBlueDim">#24598F</Color>
     <Color x:Key="ConsoleAccentBlueVibrant">#3A7BBF</Color>
     <Color x:Key="ConsoleAccentPurple">#2F648A</Color>
-    <Color x:Key="ConsoleAccentPurpleDim">#26506E</Color>
+    <Color x:Key="ConsoleAccentPurpleDim">#234B68</Color>
     <Color x:Key="ConsoleAccentRed">#B54B42</Color>
-    <Color x:Key="ConsoleAccentRedDim">#913C35</Color>
+    <Color x:Key="ConsoleAccentRedDim">#883832</Color>
     <Color x:Key="ConsoleAccentOrange">#986717</Color>
-    <Color x:Key="ConsoleAccentOrangeDim">#7A5212</Color>
+    <Color x:Key="ConsoleAccentOrangeDim">#724D11</Color>
     <Color x:Key="ConsoleAccentCyan">#C56343</Color>
-    <Color x:Key="ConsoleAccentCyanDim">#A9512F</Color>
+    <Color x:Key="ConsoleAccentCyanDim">#CB6E4E</Color>
     <Color x:Key="ConsoleAccentPink">#A2506F</Color>
     <Color x:Key="ConsoleAccentYellow">#C69B4D</Color>
 
@@ -59,10 +59,10 @@
 
     <!-- Chart preview tokens from the Meridian design-system bundle -->
     <Color x:Key="ChartSurfaceColor">#F8F7F3</Color>
-    <Color x:Key="ChartPlotAreaColor">#FCFBF8</Color>
+    <Color x:Key="ChartPlotAreaColor">#F8F7F3</Color>
     <Color x:Key="ChartGridLineColor">#E2DED5</Color>
     <Color x:Key="ChartAxisLabelColor">#606870</Color>
-    <Color x:Key="ChartBorderColor">#D2CDC3</Color>
+    <Color x:Key="ChartBorderColor">#AAA49A</Color>
     <Color x:Key="ChartCrosshairColor">#C56343</Color>
     <Color x:Key="ChartPrimaryLineColor">#29323A</Color>
     <Color x:Key="ChartSecondaryLineColor">#8C918F</Color>
@@ -93,7 +93,7 @@
     <!-- Top bar colors: graphite chrome bar -->
     <Color x:Key="TopBarBackground">#29323A</Color>
     <Color x:Key="TopBarText">#F1EFEA</Color>
-    <Color x:Key="TopBarBorder">#474E54</Color>
+    <Color x:Key="TopBarBorder">#3A444D</Color>
     <Color x:Key="TopBarIconAccent">#F1EFEA</Color>
 
     <!-- ── Solid brushes ── -->
@@ -273,7 +273,7 @@
     <Color x:Key="SidebarBorderColor">#D2CDC3</Color>
     <Color x:Key="SidebarHoverColor">#EDEFF0</Color>
     <Color x:Key="SidebarActiveColor">#E7EDF2</Color>
-    <Color x:Key="SidebarActiveIndicatorColor">#496C8F</Color>
+    <Color x:Key="SidebarActiveIndicatorColor">#C56343</Color>
     <Color x:Key="SidebarTileColor">#F8F7F3</Color>
     <Color x:Key="SidebarTileHoverColor">#EDEFF0</Color>
     <Color x:Key="NavItemText">#535C65</Color>
@@ -296,7 +296,7 @@
     <!-- ── Workstation status bar palette ── -->
     <Color x:Key="StatusBarBackground">#29323A</Color>
     <Color x:Key="StatusBarTextColor">#C9CFD4</Color>
-    <Color x:Key="StatusBarBorderColor">#474E54</Color>
+    <Color x:Key="StatusBarBorderColor">#3A444D</Color>
 
     <SolidColorBrush x:Key="StatusBarBackgroundBrush"  Color="{StaticResource StatusBarBackground}" />
     <SolidColorBrush x:Key="StatusBarTextBrush"        Color="{StaticResource StatusBarTextColor}" />
@@ -375,8 +375,8 @@
     <SolidColorBrush x:Key="DarkSurfaceMutedTextBrush" Color="{StaticResource DarkSurfaceMutedTextColor}" />
 
     <!-- Top bar / masthead text and accents (over the near-black brand bar) -->
-    <Color x:Key="TopBarTextSecondaryColor">#BEC4CA</Color>
-    <Color x:Key="TopBarTextMutedColor">#929CA6</Color>
+    <Color x:Key="TopBarTextSecondaryColor">#A9B1B8</Color>
+    <Color x:Key="TopBarTextMutedColor">#969EA6</Color>
     <Color x:Key="TopBarAccentBlueColor">#D88466</Color>
     <Color x:Key="TopBarAlertAmberColor">#C69B4D</Color>
     <SolidColorBrush x:Key="TopBarTextSecondaryBrush" Color="{StaticResource TopBarTextSecondaryColor}" />
@@ -439,7 +439,7 @@
     <SolidColorBrush x:Key="DropTargetBorderBrush"    Color="{StaticResource DropTargetBorderColor}" />
 
     <!-- Modal scrim (busy/overlay dim layer) -->
-    <Color x:Key="ModalScrimColor">#80000000</Color>
+    <Color x:Key="ModalScrimColor">#8511171D</Color>
     <SolidColorBrush x:Key="ModalScrimBrush" Color="{StaticResource ModalScrimColor}" />
 
     <!-- Strategy workspace hero card (blue-tinted dark) -->

@@ -11,6 +11,11 @@ last_reviewed: 2026-12-14
 
 # src/Meridian.Ui
 
+The hosted Designer includes the trend rotation template. Operators can edit the
+universe, entry and hold conditions, rank, exposure and sizing in one draft, create
+a variant and inspect order submissions alongside retained run evidence. See
+[Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
 The [workstation evidence workflows](dashboard/README.md#investigate-a-financial-result)
 connect saved Plaid mappings, statement reports, ledger figures, correction reviews,
 source comparisons and daily cash projections. The browser reads existing authorized
@@ -327,7 +332,7 @@ Dashboard source also carries the P4 entity, fund and period step (host bundle n
   saved layouts, Copy link and the server-side default scope. Record links marked `recordScope=1`
   use their explicit route scope without adding remembered dimensions. Accounting applies `entityId`.
   Portfolio > Brokerage sync (household accounts and positions), Accounting > Close calendar
-  (close workflows), Accounting > Close (workflow list at `/accounting/close`) and Accounting > Statement
+  (close workflows), Accounting > Period close (workflow list at `/accounting/close`) and Accounting > Statement
   import (saved fetch schedules) narrow their fund-account rows to the chosen fund or entity client-side, using
   the organization graph; there the bar shows Entity and Fund as applied. Elsewhere, and on those
   screens when the structure read is unavailable, a set fund shows as retained (muted) and nothing is hidden.

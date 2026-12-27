@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { Button } from "@/components/ui/button";
-import { DesignSystemButton } from "@/design-system/primitives";
+import { DesignSystemButton } from "@/design-system/primitives/button";
 
 describe("Button", () => {
   it("re-exports the design-system button adapter so behavior is not forked", () => {

@@ -41,6 +41,34 @@ public sealed class BondWorkspaceSnapshotStoreTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadAsync<RetainedPlan>(Scope, "plan", "run"));
     }
 
+    [Fact]
+    public async Task SummaryList_VerifiesEachFileAndRejectsCopiedIdentity()
+    {
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(Scope, "plan", "run", new RetainedPlan("source", 100m));
+        var path = Directory.GetFiles(_root, "*.json", SearchOption.AllDirectories).Single();
+        var rows = await store.ListProjectedAsync<RetainedPlan, decimal>(Scope, "plan", p => p.Cash);
+        Assert.Equal(("run", 100m), Assert.Single(rows));
+        Assert.Empty(await store.ListAsync<RetainedPlan>(Scope with { BookId = "other" }, "plan"));
+        File.Copy(path, Path.Combine(Path.GetDirectoryName(path)!, "duplicate.json"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ListAsync<RetainedPlan>(Scope, "plan"));
+    }
+
+    [Fact]
+    public async Task SummaryList_CancellationDoesNotReturnPartialHistory()
+    {
+        var store = new BondWorkspaceSnapshotStore(_root);
+        await store.RetainAsync(Scope, "plan", "run", new RetainedPlan("source", 100m));
+        using var cancellation = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            store.ListProjectedAsync<RetainedPlan, decimal>(Scope, "plan", p =>
+            {
+                cancellation.Cancel();
+                return p.Cash;
+            }, cancellation.Token));
+        Assert.Single(await store.ListAsync<RetainedPlan>(Scope, "plan"));
+    }
+
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
     public sealed record RetainedPlan(string Source, decimal Cash);
 }

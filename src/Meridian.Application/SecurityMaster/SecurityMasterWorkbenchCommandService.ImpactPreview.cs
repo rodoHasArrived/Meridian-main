@@ -17,6 +17,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         if (revision.WorkflowId != request.WorkflowId)
             throw new SecurityMasterRevisionStateException(request.RevisionId, "The approval workflow does not match the revision's bound workflow.");
         EnsureApproverIsIndependentOfSubmitter(request, revision);
+        request = await WithAcknowledgedWindowAsync(request, revision, ct).ConfigureAwait(false);
         var receiptId = request.ImpactReceiptId ?? revision.ReviewedImpactReceiptId;
         if (!RequiresImpact(revision, receiptId))
             return await ApproveRevisionCoreAsync(request, ct).ConfigureAwait(false);

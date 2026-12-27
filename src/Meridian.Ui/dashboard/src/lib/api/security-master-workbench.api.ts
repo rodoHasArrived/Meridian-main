@@ -12,6 +12,7 @@ import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import {
   securityMasterWorkbenchApproveEndpoint,
+  securityMasterWorkbenchCorrectionWindowEndpoint,
   securityMasterWorkbenchCreateEndpoint,
   securityMasterWorkbenchDiscardEndpoint,
   securityMasterWorkbenchFieldEndpoint,
@@ -42,6 +43,30 @@ export interface SecurityMasterPendingRevision {
   conflictId?: string | null;
   /** The source whose value a "Use B" draft adopts. */
   conflictCandidateSource?: string | null;
+  /** One line naming a proposed new security; its `fieldValue` is the whole proposed document. */
+  proposedSummary?: string | null;
+  /** When the change takes effect, as the drafter stated it. */
+  effectiveFrom?: string | null;
+  /** The approval workflow the revision was submitted to; absent on a draft. */
+  workflowId?: string | null;
+  draftedBy?: string | null;
+  /** The impact receipt retained with the approval, which publication must reuse. */
+  impactReceiptId?: string | null;
+}
+
+/** The period an approved correction would govern (ADR-034). */
+export interface SecurityCorrectionWindow {
+  securityId: string;
+  revisionId: string;
+  fieldPath: string | null;
+  governsFrom: string;
+  /** When the value stops applying; null when no recorded change ends it. */
+  governsUntil: string | null;
+  endedByVersion: number | null;
+  approvedValue: string | null;
+  valueAfterEnd: string | null;
+  /** Other terms that take their latest value from the effective date too. */
+  otherTermsRestated: string[];
 }
 
 /** Withdraws an abandoned Draft or gate-rejected Submitted revision. `actor` is server-derived. */
@@ -70,6 +95,8 @@ export interface SecurityMasterChangeHistoryItem {
   validToUtc?: string | null;
   /** Later same-valid-from recording that replaced this event for its whole period (a correction). */
   supersededByStreamVersion?: number | null;
+  /** False when the event changed only identifiers or display data and so governs no period. */
+  assertsTerms?: boolean | null;
 }
 
 export interface SecurityMasterEditResult {
@@ -183,6 +210,8 @@ export interface ApproveSecurityMasterRevisionInput {
   reportPackId: string;
   correlationId?: string | null;
   impactReceiptId?: string | null;
+  /** The correction's end date as shown to the operator; required when a later change ends it. */
+  acknowledgedGovernsUntil?: string | null;
 }
 
 /** Publish an approved revision. `actor` is server-derived. */
@@ -190,6 +219,8 @@ export interface PublishSecurityMasterRevisionInput {
   revisionId: string;
   correlationId?: string | null;
   impactReceiptId?: string | null;
+  /** The correction's end date as shown to the operator; required when a later change ends it. */
+  acknowledgedGovernsUntil?: string | null;
 }
 
 /** One identifier of a security to create. */
@@ -292,6 +323,15 @@ export function publishSecurityMasterRevision(
   signal?: AbortSignal
 ): Promise<SecurityMasterPublishResult> {
   return apiPostJson<SecurityMasterPublishResult>(securityMasterWorkbenchPublishEndpoint(securityId), input, { signal });
+}
+
+/** How long the proposed correction would govern; read before approval and again before publication. */
+export function getSecurityCorrectionWindow(
+  securityId: string,
+  revisionId: string,
+  signal?: AbortSignal
+): Promise<SecurityCorrectionWindow> {
+  return apiGetJson<SecurityCorrectionWindow>(securityMasterWorkbenchCorrectionWindowEndpoint(securityId, revisionId), { signal });
 }
 
 /**

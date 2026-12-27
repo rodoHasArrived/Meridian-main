@@ -54,6 +54,9 @@ public sealed record StrategyBuilderResearchRun(
 {
     internal ResearchWorkingSetEvidence? WorkingSet { get; init; }
 
+    /// <summary>Which stored source each instrument's bars came from; kept for a retained sweep and not serialized.</summary>
+    internal IReadOnlyList<StrategyBuilderDataSource>? DataSources { get; init; }
+
     /// <summary>
     /// The weekday returns <see cref="ReturnStatistics"/> was measured on, dated by the close
     /// each ends at; kept for the study's overfitting estimate and not serialized.
@@ -148,7 +151,7 @@ public enum StrategyBuilderSelectionStatus
 /// </summary>
 /// <param name="Status">Whether the discount could be worked out.</param>
 /// <param name="Trials">Runs of this study that produced a result.</param>
-/// <param name="PriorTrials">Earlier runs on the same data the request declared.</param>
+/// <param name="PriorTrials">Earlier runs allowed for: those the request declared plus <paramref name="CountedPriorTrials"/>.</param>
 /// <param name="SelectedRun">Index into the sweep's runs of the run assessed: the highest objective.</param>
 /// <param name="Selected">That run's return statistics.</param>
 /// <param name="SharpeVarianceAcrossTrials">Sample variance of the per-period Sharpe ratio across this study's runs.</param>
@@ -157,6 +160,15 @@ public enum StrategyBuilderSelectionStatus
 /// <param name="DeflatedSharpe">Probability that the Sharpe ratio behind the selected run exceeds <paramref name="ExpectedMaximumSharpe"/>.</param>
 /// <param name="Reason">Why nothing was computed.</param>
 /// <param name="Method">The assumptions the figures rest on.</param>
+/// <param name="CountedPriorTrials">
+/// The part of <paramref name="PriorTrials"/> taken from the record of distinct variants tried on
+/// the saved definition; zero when the study was not run against one.
+/// </param>
+/// <param name="EarlierCountUnreadable">
+/// True when the study was run against a saved definition whose record of earlier variants could
+/// not be read. <paramref name="CountedPriorTrials"/> is then zero because the count is unknown,
+/// and every figure here allows for fewer runs than were made.
+/// </param>
 public sealed record StrategyBuilderSelectionEvidence(
     StrategyBuilderSelectionStatus Status,
     int Trials,
@@ -168,7 +180,9 @@ public sealed record StrategyBuilderSelectionEvidence(
     double? ExpectedMaximumAnnualizedSharpe = null,
     double? DeflatedSharpe = null,
     string? Reason = null,
-    IReadOnlyList<string>? Method = null);
+    IReadOnlyList<string>? Method = null,
+    int CountedPriorTrials = 0,
+    bool EarlierCountUnreadable = false);
 
 /// <summary>
 /// How often choosing the best run on one half of the window picks a run that does no better
@@ -236,7 +250,8 @@ public sealed record StrategyBuilderParameterStability(
 /// <param name="Objective">What to rank by.</param>
 /// <param name="PriorTrials">
 /// Runs already tried on the same data before this study, which the selection evidence adds to
-/// this study's own. The service keeps no record of earlier studies, so only the researcher knows.
+/// this study's own. A sweep run against a saved definition adds the variants counted for it, so
+/// declare here only what that count cannot know: work elsewhere or before the definition was saved.
 /// </param>
 public sealed record StrategyBuilderSweepRequest(
     StrategyBuilderBacktestRequest? Backtest,
@@ -263,7 +278,18 @@ public sealed record StrategyBuilderSweepResponse(
     string? Error = null,
     StrategyBuilderSelectionEvidence? Selection = null,
     StrategyBuilderParameterStability? Stability = null,
-    StrategyBuilderOverfittingEvidence? Overfitting = null);
+    StrategyBuilderOverfittingEvidence? Overfitting = null)
+{
+    /// <summary>
+    /// The retained experiment this sweep was kept as, when it was run against a saved definition
+    /// and kept; absent otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExperimentId { get; init; }
+    /// <summary>How far other saved definitions already used these instruments and days; null for an uncounted sweep or when none is on record.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyBuilderWindowUse? WindowUse { get; init; }
+}
 
 /// <summary>
 /// Chooses parameters on one period and judges them on the next, repeatedly, so a setting is
@@ -276,6 +302,12 @@ public sealed record StrategyBuilderSweepResponse(
 /// <param name="StepDays">Calendar days between windows; 0 means the test length.</param>
 /// <param name="AnchoredTraining">When true, every training period starts at the window's start.</param>
 /// <param name="Objective">What training selects on and testing reports.</param>
+/// <param name="WarmupDays">
+/// Calendar days of earlier history replayed to the rules before every training and test period,
+/// so rolling series can signal from the first day. Null uses <paramref name="TrainingDays"/>;
+/// 0 starts every period cold.
+/// </param>
+/// <param name="EmbargoDays">Calendar days left unused between each training period and its test period.</param>
 public sealed record StrategyBuilderWalkForwardRequest(
     StrategyBuilderBacktestRequest? Backtest,
     IReadOnlyList<StrategyBuilderParameterRange>? Parameters,
@@ -283,7 +315,13 @@ public sealed record StrategyBuilderWalkForwardRequest(
     int TestDays,
     int StepDays = 0,
     bool AnchoredTraining = false,
-    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution);
+    StrategyBuilderObjective Objective = StrategyBuilderObjective.RuleContribution,
+    int? WarmupDays = null,
+    int EmbargoDays = 0)
+{
+    /// <summary>The warm-up actually applied: <see cref="WarmupDays"/>, or <see cref="TrainingDays"/>.</summary>
+    public int EffectiveWarmupDays => WarmupDays ?? TrainingDays;
+}
 
 /// <summary>One train-then-test step.</summary>
 /// <param name="Index">Position in the walk.</param>

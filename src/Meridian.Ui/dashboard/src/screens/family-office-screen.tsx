@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
 import { FamilyOfficeRelationshipTable } from "@/screens/family-office-ownership-graph";
-import { PrivateCapitalLifecyclePanel } from "@/components/meridian/private-capital-lifecycle-panel";
+import { PrivateCapitalLifecyclePanel } from "@/features/private-capital-lifecycle/private-capital-lifecycle-panel";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import type { RecordIdentity } from "@/lib/record-workspace-context";
 import {

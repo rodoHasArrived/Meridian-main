@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using Meridian.Contracts.Configuration;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -10,9 +11,9 @@ namespace Meridian.Wpf.ViewModels;
 /// </summary>
 public sealed class ProviderSettingsViewModel : INotifyPropertyChanged
 {
-    private static readonly SolidColorBrush ConfigUserBrush = new(Color.FromArgb(40, 0, 120, 212));
-    private static readonly SolidColorBrush ConfigEnvBrush = new(Color.FromArgb(40, 0, 180, 0));
-    private static readonly SolidColorBrush ConfigDefaultBrush = new(Color.FromArgb(40, 128, 128, 128));
+    private static readonly SolidColorBrush ConfigUserBrush = BrushRegistry.InfoBackground;
+    private static readonly SolidColorBrush ConfigEnvBrush = BrushRegistry.SuccessBackground;
+    private static readonly SolidColorBrush ConfigDefaultBrush = BrushRegistry.NeutralBackground;
 
     private bool _isEnabled;
     private int _priority;
@@ -105,13 +106,13 @@ public sealed class ProviderSettingsViewModel : INotifyPropertyChanged
 /// </summary>
 public sealed class FallbackChainViewModel
 {
-    private static readonly SolidColorBrush HealthyBrush = new(Color.FromRgb(0, 180, 0));
-    private static readonly SolidColorBrush DegradedBrush = new(Color.FromRgb(255, 180, 0));
-    private static readonly SolidColorBrush UnhealthyBrush = new(Color.FromRgb(255, 60, 60));
-    private static readonly SolidColorBrush UnknownHealthBrush = new(Color.FromRgb(128, 128, 128));
-    private static readonly SolidColorBrush ConfigUserBrush = new(Color.FromArgb(40, 0, 120, 212));
-    private static readonly SolidColorBrush ConfigEnvBrush = new(Color.FromArgb(40, 0, 180, 0));
-    private static readonly SolidColorBrush ConfigDefaultBrush = new(Color.FromArgb(40, 128, 128, 128));
+    private static readonly SolidColorBrush HealthyBrush = BrushRegistry.Success;
+    private static readonly SolidColorBrush DegradedBrush = BrushRegistry.Warning;
+    private static readonly SolidColorBrush UnhealthyBrush = BrushRegistry.Error;
+    private static readonly SolidColorBrush UnknownHealthBrush = BrushRegistry.MutedText;
+    private static readonly SolidColorBrush ConfigUserBrush = BrushRegistry.InfoBackground;
+    private static readonly SolidColorBrush ConfigEnvBrush = BrushRegistry.SuccessBackground;
+    private static readonly SolidColorBrush ConfigDefaultBrush = BrushRegistry.NeutralBackground;
 
     public string Priority { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;

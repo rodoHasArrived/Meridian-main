@@ -32,7 +32,7 @@
                     </WrapPanel>
                     <TextBlock Grid.Row="1" Margin="0,0,0,8" TextWrapping="Wrap" Text="Full schema editor: instruments, parameters, derived and economic series, allocations, trade rules, rebalances, halts, data policy and shorting controls. JSON is validated against the same model as the browser. Unknown fields are rejected."/>
                     <TextBox Grid.Row="2" x:Name="DefinitionInput" AcceptsReturn="True" AcceptsTab="True"
-                             FontFamily="Consolas" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                             FontFamily="{DynamicResource MeridianDataFontFamily}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                              TextChanged="DefinitionChanged" AutomationProperties.Name="Composed strategy definition JSON"/>
                     <WrapPanel Grid.Row="3" Margin="0,8,0,0">
                         <Button x:Name="ValidateButton" Content="Validate definition" Click="ValidateClick" Margin="0,0,6,0" Padding="12,6"/>
@@ -45,7 +45,7 @@
                 <Grid Margin="12">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="Edit the complete backtest assumptions (dates, capital, costs, volume limits, cash events, corporate-action basis, source selection and sealed working set). The current editor definition is injected at execution; a second definition in this document is refused."/>
-                    <TextBox Grid.Row="1" x:Name="AssumptionsInput" AcceptsReturn="True" AcceptsTab="True" FontFamily="Consolas"
+                    <TextBox Grid.Row="1" x:Name="AssumptionsInput" AcceptsReturn="True" AcceptsTab="True" FontFamily="{DynamicResource MeridianDataFontFamily}"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextChanged="DefinitionChanged"
                              AutomationProperties.Name="Backtest assumptions JSON"/>
                     <Button Grid.Row="2" x:Name="RunButton" Content="Run composed backtest" Click="RunClick" Margin="0,8,0,0" HorizontalAlignment="Left" Padding="12,6"/>

@@ -1,5 +1,6 @@
 using Meridian.Backtesting.Sdk;
 using Meridian.Ledger;
+using Meridian.FSharp.Trading;
 
 namespace Meridian.Strategies.Live;
 
@@ -24,21 +25,27 @@ internal sealed class LiveRunMetricsTracker
     private readonly List<CashFlowEntry> _currentDayCashFlows = [];
 
     private decimal _previousEquity;
-    private decimal _peakEquity;
-    private decimal _maxDrawdown;
-    /// <summary>Fraction of peak equity (0.15 = a 15% drawdown), matching <see cref="BacktestMetrics.MaxDrawdownPercent"/>.</summary>
-    private decimal _maxDrawdownFraction;
+    private DrawdownAccumulator _drawdown;
+    private ReturnMoments _dailyReturns;
     private decimal _totalCommissions;
+    // Running totals, so an observation at each day close does not re-read every fill of the run.
+    private decimal _tradedNotional;
+    private decimal _fillPrincipal;
+    private decimal _signedCommissions;
+    private int _fillsWithReportedCommission;
 
     public LiveRunMetricsTracker(decimal initialEquity, DateTimeOffset startedAt)
     {
         _initialEquity = initialEquity;
         _startedAt = startedAt;
         _previousEquity = initialEquity;
-        _peakEquity = initialEquity;
+        _drawdown = new DrawdownAccumulator(initialEquity);
     }
 
     public long EventsProcessed { get; set; }
+
+    /// <summary>When the session these figures belong to began.</summary>
+    public DateTimeOffset StartedAt => _startedAt;
 
     public void RecordFill(
         FillEvent fill,
@@ -47,6 +54,15 @@ internal sealed class LiveRunMetricsTracker
         decimal contractMultiplier = 1m)
     {
         _fills.Add(fill);
+        _tradedNotional += Math.Abs((decimal)fill.FilledQuantity) * fill.FillPrice;
+        // Signed, as the comparison with research sums it, so a rebate reduces cost.
+        _signedCommissions += fill.Commission;
+        if (fill.ObservedCosts is { } costs)
+        {
+            _fillPrincipal += costs.Principal;
+            if (costs.CommissionReported)
+                _fillsWithReportedCommission++;
+        }
 
         // A face-value fill routes its quantity as face value and quotes its price as a
         // percentage of par (fixed income), so the booked cash movement scales the price to a
@@ -86,7 +102,7 @@ internal sealed class LiveRunMetricsTracker
     /// quoted as a percentage of par, otherwise the contract multiplier (1 when absent).
     /// </summary>
     internal static decimal ValueFactor(bool usesFaceValuePercentageOfPar, decimal contractMultiplier)
-        => usesFaceValuePercentageOfPar ? 0.01m : contractMultiplier > 0m ? contractMultiplier : 1m;
+        => usesFaceValuePercentageOfPar ? 0.01m : ContractSizing.MultiplierOrOne(contractMultiplier);
 
     /// <summary>
     /// Records a financing charge paid from the run's cash (positive amount = cost), as a margin
@@ -110,17 +126,8 @@ internal sealed class LiveRunMetricsTracker
         _hasNativeAccountObservation |= accountingEvidence is not null;
         var dailyReturn = _previousEquity > 0m ? (equity - _previousEquity) / _previousEquity : 0m;
 
-        if (equity > _peakEquity)
-        {
-            _peakEquity = equity;
-        }
-
-        var drawdown = _peakEquity - equity;
-        // Currency and percentage losses can reach their maxima in different episodes.
-        // A later $100 decline from $1,000 must not replace an earlier 50% decline from $100.
-        _maxDrawdown = Math.Max(_maxDrawdown, drawdown);
-        var drawdownFraction = _peakEquity > 0m ? drawdown / _peakEquity : 0m;
-        _maxDrawdownFraction = Math.Max(_maxDrawdownFraction, drawdownFraction);
+        _drawdown.Add(equity);
+        _dailyReturns.Add((double)dailyReturn);
 
         // Long and short exposure come from the account snapshots, the same way the backtest
         // engine sums them, so a long $100k / short $60k book reports $100k and -$60k (gross
@@ -165,13 +172,33 @@ internal sealed class LiveRunMetricsTracker
         _previousEquity = equity;
     }
 
+    /// <summary>
+    /// What the session has recorded so far, for a running run's observation. Drawdown is measured
+    /// between day closes, as in the final result.
+    /// </summary>
+    public LiveRunProgress ReadProgress()
+    {
+        var drawdown = _drawdown.Current;
+        return new LiveRunProgress(
+            _initialEquity,
+            _startedAt,
+            drawdown.Amount,
+            drawdown.Fraction,
+            _fills.Count,
+            _tradedNotional,
+            _fillPrincipal,
+            _signedCommissions,
+            _fillsWithReportedCommission);
+    }
+
     public BacktestResult Build(
         string engineId,
         IReadOnlySet<string> universe,
         decimal finalEquity,
         IReadOnlyLedger ledger,
         DateTimeOffset endedAt,
-        decimal? runAttributedMarginInterest = null)
+        decimal? runAttributedMarginInterest = null,
+        IReadOnlyList<string>? ledgerCoverageWarnings = null)
     {
         var netPnl = finalEquity - _initialEquity;
         // A context ledger, even when populated, does not prove that account-level charges
@@ -179,29 +206,13 @@ internal sealed class LiveRunMetricsTracker
         var marginInterest = runAttributedMarginInterest ?? 0m;
         var totalReturn = _initialEquity > 0m ? netPnl / _initialEquity : 0m;
         var elapsed = endedAt - _startedAt;
-        // Same formulas as BacktestMetricsEngine (risk-free rate zero), so live and backtest runs
-        // emitting BacktestMetrics are comparable: geometric annualisation over calendar time,
-        // sample standard deviation for Sharpe, and downside deviation over losing days for Sortino.
+        // Live summaries retain their 252-session annualization and finite persisted ratios.
         var annualizedReturn = ComputeAnnualizedReturn(totalReturn, elapsed);
-        var dailyReturns = _snapshots.Select(static snapshot => (double)snapshot.DailyReturn).ToArray();
-        double sharpe = 0, sortino = 0;
-        if (dailyReturns.Length >= 2)
-        {
-            var mean = dailyReturns.Average();
-            var variance = dailyReturns.Sum(r => (r - mean) * (r - mean)) / (dailyReturns.Length - 1);
-            var stdDev = Math.Sqrt(variance);
-            sharpe = stdDev < 1e-10 ? 0 : mean / stdDev * Math.Sqrt(252.0);
-            var downside = dailyReturns.Where(static r => r < 0).ToArray();
-            // The backtest engine reports +Infinity with no losing day; live metrics are persisted
-            // and must stay finite, so that case is reported as zero.
-            if (downside.Length > 0)
-            {
-                var downsideDev = Math.Sqrt(downside.Average(static r => r * r));
-                sortino = downsideDev < 1e-10 ? 0 : mean / downsideDev * Math.Sqrt(252.0);
-            }
-        }
-
-        var calmar = _maxDrawdownFraction > 0m ? (double)(annualizedReturn / _maxDrawdownFraction) : 0;
+        var (sharpe, sortino) = _dailyReturns.AnnualizedRatios(252, true);
+        var drawdown = _drawdown.Current;
+        var recoveryDays = drawdown.RecoveryIndex < 0 ? 0
+            : _snapshots[drawdown.RecoveryIndex].Date.DayNumber - _snapshots[drawdown.TroughIndex].Date.DayNumber;
+        var calmar = drawdown.Fraction > 0m ? (double)(annualizedReturn / drawdown.Fraction) : 0;
 
         var metrics = new BacktestMetrics(
             InitialCapital: _initialEquity,
@@ -213,9 +224,9 @@ internal sealed class LiveRunMetricsTracker
             SharpeRatio: sharpe,
             SortinoRatio: sortino,
             CalmarRatio: calmar,
-            MaxDrawdown: _maxDrawdown,
-            MaxDrawdownPercent: _maxDrawdownFraction,
-            MaxDrawdownRecoveryDays: 0,
+            MaxDrawdown: drawdown.Amount,
+            MaxDrawdownPercent: drawdown.Fraction,
+            MaxDrawdownRecoveryDays: recoveryDays,
             ProfitFactor: double.NaN,
             WinRate: double.NaN,
             TotalTrades: 0,
@@ -252,11 +263,12 @@ internal sealed class LiveRunMetricsTracker
                 ResultKind: BacktestResultKinds.SummaryOnly,
                 CoverageWarnings:
                 [
-                    "Win-rate, profit-factor, drawdown-recovery, and XIRR require closed-trade accounting not yet tracked by the live engine.",
+                    "Win-rate, profit-factor, and XIRR require closed-trade accounting not yet tracked by the live engine.",
                     .. (_hasNativeAccountObservation
                         ? new[] { LiveRunCoverage.AccountObservationWarning }
                         : Array.Empty<string>()),
-                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning })
+                    .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning }),
+                    .. ledgerCoverageWarnings ?? []
                 ])
             {
                 FinancingCoverageStatus = runAttributedMarginInterest.HasValue
@@ -266,20 +278,22 @@ internal sealed class LiveRunMetricsTracker
     }
     private static decimal ComputeAnnualizedReturn(decimal totalReturn, TimeSpan elapsed)
     {
-        // A loss of 100% or more has no real annualised root; report it as a total loss.
-        if (totalReturn <= -1m)
-            return -1m;
         // The return is earned from the session start (initial equity) to its end, so annualise
         // over that interval. Snapshot dates would miss the first day: sessions record no
         // start-of-run snapshot, so the first end-of-day snapshot already includes a day's return.
         var years = Math.Max(elapsed.TotalDays / 365.0, 1.0 / 365.0);
-        var annualized = Math.Pow(1.0 + (double)totalReturn, 1.0 / years) - 1.0;
-        // Compounding a short run's gain over a year overflows decimal (900% in three days is
-        // ~1e116), which threw from Build. Cap the figure; it is reported, not traded on.
-        return double.IsFinite(annualized) && annualized < MaxAnnualizedReturn
-            ? (decimal)annualized
-            : (decimal)MaxAnnualizedReturn;
+        return PerformanceStatistics.AnnualizedReturn(totalReturn, years);
     }
-
-    private const double MaxAnnualizedReturn = 1e12;
 }
+
+/// <summary>A session's totals so far.</summary>
+internal readonly record struct LiveRunProgress(
+    decimal StartingCapital,
+    DateTimeOffset StartedAt,
+    decimal MaxDrawdown,
+    decimal MaxDrawdownFraction,
+    int FillCount,
+    decimal TradedNotional,
+    decimal FillPrincipal,
+    decimal Commissions,
+    int FillsWithReportedCommission);

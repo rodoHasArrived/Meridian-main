@@ -68,6 +68,29 @@ public sealed class DelistingMonitorTests
         portfolio.GetCurrentPositions()["GONE"].Quantity.Should().Be(100);
     }
 
+    [Theory]
+    [InlineData(DelistingPolicy.Hold)]
+    [InlineData(DelistingPolicy.LiquidateAtLastPrice)]
+    public void RecordedDelisting_IsHeldThroughAGapWithLaterData_AndLiquidatedAfterTheLastDate(DelistingPolicy policy)
+    {
+        var portfolio = Portfolio(allowMargin: false, allowShortSelling: false);
+        portfolio.ProcessFill(Fill("GONE", 100, 20m));
+        portfolio.UpdateLastPrice("GONE", 20m);
+        var resumes = LastData.AddDays(21);
+        var monitor = new DelistingMonitor(policy, haircutPercent: 0m, graceDays: 5, delistedSymbols: ["GONE"],
+            delistedDataEnds: new Dictionary<string, DateOnly> { ["GONE"] = resumes });
+        monitor.RecordEvent("GONE", LastData);
+        var fills = new List<FillEvent>();
+
+        monitor.ProcessDayEnd(resumes.AddDays(-1), portfolio, [], fills, NullLogger.Instance);
+        fills.Should().BeEmpty("the symbol still has data, so this gap is not the delisting");
+        monitor.HeldStaleSymbols.Should().Contain("GONE", "it was marked at a stale price through the gap");
+
+        monitor.RecordEvent("GONE", resumes);
+        monitor.ProcessDayEnd(resumes.AddDays(8), portfolio, [], fills, NullLogger.Instance);
+        fills.Should().ContainSingle(fill => fill.Symbol == "GONE" && fill.FilledQuantity == -100);
+    }
+
     [Fact]
     public void RefusedLiquidation_IsRecordedAndTheRunContinues()
     {

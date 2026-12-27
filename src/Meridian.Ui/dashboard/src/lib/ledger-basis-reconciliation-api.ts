@@ -9,7 +9,7 @@ import { equalExactDecimals, subtractExactDecimals, sumExactDecimals } from "@/l
  * arithmetic and the scope. It never computes a difference of its own.
  */
 export type LedgerBasisReconciliationStatus = "Explained" | "UnexplainedResidual" | "Incompatible" | "Unavailable";
-export type LedgerBasisDifferenceKind = "Measurement" | "Classification" | "RecognitionOrTiming" | "Unattributed";
+export type LedgerBasisDifferenceKind = "Measurement" | "Classification" | "RecognitionOrTiming" | "NotRecognized" | "AwaitingPosting" | "PeriodClose" | "Unattributed";
 export type LedgerBasisBridgeSectionKind = "Assets" | "Liabilities" | "Equity" | "Revenue" | "Expenses" | "NetAssets";
 
 export interface LedgerBasisPolicyAttribution { accountingPolicyId: string; accountingPolicyVersion: string; journalCount: number }
@@ -22,6 +22,8 @@ export interface LedgerBasisDifferenceAttribution {
   kind: LedgerBasisDifferenceKind; eventKeyKind: string | null; eventKey: string | null;
   primaryAmount: string; comparisonAmount: string; difference: string;
   primaryJournalEntryIds: string[]; comparisonJournalEntryIds: string[];
+  /** Set for an event only one book carries. */
+  eventType?: string; accountingDate?: string; unsettledReason?: string;
 }
 export interface LedgerBasisReconciliationLine {
   accountName: string; accountType: string; symbol: string | null; securityId: string | null; financialAccountId: string | null;
@@ -32,11 +34,13 @@ export interface LedgerBasisReconciliationLine {
 export interface LedgerBasisBridgeSection {
   section: LedgerBasisBridgeSectionKind; accountCount: number;
   primaryTotal: string; measurement: string; classification: string; recognitionOrTiming: string;
+  notRecognized: string; awaitingPosting: string; periodClose: string;
   unexplainedResidual: string; comparisonTotal: string; difference: string;
 }
 export interface LedgerEconomicEventBookPosting {
   ledgerBookId: string; accountingBasis: string; journalEntryId: string; sourceEventId: string | null;
   postingKind: string; accountingPolicyId: string; accountingPolicyVersion: string;
+  reversalOfJournalEntryId?: string; reversedByJournalEntryId?: string;
 }
 export interface LedgerEconomicEventLineage {
   eventKeyKind: string; eventKey: string; postedInPrimary: boolean; postedInComparison: boolean;
@@ -47,12 +51,12 @@ export interface LedgerBasisReconciliation {
   primary: LedgerBasisReconciliationBook; comparison: LedgerBasisReconciliationBook;
   lines: LedgerBasisReconciliationLine[]; bridge: LedgerBasisBridgeSection[]; economicEvents: LedgerEconomicEventLineage[];
   contentHash: string | null; methodology: string;
-  accountsWithDifference: number; accountsWithUnexplainedResidual: number;
+  accountsWithDifference: number; accountsWithUnexplainedResidual: number; eventsAwaitingPosting: number;
 }
 export interface LedgerBasisReconciliationQuery { bookId: string; comparisonBookId: string; asOf?: string | null }
 
 const STATUSES: readonly LedgerBasisReconciliationStatus[] = ["Explained", "UnexplainedResidual", "Incompatible", "Unavailable"];
-const KINDS: readonly LedgerBasisDifferenceKind[] = ["Measurement", "Classification", "RecognitionOrTiming", "Unattributed"];
+const KINDS: readonly LedgerBasisDifferenceKind[] = ["Measurement", "Classification", "RecognitionOrTiming", "NotRecognized", "AwaitingPosting", "PeriodClose", "Unattributed"];
 const SECTIONS: readonly LedgerBasisBridgeSectionKind[] = ["Assets", "Liabilities", "Equity", "Revenue", "Expenses", "NetAssets"];
 
 export async function getLedgerBasisReconciliation(query: LedgerBasisReconciliationQuery, options: ApiRequestOptions = {}): Promise<LedgerBasisReconciliation> {
@@ -117,8 +121,12 @@ export function validateLedgerBasisReconciliation(result: LedgerBasisReconciliat
     || result.accountsWithUnexplainedResidual !== residuals || (result.status === "Explained") !== (residuals === 0)) {
     throw new Error("The reconciliation status or counts disagree with the account lines.");
   }
+  if (result.eventsAwaitingPosting !== basisEventsAwaitingPosting(result).length) {
+    throw new Error("The count of events awaiting posting disagrees with the account lines.");
+  }
   for (const section of result.bridge) {
-    const steps = [section.primaryTotal, section.measurement, section.classification, section.recognitionOrTiming, section.unexplainedResidual];
+    const steps = [section.primaryTotal, section.measurement, section.classification, section.recognitionOrTiming,
+      section.notRecognized, section.awaitingPosting, section.periodClose, section.unexplainedResidual];
     if (!SECTIONS.includes(section.section) || ![...steps, section.comparisonTotal, section.difference].every(isTaxDecimalText)
       || !equalExactDecimals(sumExactDecimals(steps), section.comparisonTotal)
       || !equalExactDecimals(subtractExactDecimals(section.comparisonTotal, section.primaryTotal), section.difference)) {
@@ -127,6 +135,27 @@ export function validateLedgerBasisReconciliation(result: LedgerBasisReconciliat
   }
   checkBridgeCoverage(result);
   return result;
+}
+
+export interface BasisEventAwaitingPosting {
+  key: string; eventType: string | null; accountingDate: string | null;
+  /** The book whose own declaration requires the event but that does not carry it. */
+  missingFrom: "primary" | "comparison"; journalEntryIds: string[];
+}
+
+/** One entry per economic event a book's own declaration requires but that book does not carry. */
+export function basisEventsAwaitingPosting(result: LedgerBasisReconciliation): BasisEventAwaitingPosting[] {
+  const events = new Map<string, BasisEventAwaitingPosting>();
+  for (const attribution of result.lines.flatMap(line => line.attributions)) {
+    if (attribution.kind !== "AwaitingPosting") continue;
+    const key = `${attribution.eventKeyKind}:${attribution.eventKey}`;
+    if (events.has(key)) continue;
+    // The book that does not carry the event has no balance for it; the other book's journals are the evidence.
+    const missingFrom = equalExactDecimals(attribution.primaryAmount, "0") ? "primary" : "comparison";
+    events.set(key, { key, eventType: attribution.eventType ?? null, accountingDate: attribution.accountingDate ?? null, missingFrom,
+      journalEntryIds: missingFrom === "primary" ? attribution.comparisonJournalEntryIds : attribution.primaryJournalEntryIds });
+  }
+  return [...events.values()];
 }
 
 // Verify the retained totals using exact decimal text. Never display a locally substituted total.
@@ -155,6 +184,9 @@ function checkBridgeCoverage({ lines, bridge }: LedgerBasisReconciliation) {
       || !matches(entry.measurement, byKind("Measurement"))
       || !matches(entry.classification, byKind("Classification"))
       || !matches(entry.recognitionOrTiming, byKind("RecognitionOrTiming"))
+      || !matches(entry.notRecognized, byKind("NotRecognized"))
+      || !matches(entry.awaitingPosting, byKind("AwaitingPosting"))
+      || !matches(entry.periodClose, byKind("PeriodClose"))
       || !matches(entry.unexplainedResidual, line => [line.unexplainedResidual])) {
       throw new Error(`The ${section} bridge does not match the account lines.`);
     }

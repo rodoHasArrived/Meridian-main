@@ -42,7 +42,7 @@ export function onOperatorPreferencesApplied(listener: Listener): () => void {
 
 export type OperatorPreferenceSyncStatus =
   /** The sync is not running (fixture or demo session, or no signed-in operator). */
-  | { state: "local"; reason: "no-sync" }
+  | { state: "local"; reason: "no-sync" | "no-sign-in" }
   /** Reading the operator's preferences from the host. */
   | { state: "loading" }
   /** Saving the current set to the host. */
@@ -80,6 +80,12 @@ export function setOperatorPreferenceSyncStatus(status: OperatorPreferenceSyncSt
 /** Resets the status to "sync not running". */
 export function resetOperatorPreferenceSyncStatus(): void {
   setOperatorPreferenceSyncStatus(NO_SYNC_STATUS);
+}
+
+/** Says that preferences stay in this browser because no one is signed in; returns a function that clears it. */
+export function showPreferencesNeedSignIn(): () => void {
+  setOperatorPreferenceSyncStatus({ state: "local", reason: "no-sign-in" });
+  return resetOperatorPreferenceSyncStatus;
 }
 
 /** The running sync registers how to retry at once; returns an unregister function. */

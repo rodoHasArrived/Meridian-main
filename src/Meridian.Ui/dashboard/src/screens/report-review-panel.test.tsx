@@ -86,3 +86,17 @@ describe("ReportReviewPanel", () => {
     expect(getReportRunReview).not.toHaveBeenCalled();
   });
 });
+
+it("withholds a foreign snapshot or period even when the run version matches", async () => {
+  vi.mocked(getReportRunReview).mockResolvedValueOnce(review);
+  const onReview = vi.fn();
+  renderWithRouter(<ReportReviewPanel runId="current" version={3} snapshotHash="other" onReview={onReview} />);
+  expect(await screen.findByText("Review evidence unavailable")).toBeVisible();
+  expect(onReview).not.toHaveBeenCalledWith(review);
+
+  vi.mocked(getRetainedReportRunReview).mockResolvedValueOnce(review);
+  renderWithRouter(<ApprovedReviewEvidencePanel runId="current" periodId="june"
+    evidence={{ reviewId: review.reviewId, reviewedVersion: 3, materialityOutcome: "NotAssessed", materialityPolicy: "NotConfigured" }} />);
+  expect(await screen.findByText("Approved review evidence could not be verified")).toBeVisible();
+  expect(screen.queryByText("Reviewed run version 3")).toBeNull();
+});

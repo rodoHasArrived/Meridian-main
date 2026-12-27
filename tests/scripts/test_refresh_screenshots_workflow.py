@@ -608,7 +608,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         self.assertIn("Loading reconciliation break queue...", reconciliation.get("waitForAbsentTexts", []))
         self.assertEqual("Approval queue and audit gate", captures["W03C"].get("waitForText"))
         self.assertEqual("External GL Reconciliation", captures["W03D"].get("waitForText"))
-        self.assertIn("Read-only import ready", captures["W03D"].get("waitForTexts", []))
+        self.assertIn("These are sample figures, not your accounting records", captures["W03D"].get("waitForTexts", []))
         self.assertEqual("Configure", captures["W03F"].get("waitForText"))
         self.assertEqual(["Activation checklist"], captures["W03F"].get("waitForTexts"))
         readiness_path = "/api/accounting-system/production-readiness"
@@ -673,8 +673,14 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # /settings/backtest-costs cost and fill preset editor.
         # 125 includes 15 disclosure states and 12 additional linked views.
         # 127 includes holdings migration and the portfolio obligations agenda.
-        self.assertEqual(127, len(captures))
+        # 128 after adding W02V (web-portfolio-account-activity) for /portfolio/account-activity.
+        # 131 after adding W02L (web-portfolio-tax-lots) for /portfolio/tax-lots.
+        # 132 after adding W05W (web-strategy-workspaces) for /strategy/workspaces.
+        self.assertEqual(134, len(captures))
+        self.assertEqual("/strategy/workspaces", captures["W05W"].get("path"))
         self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
+        self.assertEqual("/portfolio/account-activity", captures["W02V"].get("path"))
+        self.assertEqual("/portfolio/tax-lots", captures["W02L"].get("path"))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))

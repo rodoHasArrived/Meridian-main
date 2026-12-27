@@ -10,6 +10,8 @@ import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText, utcInstantFromLocalInput } from "@/lib/bond-decimal-format";
 import type { ExactCurvePin } from "@/types/security-curves.types";
+import { TimeText } from "@/components/ui/time-text";
+import { AsOfText } from "@/components/ui/as-of-text";
 
 interface CurveValuationRequest { securityId: string; asOf: string; knownAt?: string; model: "DiscountedCashFlow"; curves: ExactCurvePin[] }
 interface CurveValuationResult {
@@ -58,10 +60,10 @@ export function SecurityCurveValuationPanel({ securityId, calculate = calculateS
     {error ? <StatusBanner tone="danger" role="alert" title="Curve valuation unavailable" detail={error} /> : null}
     {pending ? <p role="status">Calculating from retained curve versions…</p> : null}
     {result ? <><p role="status">{result.isBlocked ? "Curve valuation blocked." : "Curve valuation ready."}</p>
-      <p className="text-xs">Model {result.modelKey} {result.modelVersion} · economic cutoff {result.asOf} · recorded cutoff {result.knowledgeAsOf} · {result.observability}</p>
+      <p className="text-xs">Model {result.modelKey} {result.modelVersion} · economic cutoff <AsOfText value={result.asOf} /> · recorded cutoff {result.knowledgeAsOf} · {result.observability}</p>
       {result.isBlocked ? <StatusBanner tone="warning" title="Valuation blocked" detail={<ul>{result.blockers.map((blocker) => <li key={blocker.code}>{blocker.code}: {blocker.reason}</li>)}</ul>} /> : <dl className="grid grid-cols-2 gap-3"><div><dt>Present value ({result.currency})</dt><dd className="font-mono">{bondDecimalText(result.presentValue)}</dd></div><div><dt>Price ({result.priceUnit})</dt><dd className="font-mono">{bondDecimalText(result.price)}</dd></div></dl>}
       {result.diagnostics.map((diagnostic, index) => <p key={index} className="text-xs">{diagnostic}</p>)}
-      <details><summary className="cursor-pointer font-semibold text-sm">Exact valuation input provenance</summary><ul className="mt-2 space-y-2 text-xs">{result.inputs.map((input, index) => <li key={index} className="break-all">{input.kind} · {input.reference} · {input.id ?? "No retained ID"} · version {input.version ?? "Unspecified"}{input.contentSha256 ? <span className="block font-mono">SHA-256 {input.contentSha256}</span> : null}{input.asOf ? <span className="block">As of {input.asOf}</span> : null}{input.recordedAt ? <span className="block">Recorded {input.recordedAt}</span> : null}</li>)}</ul></details>
+      <details><summary className="cursor-pointer font-semibold text-sm">Exact valuation input provenance</summary><ul className="mt-2 space-y-2 text-xs">{result.inputs.map((input, index) => <li key={index} className="break-all">{input.kind} · {input.reference} · {input.id ?? "No retained ID"} · version {input.version ?? "Unspecified"}{input.contentSha256 ? <span className="block font-mono">SHA-256 {input.contentSha256}</span> : null}{input.asOf ? <span className="block">As of <AsOfText value={input.asOf} /></span> : null}{input.recordedAt ? <span className="block">Recorded <TimeText value={input.recordedAt} precision="second" /></span> : null}</li>)}</ul></details>
     </> : null}
     </CardContent></Card>;
 }

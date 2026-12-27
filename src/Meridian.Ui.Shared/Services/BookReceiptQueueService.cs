@@ -52,17 +52,19 @@ public sealed partial class BookReceiptQueueService(
         var histories = BuildHistories(prior, captured.Expectations, query.AsOfDate, issues);
         var expectations = histories.ToDictionary(static pair => pair.Key, static pair => pair.Value[^1].Expectation, StringComparer.Ordinal);
         var rawReceipts = MergeReceipts(prior.LastOrDefault()?.SourceSnapshot.Receipts ?? [], captured.Receipts);
-        var resolvedReceipts = ResolveReceiptProjectionReferences(rawReceipts, histories, issues);
+        var projectionTargets = IndexProjectionTargets(histories);
+        var resolvedReceipts = ResolveReceiptProjectionReferences(rawReceipts, projectionTargets, issues);
         var allocatable = PinRetainedReceiptAllocations(prior, resolvedReceipts, issues);
         var receipts = ValidateReceipts(allocatable, query.AsOfDate, issues, out var aliases);
         string CanonicalReceipt(string id) => aliases.GetValueOrDefault(id) ?? id;
         var incomingGroups = captured.Postings.Select(row => (row.JournalEntryId, Receipt: CanonicalReceipt(row.ReceiptId))).ToHashSet();
+        var incomingPostingIds = captured.Postings.Select(static row => row.PostingId).ToHashSet(StringComparer.Ordinal);
         var rawPostings = (prior.LastOrDefault()?.SourceSnapshot.Postings ?? [])
             .Where(old => !incomingGroups.Contains((old.JournalEntryId, CanonicalReceipt(old.ReceiptId))) &&
-                !captured.Postings.Any(current => current.PostingId == old.PostingId))
+                !incomingPostingIds.Contains(old.PostingId))
             .Concat(captured.Postings).OrderBy(static row => row.PostingId, StringComparer.Ordinal).ToArray();
         var allocations = Allocate(receipts, expectations, issues);
-        var resolvedPostings = ResolvePostingProjectionReferences(rawPostings, receipts, aliases, histories, issues);
+        var resolvedPostings = ResolvePostingProjectionReferences(rawPostings, receipts, aliases, projectionTargets, issues);
         var recognized = PinRetainedPostingAllocations(prior, resolvedPostings, aliases, issues);
         var postings = ValidatePostings(recognized, allocations, receipts, expectations, query.AsOfDate, issues);
         if (issues.Count > 0)
@@ -85,18 +87,37 @@ public sealed partial class BookReceiptQueueService(
         }
         string JournalReversalIdentity(BookReceiptPostingDto posting) => ReconciliationMatchKernel.CreateDeterministicId(
             "journal-reversal", [posting.JournalEntryId, CanonicalReceipt(posting.ReceiptId), posting.ObligationKey]);
+        // Indexed once: every obligation below asks for its own receipts, postings and prior rows.
+        var linkedByObligation = new Dictionary<string, List<BookReceiptDto>>(StringComparer.Ordinal);
+        foreach (var receipt in receipts)
+        {
+            if (!allocations.TryGetValue(receipt.ReceiptId, out var legs))
+                continue;
+            var linkedReceipt = receipt with
+            {
+                Allocations = legs.OrderBy(static leg => leg.Key, StringComparer.Ordinal)
+                    .Select(static leg => new BookReceiptAllocationDto(leg.Key, Math.Abs(leg.Value))).ToArray()
+            };
+            foreach (var obligationKey in legs.Keys)
+            {
+                if (!linkedByObligation.TryGetValue(obligationKey, out var rowsForKey))
+                    linkedByObligation[obligationKey] = rowsForKey = [];
+                rowsForKey.Add(linkedReceipt);
+            }
+        }
+        var receivedByObligation = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var legs in allocations.Values)
+            AddAllocated(receivedByObligation, legs);
+        var postingsByObligation = postings.ToLookup(static posting => posting.ObligationKey, StringComparer.Ordinal);
+        var priorItemsByObligation = priorCurrentObservations.SelectMany(static run => run.Items)
+            .ToLookup(static row => row.ObligationKey, StringComparer.Ordinal);
         foreach (var expected in expectations.Values.OrderBy(static row => row.DueDate).ThenBy(static row => row.ObligationKey, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
             var key = expected.ObligationKey;
-            var linked = receipts.Where(receipt => allocations.TryGetValue(receipt.ReceiptId, out var legs) && legs.ContainsKey(key))
-                .Select(receipt => receipt with
-                {
-                    Allocations = allocations[receipt.ReceiptId].OrderBy(static leg => leg.Key, StringComparer.Ordinal)
-                        .Select(static leg => new BookReceiptAllocationDto(leg.Key, Math.Abs(leg.Value))).ToArray()
-                }).ToArray();
-            var received = allocations.Values.Sum(legs => legs.GetValueOrDefault(key));
-            var linkedPostings = postings.Where(posting => posting.ObligationKey == key).ToArray();
+            var linked = linkedByObligation.TryGetValue(key, out var linkedRows) ? linkedRows.ToArray() : [];
+            var received = receivedByObligation.GetValueOrDefault(key);
+            var linkedPostings = postingsByObligation[key].ToArray();
             var posted = linkedPostings.Where(static posting => !posting.IsReversed).Sum(static posting => posting.Amount);
             var remaining = Math.Max(0m, expected.ExpectedAmount - received);
             var exceptionId = ReconciliationMatchKernel.CreateDeterministicId("receipt",
@@ -104,7 +125,7 @@ public sealed partial class BookReceiptQueueService(
             caseById.TryGetValue(exceptionId, out var existing);
             var reversals = linked.Where(static receipt => receipt.ReversesReceiptId is not null).ToArray();
             var reversedPostings = linkedPostings.Where(static posting => posting.IsReversed).ToArray();
-            var previouslyObserved = priorCurrentObservations.SelectMany(static run => run.Items).Where(row => row.ObligationKey == key).ToArray();
+            var previouslyObserved = priorItemsByObligation[key].ToArray();
             var priorReversalIds = previouslyObserved.SelectMany(static row => row.Receipts)
                 .Where(static row => row.ReversesReceiptId is not null).Select(row => CanonicalReceipt(row.ReceiptId))
                 .Concat(previouslyObserved.SelectMany(static row => row.Postings).Where(static row => row.IsReversed).Select(JournalReversalIdentity))

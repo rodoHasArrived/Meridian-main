@@ -97,12 +97,20 @@ public interface IExerciseNoticeVerifier
         ContractualExerciseEntry? entry, CancellationToken ct = default);
 }
 
+/// <summary>Undecided notices, and how many retained records could not be read and so may also be undecided.</summary>
+public sealed record PendingExerciseNotices(IReadOnlyList<BondExerciseNoticeDto> Notices, int Unreadable);
+
 public interface IBondExerciseNoticeStore
 {
     /// <summary>Write-once; an identical retry returns the retained notice, a different payload under the same identity is refused.</summary>
     Task<BondExerciseNoticeDto> RecordAsync(BondExerciseNoticeDto notice, CancellationToken ct = default);
     Task<BondExerciseNoticeDto?> GetAsync(Guid securityId, Guid noticeId, CancellationToken ct = default);
     Task<IReadOnlyList<BondExerciseNoticeDto>> ListAsync(Guid securityId, CancellationToken ct = default);
+    /// <summary>
+    /// Recorded notices of every security that no one has decided yet, oldest first, so a second operator can
+    /// find them without knowing which security to open.
+    /// </summary>
+    Task<PendingExerciseNotices> ListAwaitingDecisionAsync(CancellationToken ct = default);
     /// <summary>Approves or rejects a recorded notice once; the deciding actor must differ from the recorder.</summary>
     Task<BondExerciseNoticeDto> DecideAsync(Guid securityId, Guid noticeId, bool approve, string actor, string? reason, CancellationToken ct = default);
 }

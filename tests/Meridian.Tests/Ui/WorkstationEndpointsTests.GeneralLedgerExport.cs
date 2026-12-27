@@ -76,7 +76,7 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/zip");
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
-        GeneralLedgerExportTests.ReadZip(await response.Content.ReadAsByteArrayAsync()).Should().HaveCount(6);
+        GeneralLedgerExportTests.ReadZip(await response.Content.ReadAsByteArrayAsync()).Should().HaveCount(8);
         _ = source.Received(1).CaptureReportingSnapshotAsync(Arg.Any<LedgerJournalEntryQuery>(),
             snapshot.Period.PeriodId, Arg.Any<CancellationToken>());
         _ = store.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());

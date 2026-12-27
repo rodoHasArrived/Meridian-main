@@ -1,11 +1,8 @@
+import { CloseReturnLink } from "@/components/meridian/close-return-link";
 import { PersonalContext, usePersonalWorkstation } from "@/components/meridian/personal-workstation";
 import { PersonalDrawer } from "@/components/meridian/personal-drawer";
 import { Component, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import {
-  ArrowRight,
-  AlertTriangle,
-  LoaderCircle
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { OrderRecoveryProvider } from "@/hooks/order-recovery";
 import { useWorkstationOperator } from "@/hooks/use-workstation-operator";
@@ -20,7 +17,7 @@ import {
   appendOperatingScopeToRoute,
   buildOperatingScopeFromSearch,
   carryOperatingScopeIntoSearch,
-  carryScopeToSharedView,
+  completeScopeSearch,
   describeOperatingScopeForRoute,
   hasExplicitRecordScope,
   operatingScopeApplicabilityForRoute,
@@ -31,6 +28,8 @@ import {
 } from "@/app-shell.operating-scope";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
+import { ConfirmationHost } from "@/components/meridian/confirmation-host";
+import { InvestigationsDialog } from "@/components/meridian/investigations-dialog";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { ScopeBarAccountPicker } from "@/components/meridian/scope-bar-account-picker";
@@ -57,6 +56,7 @@ import { SectionDescriptionPreferences } from "@/components/ui/section-descripti
 import { EntityInspectorProvider } from "@/components/meridian/entity-inspector";
 import { MetricPassportSessionProvider } from "@/components/meridian/metric-passport";
 import { AmountPassportProvider } from "@/components/meridian/amount-passport";
+import { WorkspaceReadFailure } from "@/components/meridian/workspace-read-failure";
 import { WorkspaceHeader } from "@/components/meridian/workspace-header";
 import { RecordWorkspaceHandoff } from "@/components/meridian/record-identity-spine";
 import { readRecordWorkspaceContext, withoutRecordWorkspaceContext } from "@/lib/record-workspace-context";
@@ -102,6 +102,7 @@ import { KpiProvider } from "@/lib/kpi-context";
 import { useWorkstationData } from "@/hooks/use-workstation-data";
 import { markWorkflowPresetUsed, pinWorkflowPreset } from "@/lib/api";
 import { getOperatorScopePreference, saveOperatorScopePreference } from "@/lib/api/operator-workstation.api";
+import { showPreferencesNeedSignIn } from "@/lib/operator-preference-events";
 import { startOperatorPreferenceSync } from "@/lib/operator-preferences-sync";
 import {
   useCommandPaletteActions,
@@ -115,8 +116,10 @@ import { DegradedModeBanner } from "@/components/meridian/degraded-mode-banner";
 import { resolveWorkstationDataProvenance } from "@/app-shell.data-provenance-badge";
 import { resolveShellFreshness } from "@/app-shell.trust-strip";
 import { WorkspaceSectionNav } from "@/components/meridian/workspace-section-nav";
+import { PageReadinessNotice } from "@/features/setup-assistant/page-readiness-notice";
 import { recordRecentPage, togglePinnedPage, useSavedPages } from "@/lib/recent-pages";
-import { DesignSystemMasthead } from "@/design-system/primitives";
+import { useInvestigationFigurePin, useInvestigationsSource } from "@/lib/investigations-source";
+import { DesignSystemMasthead } from "@/design-system/masthead";
 import {
   WorkstationStatusBar,
   buildWorkstationStatusItems
@@ -151,12 +154,16 @@ import {
   type WorkstationRoutePresentation
 } from "@/lib/workstation-route-presentation";
 import type { WorkspaceSummary } from "@/types";
+import { ActivationStatusGate } from "@/features/first-run/activation-status-gate";
 import { FirstRunScreen } from "@/features/first-run/first-run-screen";
 import type { FirstRunStatus } from "@/features/first-run/types";
 import { apiGetJson } from "@/lib/api";
 import { closeWorkspaceRedirect } from "@/lib/workstation-close-routing";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
+import { HostUnreachableGate, importStrategyBuilder } from "@/components/meridian/host-unreachable-gate";
+import { hasStoredStrategyDrafts, strategyDraftOwner, StrategyDraftOwnerContext } from "@/lib/strategy-draft-storage";
+import { getLocalStorage } from "@/lib/theme";
 
 // Lazy route modules and data-backed panels often mount hash targets after the
 // shell route change. Wait briefly before falling back to the workbench landmark,
@@ -167,7 +174,7 @@ const ROUTE_FOCUS_WATCHDOG_DELAY_MS = 15_000;
 type FirstRunLoadState =
   | { phase: "loading"; status: null }
   | { phase: "loaded"; status: FirstRunStatus }
-  | { phase: "failed"; status: null };
+  | { phase: "failed"; status: null; error: unknown };
 
 const DataScreen = lazy(() => import("@/screens/data-screen").then((module) => ({ default: memo(module.DataScreen) })));
 const TodayScreen = lazy(() => import("@/screens/today-screen").then((module) => ({ default: memo(module.TodayScreen) })));
@@ -175,8 +182,14 @@ const ImportStartScreen = lazy(() => import("@/screens/import-start-screen").the
 const InstrumentDossierScreen = lazy(() => import("@/screens/instrument-dossier-screen").then((module) => ({ default: module.InstrumentDossierScreen })));
 const EvidenceWorkbenchScreen = lazy(() => import("@/screens/evidence-workbench-screen").then((module) => ({ default: module.EvidenceWorkbenchScreen })));
 const AccountingScreen = lazy(() => import("@/screens/accounting-screen").then((module) => ({ default: memo(module.AccountingScreen) })));
+const AccountingTrialBalanceFileScreen = lazy(() => import("@/screens/accounting-trial-balance-file-screen").then((module) => ({ default: module.AccountingTrialBalanceFileScreen })));
+const FundFeesScreen = lazy(() => import("@/screens/fund-fees-screen").then((module) => ({ default: module.FundFeesScreen })));
+const PostedPriceChangesScreen = lazy(() => import("@/screens/posted-price-changes-screen").then((module) => ({ default: module.PostedPriceChangesScreen })));
+const FixedAssetsScreen = lazy(() => import("@/screens/fixed-assets-screen").then((module) => ({ default: module.FixedAssetsScreen })));
 const FamilyOfficeScreen = lazy(() => import("@/screens/family-office-screen").then((module) => ({ default: module.FamilyOfficeScreen })));
 const PortfolioHoldingsMigrationScreen = lazy(() => import("@/screens/portfolio-holdings-migration-screen").then((module) => ({ default: module.PortfolioHoldingsMigrationScreen })));
+const PortfolioAccountActivityScreen = lazy(() => import("@/screens/portfolio-account-activity-screen").then((module) => ({ default: module.PortfolioAccountActivityScreen })));
+const PortfolioTaxLotsScreen = lazy(() => import("@/screens/portfolio-tax-lots-screen").then((module) => ({ default: module.PortfolioTaxLotsScreen })));
 const LoanBookScreen = lazy(() => import("@/screens/loan-book-screen").then((module) => ({ default: module.LoanBookScreen })));
 const NavComparisonScreen = lazy(() => import("@/screens/nav-comparison-screen").then((module) => ({ default: module.NavComparisonScreen })));
 const ObligationAgendaScreen = lazy(() => import("@/screens/obligation-agenda-screen").then((module) => ({ default: module.ObligationAgendaScreen })));
@@ -205,10 +218,11 @@ const EntitySetupWizard = lazy(() => import("@/features/fund-structure/entity-se
 const PortfolioScreen = lazy(() => import("@/screens/portfolio-screen").then((module) => ({ default: memo(module.PortfolioScreen) })));
 const CoveredCallScreen = lazy(() => import("@/screens/covered-call-screen").then((module) => ({ default: module.CoveredCallScreen })));
 const QuantLabScreen = lazy(() => import("@/screens/quant-lab-screen").then((module) => ({ default: module.QuantLabScreen })));
+const PanelWorkspaceScreen = lazy(() => import("@/screens/panel-workspace-screen").then((module) => ({ default: module.PanelWorkspaceScreen })));
 const StrategyRunLedgerScreen = lazy(() => import("@/screens/strategy-run-ledger-screen").then((module) => ({ default: module.StrategyRunLedgerScreen })));
 const ReportingScreen = lazy(() => import("@/screens/reporting-screen").then((module) => ({ default: memo(module.ReportingScreen) })));
 const StrategyScreen = lazy(() => import("@/screens/strategy-screen").then((module) => ({ default: memo(module.StrategyScreen) })));
-const StrategyBuilderScreen = lazy(() => import("@/screens/strategy-builder-screen").then((module) => ({ default: module.StrategyBuilderScreen })));
+const StrategyBuilderScreen = lazy(() => importStrategyBuilder().then((module) => ({ default: module.StrategyBuilderScreen })));
 const StrategyDesignerScreen = lazy(() => import("@/screens/strategy-designer-screen").then((module) => ({ default: module.StrategyDesignerScreen })));
 const SettingsScreen = lazy(() => import("@/screens/settings-screen").then((module) => ({ default: memo(module.SettingsScreen) })));
 const TradingScreen = lazy(() => import("@/screens/trading-screen").then((module) => ({ default: memo(module.TradingScreen) })));
@@ -258,9 +272,9 @@ function AppRoot() {
           setFirstRunState({ phase: "loaded", status: value });
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
-          setFirstRunState({ phase: "failed", status: null });
+          setFirstRunState({ phase: "failed", status: null, error });
         }
       });
     return () => { active = false; };
@@ -314,6 +328,7 @@ function AppRoot() {
     return (
       <ActivationStatusGate
         phase="failed"
+        error={firstRunState.error}
         onRetry={() => setFirstRunAttempt((attempt) => attempt + 1)}
       />
     );
@@ -343,56 +358,6 @@ function AppRoot() {
   );
 }
 
-function ActivationStatusGate({
-  phase,
-  onRetry
-}: {
-  phase: "loading" | "failed";
-  onRetry?: () => void;
-}) {
-  const loading = phase === "loading";
-  return (
-    <main
-      className="flex min-h-screen items-center justify-center bg-background px-5 py-10 text-foreground"
-      aria-labelledby="activation-status-title"
-    >
-      <PanelSurface className="w-full max-w-xl p-6" elevated>
-        <div
-          className="flex items-start gap-3"
-          role={loading ? "status" : "alert"}
-          aria-label={loading ? "Activation status check" : undefined}
-          aria-live={loading ? "polite" : "assertive"}
-        >
-          {loading
-            ? <LoaderCircle className="mt-0.5 size-5 animate-spin text-primary" aria-hidden="true" />
-            : <AlertTriangle className="mt-0.5 size-5 text-danger" aria-hidden="true" />}
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              Meridian workstation
-            </p>
-            <h1 id="activation-status-title" className="mt-2 text-xl font-semibold">
-              {loading ? "Checking activation status" : "Activation status unavailable"}
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {loading
-                ? "Meridian is confirming whether this workstation is ready or still needs first-run setup."
-                : "Activation state is unknown. Meridian has not opened the workstation or assumed setup is complete."}
-            </p>
-          </div>
-        </div>
-        {!loading ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <Button type="button" onClick={onRetry}>Retry activation check</Button>
-            <span className="text-xs text-muted-foreground">
-              Check that the Meridian host is running, then retry this read-only status request.
-            </span>
-          </div>
-        ) : null}
-      </PanelSurface>
-    </main>
-  );
-}
-
 interface WorkspaceProps {
   firstRunStatus?: FirstRunStatus | null;
   demoMode: { enabled?: boolean; provenance?: unknown } | null;
@@ -402,17 +367,27 @@ interface WorkspaceProps {
 
 function OperatorWorkspace(props: WorkspaceProps) {
   const operator = useWorkstationOperator();
+  const draftOwner = strategyDraftOwner(operator.username, operator.companyId);
+  useEffect(() => {
+    // Offline drafting needs the builder's code, which cannot be fetched once the host is gone.
+    // Only operators who have drafts pay for loading it early.
+    if (hasStoredStrategyDrafts(draftOwner, getLocalStorage())) void importStrategyBuilder().catch(() => undefined);
+  }, [draftOwner]);
   if (!operator.ready && !operator.verificationFailed) return <WorkspaceRouteFallback title="Checking operator session" />;
   return (
     <OrderRecoveryProvider key={operator.generation}>
-      {operator.verificationFailed ? (
+      {operator.hostUnreachable ? (
+        <HostUnreachableGate operator={operator} />
+      ) : operator.verificationFailed ? (
         <main className="grid gap-3 p-4">
           <p role="alert">Operator verification failed. Trading and workspace actions are unavailable.</p>
           <Button type="button" className="justify-self-start" onClick={() => { void operator.verify(); }}>Retry operator verification</Button>
         </main>
       ) : (
         <ActivityLogProvider storage={operator.storage}>
-          <AppShell {...props} operator={operator} />
+          <StrategyDraftOwnerContext.Provider value={draftOwner}>
+            <AppShell {...props} operator={operator} />
+          </StrategyDraftOwnerContext.Provider>
         </ActivityLogProvider>
       )}
     </OrderRecoveryProvider>
@@ -425,6 +400,7 @@ function AppShell({
   const signedInUsername = operator.username;
   const [commandOpen, setCommandOpen] = useState(false);
   const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false);
+  const [investigationsOpen, setInvestigationsOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
@@ -456,11 +432,7 @@ function AppShell({
   const recordLink = hasExplicitRecordScope(locationSearch) || recordWorkspaceContext !== null;
   const search = useMemo(() => {
     if (!visitScope || recordLink || completeLink) return locationSearch;
-    const destination = new URL("https://workstation.invalid");
-    destination.pathname = pathname;
-    destination.search = locationSearch;
-    carryScopeToSharedView(destination, visitScope);
-    return destination.search;
+    return completeScopeSearch(pathname, locationSearch, visitScope);
   }, [completeLink, locationSearch, pathname, recordLink, visitScope]);
   // Data loading still needs a workspace lane; the Daily Control Tower (no workspace) keeps the
   // Trading lane it has always loaded. Presentation reads shell.routePresentation instead.
@@ -573,6 +545,8 @@ function AppShell({
   } = useWorkstationData({
     activeWorkspace,
     sessionKey: String(operator.generation),
+    operatorIdentity: operator.identity,
+    onOperatorChanged: operator.verify,
     workflowSummaryScope: {
       hasOperatingContext: hasOperatingScopeValues(operatingScopeInput),
       fundAccountId: operatingScopeInput.fundAccountId
@@ -589,10 +563,12 @@ function AppShell({
   const personal = usePersonalWorkstation(preferenceOperatorKey
     ? JSON.stringify([signedInUsername, operator.companyId, session?.role, session?.environment, firstRunStatus?.workspace.id]) : null, operator.generation === 0);
   const compactRail = personal.arrangement.compact;
+  const preferencesNeedSignIn = operator.isLocalOperator || (session !== null && !signedInUsername);
   useEffect(() => {
-    if (!preferenceOperatorKey || usingDevelopmentFixtures) return undefined;
-    return startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey });
-  }, [preferenceOperatorKey, usingDevelopmentFixtures]);
+    if (usingDevelopmentFixtures) return undefined;
+    if (preferencesNeedSignIn) return showPreferencesNeedSignIn();
+    return preferenceOperatorKey ? startOperatorPreferenceSync({ operatorKey: preferenceOperatorKey }) : undefined;
+  }, [preferenceOperatorKey, preferencesNeedSignIn, usingDevelopmentFixtures]);
   const dataProvenance = resolveWorkstationDataProvenance({
     usingDevelopmentFixtures,
     demoMode,
@@ -981,6 +957,53 @@ function AppShell({
     } : null,
     [currentPageLabel, currentPagePinned, currentPageRoute]
   );
+  // Kept per operator and company, like the strategy drafts.
+  const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
+  const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
+  const activeInvestigation = investigations.active;
+  const figurePin = useInvestigationFigurePin(investigations);
+  // An investigation page reopens in the scope it was captured with, including none selected, so
+  // the scope in use at that later moment cannot fill in what this one left empty.
+  const investigationPageRoute = useMemo(
+    () => `${pathname}${completeScopeSearch(pathname, search, operatingScopeInput)}`,
+    [operatingScopeInput, pathname, search]
+  );
+  const investigationActionItems = useMemo<CommandPaletteActionItem[]>(() => {
+    const items: CommandPaletteActionItem[] = [{
+      id: "investigations-open",
+      verbLabel: activeInvestigation ? `Open investigation: ${activeInvestigation.question}` : "Open investigations",
+      description: "Start or return to a question, with the pages you gathered to answer it.",
+      keywords: ["investigation", "question", "case", "notes", "resume"],
+      run: async () => {
+        setInvestigationsOpen(true);
+      }
+    }];
+    if (activeInvestigation && typeof currentPageLabel === "string") {
+      const present = activeInvestigation.pages.some((page) => page.route === investigationPageRoute);
+      items.push({
+        id: "investigations-add-page",
+        verbLabel: `Add ${currentPageLabel} to investigation`,
+        description: `Keep this page, with its scope and filters, under "${activeInvestigation.question}".`,
+        keywords: ["investigation", "add", "evidence", "collect"],
+        disabled: present,
+        disabledReason: present ? "This page is already in the investigation." : null,
+        run: async () => {
+          const outcome = await investigations.addPage({ route: investigationPageRoute, label: currentPageLabel });
+          if (outcome.ok && outcome.unsaved) {
+            return {
+              title: `${currentPageLabel} was added, but it is not saved.`,
+              detail: "This browser could not store the change, so it will be lost when this page reloads.",
+              tone: "warning" as const
+            };
+          }
+          return outcome.ok
+            ? { title: `Added ${currentPageLabel} to the investigation.`, tone: "success" as const }
+            : { title: "The page was not added.", detail: outcome.message, tone: "warning" as const };
+        }
+      });
+    }
+    return items;
+  }, [activeInvestigation, currentPageLabel, investigationPageRoute, investigations]);
   const headerWorkspace = useMemo(
     () => buildHeaderWorkspaceSummary(shell.routePresentation, shell.activeWorkspace),
     [shell.routePresentation, shell.activeWorkspace]
@@ -1114,7 +1137,7 @@ function AppShell({
     <ShellStatusSignalsProvider value={shellStatusSignals}>
     <WorkspaceFigureContextProvider value={workspaceFigureContext}>
     <PageTrustProvider registry={pageTrustRegistry}>
-    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session}>
+    <AmountPassportProvider enabled={shell.canRenderRoutes} scopeKey={JSON.stringify(operatingScopeInput)} session={session} figurePin={figurePin}>
     <KpiProvider models={{ portfolio, trading, overview, strategy, data, accounting, crossScreenCounts }}>
     <div className="workstation-frame">
       <a className="skip-link" href="#workbench-content">Skip to workbench</a>
@@ -1217,8 +1240,10 @@ function AppShell({
           />
 
           <div className="workbench-scroll">
+            {shell.canRenderRoutes && <CloseReturnLink />}
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
+            <PageReadinessNotice page={pathname} enabled={!usingDevelopmentFixtures} />
             {shell.canRenderRoutes ? (
               <RouteErrorBoundary routeKey={routeErrorContext.routeKey} context={routeErrorContext}>
                 <Suspense fallback={<WorkspaceRouteFallback title={`Loading ${shell.routePresentation.workspaceLabel ?? shell.routePresentation.pageTitle}`} />}>
@@ -1242,6 +1267,8 @@ function AppShell({
                   ))}
                   <Route path="/portfolio/family-office" element={<FamilyOfficeScreen />} />
                   <Route path="/portfolio/holdings-migration" element={<PortfolioHoldingsMigrationScreen />} />
+                  <Route path="/portfolio/account-activity" element={<PortfolioAccountActivityScreen />} />
+                  <Route path="/portfolio/tax-lots" element={<PortfolioTaxLotsScreen />} />
                   <Route path="/portfolio/loan-book" element={<LoanBookScreen />} />
                   <Route path="/portfolio/obligations" element={<ObligationAgendaScreen />} />
                   <Route path="/portfolio/nav" element={<NavComparisonScreen defaultFundProfileId={reporting?.selectedFundProfileId ?? reporting?.fundProfileId ?? null} />} />
@@ -1259,6 +1286,7 @@ function AppShell({
                         brokeragePortfolio={brokeragePortfolio}
                         multiAssetCoverage={portfolioMultiAssetCoverage}
                         refreshStatus={portfolioRefreshStatus}
+                        onBrokerageSynced={refreshPortfolio}
                       />
                     )} />
                   ))}
@@ -1268,10 +1296,14 @@ function AppShell({
                   <Route path="/accounting/ledger" element={<LedgerExplorerScreen data={accounting} />} />
                   <Route path="/accounting/factor-paydown" element={<FactorPaydownScreen />} />
                   <Route path="/accounting/consolidation" element={<ConsolidationWorkflowScreen />} />
+                  <Route path="/accounting/fund-fees" element={<FundFeesScreen />} />
+                  <Route path="/accounting/price-changes" element={<PostedPriceChangesScreen />} />
+                  <Route path="/accounting/fixed-assets" element={<FixedAssetsScreen />} />
                   <Route path="/accounting/trial-balance" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/accounting/accounts/detail" element={<AccountDetailScreen data={accounting} />} />
                   <Route path="/accounting/journal-entries/detail" element={<JournalEntryDetailScreen />} />
                   <Route path="/accounting/reconciliation/match" element={<ReconciliationMatchWorkbenchScreen data={accounting} />} />
+                  <Route path="/accounting/reconciliation/trial-balance-file" element={<AccountingTrialBalanceFileScreen />} />
                   <Route path="/accounting/statement-import" element={<StatementImportScreen />} />
                   <Route path="/accounting/capital-calls" element={<CapitalCallIssuanceScreen session={session} />} />
                   <Route path="/accounting/margin-control" element={<MarginControlCenterScreen />} />
@@ -1290,12 +1322,15 @@ function AppShell({
                   <Route path="/reporting/preview" element={<ReportPreviewValidationScreen data={reporting} />} />
                   <Route path="/reporting/runs/detail" element={<ReportRunDetailScreen data={reporting} />} />
                   <Route path="/reporting/evidence" element={<EvidenceWorkbenchScreen />} />
-                  <Route path="/reporting/*" element={<ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
+                  <Route path="/reporting/*" element={!reporting && (reportingReadStatus === "failed" || reportingReadStatus === "denied")
+                    ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
+                    : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
-                  <Route path="/strategy/builder" element={<StrategyBuilderScreen />} />
+                  <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
                   <Route path="/strategy/quant-lab" element={<QuantLabScreen />} />
+                  <Route path="/strategy/workspaces" element={<PanelWorkspaceScreen />} />
                   <Route path="/strategy/run-ledger" element={<StrategyRunLedgerScreen onLedgerRead={setLedgerRead} />} />
                   {STRATEGY_WORKSTATION_SCREEN_ROUTES.map((route) => (
                     <Route key={route} path={route} element={<StrategyScreen key={operatingScopeInput.fundAccountId ?? ""} data={strategy} fundAccountId={operatingScopeInput.fundAccountId} />} />
@@ -1345,6 +1380,12 @@ function AppShell({
       />
 
       <KeyboardShortcutsSheet open={keyboardHelpOpen} onOpenChange={setKeyboardHelpOpen} />
+      <InvestigationsDialog
+        open={investigationsOpen}
+        onOpenChange={setInvestigationsOpen}
+        currentPage={typeof currentPageLabel === "string" ? { route: investigationPageRoute, label: currentPageLabel } : null}
+        source={investigations}
+      />
       <CommandPalette
         open={commandOpen}
         onOpenChange={setCommandOpen}
@@ -1352,11 +1393,12 @@ function AppShell({
         workflowPresets={workflowPresets}
         workflowError={workflowError}
         operatorFocusItems={shell.workflowContinuity.operatorFocusCommandItems}
-        actionItems={pinPageActionItem ? [pinPageActionItem, ...paletteActionItems] : paletteActionItems}
+        actionItems={[...(pinPageActionItem ? [pinPageActionItem] : []), ...investigationActionItems, ...paletteActionItems]}
         operatingContextSymbol={operatingContextSymbol}
         operatingScope={operatingScopeInput}
         onPresetUsed={handleWorkflowPresetUsed}
       />
+      <ConfirmationHost />
       <OnboardingCoachMark controller={onboardingTour} />
       <ScopePicker
         scopeApplicability={scopeApplicability}

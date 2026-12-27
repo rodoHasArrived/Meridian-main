@@ -6,6 +6,9 @@
 
 ## Meridian Accounting Rules
 
+- For statement coverage, follow the [operator workflow](../../operators/statement-reconciliation-report-operations.md#review-source-coverage-before-period-close).
+  Keep accepted exceptions distinct from complete coverage and retain the evaluated snapshot with close evidence.
+
 - Accounting workflows are double-entry only.
 - Journal entries are immutable after posting.
 - Corrections occur through reversal and rebook, not in-place mutation.
@@ -34,6 +37,8 @@
 - Payment-related work starts as payment intent, cash expectation, approval evidence, bank confirmation, ledger intent, reconciliation, and report linkage. Full live payment execution remains deferred unless roadmap evidence reopens it.
 
 - [Forecast correction investigations](../../operators/account-oversight.md#investigate-a-correction) are read-only. Trace exact input identities separately from possible same-security consumers. Never treat source review or a proposed replacement as accounting approval.
+
+- [Measured activity](../../reference/account-activity-exchange.md#measured-activity-preview) retains source parts and proposes one journal. Use source cash, preserve missing amounts, and route changed splits through adjustment review.
 
 ## AI Usage
 

@@ -11,6 +11,8 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Instruments
 
+A compiled `IInstrumentProjectionModule` calculates schedules from selected terms. See the [bond pilot](../../docs/architecture/modularity-domain.md) for the admission, evidence and posting boundaries.
+
 `BondPortfolioRiskService` can opt into simultaneous parallel-rate and credit-spread shocks through
 the existing `BondWorkflowService`. `BondPortfolioScenarioAnalysisBuilder` composes currency-specific
 paired-population totals and rate/spread/interaction attribution, without introducing another pricing
@@ -30,6 +32,24 @@ holdings, the shared bond model's per-100 schedules and costs, and the governed
 `CashFlowMatchingOptimizer` in `Meridian.Optimization`. Mandate limits are hard constraints, and
 infeasibility is reported rather than relaxed. See
 [dedicated funding](../../docs/operators/bond-workflows.md#find-dedicated-funding-for-a-liability-shortfall).
+
+`AssetLiabilityFundingResilience` (`alm-funding-resilience-v1`) solves the breaking points of each complete
+funding ladder: cash headroom, tolerated receipt delay, tolerated growth of projected payments and reliance
+on each holding. Its levers match `AlmFundingStressDto`. See
+[headroom and tolerances](../../docs/operators/bond-workflows.md#compare-assets-with-liabilities).
+
+`LiabilityDuplicateDetector` (`alm-financing-check-v1`) compares a liability profile with recorded
+obligations supplied by the host and reports likely or possible duplicates without changing either. See
+[import and duplicate check](../../docs/operators/bond-workflows.md#import-liabilities-from-csv-and-check-for-duplicates).
+
+`WholeUnitAllocationPreviewService` reads the asset table that the browser and desktop send, stamps the host's
+evaluation time and runs `WholeUnitAllocator` in `Meridian.Optimization`. It keeps nothing and creates no order.
+See [whole quantities for target weights](../../docs/operators/whole-unit-allocation.md).
+
+`AssetLiabilityAlternativeService` (`alm-alternatives-v3`) applies hypothetical trades, new money and
+assumed exercises to one retained asset-liability run and passes both populations through the same
+`AssetLiabilityEngine`. It repeats declared funding stresses and refuses a base run that no longer reproduces. See
+[portfolio alternatives](../../docs/operators/bond-workflows.md#test-portfolio-alternatives-before-deciding).
 
 Options routing retains Polygon observation feed labels, source-time semantics and reported delay
 counts in the existing `OptionsChainProvenance` receipt. Explicit unavailable/incomplete provider
@@ -58,6 +78,12 @@ from adjusted accrual ends. Nominal discount times use coupon units plus Actual/
 late payments. The result compares dates, amounts, accrued interest, yield and price sensitivities
 without changing Meridian figures. Missing coverage, unsupported conventions and legacy calendar
 pricing return `NotComparable`. See [convention boundaries](../../docs/reference/third-party-components.md).
+
+For floating `bond-analytics-v3` results the same check rebuilds each coupon with QLNet's floating and
+capped/floored coupons. It converts the retained fixings, interpolates the retained forward curve, applies
+spread, cap and floor, and compares every reset, payment and measure, including `SpreadDv01`. A missing
+observed fixing is never projected, and an ambiguous curve unit returns `NotComparable`. Agreement does not
+validate the shared fixings or curve. Cases are in `QlNetFloatingBondScheduleCheckTests`.
 
 Bond analytics identifies contractual maturity and every exactly tied governing issuer-call or
 maturity yield scenario; holder puts remain separate elections and do not determine yield to
@@ -90,6 +116,14 @@ historical monitoring v1 and native forecast v2 retain their original replay rul
 Risk scenarios reuse the selected baseline request/version, and monitoring verifies each retained
 obligation's exact model evidence. Screening drops expired verified European/Bermudan exercises;
 continuous, ambiguous and unresolved calendar-adjusted rights remain conservative or unverified.
+`BondOpportunityService` joins `BondScreeningService` to retained quotes and `BondWorkflowService`, so
+matching bonds can be filtered and ordered on yield, spread and duration. It calculates nothing itself and
+never chooses between providers. Studies are kept by `FileBondOpportunityStudyStore`.
+`BondOpportunityMonitorService` rechecks scheduled studies each weekday as the tenant that owns them, and
+`BondHoldingsOverlapService` relates screened bonds to one account's accepted holdings. See
+[priced bond screens](../../docs/operators/bond-workflows.md#price-and-order-matching-bonds) `BondOpportunityEndpointsTests` and
+`BondHoldingsOverlapServiceTests`.
+
 See [bond operations and limits](../../docs/operators/bond-workflows.md).
 
 New analytical requests default to workflow v3, replacing only the natural balloon in final-payment

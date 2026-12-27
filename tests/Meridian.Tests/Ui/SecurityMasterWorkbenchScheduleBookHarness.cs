@@ -173,6 +173,9 @@ internal static class SecurityMasterWorkbenchScheduleBookHarness
         public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]);
 
+        public Task<IReadOnlyList<SecurityMasterConflict>> GetStoredOpenConflictsAsync(Guid securityId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SecurityMasterConflict>>([]);
+
         public Task<SecurityMasterConflict?> GetConflictAsync(Guid conflictId, CancellationToken ct) =>
             Task.FromResult<SecurityMasterConflict?>(null);
 

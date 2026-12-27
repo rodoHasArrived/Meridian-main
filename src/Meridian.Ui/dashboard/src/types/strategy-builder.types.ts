@@ -2,9 +2,25 @@
 // JSON is camelCase and enums are strings. The server rejects unknown properties on a
 // definition, so `StrategyDefinition` lists exactly what may be sent.
 
+import type { StrategyBuilderSourceEvidence } from "./strategy-builder-source-comparison.types";
+import type { BenchmarkRelativeMetrics } from "./strategy-builder-research-surfaces.types";
 import type {
-  StrategyBuilderProviderComparison, StrategyBuilderProviderRunStatus, StrategyBuilderSourceEvidence
-} from "./strategy-builder-source-comparison.types";
+  StrategyBuilderDiscoveryFact,
+  StrategyBuilderDiscoveryFundamental,
+  StrategyBuilderDiscoveryInput,
+  StrategyBuilderDiscoveryReportedEvidence
+} from "@/types/strategy-builder-fundamentals.types";
+import type { StrategyBuilderJournalAction, StrategyExpressionSemantics } from "@/types/strategy-builder-semantics.types";
+import type {
+  StrategyBuilderSelectionMember,
+  StrategyComponent,
+  StrategyGroup,
+  StrategyParameterConstraint,
+  StrategyParameterSpecification,
+  StrategyScaleIn,
+  StrategyScaleOut,
+  StrategySelection
+} from "@/types/strategy-builder-composition.types";
 
 export type StrategyOrderType = "Market" | "Limit";
 export type StrategyLegSide = "Buy" | "Sell";
@@ -24,6 +40,8 @@ export interface StrategySeries {
   name: string;
   expression: string;
   economicInput?: { receiptSha256: string; nativeUnits: string; maxObservationAgeDays: number };
+  /** Group the series is calculated for; its expression reads each instrument as `member`. */
+  forEach?: string;
 }
 
 export interface StrategyBaseAllocation {
@@ -61,6 +79,8 @@ export interface StrategyTradeRule {
    * sized by what those fills raised. Defaults to false on the server.
    */
   balanceLegs: boolean;
+  scaleIns?: StrategyScaleIn[];
+  scaleOuts?: StrategyScaleOut[];
   entryOrder: StrategyOrderSettings;
   exitOrder: StrategyOrderSettings;
 }
@@ -111,6 +131,15 @@ export interface StrategyDefinition {
   data: StrategyDataPolicy;
   maxOpenTrades: number;
   allowShort: boolean;
+  /** Absent on a definition saved before the version existed, which is `builder-v1`. */
+  expressionSemantics?: StrategyExpressionSemantics;
+  // Absent unless used, so a definition without them keeps its saved revision.
+  groups?: StrategyGroup[];
+  components?: StrategyComponent[];
+  selections?: StrategySelection[];
+  parameterSpecifications?: Record<string, StrategyParameterSpecification>;
+  parameterConstraints?: StrategyParameterConstraint[];
+  strictUnits?: boolean;
 }
 
 export type StrategyDiagnosticSeverity = "Warning" | "Error";
@@ -163,37 +192,8 @@ export interface StrategyBuilderValidation {
   securityMasterAvailable?: boolean;
   /** One per declared instrument, in declaration order; null or absent means unknown. */
   instruments?: StrategyInstrumentCard[] | null;
-}
-
-export interface StrategyBuilderFunctionParameter {
-  name: string;
-  description: string;
-  optional: boolean;
-  constant: boolean;
-}
-
-export interface StrategyBuilderCatalogFunction {
-  name: string;
-  category: string;
-  signature: string;
-  description: string;
-  parameters: StrategyBuilderFunctionParameter[];
-  /** May only be used inside a series expression. */
-  seriesOnly: boolean;
-}
-
-export interface StrategyBuilderCatalogTerm {
-  name: string;
-  description: string;
-}
-
-export interface StrategyBuilderCatalog {
-  functions: StrategyBuilderCatalogFunction[];
-  fields: StrategyBuilderCatalogTerm[];
-  variables: StrategyBuilderCatalogTerm[];
-  operators: StrategyBuilderCatalogTerm[];
-  /** Read as `Alias.name`; each exists only for instruments that have it on record. */
-  referenceFields?: StrategyBuilderCatalogTerm[];
+  /** Every series as it is evaluated, for a definition that uses groups or components. */
+  expandedSeries?: { name: string; expression: string }[];
 }
 
 export interface StrategyBuilderExample {
@@ -282,10 +282,16 @@ export interface StrategyBuilderBacktestRequest {
    */
   workingSetId?: string | null;
   /**
+   * Read only data received up to this instant. Pass an earlier run's `dataReceivedThroughUtc` to repeat it
+   * after bars were downloaded again.
+   */
+  dataReceivedThroughUtc?: string | null;
+  /**
    * Name of one of the definition's series to split trades by: those entered while it was above
    * zero against those entered while it was not. A name that is not a series is refused with 400.
    */
   regimeSeries?: string | null;
+  benchmarkSymbol?: string | null;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -441,20 +447,13 @@ export interface StrategyBuilderFill {
   commission: number;
 }
 
-export type StrategyBuilderJournalAction =
-  | "EstablishBase"
-  | "Blocked"
-  | "Enter"
-  | "Exit"
-  | "Rebalance"
-  | "Halt"
-  | "Resume";
-
 export interface StrategyBuilderJournalEvent {
   rule: string | null;
   action: StrategyBuilderJournalAction;
   reason: string | null;
   notional: number | null;
+  /** For a selection: what it holds and has just dropped. */
+  members?: StrategyBuilderSelectionMember[];
 }
 
 export interface StrategyBuilderJournalDay {
@@ -535,6 +534,10 @@ export interface StrategyBuilderBacktestResponse {
   dataSources?: StrategyBuilderDataSource[] | null;
   /** The sealed research working set the run read; null when it read the data root as is. */
   workingSet?: ResearchWorkingSetEvidence | null;
+  benchmark?: BenchmarkRelativeMetrics | null;
+  /** The run read data received up to this instant; absent from a service that predates it. */
+  dataReceivedThroughUtc?: string | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 /** The sealed research working set a run read, verified immediately before replay. */
@@ -644,8 +647,12 @@ export interface StrategyBuilderSelectionEvidence {
   status: StrategyBuilderSelectionStatus;
   /** Runs of this study that produced a result. */
   trials: number;
-  /** Earlier runs on the same data the request declared. */
+  /** Earlier runs allowed for: those the request declared plus `countedPriorTrials`. */
   priorTrials: number;
+  /** The part of `priorTrials` counted from the record of variants tried on the saved definition. */
+  countedPriorTrials?: number;
+  /** True when the record of earlier variants could not be read, so these figures allow for too few runs. */
+  earlierCountUnreadable?: boolean;
   /** Index into `runs` of the run assessed. */
   selectedRun?: number | null;
   selected?: StrategyBuilderReturnStatistics | null;
@@ -727,6 +734,9 @@ export interface StrategyBuilderSweepResponse {
   stability?: StrategyBuilderParameterStability | null;
   /** Null when the study did not run, or from a server that does not measure it. */
   overfitting?: StrategyBuilderOverfittingEvidence | null;
+  /** The retained experiment a counted sweep was kept as; absent when it was not kept. */
+  experimentId?: string | null;
+  windowUse?: import("./strategy-builder-history.types").StrategyBuilderWindowUse | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {
@@ -836,44 +846,6 @@ export interface StrategyBuilderCostSensitivityResponse {
 }
 
 // --- Source comparison (`/provider-sensitivity`) ---
-
-export interface StrategyBuilderProviderSensitivityRequest {
-  backtest: StrategyBuilderBacktestRequest;
-  /** How far two sources' closes may differ before the day counts as disputed. Server default 10. */
-  priceToleranceBasisPoints?: number;
-  /** Sources to compare; omitted compares every stored source. */
-  sources?: string[];
-}
-
-/** The backtest as run on one source's bars alone. */
-export interface StrategyBuilderProviderRun {
-  source: string;
-  status: StrategyBuilderProviderRunStatus;
-  /** Bars the source holds for each instrument in the window. */
-  coverage: StrategyBuilderDataSource[];
-  /** Instruments it holds no bars for; a source with any is not run. */
-  missingSymbols: string[];
-  summary?: StrategyBuilderBacktestSummary | null;
-  ruleContribution?: number | null;
-  entries?: number | null;
-  closedTrades?: number | null;
-  error?: string | null;
-}
-
-export interface StrategyBuilderProviderSensitivityResponse {
-  /** Found by the unrestricted replay, including on a source-selection refusal. */
-  storedSources?: string[] | null;
-  datasetIdentity?: string | null;
-  validation: StrategyBuilderValidation;
-  priceToleranceBasisPoints: number;
-  /** The run on every stored bar, whatever its source. */
-  asStored?: StrategyBuilderBacktestSummary | null;
-  /** One row per source; absent when the study could not run. */
-  runs?: StrategyBuilderProviderRun[] | null;
-  comparisons?: StrategyBuilderProviderComparison[] | null;
-  warnings?: string[] | null;
-  error?: string | null;
-}
 
 // --- Period and combination studies (`/periods`, `/combination`) ---
 
@@ -1276,6 +1248,8 @@ export interface StrategyBuilderWalkForwardEvidence {
   testDays: number;
   stepDays: number;
   anchoredTraining: boolean;
+  /** Days left unused between each training period and its test period; omitted when zero. */
+  embargoDays?: number;
   objective: StrategyBuilderObjective;
   parameters: StrategyBuilderParameterRange[];
   windows: number;
@@ -1450,33 +1424,11 @@ export type StrategyBuilderDiscoveryMetric =
   | "TradedDayShare"
   | "LastClose"
   | "TrailingDividendYield"
-  | "ReportedFact";
-/** Shape of a reported period: fiscal year, fiscal quarter, or a balance at one date. */
-export type EdgarReportingPeriod = "Annual" | "Quarterly" | "Instant";
+  | "ReportedFact"
+  | "ReportedGrowth"
+  | "ReportedRatio"
+  | "EarningsYield";
 
-/** Which issuer-reported EDGAR value a `ReportedFact` term reads. Nothing is converted or substituted. */
-export interface StrategyBuilderDiscoveryFact {
-  concept: string;
-  /** Reported unit, e.g. "USD" or "USD/shares"; the threshold is in this unit. */
-  unit: string;
-  period?: EdgarReportingPeriod;
-  taxonomy?: string;
-  /** Days the latest period may have ended before the screen date; 456 annual / 200 otherwise when omitted. */
-  maxPeriodAgeDays?: number | null;
-}
-
-/** The filing a reported value was read from. */
-export interface StrategyBuilderDiscoveryReportedEvidence {
-  cik: string;
-  datasetId: string;
-  form?: string | null;
-  accessionNumber?: string | null;
-  filedDate?: string | null;
-  periodStart?: string | null;
-  periodEnd: string;
-  fiscalYear?: number | null;
-  fiscalPeriod?: string | null;
-}
 export type StrategyBuilderDiscoveryPriceBasis = "AsTraded" | "Adjusted";
 export type StrategyBuilderDiscoveryComparison = "AtLeast" | "AtMost" | "Between";
 export type StrategyBuilderDiscoveryMissingPolicy = "Exclude" | "KeepAsUnverified";
@@ -1495,7 +1447,7 @@ export interface StrategyBuilderDiscoveryCriterion {
   window?: number;
   /** Required for currency-denominated metrics; other currencies are not converted. */
   currency?: string | null;
-  /** Required for `ReportedFact`, not allowed otherwise. */
+  /** Required for fundamental metrics, not allowed otherwise. */
   fact?: StrategyBuilderDiscoveryFact | null;
 }
 
@@ -1539,6 +1491,8 @@ export interface StrategyBuilderDiscoveryMetricValue {
   unavailable?: string | null;
   fact?: StrategyBuilderDiscoveryFact | null;
   reported?: StrategyBuilderDiscoveryReportedEvidence | null;
+  /** The amounts a calculated fundamental metric was worked out from. */
+  inputs?: StrategyBuilderDiscoveryInput[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCriterionResult {
@@ -1774,6 +1728,8 @@ export interface StrategyBuilderDiscoveryCompareRequest {
   window?: number;
   priceBasis?: StrategyBuilderDiscoveryPriceBasis;
   barSource?: string | null;
+  /** Fundamental metrics to show for every candidate, read as a screen reads them. */
+  fundamentals?: StrategyBuilderDiscoveryFundamental[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCompareSeries {
@@ -1784,6 +1740,8 @@ export interface StrategyBuilderDiscoveryCompareSeries {
   metrics: StrategyBuilderDiscoveryMetricValue[];
   quality: StrategyBuilderDiscoveryDataQuality;
   error?: string | null;
+  /** The requested fundamental metrics, in request order; given even when prices could not be compared. */
+  fundamentals?: StrategyBuilderDiscoveryMetricValue[] | null;
 }
 
 export interface StrategyBuilderDiscoveryCompareResponse {

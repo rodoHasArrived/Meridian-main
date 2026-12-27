@@ -13,7 +13,9 @@ public sealed record CostAndFillSettings(
     decimal MarketImpactCoefficient,
     decimal MaxParticipationRate,
     FillTiming FillTiming,
-    FillConservatism FillConservatism)
+    FillConservatism FillConservatism,
+    string? CommissionScheduleId = null,
+    string? CommissionScheduleVersion = null)
 {
     /// <summary>The settings a <see cref="BacktestRequest"/> uses when none are given.</summary>
     public static CostAndFillSettings RequestDefaults { get; } = FromRequest(new BacktestRequest(
@@ -31,7 +33,9 @@ public sealed record CostAndFillSettings(
             request.MarketImpactCoefficient,
             request.MaxParticipationRate,
             request.FillTiming,
-            request.FillConservatism);
+            request.FillConservatism,
+            request.CommissionScheduleId,
+            request.CommissionScheduleVersion);
     }
 
     /// <summary>Returns <paramref name="request"/> with these cost and fill settings applied.</summary>
@@ -48,7 +52,9 @@ public sealed record CostAndFillSettings(
             MarketImpactCoefficient = MarketImpactCoefficient,
             MaxParticipationRate = MaxParticipationRate,
             FillTiming = FillTiming,
-            FillConservatism = FillConservatism
+            FillConservatism = FillConservatism,
+            CommissionScheduleId = CommissionScheduleId,
+            CommissionScheduleVersion = CommissionScheduleVersion
         };
     }
 
@@ -76,6 +82,8 @@ public sealed record CostAndFillSettings(
             problems.Add("Market impact coefficient cannot be negative.");
         if (MaxParticipationRate is < 0 or > 1)
             problems.Add("Volume cap must be between 0 (no cap) and 1.");
+        if (Enum.IsDefined(CommissionKind))
+            problems.AddRange(CommissionScheduleSelection.Validate(CommissionKind, CommissionScheduleId, CommissionScheduleVersion));
         return problems;
     }
 }

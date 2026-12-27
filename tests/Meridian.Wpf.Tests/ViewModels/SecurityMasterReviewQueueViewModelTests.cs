@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.SecurityMaster;
 using Meridian.Wpf.ViewModels.SecurityMaster;
@@ -98,6 +99,26 @@ public sealed class SecurityMasterReviewQueueViewModelTests
         opened.Should().Be(row);
     }
 
+    [Fact]
+    public void Inbox_ProposedSecurity_ShowsItsSummaryAndNotTheDocument()
+    {
+        var workflow = Guid.NewGuid();
+        var row = SecurityMasterPendingRevisionRow.From(Revision(ApprovedRevision, SecurityMasterRevisionStateDto.Submitted, 2) with
+        {
+            FieldPath = "security.create",
+            FieldValue = "{\"displayName\":\"Example 5% 2031\"}",
+            ProposedSummary = "Bond: Example 5% 2031",
+            DraftedBy = "drafter",
+            WorkflowId = workflow
+        });
+
+        row.IsNewSecurity.Should().BeTrue();
+        row.Field.Should().Be("New security");
+        row.ProposedValue.Should().Be("Bond: Example 5% 2031");
+        row.DraftedBy.Should().Be("drafter");
+        row.WorkflowId.Should().Be(workflow);
+    }
+
     // ── Held amendments ───────────────────────────────────────────────────────
 
     [Fact]
@@ -182,6 +203,23 @@ public sealed class SecurityMasterReviewQueueViewModelTests
 
         queue.StatusText.Should().Be("Sync opened 3, refreshed 4 and closed 1 case(s). No open cases.");
         await client.Received(1).ListExceptionCasesAsync("Open", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExceptionQueue_Scan_ReportsWhatItFound_AndNamesARefusal()
+    {
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.RunQualityScanAsync(Arg.Any<CancellationToken>()).Returns(
+            ApiResponse<SecurityMasterQualityReportDto>.Ok(new(DateTimeOffset.UnixEpoch, 412, 7, [])),
+            ApiResponse<SecurityMasterQualityReportDto>.Fail(string.Empty, 403));
+        var queue = new SecurityMasterExceptionQueueViewModel(client);
+
+        await queue.ScanCommand.ExecuteAsync(null);
+        queue.StatusText.Should().Be("Scan checked 412 active securities and found 7 violation(s). Sync cases to update the queue.");
+
+        await queue.ScanCommand.ExecuteAsync(null);
+        queue.ErrorText.Should().Be("You don't have permission to run the Security Master quality scan.");
+        queue.ScanCommand.CanExecute(null).Should().BeTrue();
     }
 
     [Fact]

@@ -46,9 +46,6 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics()));
         }
 
-        // IReconnectionMetrics - injectable metrics for WebSocket reconnection tracking.
-        services.AddSingleton<IReconnectionMetrics, PrometheusReconnectionMetrics>();
-
         // DataQualityMonitoringService - orchestrates all quality monitoring components
         services.AddSingleton<DataQualityMonitoringService>(sp =>
         {
@@ -61,6 +58,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 new DataQualityMonitoringConfig
                 {
                     ReportOutputDirectory = reportOutputDirectory,
+                    DiscrepancyHistoryDirectory = Path.Combine(configStore.GetDataRoot(appConfig), "_quality", "provider-discrepancies"),
                     CrossProviderPolicy = ResolveCrossProviderPolicy(appConfig),
                     AssetClassResolver = CrossProviderToleranceResolver.FromSymbolRegistry(symbolRegistry)
                 },
@@ -123,7 +121,11 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 policy,
                 JsonlBatchOptions.Default,
                 logger,
-                sp.GetService<MarketDataDispositionAssessor>());
+                sp.GetService<MarketDataDispositionAssessor>(),
+                PipelineDurabilityPaths.SinkCheckpointPath(storageOptions.RootPath, workload),
+                sp.GetService<IFileMaintenanceService>() is { } maintenance
+                    ? (files, ct) => CompressClosedFilesAsync(maintenance, files, logger, ct)
+                    : null);
         });
 
         // ParquetStorageSink - writes events to Parquet files (optional). Shares the same
@@ -150,13 +152,16 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         {
             var storageOptions = sp.GetRequiredService<StorageOptions>();
             var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<CompositeSink>>();
+            // The pipeline commits its WAL once a flush succeeds, so events one sink missed must be
+            // recorded before then or they are gone.
+            var backlogDirectory = PipelineDurabilityPaths.SinkBacklogDirectory(storageOptions.RootPath, workload);
 
             // New plugin-based path: build composite from the configured sink list.
             if (storageOptions.ActiveSinks is { Count: > 0 })
             {
                 var registry = sp.GetRequiredService<StorageSinkRegistry>();
                 var sinks = BuildSinksFromRegistry(storageOptions.ActiveSinks, registry, sp);
-                return sinks.Count == 1 ? sinks[0] : new CompositeSink(sinks, logger);
+                return sinks.Count == 1 ? sinks[0] : new CompositeSink(sinks, logger, backlogDirectory: backlogDirectory);
             }
 
             // Legacy path: EnableParquetSink flag (retained for backward compatibility).
@@ -164,7 +169,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             if (storageOptions.EnableParquetSink)
             {
                 var parquetSink = sp.GetRequiredService<ParquetStorageSink>();
-                return new CompositeSink(new IStorageSink[] { jsonlSink, parquetSink }, logger);
+                return new CompositeSink(new IStorageSink[] { jsonlSink, parquetSink }, logger, backlogDirectory: backlogDirectory);
             }
 
             return jsonlSink;
@@ -180,6 +185,9 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 SyncMode = Storage.Archival.WalSyncMode.BatchedSync,
                 SyncBatchSize = 1000,
                 MaxFlushDelay = TimeSpan.FromSeconds(1),
+                ArchiveRetention = storageOptions.WalArchiveRetentionDays is > 0 and var days ? TimeSpan.FromDays(days) : null,
+                ArchiveMaxBytes = storageOptions.WalArchiveMaxBytes is > 0 and var maxBytes ? maxBytes : null,
+                IsPayloadReadable = IsMarketEventPayload,
                 LegacySegmentDirectory = PipelineDurabilityPaths.AdoptsLegacyState(workload)
                     ? PipelineDurabilityPaths.LegacyWalDirectory(storageOptions.RootPath)
                     : null
@@ -265,6 +273,8 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             // non-positive values fall back to the pipeline's built-in defaults (30s / 60s).
             var finalFlushTimeout = ToPositiveTimeout(config.Pipeline?.FinalFlushTimeoutSeconds);
             var sinkFlushTimeout = ToPositiveTimeout(config.Pipeline?.SinkFlushTimeoutSeconds);
+            // Zero or a negative value restores a flush and commit for every batch.
+            var checkpointInterval = TimeSpan.FromMilliseconds(config.Pipeline?.CheckpointIntervalMilliseconds ?? 1_000);
 
             return new EventPipeline(
                 sink,
@@ -278,7 +288,8 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                 validator: validator,
                 deadLetterSink: deadLetterSink,
                 dedupLedger: dedupLedger,
-                consumerCount: wal is null && validator is null && dedupLedger is null && Environment.ProcessorCount > 2 ? 2 : 1);
+                consumerCount: wal is null && validator is null && dedupLedger is null && Environment.ProcessorCount > 2 ? 2 : 1,
+                checkpointInterval: checkpointInterval);
         });
 
         services.AddSingleton<DualPathEventPipeline>(sp =>
@@ -310,6 +321,49 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Gzips the live sink's own data files whose partition period closed at least an hour ago. The hour lets late events
+    /// arrive while the file is still plain; one that arrives later is appended to the archive. A file
+    /// whose name carries no period may still be growing, so it stays plain. The source is deleted only
+    /// after its archive is verified, so no second backup copy is kept.
+    /// </summary>
+    private static async Task CompressClosedFilesAsync(
+        IFileMaintenanceService maintenance, IReadOnlyList<string> files, Microsoft.Extensions.Logging.ILogger? logger, CancellationToken ct)
+    {
+        var result = await maintenance.CompressAsync(new FileCompressionOptions(
+            BackupBeforeCompression: false,
+            Paths: [.. files],
+            MinimumQuietPeriod: TimeSpan.FromHours(1),
+            OnlyClosedPeriods: true,
+            RequireDatedPeriod: true), ct).ConfigureAwait(false);
+        if (logger is null)
+            return;
+        if (result.Errors.Count > 0)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger,
+                "Compressed {CompressedCount} closed data files; {ErrorCount} stayed plain. First reason: {Reason}",
+                result.FilesCompressed, result.Errors.Count, result.Errors[0]);
+        }
+        else if (result.FilesCompressed > 0)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(logger,
+                "Compressed {CompressedCount} closed data files from {BytesBefore} to {BytesAfter} bytes",
+                result.FilesCompressed, result.BytesBefore, result.BytesAfter);
+        }
+    }
+
+    private static bool IsMarketEventPayload(Storage.Archival.WalRecord record)
+    {
+        try
+        {
+            return record.DeserializePayload<Domain.Events.MarketEvent>() is not null;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

@@ -13,6 +13,15 @@ public interface ISecurityMasterReportingQueryService
         string? provider,
         DateTimeOffset asOfUtc,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// The same reference for a ledger account that already carries its SecurityId. The identity is
+    /// taken as given: no ticker is consulted, so a renamed or reused ticker cannot change it.
+    /// </summary>
+    Task<SecurityMasterReportingReference?> GetReportingReferenceByIdAsOfAsync(
+        Guid securityId,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct = default);
 }
 
 /// <summary>How a reporting reference was resolved.</summary>

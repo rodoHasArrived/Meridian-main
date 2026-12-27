@@ -187,7 +187,20 @@ export interface ProviderSetupInstitutionSearchState {
     institutionLabel: string | null;
     environmentLabel: string;
   } | null;
-  linkedEvidence: ReturnType<typeof plaidExchangeSnapshot>;
+  linkedEvidence: {
+    pendingMapping: boolean;
+    itemId: string;
+    institutionName: string;
+    status: string;
+    accountCountLabel: string;
+    accounts: Array<{
+      id: string;
+      name: string;
+      detail: string;
+    }>;
+    requestId: string | null;
+  } | null;
+  connectionEvidence: ReturnType<typeof plaidExchangeSnapshot>;
   sandboxGuide: {
     title: string;
     detail: string;

@@ -1,53 +1,20 @@
 import { CommonDeposits } from "@/screens/margin-control-center-screen.common-deposit";
-import { TableWorkbench } from "@/components/meridian/table-workbench";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { listMarginStressRuns, getMarginStressRun, runMarginStress, verifyMarginStressRun } from "@/lib/api";
-import { formatMoney, formatNumber, formatPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
-import { cureLabel, parseProposals, ProposalEditor, ProposalResults, type ProposalAccountOption, type ProposalDraft } from "@/screens/margin-control-center-screen.stress-proposals";
-import type {
-  MarginStressAccountResult,
-  MarginStressRun,
-  MarginStressRunSummary,
-  MarginStressRunVerification,
-  MarginStressScenario
-} from "@/types";
+import { parseProposals, ProposalEditor, ProposalResults, type ProposalAccountOption, type ProposalDraft } from "@/screens/margin-control-center-screen.stress-proposals";
+import { DEFAULT_DRAFTS, draft, MAX_SCENARIOS, parseDrafts, restoreProposals, restoreScenarios, type ScenarioDraft } from "@/screens/margin-control-center-screen.stress-authoring";
+import { StressResults, type ResultRow } from "@/screens/margin-control-center-screen.stress-results";
+import { RetainedRuns } from "@/screens/margin-control-center-screen.stress-history";
+import { RetainedScenarioComparison } from "@/screens/margin-control-center-screen.stress-comparison";
+import { useFundAccountScopeSelection } from "@/lib/operating-scope/scope-picker-context";
+import type { MarginStressRun, MarginStressRunSummary, MarginStressRunVerification } from "@/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** One editable scenario row. Every field is text so a blank stays blank instead of becoming zero. */
-export interface ScenarioDraft {
-  key: number;
-  name: string;
-  priceChange: string;
-  symbolShocks: string;
-  longMaintenance: string;
-  shortMaintenance: string;
-  baseRate: string;
-  stressedRate: string;
-  horizonDays: string;
-  basis: "360" | "365";
-}
-
-interface ResultRow {
-  scenario: string;
-  account: MarginStressAccountResult;
-}
-
-const MAX_SCENARIOS = 8;
-
-let nextKey = 1;
-function draft(partial: Partial<ScenarioDraft>): ScenarioDraft {
-  return { key: nextKey++, name: "", priceChange: "", symbolShocks: "", longMaintenance: "", shortMaintenance: "", baseRate: "", stressedRate: "", horizonDays: "30", basis: "360", ...partial };
-}
-
-const DEFAULT_DRAFTS = (): ScenarioDraft[] => [
-  draft({ name: "Equity -20%", priceChange: "-20" }),
-  draft({ name: "Equity -20%, financing +250bp", priceChange: "-20", baseRate: "5", stressedRate: "7.5" })
-];
+export { parseDrafts, type ScenarioDraft } from "@/screens/margin-control-center-screen.stress-authoring";
 
 /**
  * Hypothetical stress of the retained brokerage accounts shown above: price shocks, a modeled
@@ -56,6 +23,17 @@ const DEFAULT_DRAFTS = (): ScenarioDraft[] => [
  * requirements, and nothing here can place an order or move cash.
  */
 export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccountOption[] }) {
+  const scope = useFundAccountScopeSelection()?.scope;
+  // Changing the operating context or visible account population discards frozen selections and
+  // aborts every pending request. A refresh of the same accounts does not refresh a frozen baseline.
+  const scopeKey = JSON.stringify([
+    scope?.entityId, scope?.fundId, scope?.fundAccountId,
+    accounts.map(({ providerId, accountId, currency }) => [providerId, accountId, currency]).sort()
+  ]);
+  return <ScopedMarginStressPanel key={scopeKey} accounts={accounts} />;
+}
+
+function ScopedMarginStressPanel({ accounts }: { accounts: ProposalAccountOption[] }) {
   const [drafts, setDrafts] = useState<ScenarioDraft[]>(DEFAULT_DRAFTS);
   const [proposalDrafts, setProposalDrafts] = useState<ProposalDraft[]>([]);
   const [retain, setRetain] = useState(false);
@@ -63,32 +41,71 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState<MarginStressRun | null>(null);
+  const [sourceRun, setSourceRun] = useState<MarginStressRun | null>(null);
   const [selected, setSelected] = useState<ResultRow | null>(null);
   const [runs, setRuns] = useState<MarginStressRunSummary[]>([]);
   const [runsError, setRunsError] = useState<string | null>(null);
   const [verification, setVerification] = useState<MarginStressRunVerification | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const pendingList = useRef<AbortController | null>(null);
+  const pendingVerification = useRef<AbortController | null>(null);
+  const editor = useRef<HTMLFormElement | null>(null);
   // The latest result request (run or open) and the latest verification win; older replies are dropped.
   const resultToken = useRef(0);
   const verifyToken = useRef(0);
 
   const loadRuns = useCallback(async () => {
+    pendingList.current?.abort();
+    const controller = new AbortController();
+    pendingList.current = controller;
     try {
-      setRuns(await listMarginStressRuns());
+      const summaries = await listMarginStressRuns({ signal: controller.signal });
+      if (controller.signal.aborted || pendingList.current !== controller) return;
+      setRuns(summaries);
       setRunsError(null);
     } catch (reason) {
-      setRunsError(reason instanceof Error ? reason.message : "Retained stress runs could not be listed.");
+      if (!controller.signal.aborted && pendingList.current === controller) setRunsError(reason instanceof Error ? reason.message : "Retained stress runs could not be listed.");
     }
   }, []);
 
   useEffect(() => {
     void loadRuns();
-    return () => pending.current?.abort();
+    return () => {
+      pending.current?.abort();
+      pendingList.current?.abort();
+      pendingVerification.current?.abort();
+    };
   }, [loadRuns]);
 
   const parsed = parseDrafts(drafts);
   const parsedProposals = parseProposals(proposalDrafts);
   const inputErrors = [...parsed.errors, ...parsedProposals.errors];
+  const proposalAccounts = sourceRun ? sourceRun.baselines.map((baseline) => ({
+    providerId: baseline.providerId, accountId: baseline.accountId, currency: baseline.currency,
+    symbols: [...new Set(baseline.positions.map((position) => position.symbol))]
+  })) : accounts;
+
+  const cancelPending = () => {
+    pending.current?.abort();
+    pendingVerification.current?.abort();
+    resultToken.current++;
+    verifyToken.current++;
+    setRunning(false);
+    setVerification(null);
+    setError(null);
+  };
+
+  const revise = (retained: MarginStressRun) => {
+    if (!retained.retained || retained.modelVersion !== "3") return;
+    cancelPending();
+    setSourceRun(retained);
+    setDrafts(restoreScenarios(retained));
+    setProposalDrafts(restoreProposals(retained));
+    setNote(retained.note ?? "");
+    setRetain(true);
+    editor.current?.focus();
+    editor.current?.scrollIntoView?.({ block: "start", behavior: "auto" });
+  };
 
   const execute = async () => {
     if (inputErrors.length > 0) return;
@@ -97,6 +114,7 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
     pending.current = controller;
     const token = ++resultToken.current;
     verifyToken.current++;
+    pendingVerification.current?.abort();
     setRunning(true);
     setError(null);
     setVerification(null);
@@ -105,7 +123,8 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
         scenarios: parsed.scenarios,
         retain,
         note: note.trim() || null,
-        proposals: parsedProposals.proposals.length > 0 ? parsedProposals.proposals : null
+        proposals: parsedProposals.proposals.length > 0 ? parsedProposals.proposals : null,
+        ...(sourceRun ? { sourceRunId: sourceRun.runId } : {})
       }, { signal: controller.signal });
       if (controller.signal.aborted || token !== resultToken.current) return;
       setRun(result);
@@ -120,30 +139,36 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
 
   const openRun = async (runId: string) => {
     pending.current?.abort();
+    pendingVerification.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setRunning(false);
     const token = ++resultToken.current;
     verifyToken.current++;
     setError(null);
     setVerification(null);
     try {
-      const opened = await getMarginStressRun(runId);
-      if (token !== resultToken.current) return;
+      const opened = await getMarginStressRun(runId, { signal: controller.signal });
+      if (controller.signal.aborted || token !== resultToken.current) return;
       setRun(opened);
       setSelected(null);
     } catch (reason) {
-      if (token === resultToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be opened.");
+      if (!controller.signal.aborted && token === resultToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be opened.");
     }
   };
 
   const verifyRun = async (runId: string) => {
+    pendingVerification.current?.abort();
+    const controller = new AbortController();
+    pendingVerification.current = controller;
     const token = ++verifyToken.current;
     setError(null);
     setVerification(null);
     try {
-      const result = await verifyMarginStressRun(runId);
-      if (token === verifyToken.current) setVerification(result);
+      const result = await verifyMarginStressRun(runId, { signal: controller.signal });
+      if (!controller.signal.aborted && token === verifyToken.current) setVerification(result);
     } catch (reason) {
-      if (token === verifyToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be verified.");
+      if (!controller.signal.aborted && token === verifyToken.current) setError(reason instanceof Error ? reason.message : "The retained run could not be verified.");
     }
   };
 
@@ -155,12 +180,28 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
       <CardHeader>
         <CardTitle>Stress scenarios (hypothetical)</CardTitle>
         <CardDescription>
-          Apply price and financing shocks to the latest retained account snapshots above and compare the modeled outcome.
+          Apply price and financing shocks to account evidence, or revise assumptions on a saved run&apos;s frozen baseline.
           Results are Meridian model estimates, not balances or broker requirements, and nothing here places orders or moves cash.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 p-4">
+        <section className="rounded-[2px] border border-border p-3 text-xs leading-5" aria-label="Scenario baseline">
+          {sourceRun ? <>
+            <p className="font-medium">Frozen baseline from run <span className="font-mono">{sourceRun.runId}</span></p>
+            <p>All {sourceRun.baselines.length} account baseline(s) retained with this run will be reused. Current statement evidence is not refreshed for this execution.</p>
+            <ul className="list-disc pl-5">{sourceRun.baselines.map((baseline) => <li key={JSON.stringify([baseline.providerId, baseline.accountId])}>
+              {baseline.providerId} · {baseline.accountId} · {baseline.currency} · observed {formatDateTimeLabel(baseline.asOf)}
+            </li>)}</ul>
+            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => { cancelPending(); setSourceRun(null); }}>Use latest account evidence</Button>
+            <p className="mt-1 text-muted-foreground">Switching to latest evidence keeps the edited assumptions and proposals; the baseline may differ.</p>
+          </> : <>
+            <p className="font-medium">Latest account evidence</p>
+            <p>Execution uses the latest retained statement for every authorized account. The shell&apos;s selected fund or account does not narrow this analysis. Open a saved run to revise its frozen baseline.</p>
+          </>}
+        </section>
         <form
+          ref={editor}
+          tabIndex={-1}
           className="flex flex-col gap-3"
           aria-label="Scenario definitions"
           onSubmit={(event) => {
@@ -196,7 +237,7 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
               </div>
             </fieldset>
           ))}
-          <ProposalEditor drafts={proposalDrafts} accounts={accounts} onChange={setProposalDrafts} />
+          <ProposalEditor drafts={proposalDrafts} accounts={proposalAccounts} onChange={setProposalDrafts} />
           <div className="flex flex-wrap items-end gap-3">
             <Button type="button" size="sm" variant="outline" onClick={() => setDrafts((current) => [...current, draft({ name: `Scenario ${current.length + 1}` })])} disabled={drafts.length >= MAX_SCENARIOS} disabledReason={`At most ${MAX_SCENARIOS} scenarios compare in one run.`}>
               Add scenario
@@ -212,219 +253,32 @@ export function MarginStressPanel({ accounts = [] }: { accounts?: ProposalAccoun
             <Button type="submit" size="sm" disabled={inputErrors.length > 0} disabledReason="Fix the scenario and proposal inputs first." busy={running} busyLabel="Running…">
               Run scenarios
             </Button>
+            {running ? <Button type="button" size="sm" variant="outline" onClick={() => { cancelPending(); void loadRuns(); }}>Cancel request</Button> : null}
           </div>
           {inputErrors.length > 0 ? (
             <ul className="list-disc pl-5 text-xs text-destructive" aria-label="Scenario input problems">
               {inputErrors.map((message) => <li key={message}>{message}</li>)}
             </ul>
           ) : null}
+          {running ? <p className="text-xs text-muted-foreground" role="status">Running against the selected baseline. Cancelling stops this request; a run already retained can be reopened from history.</p> : null}
         </form>
 
         {error ? <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">{error}</div> : null}
 
-        {run ? <StressResults run={run} selected={selected} onSelect={setSelected} /> : null}
+        {run ? <>
+          <StressResults run={run} selected={selected} onSelect={setSelected} />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Button type="button" size="sm" variant="outline" onClick={() => revise(run)} disabled={!run.retained || run.modelVersion !== "3"} disabledReason="Frozen-baseline revisions require a retained run from current model v3.">Revise on this baseline</Button>
+            <span className="text-muted-foreground">Restores this run&apos;s scenario assumptions, proposals and note into the editor. The retained result stays unchanged.</span>
+          </div>
+        </> : null}
         {run ? <CommonDeposits run={run} /> : null}
         {run ? <ProposalResults run={run} /> : null}
 
-        <RetainedRuns runs={runs} error={runsError} verification={verification} onOpen={(id) => void openRun(id)} onVerify={(id) => void verifyRun(id)} />
+        <RetainedRuns runs={runs} error={runsError} verification={verification} onOpen={(id) => void openRun(id)} onVerify={(id) => void verifyRun(id)} onRefresh={() => void loadRuns()} />
+        <RetainedScenarioComparison key={JSON.stringify([sourceRun?.runId, run?.runId])} runs={runs} referenceRun={sourceRun} candidateRun={run?.retained ? run : null} />
       </CardContent>
     </Card>
-  );
-}
-
-function StressResults({ run, selected, onSelect }: { run: MarginStressRun; selected: ResultRow | null; onSelect: (row: ResultRow) => void }) {
-  const rows: ResultRow[] = run.scenarios.flatMap((scenario) => scenario.accounts.map((account) => ({ scenario: scenario.scenario.name, account })));
-  return (
-    <section className="flex flex-col gap-3" aria-label="Stress results">
-      <div className="rounded-[2px] border border-amber-300/70 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
-        {run.authorityNote}{" "}
-        <span className="font-medium">Run</span> {run.runId} · model {run.modelId} v{run.modelVersion} · {formatDateTimeLabel(run.executedAtUtc)}
-        {run.retained ? " · retained" : " · not retained"}
-      </div>
-
-      <details className="text-xs">
-        <summary className="cursor-pointer font-medium">Scenario assumptions used in this run</summary>
-        {run.scenarios.map(({ scenario }, index) => (
-          <section key={index} className="mt-2" aria-label={`Assumptions for ${scenario.name}`}>
-            <h4 className="font-medium">{scenario.name}</h4>
-            <p>Uniform price change {scenario.equityPriceChangePercent}%</p>
-            {scenario.symbolShocks?.map((shock) => <p key={shock.symbol}>{shock.symbol} price override {shock.priceChangePercent}%</p>)}
-            <p>Long maintenance {scenario.longMaintenanceRatePercent == null ? "uses account regime default, if available" : `${scenario.longMaintenanceRatePercent}%`}</p>
-            <p>Short maintenance {scenario.shortMaintenanceRatePercent == null ? "uses account regime default, if available" : `${scenario.shortMaintenanceRatePercent}%`}</p>
-            <p>Base annual financing {scenario.baseFinancingRatePercent == null ? "unspecified" : `${scenario.baseFinancingRatePercent}%`}</p>
-            <p>Stressed annual financing {scenario.stressedFinancingRatePercent == null ? "unspecified" : `${scenario.stressedFinancingRatePercent}%`}</p>
-            <p>Horizon {scenario.horizonDays} days on a {scenario.dayCountBasis}-day basis</p>
-          </section>
-        ))}
-      </details>
-
-      {run.modelVersion === "1" && run.baselines.some((baseline) => baseline.positions.some((position) =>
-        position.treatment === "OptionNotModeled" && position.currency?.trim() &&
-        position.currency.trim().toUpperCase() !== baseline.currency.trim().toUpperCase())) ? (
-        <p role="alert">This retained model v1 result includes a foreign-currency option. Its maintenance, leverage, headroom and thresholds may combine currencies. Run the assumptions again with the current model.</p>
-      ) : null}
-      <HeadroomChart rows={rows} />
-
-      <div className="overflow-x-auto">
-        <TableWorkbench<ResultRow>
-          workbenchId="margin-stress-results"
-          sourceKey={JSON.stringify([run.runId, rows.length])}
-          rows={rows}
-          columns={[
-            { id: "scenario", label: "Scenario", exportValue: (row) => row.scenario, render: (row) => <>{row.scenario}</> },
-            { id: "account", label: "Account", exportValue: (row) => `${row.account.providerId}/${row.account.accountId}`, render: (row) => <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => onSelect(row)}>{row.account.providerId} · {row.account.accountId}</button> },
-            { id: "currency", label: "Currency", exportValue: (row) => row.account.currency, render: (row) => <>{row.account.currency || "Not reported"}</> },
-            { id: "coverage", label: "Coverage", exportValue: (row) => row.account.coverage, render: (row) => <Badge variant={row.account.coverage === "Complete" ? "success" : "warning"}>{row.account.coverage}</Badge> },
-            { id: "baseline-equity", label: "Reported equity", exportValue: (row) => row.account.baselineEquity, render: (row) => <>{money(row.account.baselineEquity, row.account.currency)}</> },
-            { id: "stressed-equity", label: "Modeled equity", exportValue: (row) => row.account.stressedEquity, render: (row) => <>{money(row.account.stressedEquity, row.account.currency)}</> },
-            { id: "change", label: "Change", exportValue: (row) => row.account.equityChangePercent, render: (row) => <>{money(row.account.equityChange, row.account.currency)} ({formatPercent(row.account.equityChangePercent, { maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable })})</> },
-            { id: "headroom", label: "Modeled headroom", exportValue: (row) => row.account.stressedModeledHeadroom, render: (row) => <>{money(row.account.stressedModeledHeadroom, row.account.currency)}</> },
-            { id: "breach", label: "Modeled breach", exportValue: (row) => row.account.modeledBreach, render: (row) => row.account.modeledBreach == null ? <>{VALUE_STATE_LABELS.unavailable}</> : row.account.modeledBreach ? <Badge variant="danger">Below modeled maintenance</Badge> : <>No</> },
-            { id: "financing", label: "Extra financing", exportValue: (row) => row.account.incrementalFinancingCost, render: (row) => <>{money(row.account.incrementalFinancingCost, row.account.currency)}</> },
-            { id: "after-financing", label: "Headroom after financing", exportValue: (row) => row.account.stressedHeadroomAfterFinancing, render: (row) => <>{money(row.account.stressedHeadroomAfterFinancing, row.account.currency)}</> },
-            { id: "reverse", label: "Uniform move to zero headroom", exportValue: (row) => row.account.uniformPriceChangeToZeroHeadroomPercent, render: (row) => <>{reverseLabel(row.account)}</> },
-            { id: "cure", label: "Modeled cure to zero headroom", exportValue: (row) => row.account.cure?.cashDepositToRestoreHeadroom ?? null, render: (row) => <>{cureLabel(row.account)}</> },
-            { id: "max-rate", label: "Break-even financing rate", exportValue: (row) => row.account.maximumFinancingRatePercentBeforeZeroHeadroom, render: (row) => <>{formatPercent(row.account.maximumFinancingRatePercentBeforeZeroHeadroom, { maximumFractionDigits: 2, fallback: VALUE_STATE_LABELS.unavailable })}</> }
-          ]}
-          getRowId={(row) => JSON.stringify([row.scenario, row.account.providerId, row.account.accountId])}
-          getSearchText={(row) => `${row.scenario} ${row.account.providerId} ${row.account.accountId}`}
-          completePopulation
-          sourceDescription="Modeled results for every visible account under each scenario, all against the same retained snapshots. Money stays in each account's reporting currency."
-          exportContext={{ runId: run.runId, modelVersion: run.modelVersion }}
-          ariaLabel="Stress results by scenario and account"
-          emptyText="No accounts were stressed."
-        />
-      </div>
-
-      {run.scenarios.map((scenario) => (
-        <div key={scenario.scenario.name} className="text-xs" aria-label={`Currency totals for ${scenario.scenario.name}`}>
-          <span className="font-medium">{scenario.scenario.name}:</span>{" "}
-          {scenario.currencyTotals.length === 0
-            ? "No account reported a currency."
-            : scenario.currencyTotals.map((total) => `${total.currency} ${money(total.baselineEquity, total.currency)} → ${money(total.stressedEquity, total.currency)} across ${total.accountCount} account(s), ${total.modeledBreachCount} modeled breach(es)${total.completeCoverageAccountCount < total.accountCount ? `, ${total.accountCount - total.completeCoverageAccountCount} with partial coverage` : ""}`).join(" · ")}
-        </div>
-      ))}
-
-      {selected ? <PositionDrillDown row={selected} baselines={run.baselines} /> : <p className="text-xs text-muted-foreground">Select an account to see position-level effects and warnings.</p>}
-
-      <details className="text-xs">
-        <summary className="cursor-pointer font-medium">Methodology and limitations</summary>
-        <ul className="mt-2 list-disc pl-5" aria-label="Stress methodology">{run.methodology.map((item) => <li key={item}>{item}</li>)}</ul>
-        <ul className="mt-2 list-disc pl-5 text-muted-foreground" aria-label="Stress limitations">{run.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
-      </details>
-    </section>
-  );
-}
-
-/** Baseline and stressed modeled headroom per account and scenario, scaled to the largest magnitude. */
-function HeadroomChart({ rows }: { rows: ResultRow[] }) {
-  const values = rows.flatMap((row) => [row.account.baselineModeledHeadroom, row.account.stressedModeledHeadroom]).filter((value): value is number => value != null);
-  const scale = Math.max(1, ...values.map((value) => Math.abs(value)));
-  if (values.length === 0) return null;
-  return (
-    <figure className="flex flex-col gap-1.5" aria-label="Modeled headroom by scenario">
-      <figcaption className="text-xs font-medium">Modeled headroom: reported snapshot vs scenario</figcaption>
-      {rows.map((row) => {
-        const stressed = row.account.stressedModeledHeadroom;
-        return (
-          <div key={`${row.scenario}:${row.account.providerId}:${row.account.accountId}`} className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-2 text-xs">
-            <span className="truncate">{row.scenario} · {row.account.accountId}</span>
-            <span className="relative h-3 rounded-[2px] bg-muted" aria-hidden="true">
-              {row.account.baselineModeledHeadroom != null ? <span className="absolute inset-y-0 left-0 rounded-[2px] bg-muted-foreground/30" style={{ width: `${Math.max(0, row.account.baselineModeledHeadroom) / scale * 100}%` }} /> : null}
-              {stressed != null ? <span className={stressed < 0 ? "absolute inset-y-0.5 left-0 rounded-[2px] bg-destructive" : "absolute inset-y-0.5 left-0 rounded-[2px] bg-primary"} style={{ width: `${Math.abs(stressed) / scale * 100}%` }} /> : null}
-            </span>
-            <span className="font-mono tabular-nums">{money(stressed, row.account.currency)}</span>
-          </div>
-        );
-      })}
-    </figure>
-  );
-}
-
-function PositionDrillDown({ row, baselines }: { row: ResultRow; baselines: MarginStressRun["baselines"] }) {
-  const { account } = row;
-  const baseline = baselines.find((item) => item.providerId === account.providerId && item.accountId === account.accountId);
-  const currencies = new Map(baseline?.positions.map((position) => [position.symbol, position.currency?.trim().toUpperCase()]));
-  const reportedCurrency = (position: MarginStressAccountResult["positions"][number]) =>
-    currencies.get(position.symbol) || (position.treatment === "ForeignCurrencyNotModeled" ? null : account.currency);
-  return (
-    <div className="flex flex-col gap-2" data-position-source="retained-statement">
-      <p className="text-xs font-medium">{row.scenario} · {account.providerId} · {account.accountId}</p>
-      <p className="text-xs text-muted-foreground">Source: the account&apos;s most recently retained broker statement, revalued under the scenario.</p>
-      {account.warnings.length > 0 ? (
-        <ul className="list-disc pl-5 text-xs text-amber-900" aria-label="Stress warnings">{account.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-      ) : null}
-      <div className="overflow-x-auto">
-        <TableWorkbench<MarginStressAccountResult["positions"][number]>
-          workbenchId="margin-stress-positions"
-          sourceKey={JSON.stringify([row.scenario, account.providerId, account.accountId])}
-          rows={account.positions}
-          columns={[
-            { id: "symbol", label: "Symbol", exportValue: (p) => p.symbol, render: (p) => <>{p.symbol}</> },
-            { id: "treatment", label: "Treatment", exportValue: (p) => p.treatment, render: (p) => <>{treatmentLabel(p.treatment)}</> },
-            { id: "currency", label: "Reported value currency", exportValue: reportedCurrency, render: (p) => <>{reportedCurrency(p) || VALUE_STATE_LABELS.unavailable}</> },
-            { id: "baseline", label: "Reported value", exportValue: (p) => reportedCurrency(p) === "MIXED" ? null : p.baselineMarketValue, render: (p) => <>{reportedCurrency(p) === "MIXED" ? VALUE_STATE_LABELS.unavailable : money(p.baselineMarketValue, reportedCurrency(p))}</> },
-            { id: "shock", label: "Price change", exportValue: (p) => p.priceChangePercent, render: (p) => <>{formatPercent(p.priceChangePercent, { maximumFractionDigits: 2, fallback: "Not revalued" })}</> },
-            { id: "stressed", label: "Modeled value", exportValue: (p) => p.stressedMarketValue, render: (p) => <>{money(p.stressedMarketValue, account.currency)}</> },
-            { id: "change", label: "Change", exportValue: (p) => p.valueChange, render: (p) => <>{money(p.valueChange, account.currency)}</> },
-            { id: "maintenance", label: "Modeled maintenance", exportValue: (p) => p.stressedModeledMaintenance, render: (p) => <>{money(p.stressedModeledMaintenance, account.currency)}</> }
-          ]}
-          getRowId={(p) => p.symbol}
-          getSearchText={(p) => `${p.symbol} ${p.treatment}`}
-          completePopulation
-          sourceDescription="Positions of the retained statement; options, other-currency and unvalued positions are listed but not revalued."
-          exportContext={{ currency: account.currency, account: account.accountId, scenario: row.scenario }}
-          ariaLabel="Position-level stress effects"
-          emptyText="The retained statement has no position rows for this account."
-        />
-      </div>
-    </div>
-  );
-}
-
-function RetainedRuns({ runs, error, verification, onOpen, onVerify }: {
-  runs: MarginStressRunSummary[];
-  error: string | null;
-  verification: MarginStressRunVerification | null;
-  onOpen: (runId: string) => void;
-  onVerify: (runId: string) => void;
-}) {
-  return (
-    <section className="flex flex-col gap-2" aria-label="Retained stress runs">
-      <p className="text-xs font-medium">Retained runs</p>
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      {runs.length === 0 && !error ? <p className="text-xs text-muted-foreground">No stress runs are retained yet.</p> : null}
-      <ul className="flex flex-col gap-1.5">
-        {runs.map((summary) => (
-          <li key={summary.runId} className="flex flex-wrap items-center gap-2 rounded-[2px] border border-border p-2 text-xs">
-            <span className="font-mono">{formatDateTimeLabel(summary.executedAtUtc)}</span>
-            <span>{summary.scenarioNames.join(", ")}</span>
-            <span className="text-muted-foreground">{summary.accountCount} account(s) · {summary.modeledBreachCount} modeled breach(es){summary.proposalCount ? ` · ${summary.proposalCount} proposal(s)` : ""} · model v{summary.modelVersion}{summary.executedBy ? ` · ${summary.executedBy}` : ""}</span>
-            {summary.note ? <span className="text-muted-foreground">“{summary.note}”</span> : null}
-            <span className="ml-auto flex gap-1.5">
-              <Button type="button" size="sm" variant="outline" onClick={() => onOpen(summary.runId)}>Open</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => onVerify(summary.runId)}>Verify</Button>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {verification ? (
-        <div className="rounded-[2px] border border-border p-3 text-xs" aria-label="Stress run verification">
-          <p>
-            <Badge variant={verification.reproductionStatus === "Reproduced" ? "success" : "warning"}>{verification.reproductionStatus}</Badge>{" "}
-            Run <span className="font-mono">{verification.runId}</span> recomputed from its retained baselines with model v{verification.currentModelVersion} (retained with v{verification.retainedModelVersion}).
-          </p>
-          {verification.differences.length > 0 ? <ul className="mt-1 list-disc pl-5">{verification.differences.map((item) => <li key={item}>{item}</li>)}</ul> : null}
-          <ul className="mt-1 list-disc pl-5">
-            {verification.baselineDrift.map((drift) => (
-              <li key={`${drift.providerId}:${drift.accountId}`}>
-                {drift.providerId} · {drift.accountId}: {drift.status === "Unchanged" ? "current evidence matches the retained baseline" : drift.status === "Changed" ? `evidence has changed since the run (now as of ${drift.currentAsOf ? formatDateTimeLabel(drift.currentAsOf) : "unknown"})` : "no current evidence is visible"}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </section>
   );
 }
 
@@ -435,92 +289,4 @@ function Field({ label, value, onChange, placeholder }: { label: string; value: 
       <Input className="mt-1" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
     </label>
   );
-}
-
-/** Turns editor rows into request scenarios. Blank optional fields stay null; malformed ones are errors. */
-export function parseDrafts(drafts: ScenarioDraft[]): { scenarios: MarginStressScenario[]; errors: string[] } {
-  const errors: string[] = [];
-  const scenarios = drafts.map((item, index) => {
-    const label = item.name.trim() || `Scenario ${index + 1}`;
-    if (!item.name.trim()) errors.push(`Scenario ${index + 1} needs a name.`);
-    const number = (text: string, what: string, required: boolean): number | null => {
-      const trimmed = text.trim();
-      if (!trimmed) {
-        if (required) errors.push(`${label}: ${what} is required.`);
-        return null;
-      }
-      const value = Number(trimmed);
-      if (!Number.isFinite(value)) {
-        errors.push(`${label}: ${what} must be a number.`);
-        return null;
-      }
-      return value;
-    };
-    const maintenance = (text: string, side: string): number | null => {
-      const rate = number(text, side + " maintenance", false);
-      if (rate != null && (rate < 0 || rate > 500)) {
-        errors.push(label + ": " + side + " maintenance must be between 0% and 500%.");
-      }
-      return rate;
-    };
-    const priceChange = number(item.priceChange, "price change", true);
-    if (priceChange != null && priceChange <= -100) errors.push(`${label}: a price cannot fall 100% or more.`);
-    const horizon = number(item.horizonDays, "horizon days", true);
-    if (horizon != null && (!Number.isInteger(horizon) || horizon < 1)) errors.push(`${label}: horizon days must be a whole number of at least 1.`);
-    const symbolShocks = item.symbolShocks.split(",").map((part) => part.trim()).filter(Boolean).map((part) => {
-      const [symbol, change] = part.split("=").map((piece) => piece?.trim() ?? "");
-      const value = Number(change);
-      if (!symbol || !change || !Number.isFinite(value)) {
-        errors.push(`${label}: symbol override "${part}" must look like XYZ=-35.`);
-        return null;
-      }
-      return { symbol: symbol.toUpperCase(), priceChangePercent: value };
-    }).filter((shock): shock is { symbol: string; priceChangePercent: number } => shock != null);
-    return {
-      name: item.name.trim(),
-      equityPriceChangePercent: priceChange ?? 0,
-      symbolShocks,
-      longMaintenanceRatePercent: maintenance(item.longMaintenance, "long"),
-      shortMaintenanceRatePercent: maintenance(item.shortMaintenance, "short"),
-      baseFinancingRatePercent: number(item.baseRate, "base financing rate", false),
-      stressedFinancingRatePercent: number(item.stressedRate, "stressed financing rate", false),
-      horizonDays: horizon ?? 30,
-      dayCountBasis: item.basis === "365" ? 365 : 360
-    } satisfies MarginStressScenario;
-  });
-  return { scenarios, errors };
-}
-
-function reverseLabel(account: MarginStressAccountResult): string {
-  const move = account.uniformPriceChangeToZeroHeadroomPercent;
-  switch (account.reverseStressStatus) {
-    case "BreachOnUniformFall":
-    case "BreachOnUniformRise":
-    case "AtModeledMaintenance":
-      return formatPercent(move, { maximumFractionDigits: 2, signed: true });
-    case "AlreadyBelowModeledMaintenance":
-      return "Already below";
-    case "NoBreachBeforePricesReachZero":
-    case "NoBreachFromUniformMove":
-      return "No uniform move reaches it";
-    case "NoLinearExposure":
-      return "No revalued positions";
-    default:
-      return VALUE_STATE_LABELS.unavailable;
-  }
-}
-
-function treatmentLabel(treatment: string): string {
-  switch (treatment) {
-    case "Linear": return "Revalued";
-    case "OptionNotModeled": return "Option, not revalued";
-    case "ForeignCurrencyNotModeled": return "Other currency, not revalued";
-    case "Unvalued": return "No reported value";
-    default: return treatment;
-  }
-}
-
-function money(value: number | null | undefined, currency: string | null | undefined): string {
-  if (value == null) return VALUE_STATE_LABELS.unavailable;
-  return currency?.trim() ? formatMoney(value, { currency }) : formatNumber(value, { maximumFractionDigits: 2 });
 }

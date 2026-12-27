@@ -14,7 +14,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using BackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 using BackfillRoutingRuntime = Meridian.Application.Backfill.BackfillRoutingRuntime;
 
@@ -40,6 +39,7 @@ public static partial class BackfillEndpoints
         group.RequireWorkstationTenantScope();
         group.MapPricing();
         MapBudgets(group, jsonOptions);
+        MapInterruption(group, jsonOptions);
 
         group.MapGet(UiApiRoutes.BackfillReceipts, (Guid? before, HttpContext context, [FromServices] BackfillCoordinator? backfill) =>
         {

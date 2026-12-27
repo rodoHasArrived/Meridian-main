@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PORTFOLIO_POSITIONS_TABLE_STATE,
   getPositionSideOptions,
@@ -22,6 +22,21 @@ const state = (overrides: Partial<PortfolioPositionsTableState> = {}): Portfolio
 const ids = (controls: PortfolioPositionsTableState) => selectPortfolioPositionRows(rows, controls).map((row) => row.id);
 
 describe("portfolio position table controls", () => {
+  it("preserves accent and case ties in source order without per-comparison locale setup", () => {
+    const positions = ["ÉX", "AX", "ex", "EX", "AX10", "AX2"].map((symbol, index) =>
+      Object.freeze({ ...rows[0], symbol, id: String(index), amount: index % 2 ? null : "999999999999999.005" })
+    );
+    const calls = vi.spyOn(String.prototype, "localeCompare");
+    try {
+      const result = selectPortfolioPositionRows(Object.freeze(positions), state({ sort: { columnId: "symbol", direction: "desc" } }));
+      expect(calls).not.toHaveBeenCalled();
+      expect(result.map(row => row.id)).toEqual(["0", "2", "3", "5", "4", "1"]);
+      result.forEach(row => expect(row).toBe(positions[Number(row.id)]));
+    } finally {
+      calls.mockRestore();
+    }
+  });
+
   it("keeps source order, source objects and IDs without mutating input", () => {
     const original = structuredClone(rows);
     const result = selectPortfolioPositionRows(rows, state());

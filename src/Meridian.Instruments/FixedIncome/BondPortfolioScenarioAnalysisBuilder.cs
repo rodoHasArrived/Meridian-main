@@ -18,10 +18,7 @@ internal static class BondPortfolioScenarioAnalysisBuilder
             || Value("spread-widening") is not { } spreads
             || Value(CombinedScenario) is not { } combined)
             return null;
-        var rateEffect = rates - initial;
-        var spreadEffect = spreads - initial;
-        var combinedChange = combined - initial;
-        return new(rateEffect, spreadEffect, combinedChange - rateEffect - spreadEffect, combinedChange);
+        return Meridian.FSharp.Pricing.FixedIncome.Attribute(initial, rates, spreads, combined);
 
         decimal? Value(string name) => scenarios.SingleOrDefault(row => row.Scenario == name)?.PresentValue;
     }

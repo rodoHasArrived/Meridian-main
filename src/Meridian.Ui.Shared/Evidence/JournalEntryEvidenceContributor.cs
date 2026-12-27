@@ -49,6 +49,7 @@ public sealed class JournalEntryEvidenceContributor : IEvidenceContributor
 
         var draft = await EvidenceSubjectResolver.FindManualJournalEntryDraftAsync(
             service,
+            EvidenceCallerScope.Resolve(_services),
             journalEntryId,
             context.Subject.LedgerBookId,
             context.CancellationToken).ConfigureAwait(false);

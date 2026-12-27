@@ -556,15 +556,17 @@ public sealed class SystemHealthViewModel : BindableBase, IDisposable
                 {
                     foreach (var evt in events)
                     {
-                        if (IsErrorSeverity(evt.Severity))
+                        // A recovered alert stays listed but no longer needs triage.
+                        var needsTriage = !evt.HasRecovered(events);
+                        if (needsTriage && IsErrorSeverity(evt.Severity))
                             _errorEventCount++;
-                        else if (IsWarningSeverity(evt.Severity))
+                        else if (needsTriage && IsWarningSeverity(evt.Severity))
                             _warningEventCount++;
 
                         Events.Add(new SystemEventItem
                         {
                             Source = evt.Source,
-                            Message = evt.Message,
+                            Message = evt.Describe(),
                             Severity = evt.Severity,
                             SeverityColor = GetSeverityBrush(evt.Severity),
                             TimeText = FormatTimestamp(evt.Timestamp)

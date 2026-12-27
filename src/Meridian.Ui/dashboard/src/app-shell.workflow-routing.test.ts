@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { attentionGroupForWorkItem } from "@/lib/attention-groups";
 import { describe, expect, it } from "vitest";
 import { actionLabelForOperatorWorkItem, routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { appendOperatingScopeToRoute, buildOperatingScopeFromSearch, carryOperatingScopeIntoSearch } from "@/app-shell.operating-scope";
@@ -13,6 +14,37 @@ function workItem(overrides: Partial<OperatorWorkItem> = {}): OperatorWorkItem {
 }
 
 describe("operator attention routes", () => {
+  it("lists a failed restore check under Not working and opens diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workItemId: "restore-check:failed", targetRoute: "/settings/diagnostics", fundAccountId: null });
+    expect(attentionGroupForWorkItem(item.workItemId, item.kind)).toBe("notWorking");
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
+  });
+
+  it("sends a parked order to the approvals panel and never decides it from the row", () => {
+    const item = workItem({ kind: "RiskEscalationApproval", targetRoute: "/trading/risk", fundAccountId: null });
+    expect(routeForOperatorWorkItem(item)).toBe("/trading/risk#risk-approvals");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open Trading approvals");
+  });
+
+  it("opens a pending payment on the approvals page with its own entity, whatever scope is remembered", () => {
+    const entityId = "9c2e4b7a-1d3f-4a58-8b6c-0e5f7a9d1c24";
+    const item = workItem({ workItemId: "payment-approval-1", kind: "PaymentApproval", workspace: "Accounting",
+      targetRoute: `/accounting/approvals?entityId=${entityId}`, targetPageTag: "AccountingShell" });
+    const route = routeForOperatorWorkItem(item);
+    expect(route).toBe(`/accounting/approvals?entityId=${entityId}`);
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Review payment");
+
+    const target = new URL(route, "http://workstation.test");
+    const carried = carryOperatingScopeIntoSearch(target.pathname, target.search, { entityId: "entity-a", fundId: "fund-a" });
+    expect(new URLSearchParams(carried).get("entityId")).toBe(entityId);
+
+    const unlisted = workItem({ kind: "PaymentApproval", targetRoute: "/accounting/approvals" });
+    expect(routeForOperatorWorkItem(unlisted)).toBe("/accounting/approvals");
+    expect(actionLabelForOperatorWorkItem(unlisted)).toBe("Open payment approvals");
+    expect(routeForOperatorWorkItem(workItem({ kind: "PaymentApproval" }))).toBe("/accounting/approvals");
+  });
+
   it("retains record context and uses the source account instead of conflicting target or remembered scope", () => {
     const route = routeForOperatorWorkItem(workItem({
       fundAccountId: "account-b",
@@ -48,6 +80,21 @@ describe("operator attention routes", () => {
     expect(actionLabelForOperatorWorkItem(workItem({ kind: "DiscoveryMembershipChange" }))).toBe("Review discovery screen");
   });
 
+  it("opens a changed bond study in Security Master's saved studies", () => {
+    const item = workItem({ kind: "DiscoveryMembershipChange", workspace: "Accounting", targetRoute: "/api/reference-data/bonds/opportunities/studies" });
+    expect(routeForOperatorWorkItem(item)).toBe("/accounting/security-master#saved-bond-studies");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Review bond study");
+  });
+
+  it("opens an undecided exercise notice on its security's cash-flow scenarios", () => {
+    const securityId = "a5216409-4871-4df4-90e2-5188d155c329";
+    const notice = workItem({ workItemId: "exercise-notice-1", kind: "SecurityMasterCoverage", auditReference: "notice-1", workspace: "Accounting",
+      targetRoute: `/portfolio/asset-detail?securityId=${securityId}&tab=cash-flow-scenarios`, targetPageTag: "SecurityMaster" });
+    expect(routeForOperatorWorkItem(notice)).toBe(`/portfolio/asset-detail?securityId=${securityId}&tab=cash-flow-scenarios`);
+    expect(actionLabelForOperatorWorkItem(notice)).toBe("Review exercise notice");
+    expect(actionLabelForOperatorWorkItem(workItem({ kind: "SecurityMasterCoverage" }))).toBe("Open Security Master");
+  });
+
   it("opens a run that needs a reviewer in its detail, and the queue itself when the item names no run", () => {
     const named = workItem({ kind: "StrategyRunReview", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/reviews" });
     expect(routeForOperatorWorkItem(named)).toBe("/strategy/promotions?runId=paper-1");
@@ -56,6 +103,12 @@ describe("operator attention routes", () => {
     const unnamed = workItem({ kind: "StrategyRunReview", runId: null, targetRoute: "/api/workstation/run-reviews/queue" });
     expect(routeForOperatorWorkItem(unnamed)).toBe("/strategy/promotions#run-review-queue");
     expect(actionLabelForOperatorWorkItem(unnamed)).toBe("Open review queue");
+  });
+
+  it("opens a failed restore check in diagnostics", () => {
+    const item = workItem({ kind: "BackupRecovery", workspace: "Settings", targetRoute: "/settings/diagnostics", targetPageTag: "Diagnostics" });
+    expect(routeForOperatorWorkItem(item)).toBe("/settings/diagnostics");
+    expect(actionLabelForOperatorWorkItem(item)).toBe("Open diagnostics");
   });
 
   it("requires the brokerage gap target to match its retained account", () => {

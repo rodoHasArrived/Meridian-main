@@ -38,6 +38,14 @@ public sealed class OrderNotionalRule : IRiskRule
     /// <inheritdoc />
     public string RuleName => "OrderNotional";
 
+    /// <summary>Code for an order above the notional ceiling.</summary>
+    public const string ExceededCode = "ORDER_NOTIONAL_EXCEEDED";
+
+    /// <summary>Code for an order in the band that needs approval.</summary>
+    public const string EscalatedCode = "ORDER_NOTIONAL_ESCALATED";
+
+    private const string NotionalMeasure = "order notional";
+
     /// <inheritdoc />
     public RiskRuleSeverity Severity => RiskRuleSeverity.Error;
 
@@ -48,7 +56,7 @@ public sealed class OrderNotionalRule : IRiskRule
         var escalateAt = _escalateOrderNotional();
         if (maxNotional is null or <= 0m && escalateAt is null or <= 0m)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            return Task.FromResult(RiskValidationResult.NotApplicable());
         }
 
         var context = OrderNotionalResolver.CreateContext(
@@ -63,17 +71,36 @@ public sealed class OrderNotionalRule : IRiskRule
 
         if (decision.Approved)
         {
-            return Task.FromResult(RiskValidationResult.Approved());
+            // The nearer of the two thresholds is the one the order stayed under.
+            var ceiling = maxNotional is > 0m ? maxNotional : null;
+            var band = escalateAt is > 0m ? escalateAt : null;
+            var nearest = ceiling is { } c && band is { } b ? Math.Min(c, b) : ceiling ?? band;
+            return Task.FromResult(RiskValidationResult.ApprovedMeasured(
+                context.OrderNotional is { } notional ? notional.Value : null,
+                nearest,
+                NotionalMeasure));
         }
 
         var reason = decision.Reasons.FirstOrDefault() ?? "Order notional limit breached.";
         if (string.Equals(decision.DecisionKind, "escalate", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("Order notional rule escalated the order into the governed-approval band");
-            return Task.FromResult(RiskValidationResult.Escalated(reason));
+            return Task.FromResult(RiskValidationResult.Escalated(reason) with
+            {
+                Code = EscalatedCode,
+                ObservedValue = context.OrderNotional is { } banded ? banded.Value : null,
+                LimitValue = escalateAt,
+                Measure = NotionalMeasure,
+            });
         }
 
         _logger.LogWarning("Order notional rule rejected the order; the notional exceeds the configured ceiling");
-        return Task.FromResult(RiskValidationResult.Rejected(reason));
+        return Task.FromResult(RiskValidationResult.Rejected(reason) with
+        {
+            Code = ExceededCode,
+            ObservedValue = context.OrderNotional is { } refused ? refused.Value : null,
+            LimitValue = maxNotional,
+            Measure = NotionalMeasure,
+        });
     }
 }

@@ -188,7 +188,7 @@ public static class SessionTcaReporter
                     report.FillPrice!.Value,
                     report.Commission,
                     report.Timestamp,
-                    report.LotMultiplier is > 0m and var multiplier ? multiplier : 1m,
+                    ContractSizing.MultiplierOrOne(report.LotMultiplier ?? 0m),
                     report.HasOrderTerms ? report.OrderLimitPrice : limitAtFill,
                     createdAt,
                     report.UsesFaceValuePercentageOfPar));

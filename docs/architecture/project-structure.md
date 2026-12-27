@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-11-30
+**Reviewed:** 2026-12-21
 
 Meridian uses a standard repository layout organized around source projects,
 tests, automation, docs, design-system assets, and generated artifacts.
@@ -17,6 +17,7 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.Setup/` | Active source code | Consumer executable payload installation, repair, and uninstall |
 | `src/Meridian.Application/` | Active source code | Application workflows, commands, orchestration, configuration |
 | `src/Meridian.Contracts/` | Active source code | Shared DTOs, API routes, workstation payloads, accounting/private-capital records, Security Master typed schedules, open-lot factor-paydown instructions, report-pack/report-writer contracts, and identity-facing payloads |
+| `src/Meridian.Contracts.Workflows/` | Active source code | Links the contract files under `src/Meridian.Contracts/` that only accounting, reporting, application, and UI projects use |
 | `src/Meridian.Connectivity.Fix/` | Active source code | Read-only FIX 4.4 drop copy on QuickFIX/n: admits execution reports, journals them and serves fills to the brokerage activity seam |
 | `src/Meridian.Core/` | Active source code | Core config, exceptions, logging, serialization |
 | `src/Meridian.Domain/` | Active source code | Domain events, collectors, market abstractions |
@@ -35,7 +36,8 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.ReferenceData/` | Active source code | Asset-class/instrument-kind mapping, profile catalog contracts, and seeded approved asset-profile templates |
 | `src/Meridian.Reporting/` | Active source code | Governed report packs, report-writer grid rendering, saved filters, formulas, lineage, publication, restatement, and report generation |
 | `src/Meridian.Reporting.ReadModels/` | Active source code | Leaf reporting read models shared by both workstations (income comparisons, report access evaluation, journal-backed tax projections, partners-capital reads, ledger-population replay); extracted from `Meridian.Ui.Shared` with type forwarding and no UI or host references |
-| `src/Meridian.FSharp*/` | Active source code | F# domain models, operations, direct-lending, trading, and functional workflow support |
+| `src/Meridian.FSharp*/` | Active source code | F# domain models, operations, direct-lending, trading, pricing, and functional workflow support; the [F# project family](../integrations/fsharp-integration.md#f-project-family) lists each project |
+| `src/Meridian.FSharp.Pricing/` | Active source code | Pure F# option and fixed-income valuation (Black–Scholes, American binomial tree, volatility surface, bond revaluation and curve discounting) shared by Instruments, the backtesting SDK, risk models and the synthetic provider |
 | `src/Meridian.QuantScript/` | Active source code | QuantScript parsing, compilation, and charting support |
 | `src/Meridian.Mcp/` | Active source code | MCP host and tool surfaces |
 | `src/Meridian.Audit/` | Active source code | Evidence packets, immutable audit hashes, compliance policy checks, access-review records, retained manifests, lineage, and export-verification ownership |

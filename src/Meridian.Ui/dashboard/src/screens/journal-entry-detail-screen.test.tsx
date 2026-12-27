@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import * as api from "@/lib/api";
 import * as ledgerReportsApi from "@/lib/ledger-reports-api";
 import { getLedgerJournalEntryTaxResults } from "@/lib/ledger-tax-results-api";
@@ -274,7 +274,7 @@ describe("JournalEntryDetailScreen", () => {
     renderWithRouter(<><Link to="?journalEntryId=next&periodId=period-8&ledgerBookId=book-2">Next posting</Link>
       <JournalEntryDetailScreen /></>, { initialEntries: ["/accounting/journal-entries/detail?journalEntryId=je-posted-1&periodId=period-7"] });
     await screen.findByRole("table");
-    expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByText("Next posting"));
     await screen.findByRole("heading", { name: "Journal entry not found" });
     expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledTimes(1);
@@ -428,12 +428,12 @@ describe("JournalEntryDetailScreen", () => {
     expect(screen.queryByRole("heading", { name: "Evidence" })).not.toBeInTheDocument();
     expect(screen.queryByText("Approval pending")).not.toBeInTheDocument();
     // Book currency, not dollars.
-    expect(screen.getByRole("table")).toHaveTextContent("€");
+    await waitFor(() => expect(screen.getByRole("table")).toHaveTextContent("€"));
     expect(screen.getByRole("table")).not.toHaveTextContent("$");
     expect(screen.getByRole("heading", { name: "Disposal tax results" })).toBeInTheDocument();
-    expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledWith(
+    await waitFor(() => expect(getLedgerJournalEntryTaxResults).toHaveBeenCalledWith(
       { ledgerBookId: "book-eur", periodId: "period-7", journalEntryId: "je-posted-1" },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    ));
   });
 });

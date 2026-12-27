@@ -27,6 +27,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
+using Meridian.Tests.Strategies;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
@@ -89,7 +90,7 @@ public sealed partial class WorkstationEndpointsTests
 
         var store = app.Services.GetRequiredService<IStrategyRepository>();
         const string fundProfileId = "wave2-readiness-fund";
-        await store.RecordRunAsync(BuildRun(
+        await store.RecordRunAsync((BuildRun(
             runId: "run-wave2-backtest",
             strategyId: "strat-wave2",
             strategyName: "Wave 2 Acceptance",
@@ -109,7 +110,7 @@ public sealed partial class WorkstationEndpointsTests
                 ["workstationCompanyId"] = "tenant-test"
             },
             RetainedEvidenceReferences = [promotionEvidenceReference]
-        });
+        }).AsTestedRevision());
 
         var persistence = app.Services.GetRequiredService<PaperSessionPersistenceService>();
         var session = await persistence.CreateSessionAsync(new CreatePaperSessionDto(
@@ -354,7 +355,7 @@ public sealed partial class WorkstationEndpointsTests
             currentUserPermissions: UserPermission.ViewTrades | UserPermission.ManageStrategies | UserPermission.ExecuteTrades | UserPermission.ManageOrders);
 
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        await store.RecordRunAsync(BuildRun(
+        await store.RecordRunAsync((BuildRun(
             runId: "run-api-backtest",
             strategyId: "strat-api-paper",
             strategyName: "API Paper Continuity",
@@ -371,7 +372,7 @@ public sealed partial class WorkstationEndpointsTests
                 ["workstationCompanyId"] = "tenant-test"
             },
             RetainedEvidenceReferences = [promotionEvidenceReference]
-        });
+        }).AsTestedRevision());
 
         var client = app.GetTestClient();
 

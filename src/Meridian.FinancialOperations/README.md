@@ -6,10 +6,22 @@ module_id: SRC-DESIGN-FINANCIAL-OPERATIONS
 path: src/Meridian.FinancialOperations
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-12-14
+last_reviewed: 2026-12-22
 ---
 
 # src/Meridian.FinancialOperations
+
+The [extension guide](../../docs/development/modularity-extensions.md) includes the shared statement connector fixtures and rejection cases.
+
+[Statement ingestion](../../docs/architecture/modularity-ingestion.md) describes how a file
+gets its parser, when a mapping becomes effective and how to retry interrupted imports.
+[Aggregate variance review](../../docs/architecture/modularity-economics.md) explains the
+retained scope, version, per-currency totals and decisions used during recovery.
+
+`AccountingClassification` evaluates accepted statement activity against effective-dated
+rule revisions and explicit operator decisions. The PostgreSQL decision log retains review
+evidence, source revisions and original journal reservations. See
+[statement accounting](../../docs/operators/statement-accounting.md).
 
 `BrokerStatementCashService` verifies completed statement artifacts and consumes scoped
 broker observations. `FileBrokerStatementCashStore` retains comparisons and claims.
@@ -17,6 +29,18 @@ broker observations. `FileBrokerStatementCashStore` retains comparisons and clai
 It compares original signed amounts within currency, preserves ambiguous and unmatched legs,
 and separates trade, settlement and UTC posting dates. It never creates an accounting instruction.
 See the [matching rules](../../docs/operators/reconciliation-operations.md#broker-cash-against-a-statement).
+
+`FinancialImportBatchService` assembles bounded statement deliveries, checks independent cash and
+position controls and publishes the selected period through the statement report workflow.
+`FinancialImportReader` supplies the same accepted activity to recognition and close checks.
+`StatementFetchCheckpointService` retains complete provider documents for a scoped retry.
+See [period batches and recovery](../../docs/operators/reconciliation-operations.md#reconcile-a-period-from-multiple-deliveries).
+
+Rule-generated journals keep the rule that produced them. `AccountingPostingCandidatePostService` stores
+`PostingRuleEvidenceDto` (rule version, definition digest and whether the rule was activated) on first
+posting, and `PostingRuleActivationOptions` can refuse rules nobody has activated. `PostedJournalRuleLineageReader`
+reads the evidence back and never substitutes today's rule. See
+[the rule behind a journal](../../docs/reference/accounting-configuration.md#the-rule-behind-a-journal).
 
 `FinancingCostReadService` can retain the latest 50 events per visible account and currency
 from the same population as the full-period totals. Only charged events affect charged net.
@@ -781,11 +805,29 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
 - `Reconciliation/StatementRunWorkflowService.cs` - statement-run workflow that imports canonical statements, matches rows against Meridian's internal book through the shared sided `StatementMatchingEngine`, and persists linked breaks and case materialization for shared UI consumers. Rows with no internal counterpart — and internal records missing from the statement — surface as genuine breaks instead of self-matches.
 - `Reconciliation/StatementMatchEvidenceBuilder.cs` retains signed normalized operands, rule evidence,
   and exact decimal residuals for candidates and accepted groups. The run retains the executed
-  tolerance profile by ID, version, statement date, and comparison fingerprint. The v4 comparison
-  revision covers external transaction identity, date-window, ambiguity, and execution-price rules.
-  Legacy v3 runs retain their original evidence and comparison fingerprint.
-- `Reconciliation/StatementRunMatchingService.cs` - normalizes imported statement rows and projects the sided `StatementMatchingEngine` results into break records and per-row match outcomes for the live workflow; `ToleranceBreached` is computed from the actual variance.
-- `Reconciliation/InternalReconciliationBook.cs` - the internal-book seam (`IInternalReconciliationBookSource`) supplying the positions, cash balances, and ledger transactions a statement run is reconciled against; the default `EmptyInternalReconciliationBookSource` yields honest unmatched breaks until a real source is registered.
+  tolerance profile by ID, version, statement date, and comparison fingerprint. The v7 comparison
+  revision measures settlement and candidate windows in business days (weekends-only calendar) and
+  applies the profile's candidate window and limit on differences accepted inside tolerance. v6 covered
+  external transaction identity, date-window, ambiguity, execution-price, and unconverted-position
+  rules with calendar-day windows. Runs retained by v3, v4, v5, and v6 keep their original evidence and
+  fingerprint (computed over the profile shape they knew), and replay is verified under the rules that
+  produced them. Clearing is not inferred across revisions.
+  Converted amounts retain the original amount, rate, quote date, method, and rate-table revision.
+  When a stated market value has no FX rate to the base currency, evidence says "Market value not
+  compared" with the currency pair and date (`marketValueNotCompared`). If the book states a value it
+  should have been compared with, the position is not accepted: it becomes a Candidate break,
+  `POSITION_MARKET_VALUE_UNAVAILABLE`, and its accrued interest is still checked. If the book states no
+  market value, as `RetainedInternalReconciliationPopulationProvider` currently does for every position,
+  positions match on quantity whether or not a rate exists.
+- `Reconciliation/StatementToleranceAbsorption.cs` - sums what a run accepted inside tolerance (count,
+  total and largest money difference), separately per comparison currency, and picks the review break:
+  `TOLERANCE_AGGREGATE_EXCEEDED` when the profile's `AbsorbedVarianceCap` is exceeded, or
+  `TOLERANCE_AGGREGATE_NOT_COMPARABLE` when a missing FX rate stops the limit being checked
+  (reconciliation-008).
+- `Reconciliation/StatementToleranceProfileStore.cs` - versioned tolerance profiles. A loosening waits
+  as a pending revision until a second person approves it with an effective date. A decision names the
+  exact proposal by its content digest (`ProposalId`), not only its version number. Statement runs
+  resolve the version in force for their period end (reconciliation-007).
 - `Reconciliation/Connectors/StatementIngressLimits.cs` - the single PRD-010 ingress bound shared by
   every statement connector and by `StatementImportService`, with the named diagnostic codes each
   refusal carries. Registered once in `Reconciliation/ReconciliationServiceRegistration.cs`.
@@ -828,6 +870,12 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `PaymentCommandRules` shares payment initiation, human-origin, rejection-reason and currency
   remediation validation, plus pending-payment selection; atomic review and evidence writes remain
   backend-owned.
+  A payment states its direction and external bank account together or states neither; both are
+  fixed at initiation and are part of the bank-evidence identity when present. Such a payment cannot
+  have more than two decimal places, because the bank transfer is sent in whole cents.
+  `ExternalLiabilityService` retains dated observations of money owed to lenders outside the broker
+  in the append-only `IPrivateCapitalRecordStore` partition. It posts no journal; see
+  [External Liability Observation](../../docs/domain/external-liability-observation.md).
 
 `ConfiguredLedgerAccountResolver` can be composed without accounting configuration, but refuses
 account resolution when its host has no authoritative configuration service.
@@ -863,7 +911,7 @@ aggregates. Every bound refuses with a named code:
 | --- | --- |
 | `STATEMENT_DOCUMENT_TOO_LARGE` | `MaxDocumentBytes`, checked by the import service and by every connector before it decodes — IB Flex included, which reported a private `STATEMENT_TOO_LARGE` until it took the shared limits, so a caller routing on this code missed Flex refusals alone |
 | `STATEMENT_TOO_MANY_RECORDS` | `MaxRecords`, against total retained rows — charged on the append by every connector, and by the import service as the backstop. Nothing is charged against a prediction of what a payload will yield. camt.053, BAI2 and OFX previously charged *candidates* — an entry, detail line, or aggregate about to be attempted — so a pending camt entry, a malformed BAI2 amount, or an aggregate the mapper rejects consumed a record allowance it never drew on, and refused documents whose canonical rows sat well inside the bound. Work that retains no record is bounded by the budget that owns it instead. Alpaca charges its five evidence collections up front, since `Deserialize` has already materialized them, then one row per canonical append; a rich activity is retained twice (record and activity event) while a corporate action with no amount is not retained at all |
-| `STATEMENT_TOO_MANY_ENTRIES` | `MaxDocumentEntries`, an UPPER bound on the objects a document could materialize before anything is mapped — raw OFX aggregates `OfxDocumentParser` flattens into entry dictionaries, and JSON objects the Alpaca pre-scan counts. Upper rather than exact: a deserializer skips unknown properties, so objects beneath a forward-compatible extension are charged here and never allocated. That is structural — a pre-scan must refuse before the allocation it prevents, so it can only bound what the payload contains, not what the deserializer keeps. Distinct from the record cap because the mapper rejects some aggregates, so aggregates and retained records are different counts; set above `MaxRecords` so an aggregate that maps to nothing does not consume a record's worth of the allowance. At the shipped defaults it cannot fire before `MaxParseNodes`: every object costs at least two tokens, so a 500,000-node budget is reached at roughly 250,000 objects. It is therefore an operator knob for deployments wanting a materialization ceiling stricter than the traversal budget, and only bites when set below about half of `MaxParseNodes` |
+| `STATEMENT_TOO_MANY_ENTRIES` | `MaxDocumentEntries`, the objects a document may materialize before anything is mapped: raw OFX aggregates `OfxDocumentParser` flattens into entry dictionaries, and objects the Alpaca deserializer builds. The Alpaca count is exact: `AlpacaMaterializationBudget` charges each object as it is built and stops at the first one over the limit, so objects under unknown properties, which the deserializer skips, are not charged. Distinct from the record cap because the mapper rejects some aggregates; set above `MaxRecords` so an aggregate that maps to nothing does not consume a record's worth of the allowance. At the shipped defaults `MaxParseNodes` refuses an Alpaca document first, because every object costs at least two tokens. This limit is for deployments that want a tighter ceiling on built objects than on traversed tokens |
 | `STATEMENT_LINE_TOO_LONG` | `MaxLineBytes`, measured in UTF-8 bytes |
 | `STATEMENT_TOO_MANY_LINES` | `MaxDocumentLines`, the raw lines a line-oriented parser may walk, in both CSV and BAI2; refused before mapping. Blank lines count in both — they produce no canonical row but still cost an iteration to discover, and the byte cap alone permits twenty million of them. Only the synthetic final segment a terminating newline leaves is exempt, so acceptance does not depend on newline convention. CSV derived this from `MaxRecords` until 2026-08-30, which charged rows the mapper rejects to the record allowance one step removed |
 | `STATEMENT_NESTING_TOO_DEEP` | `MaxNestingDepth`, inclusive — a document nested at exactly the limit is accepted and one level deeper is refused, identically in every connector that reads it |
@@ -1432,6 +1480,11 @@ and that bank-side transaction retains the operator that recorded the evidence. 
 command also carries reviewed-automation action origin and rejects assistant or automation-origin
 requests before the cash-evidence record is retained. This keeps payment work in the
 request/approval/cash-evidence lane rather than treating approval as live payment execution.
+A payment records the tenant and company of the session that started it, with or without a ledger book.
+`PaymentCompanyScope` is the one rule for who may see and act on it: only that tenant and company, or
+anyone holding the permission when it records neither. `GetPendingPaymentsForCompanyAsync` lists one
+company's pending payments in full and says only whether payments with no recorded company exist.
+`InMemoryBankingService`, used when no banking database is configured, loses payments on restart.
 Operations Continuity also projects reviewed-automation output artifacts for extraction, match
 suggestion, journal draft, report commentary, audit request list, missing-support, and evidence
 summary review stages. These artifacts are review rows backed by retained workflow evidence; they

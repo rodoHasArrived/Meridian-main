@@ -108,7 +108,14 @@ public sealed record TrialBalanceFileRequestDto(
     IReadOnlyDictionary<string, string>? ColumnMap = null,
     string? SourceSystem = null,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null)
+{
+    /// <summary>
+    /// The bytes of an Excel workbook (.xlsx), sent instead of <see cref="Content"/>, which stays empty.
+    /// The first visible worksheet is read; a formula is refused, never evaluated.
+    /// </summary>
+    public string? WorkbookBase64 { get; init; }
+}
 
 public sealed record TrialBalanceFileAcceptRequestDto(
     TrialBalanceFileRequestDto File,
@@ -192,7 +199,17 @@ public sealed record TrialBalanceFileReceiptDto(
     IReadOnlyList<TrialBalanceFileCurrencyTotalDto> CurrencyTotals,
     IReadOnlyList<TrialBalanceFileIssueDto> Warnings,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null)
+{
+    /// <summary>Fiscal-year start the file was read with. Null for period activity and for receipts retained before this field existed.</summary>
+    public DateOnly? FiscalYearStart { get; init; }
+
+    /// <summary>Retained-earnings account the file was read with, when one was stated.</summary>
+    public string? RetainedEarningsAccountCode { get; init; }
+
+    /// <summary>Contract field to source column, as accepted. Null for receipts retained before this field existed.</summary>
+    public IReadOnlyDictionary<string, string>? ColumnMap { get; init; }
+}
 
 public sealed record TrialBalanceFileAcceptResultDto(
     TrialBalanceFileReceiptDto Receipt,
@@ -214,7 +231,14 @@ public sealed record TrialBalanceFileExportDto(
     string ContentSha256,
     int RowCount,
     IReadOnlyList<TrialBalanceFileCurrencyTotalDto> CurrencyTotals,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations)
+{
+    /// <summary>The same rows as Parquet, when the request asked for it. Import reads the CSV only.</summary>
+    public TrialBalanceFileParquetDto? Parquet { get; init; }
+}
+
+/// <summary>The v1 rows with exact DECIMAL amounts and unescaped text.</summary>
+public sealed record TrialBalanceFileParquetDto(string FileName, string ContentBase64, string ContentSha256);
 
 /// <summary>Which posted Meridian balances to write in the v1 contract.</summary>
 public sealed record TrialBalanceFileExportRequestDto(
@@ -226,4 +250,5 @@ public sealed record TrialBalanceFileExportRequestDto(
     DateOnly? FiscalYearStart = null,
     string? RetainedEarningsAccountCode = null,
     string? TenantId = null,
-    string? CompanyId = null);
+    string? CompanyId = null,
+    bool IncludeParquet = false);

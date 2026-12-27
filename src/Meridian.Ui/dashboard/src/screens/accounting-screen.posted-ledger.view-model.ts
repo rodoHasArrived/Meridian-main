@@ -334,6 +334,7 @@ export function toTrialBalanceLine(line: LedgerPeriodTrialBalanceLine): LedgerTr
     balanceProofSubjectId: line.balanceProofSubjectId,
     balanceProofScope: line.balanceProofScope,
     balanceProofCurrency: line.balanceProofCurrency,
+    ...(line.balanceAmountPassport ? { balanceAmountPassport: line.balanceAmountPassport } : {}),
     journalEntryIds: line.journalEntryIds,
     ledgerEntryIds: line.ledgerEntryIds,
     entryCount: line.entryCount,

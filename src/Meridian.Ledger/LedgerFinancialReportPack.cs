@@ -1,3 +1,5 @@
+using LedgerReportPackTransitions = Meridian.FSharp.Ledger.LedgerReportPackTransitions;
+
 namespace Meridian.Ledger;
 
 /// <summary>
@@ -45,7 +47,7 @@ public sealed record LedgerFinancialReportPack(
         IReadOnlyList<string> changedLineKeys,
         IReadOnlyList<string> evidenceLinks)
     {
-        if (Status is not LedgerReportPackLifecycleStatus.Published and not LedgerReportPackLifecycleStatus.Restated)
+        if (!LedgerReportPackTransitions.CanRestate(Status.ToString()))
             throw new InvalidOperationException("Only published report packs can be restated.");
         if (string.IsNullOrWhiteSpace(restatementId))
             throw new ArgumentException("Restatement identifier is required.", nameof(restatementId));
@@ -99,7 +101,7 @@ public sealed record LedgerFinancialReportPack(
             actorRequiredMessage: "Lifecycle actor is required.",
             reasonRequiredMessage: "Lifecycle reason is required.",
             evidenceRequiredMessage: "Approval and publication transitions require retained evidence.",
-            transitionAllowed: IsAllowedTransition(Status, toStatus),
+            transitionAllowed: LedgerReportPackTransitions.CanTransition(Status.ToString(), toStatus.ToString()),
             transitionNotAllowedMessage: $"Cannot transition report pack from {Status} to {toStatus}.");
 
         return this with
@@ -117,15 +119,4 @@ public sealed record LedgerFinancialReportPack(
             ]).ToArray()
         };
     }
-
-    private static bool IsAllowedTransition(LedgerReportPackLifecycleStatus from, LedgerReportPackLifecycleStatus to)
-        => from switch
-        {
-            LedgerReportPackLifecycleStatus.Draft => to is LedgerReportPackLifecycleStatus.Validated or LedgerReportPackLifecycleStatus.Archived,
-            LedgerReportPackLifecycleStatus.Validated => to is LedgerReportPackLifecycleStatus.Approved or LedgerReportPackLifecycleStatus.Archived,
-            LedgerReportPackLifecycleStatus.Approved => to is LedgerReportPackLifecycleStatus.Published or LedgerReportPackLifecycleStatus.Archived,
-            LedgerReportPackLifecycleStatus.Published => to is LedgerReportPackLifecycleStatus.Restated or LedgerReportPackLifecycleStatus.Archived,
-            LedgerReportPackLifecycleStatus.Restated => to is LedgerReportPackLifecycleStatus.Archived,
-            _ => false
-        };
 }

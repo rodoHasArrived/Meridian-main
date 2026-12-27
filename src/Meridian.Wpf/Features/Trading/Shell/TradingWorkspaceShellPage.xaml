@@ -16,14 +16,15 @@
       AutomationProperties.Name="Trading Workspace"
       AutomationProperties.AutomationId="TradingWorkspaceShellPage">
 
-    <Grid Margin="20"
+    <controls:WorkspacePageScrollViewer>
+    <controls:WorkspacePageGrid Margin="20"
           AutomationProperties.AutomationId="WorkspaceHomeTradingTerminalTemplate">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="*" MinHeight="280" />
+            <RowDefinition Height="*" MinHeight="280" />
         </Grid.RowDefinitions>
 
         <views:WorkspaceShellContextStripControl x:Name="ContextStrip"
@@ -99,12 +100,14 @@
                                                FontWeight="SemiBold"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                      <TextBlock x:Name="ActiveFundText"
+                                                TextWrapping="Wrap"
                                                 Margin="0,6,0,0"
                                                 FontSize="18"
                                                 FontWeight="SemiBold"
                                                 Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                                 Text="{Binding ActiveFundText}" />
                                      <TextBlock x:Name="ActiveFundDetailText"
+                                                TextWrapping="Wrap"
                                                 Margin="0,4,0,0"
                                                 FontSize="12"
                                                 Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -128,12 +131,14 @@
                                                FontWeight="SemiBold"
                                                Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                      <TextBlock x:Name="TradingActiveRunText"
+                                                TextWrapping="Wrap"
                                                 Margin="0,6,0,0"
                                                 FontSize="18"
                                                 FontWeight="SemiBold"
                                                 Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                                 Text="{Binding TradingActiveRunText}" />
                                      <TextBlock x:Name="TradingActiveRunMetaText"
+                                                TextWrapping="Wrap"
                                                 Margin="0,4,0,0"
                                                 FontSize="12"
                                                 Foreground="{StaticResource ConsoleTextSecondaryBrush}"
@@ -415,6 +420,7 @@
                                                     TextWrapping="Wrap"
                                                     Text="{Binding ValidationStatusDetailText}" />
                                          <TextBlock x:Name="TradingWorkflowTargetText"
+                                                    TextWrapping="Wrap"
                                                     Margin="0,10,0,0"
                                                     FontSize="11"
                                                     Foreground="{StaticResource ConsoleTextMutedBrush}"
@@ -433,8 +439,9 @@
                         <Border Style="{StaticResource WorkspaceInspectorCardStyle}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="Risk Snapshot" Style="{StaticResource CardHeaderStyle}" />
-                                <UniformGrid Columns="3" Margin="0,12,0,0">
-                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,10,0">
+                                <!-- Wraps instead of squeezing three tiles into a narrow inspector. -->
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="100" Margin="0,0,8,8">
                                         <StackPanel>
                                             <TextBlock Text="Drawdown" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                              <TextBlock x:Name="DrawdownText"
@@ -445,7 +452,7 @@
                                                         Text="{Binding DrawdownText}" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}" Margin="0,0,10,0">
+                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="100" Margin="0,0,8,8">
                                         <StackPanel>
                                             <TextBlock Text="Position Limit" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                              <TextBlock x:Name="PositionLimitText"
@@ -456,7 +463,7 @@
                                                         Text="{Binding PositionLimitText}" />
                                         </StackPanel>
                                     </Border>
-                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}">
+                                    <Border Style="{StaticResource WorkspaceQueueCardStyle}" MinWidth="100" Margin="0,0,8,8">
                                         <StackPanel>
                                             <TextBlock Text="Order Rate" FontSize="11" Foreground="{StaticResource ConsoleTextMutedBrush}" />
                                              <TextBlock x:Name="OrderRateText"
@@ -467,7 +474,7 @@
                                                         Text="{Binding OrderRateText}" />
                                         </StackPanel>
                                     </Border>
-                                </UniformGrid>
+                                </WrapPanel>
 
                                  <TextBlock x:Name="DeskActionStatusText"
                                             Margin="0,14,0,0"
@@ -739,7 +746,7 @@
                                                             <DataTemplate>
                                                                 <StackPanel Margin="0,4,0,0">
                                                                     <TextBlock Text="{Binding Label}" Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                                                    <TextBlock Text="{Binding Value}" FontFamily="Consolas" />
+                                                                    <TextBlock Text="{Binding Value}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                                                     <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"
                                                                                Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                                                Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibilityConverter}}" />
@@ -753,7 +760,7 @@
                                                             <DataTemplate>
                                                                 <StackPanel Margin="0,4,0,0">
                                                                     <TextBlock Text="{Binding Label}" Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                                                    <TextBlock Text="{Binding Value}" FontFamily="Consolas" />
+                                                                    <TextBlock Text="{Binding Value}" FontFamily="{DynamicResource MeridianDataFontFamily}" />
                                                                     <TextBlock Text="{Binding Detail}" TextWrapping="Wrap"
                                                                                Foreground="{StaticResource ConsoleTextMutedBrush}"
                                                                                Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibilityConverter}}" />
@@ -781,7 +788,7 @@
                                                                   AutomationProperties.Name="Commission outliers">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Margin="0,2,0,0" Text="{Binding Text}" FontFamily="Consolas"
+                                                                <TextBlock Margin="0,2,0,0" Text="{Binding Text}" FontFamily="{DynamicResource MeridianDataFontFamily}"
                                                                            TextWrapping="Wrap" />
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -812,5 +819,6 @@
                                           PaneDropRequested="OnPaneDropRequested"
                                           AutomationProperties.Name="Trading Dock Manager" />
         </Border>
-    </Grid>
+    </controls:WorkspacePageGrid>
+    </controls:WorkspacePageScrollViewer>
 </views:TradingWorkspaceShellPageBase>

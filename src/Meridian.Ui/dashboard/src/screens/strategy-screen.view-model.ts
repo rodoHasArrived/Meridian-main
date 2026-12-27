@@ -15,6 +15,7 @@ import {
 } from "@/screens/strategy-screen.formatters";
 import { buildPositionDiffDetail, formatPositionEvidence, formatPositionQuantity } from "./strategy-screen.position-evidence";
 export { formatPositionObservation } from "./strategy-screen.position-evidence";
+import { humanizePromotionItem } from "@/screens/trading-screen.promotion-readiness";
 import { buildStrategyStatusAnnouncement } from "@/screens/strategy-screen.status-announcement";
 import type {
   EquityCurveSummary,
@@ -40,9 +41,15 @@ import { formatCount as formatCountValue, formatNumber, formatRatioAsPercent as 
 import { buildStrategyEquityPathCompareItem, defaultGetRunEquityCurve } from "@/screens/strategy-screen.equity-paths.view-model";
 import {
   buildComparisonEvidenceText, buildRunComparisonOverlay, buildSelectionText, buildStrategyCommandStates, comparisonItems, describeLinkedComparison,
-  describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
+  describeCompatibilityLevel, describeRunSelectionRefusal, formatArtifactCompleteness, formatCompatibilityWarnings, parseLinkedComparisonRunIds, RUN_COMPARE_MAX,
   toggleRunSelection, type RunCurveInput
 } from "@/screens/strategy-screen.comparison.view-model";
+
+import {
+  buildPaperPromotionApprovalRequest, buildPromotionApprovalForm, buildPromotionReviewBlockers, emptyPromotionReviewDraft,
+  findIncompletePromotionReview, startPromotionReview,
+  type PromoteState, type PromotionReviewBlocker, type PromotionReviewDraft, type StrategyPromotionApprovalFormState
+} from "@/screens/strategy-screen.promotion-review";
 
 export type StrategyCommand = "compare" | "diff" | "history";
 export type StrategyPlotToolView = "workspace" | "statistics";
@@ -62,7 +69,6 @@ export interface StrategyRunLibraryServices {
   getRunEquityCurve?: (runId: string, signal?: AbortSignal) => Promise<EquityCurveSummary>;
 }
 
-export type PromoteState = "idle" | "evaluating" | "evaluated" | "approving" | "done";
 export const STRATEGY_RUN_DETAIL_PANEL_ID = "strategy-run-library-selected-run-detail";
 export const STRATEGY_COMPARISON_DETAIL_PANEL_ID = "strategy-run-comparison-selected-detail";
 export const STRATEGY_PROMOTION_HISTORY_DETAIL_PANEL_ID = "strategy-promotion-history-selected-detail";
@@ -158,6 +164,8 @@ export interface StrategyPromotionPanelState {
   statusLive: "polite" | "assertive";
   evaluation: StrategyPromotionEvaluationState | null;
   approval: StrategyPromotionDecisionState | null;
+  /** Known at evaluation; when there are any the review form is not offered. */
+  reviewBlockers: PromotionReviewBlocker[];
   showApprovalForm: boolean;
   showIneligibleDismiss: boolean;
 }
@@ -198,24 +206,6 @@ export interface StrategyPromotionDecisionState {
   actionHref: string;
 }
 
-export interface StrategyPromotionApprovalFormState {
-  acknowledgementId: string;
-  acknowledgementLabel: string;
-  acknowledgementChecked: boolean;
-  acknowledgementDisabled: boolean;
-  acknowledgementDisabledReason: string | null;
-  acknowledgementDisabledReasonId: string | null;
-  acknowledgementDescribedBy: string | undefined;
-  canSubmit: boolean;
-  disabledReason: string | null;
-  submitLabel: string;
-  submitAriaLabel: string;
-  cancelLabel: string;
-  cancelAriaLabel: string;
-  cancelDisabled: boolean;
-  cancelDisabledReason: string | null;
-}
-
 export interface StrategyPlotToolTab {
   id: StrategyPlotToolView;
   label: string;
@@ -234,10 +224,33 @@ export interface StrategyResultTableState<T> {
   emptyText: string;
 }
 
+export interface StrategyRunMarketData {
+  label: string;
+  explanation: string;
+}
+
+/** Describes whether a backtest's input hash fixes its market data; null when that does not apply. */
+export function strategyRunMarketData(value: StrategyRunRecord["reproducibility"]): StrategyRunMarketData | null {
+  if (value === "sealed") {
+    return {
+      label: "Sealed",
+      explanation: "The run's input hash includes the identity of sealed market data. Security Master and corporate-action inputs are not sealed."
+    };
+  }
+  if (value === "mutable") {
+    return {
+      label: "Mutable",
+      explanation: "Not reproducible by construction: the run read stored market data that can change afterwards."
+    };
+  }
+  return null;
+}
+
 export interface StrategyRunTableRow {
   id: string;
   strategyName: string;
   engineText: string;
+  marketData: StrategyRunMarketData | null;
   mode: StrategyRunRecord["mode"];
   modeBadgeVariant: StrategyRunDetailBadgeVariant;
   modeLabel: string;
@@ -655,7 +668,7 @@ export function useStrategyRunLibraryViewModel(
   const [promotionEval, setPromotionEval] = useState<PromotionEvaluationResult | null>(null);
   const [promotionDecision, setPromotionDecision] = useState<PromotionDecisionResult | null>(null);
   const [promoteError, setPromoteError] = useState<string | null>(null);
-  const [promotionAcknowledged, setPromotionAcknowledged] = useState(false);
+  const [promotionReview, setPromotionReview] = useState<PromotionReviewDraft>(emptyPromotionReviewDraft);
   const runScopedCommandRequestId = useRef(0);
   const comparisonReads = useRef<AbortController | null>(null);
   const promotionRequestId = useRef(0);
@@ -696,7 +709,7 @@ export function useStrategyRunLibraryViewModel(
       promotionEval,
       promotionDecision,
       promoteError,
-      promotionAcknowledged
+      promotionReview
     }),
     [
       actionError,
@@ -728,7 +741,7 @@ export function useStrategyRunLibraryViewModel(
       promotionEval,
       promotionDecision,
       promoteError,
-      promotionAcknowledged
+      promotionReview
     ]
   );
 
@@ -766,7 +779,7 @@ export function useStrategyRunLibraryViewModel(
     setPromotionEval(null);
     setPromotionDecision(null);
     setPromoteError(null);
-    setPromotionAcknowledged(false);
+    setPromotionReview(emptyPromotionReviewDraft);
     return true;
   }, [resetRunEvidence]);
 
@@ -944,31 +957,21 @@ export function useStrategyRunLibraryViewModel(
   }, [selectedIds, compareRunIds]);
 
   // A `?compare=` link: same scoped compare read; the runs may be older than this library's recent runs.
-  const compareLinkedRuns = useCallback(async (runIds: readonly string[]) => {
-    const requested = parseLinkedComparisonRunIds(runIds);
-    if (!resetSelectionState()) return;
-    if ("message" in requested) {
-      linkedSelection.current = false;
-      setSelectedIds([]);
-      setActionError(requested.message);
-      return;
-    }
-    linkedSelection.current = true;
-    setSelectedIds(requested.runIds);
-    setInspectedRunId(null);
-    setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
-    await compareRunIds(requested.runIds);
-  }, [runs, resetSelectionState, compareRunIds]);
-
-  const diffSelectedRuns = useCallback(async () => {
-    if (selectedIds.length !== 2) {
+  const diffRunIds = useCallback(async (requestedRunIds: string[]) => {
+    if (requestedRunIds.length !== 2) {
       setActionError("Select exactly two runs before diffing.");
       return;
     }
 
-    resetRunEvidence();
+    // Retain completed evidence for this pair. Cancel any unfinished overlay reads.
+    invalidateRunReads();
+    setComparisonCurvesLoading(false);
+    setRunDiff(null);
+    setRunDiffLoaded(false);
+    setSelectedDiffPositionKey(null);
+    setSelectedDiffParameterKey(null);
+    setActionError(null);
     const requestId = runScopedCommandRequestId.current;
-    const requestedRunIds = [...selectedIds];
     setActiveCommand("diff");
 
     try {
@@ -993,7 +996,30 @@ export function useStrategyRunLibraryViewModel(
         setActiveCommand(null);
       }
     }
-  }, [selectedIds, services, resetRunEvidence]);
+  }, [services, invalidateRunReads]);
+
+  const diffSelectedRuns = useCallback(() => diffRunIds(selectedIds), [selectedIds, diffRunIds]);
+
+  const compareLinkedRuns = useCallback(async (runIds: readonly string[], restoreDiff = false) => {
+    const requested = parseLinkedComparisonRunIds(runIds);
+    if (!resetSelectionState()) return;
+    if ("message" in requested) {
+      linkedSelection.current = false;
+      setSelectedIds([]);
+      setActionError(requested.message);
+      return;
+    }
+    linkedSelection.current = true;
+    setSelectedIds(requested.runIds);
+    setInspectedRunId(null);
+    setSelectionNotice(describeLinkedComparison(requested.runIds, runs.map((run) => run.id)));
+    const read = compareRunIds(requested.runIds);
+    const requestId = runScopedCommandRequestId.current;
+    await read;
+    if (restoreDiff && requested.runIds.length === 2 && requestId === runScopedCommandRequestId.current) {
+      await diffRunIds(requested.runIds);
+    }
+  }, [runs, resetSelectionState, compareRunIds, diffRunIds]);
 
   const promoteSelectedRun = useCallback(async () => {
     const run = state.selectedRuns[0];
@@ -1004,7 +1030,7 @@ export function useStrategyRunLibraryViewModel(
     setPromoteError(null);
     setPromotionEval(null);
     setPromotionDecision(null);
-    setPromotionAcknowledged(false);
+    setPromotionReview(emptyPromotionReviewDraft);
     try {
       const result = await services.evaluatePromotion(run.id);
       if (promotionRequestId.current !== requestId) {
@@ -1013,6 +1039,7 @@ export function useStrategyRunLibraryViewModel(
 
       if (result.runId !== run.id) throw new Error("The evaluation does not match the selected run. Evaluate it again.");
       setPromotionEval(result);
+      setPromotionReview(startPromotionReview(result));
       setPromoteState("evaluated");
     } catch (err) {
       if (promotionRequestId.current !== requestId) {
@@ -1031,8 +1058,9 @@ export function useStrategyRunLibraryViewModel(
 
     const run = state.selectedRuns[0];
     if (!run || !promotionEval?.isEligible || promotionEval.runId !== run.id) return;
-    if (!promotionAcknowledged) {
-      setPromoteError("Acknowledge the canonical checklist and retained source evidence before approving Paper promotion.");
+    const incomplete = findIncompletePromotionReview(promotionEval, promotionReview);
+    if (incomplete) {
+      setPromoteError(incomplete);
       return;
     }
 
@@ -1042,12 +1070,7 @@ export function useStrategyRunLibraryViewModel(
     setPromoteState("approving");
     setPromoteError(null);
     try {
-      const reviewPacket = await services.getRunReviewPacket(run.id);
-      if (promotionRequestId.current !== requestId) {
-        return;
-      }
-
-      const request = buildPaperPromotionApprovalRequest(run.id, reviewPacket);
+      const request = buildPaperPromotionApprovalRequest(run.id, promotionEval, promotionReview);
       const decision = await services.approvePromotion(request);
       if (promotionRequestId.current !== requestId) {
         return;
@@ -1069,7 +1092,7 @@ export function useStrategyRunLibraryViewModel(
     } finally {
       promotionApprovalInFlightRef.current = false;
     }
-  }, [services, state.selectedRuns, promotionEval, promotionAcknowledged, promoteState]);
+  }, [services, state.selectedRuns, promotionEval, promotionReview, promoteState]);
 
   const cancelPromotion = useCallback(() => {
     if (promotionApprovalInFlightRef.current || promoteState === "approving") {
@@ -1081,15 +1104,15 @@ export function useStrategyRunLibraryViewModel(
     setPromotionEval(null);
     setPromotionDecision(null);
     setPromoteError(null);
-    setPromotionAcknowledged(false);
+    setPromotionReview(emptyPromotionReviewDraft);
   }, [promoteState]);
 
-  const updatePromotionAcknowledgement = useCallback((checked: boolean) => {
+  const updatePromotionReview = useCallback((update: (draft: PromotionReviewDraft) => PromotionReviewDraft) => {
     if (promotionApprovalInFlightRef.current) {
       return;
     }
 
-    setPromotionAcknowledged(checked);
+    setPromotionReview(update);
   }, []);
 
   const comparisonOverlay = useMemo(() => comparisonCurves ? buildRunComparisonOverlay(comparisonCurves) : null, [comparisonCurves]);
@@ -1122,7 +1145,7 @@ export function useStrategyRunLibraryViewModel(
     selectDiffPositionChange: setSelectedDiffPositionKey,
     selectDiffParameterChange: setSelectedDiffParameterKey,
     selectPlotStudy: setSelectedPlotStudyId,
-    setPromotionAcknowledgement: updatePromotionAcknowledgement
+    updatePromotionReview
   };
 }
 
@@ -1158,7 +1181,7 @@ export function buildStrategyRunLibraryState({
   promotionEval = null,
   promotionDecision = null,
   promoteError = null,
-  promotionAcknowledged = false
+  promotionReview = emptyPromotionReviewDraft
 }: {
   metrics?: MetricSnapshot[];
   runs: StrategyRunRecord[];
@@ -1189,7 +1212,7 @@ export function buildStrategyRunLibraryState({
   promotionEval?: PromotionEvaluationResult | null;
   promotionDecision?: PromotionDecisionResult | null;
   promoteError?: string | null;
-  promotionAcknowledged?: boolean;
+  promotionReview?: PromotionReviewDraft;
 }): StrategyRunLibraryState {
   const selectedRuns = selectedIds
     .map((id) => runs.find((run) => run.id === id))
@@ -1206,9 +1229,9 @@ export function buildStrategyRunLibraryState({
   const busy = activeCommand !== null;
   const promoteBusy = promoteState === "evaluating" || promoteState === "approving";
   const promotionApprovalForm = buildPromotionApprovalForm({
-    eligible: promotionEval?.isEligible === true,
+    evaluation: promotionEval,
     promoteState,
-    acknowledged: promotionAcknowledged
+    draft: promotionReview
   });
   const promotionPanel = buildPromotionPanelState({
     promoteState,
@@ -1425,6 +1448,7 @@ export function buildPromotionPanelState({
   promotionDecision: PromotionDecisionResult | null;
 }): StrategyPromotionPanelState {
   const evaluation = promotionEval ? buildPromotionEvaluationState(promotionEval) : null;
+  const reviewBlockers = promotionEval && promoteState !== "done" ? buildPromotionReviewBlockers(promotionEval) : [];
   const approval = promoteState === "done" && promotionDecision?.success && promotionDecision.newRunId
     ? {
       title: `Paper promotion approved - target run ${promotionDecision.newRunId}`,
@@ -1444,8 +1468,11 @@ export function buildPromotionPanelState({
     statusLive: evaluation?.titleTone === "danger" ? "assertive" : "polite",
     evaluation,
     approval,
-    showApprovalForm: (promoteState === "evaluated" || promoteState === "approving") && promotionEval?.isEligible === true,
-    showIneligibleDismiss: promoteState === "evaluated" && promotionEval?.isEligible === false
+    reviewBlockers,
+    showApprovalForm: (promoteState === "evaluated" || promoteState === "approving") && promotionEval?.isEligible === true
+      && reviewBlockers.length === 0,
+    showIneligibleDismiss: promoteState === "evaluated" && promotionEval !== null
+      && (!promotionEval.isEligible || reviewBlockers.length > 0)
   };
 }
 
@@ -1458,6 +1485,7 @@ export function buildPromotionEvaluationState(
   promotionEval: PromotionEvaluationResult
 ): StrategyPromotionEvaluationState {
   const title = promotionEval.isEligible ? "Eligible for paper trading" : "Not eligible";
+  const selection = promotionEval.selection;
   const blockingReasons = (promotionEval.blockingReasons ?? [])
     .filter((reason) => reason.trim().length > 0)
     .map((reason, index) => ({
@@ -1471,6 +1499,10 @@ export function buildPromotionEvaluationState(
     reason: promotionEval.reason.trim() || "Promotion evaluation returned no reason.",
     metricRows: [
       { id: "sharpe", label: "Sharpe", value: formatNullableNumber(promotionEval.sharpeRatio, 2) },
+      ...(selection && selection.trialCount > 1 ? [
+        { id: "variants", label: "Variants tried", value: formatNumber(selection.trialCount) },
+        { id: "deflated-sharpe", label: "Deflated Sharpe", value: formatRatioAsPercent(selection.deflatedSharpeProbability, 0) }
+      ] : []),
       { id: "drawdown", label: "Max DD", value: formatRatioAsPercent(promotionEval.maxDrawdownPercent, 1) },
       { id: "return", label: "Return", value: formatRatioAsPercent(promotionEval.totalReturn, 1) }
     ],
@@ -1478,116 +1510,6 @@ export function buildPromotionEvaluationState(
     hasBlockingReasons: blockingReasons.length > 0,
     blockingListLabel: `${title} blocking reasons`
   };
-}
-
-export function buildPromotionApprovalForm({
-  eligible,
-  promoteState,
-  acknowledged = false
-}: {
-  eligible: boolean;
-  promoteState: PromoteState;
-  acknowledged?: boolean;
-}): StrategyPromotionApprovalFormState {
-  const isApproving = promoteState === "approving";
-  const disabledReason = buildPromotionApprovalFormDisabledReason({
-    eligible,
-    promoteState,
-    acknowledged
-  });
-  const acknowledgementDisabledReason = isApproving
-    ? "Promotion approval is already running; wait before changing acknowledgement."
-    : null;
-  const cancelDisabledReason = isApproving
-    ? "Promotion approval is already running; wait for the durable decision before closing review."
-    : null;
-  const acknowledgementDisabledReasonId = acknowledgementDisabledReason
-    ? "promote-paper-approval-acknowledgement-disabled-reason"
-    : null;
-
-  return {
-    acknowledgementId: "promote-paper-approval-acknowledgement",
-    acknowledgementLabel: "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source.",
-    acknowledgementChecked: acknowledged,
-    acknowledgementDisabled: isApproving,
-    acknowledgementDisabledReason,
-    acknowledgementDisabledReasonId,
-    acknowledgementDescribedBy: acknowledgementDisabledReasonId ?? undefined,
-    canSubmit: eligible && promoteState === "evaluated" && acknowledged && !isApproving,
-    disabledReason,
-    submitLabel: isApproving ? "Approving Paper promotion..." : "Approve Paper promotion",
-    submitAriaLabel: disabledReason
-      ? `Approve Paper promotion unavailable: ${disabledReason}`
-      : "Approve Paper promotion from selected strategy run",
-    cancelLabel: "Cancel",
-    cancelAriaLabel: cancelDisabledReason ?? "Cancel Paper promotion review",
-    cancelDisabled: isApproving,
-    cancelDisabledReason
-  };
-}
-
-function buildPromotionApprovalFormDisabledReason({
-  eligible,
-  promoteState,
-  acknowledged
-}: {
-  eligible: boolean;
-  promoteState: PromoteState;
-  acknowledged: boolean;
-}): string | null {
-  if (promoteState === "approving") {
-    return "Promotion approval is already running.";
-  }
-
-  if (promoteState !== "evaluated") {
-    return "Evaluate an eligible completed backtest before approving Paper promotion.";
-  }
-
-  if (!eligible) {
-    return "The selected strategy run is not eligible for Paper promotion.";
-  }
-
-  if (!acknowledged) {
-    return "Acknowledge the canonical checklist and retained source evidence before approving Paper promotion.";
-  }
-
-  return null;
-}
-
-export function buildPaperPromotionApprovalRequest(
-  sourceRunId: string,
-  reviewPacket: StrategyRunReviewPacket
-): ApprovePromotionRequest {
-  const normalizedRunId = sourceRunId.trim();
-  if (!normalizedRunId || reviewPacket.run.summary.runId !== normalizedRunId) {
-    throw new Error("The retained review packet does not match the selected source run.");
-  }
-
-  const retainedEvidenceReference = reviewPacket.run.evidenceLoop?.retainedEvidenceReferences
-    .map((reference) => reference.trim())
-    .find(isCanonicalEvidenceVaultReference);
-  if (!retainedEvidenceReference) {
-    throw new Error(
-      "Paper promotion requires an exact evidence://evidence-vault/{vaultId} reference retained on the source run. Open Evidence Workbench and retain the promotion source before approval."
-    );
-  }
-
-  const approvalChecklist = [...workstationApi.PAPER_PROMOTION_APPROVAL_CHECKLIST];
-  return {
-    runId: normalizedRunId,
-    approvalReason: "Operator reviewed the canonical Backtest-to-Paper controls and retained source evidence.",
-    reviewNotes: `Strategy review used exact source-retained Evidence Vault reference ${retainedEvidenceReference}.`,
-    approvalChecklist,
-    evidenceReferences: approvalChecklist.map((checklistId) => `${checklistId}:${retainedEvidenceReference}`)
-  };
-}
-
-function isCanonicalEvidenceVaultReference(reference: string): boolean {
-  // Keep this grammar aligned with the shared server-side EvidenceVaultReference parser:
-  // an exact authority plus an ev- prefix and exactly 24 hexadecimal characters. A raw,
-  // anchored expression deliberately rejects ports, credentials, encoding, traversal,
-  // queries, and fragments before URL normalization can obscure them.
-  return /^evidence:\/\/evidence-vault\/ev-[0-9a-f]{24}$/i.test(reference);
 }
 
 export function buildPlotToolTabs(activeView: StrategyPlotToolView): StrategyPlotToolTab[] {
@@ -1673,6 +1595,7 @@ export function buildRunTable(
         id: run.id,
         strategyName,
         engineText: formatText(run.engine),
+        marketData: strategyRunMarketData(run.reproducibility),
         mode: run.mode,
         modeBadgeVariant: modeBadgeVariantFor(run.mode),
         modeLabel,
@@ -2359,6 +2282,15 @@ export function buildPromotionHistoryDetail(
       { label: "Max drawdown", value: formatRatioAsPercent(record.qualifyingMaxDrawdownPercent, 1) },
       { label: "Total return", value: formatRatioAsPercent(record.qualifyingTotalReturn, 1) },
       { label: "Approved by", value: approvedBy },
+      ...(record.checklistReviews ?? []).map((review) => ({
+        label: humanizePromotionItem(review.item),
+        value: [review.note, review.evidenceReference].filter(Boolean).join(" · ") || "Confirmed without evidence"
+      })),
+      ...(record.disclosures ?? []).map((disclosure) => ({
+        label: disclosure.title,
+        value: `${disclosure.detail}${!disclosure.requiresAcknowledgement ? ""
+          : record.acknowledgedDisclosures?.includes(disclosure.id) ? " Acknowledged." : " Not acknowledged."}`
+      })),
       { label: "Audit ref", value: auditReference }
     ]
   };
@@ -2490,6 +2422,7 @@ export function buildRunDetail(
     summaryRows: [
       { id: "status", label: "Status", value: statusText },
       ...performanceFields(run),
+      ...marketDataFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) }
     ],
     technicalRows: [
@@ -2515,6 +2448,11 @@ export function buildRunDetail(
   };
 }
 
+function marketDataFields(run: StrategyRunRecord) {
+  const marketData = strategyRunMarketData(run.reproducibility);
+  return marketData ? [{ id: "market-data", label: "Market data", value: `${marketData.label}. ${marketData.explanation}` }] : [];
+}
+
 export function buildInlineRunDetail(run: StrategyRunRecord, panelId = STRATEGY_RUN_DETAIL_PANEL_ID): StrategyRunInlineDetailState {
   const title = formatText(run.strategyName);
   const modeLabel = formatText(run.mode).toUpperCase();
@@ -2535,6 +2473,7 @@ export function buildInlineRunDetail(run: StrategyRunRecord, panelId = STRATEGY_
     fields: [
       { id: "status", label: "Status", value: statusText },
       ...performanceFields(run),
+      ...marketDataFields(run),
       { id: "updated", label: "Updated", value: formatText(run.lastUpdated) },
       { id: "notes", label: "Notes", value: formatOptionalNotes(run.notes) }
     ],
@@ -2585,7 +2524,7 @@ function buildRunDiffMetadataSummary(runDiff: RunDiff): string {
   const baseStrategy = `${formatText(runDiff.baseStrategyId)} @ ${formatText(runDiff.baseStrategyVersion)}`;
   const targetStrategy = `${formatText(runDiff.targetStrategyId)} @ ${formatText(runDiff.targetStrategyVersion)}`;
   return [
-    `Compatibility ${formatText(runDiff.compatibilityLevel)}`,
+    `Compatibility: ${describeCompatibilityLevel(runDiff.compatibilityLevel)}`,
     `Lineage ${formatText(runDiff.lineageRelation)}`,
     `Base ${baseStrategy} (run ${runDiff.baseRunId}, artifact ${formatText(runDiff.baseStrategyArtifactId)})`,
     `Target ${targetStrategy} (run ${runDiff.targetRunId}, artifact ${formatText(runDiff.targetStrategyArtifactId)})`

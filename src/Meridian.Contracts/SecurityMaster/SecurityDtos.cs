@@ -210,6 +210,10 @@ public sealed record CorporateActionDto(
     JsonElement? Payload = null,
     int PayloadSchemaVersion = CorporateActionPayloads.CurrentSchemaVersion)
 {
+    /// <summary>Store-assigned revision timestamp. Absent when the source cannot establish record time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RecordedAtUtc { get; init; }
+
     /// <summary>
     /// Non-economic provider evidence persisted in the source proposal's existing JSON document.
     /// Omitted on historical records to preserve their serialized representation.

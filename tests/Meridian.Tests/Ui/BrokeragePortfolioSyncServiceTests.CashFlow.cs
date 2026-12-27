@@ -86,6 +86,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             await service.RunSyncAsync(id, ct: ct);
             var flow = await service.GetCashFlowAsync(id, new DateOnly(2026, 7, 29), null, ct);
             flow.TransactionCount.Should().Be(4);
+            flow.Entries.Single(e => e.TransactionId == "other").CategoryInferredFromText.Should().BeTrue();
             flow.CurrencyTotals.Should().Equal(new BrokerageCashFlowCurrencyTotalDto(
                 "USD", 101.123456789012345678m, 0.75m, 100.373456789012345678m, 4, 100m, 0.873456789012345678m, -0.5m));
             var json = JsonSerializer.SerializeToElement(flow, JsonSerializerOptions.Web);
@@ -125,6 +126,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             var flow = await service.GetCashFlowAsync(id, null, null, ct);
             flow.NetCashFlow.Should().Be(5_000m, "the typed activity enriches the original cash row exactly once");
             flow.Entries.Should().ContainSingle().Which.Category.Should().Be(conflict ? "Other" : "Deposit");
+            flow.Entries.Single().CategoryInferredFromText.Should().BeFalse();
             flow.CurrencyTotals.Should().ContainSingle().Which.ExternalCapital.Should().Be(conflict ? 0m : 5_000m);
             var performance = await service.GetPerformanceAsync(id, null, null, ct);
             var twr = performance.ReturnFigures.Should().ContainSingle(row => row.Convention == "TimeWeighted").Which;
@@ -346,6 +348,17 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
             repeated.Warnings.Should().Contain(message => message.Contains("Multiple valuations"));
         });
 
+    [Fact]
+    public Task Performance_NegativeOpeningEquity_ReportsTheGainWithoutAPercentage()
+        => WithCashHistoryAsync([], async (service, id, _, ct) =>
+        {
+            // 120,000 cash less 130,000 of short securities is -10,000; closing equity is 125,000.
+            var result = await service.GetPerformanceAsync(id, null, null, ct);
+            result.BeginningEquity.Should().Be(-10_000m);
+            result.CashAdjustedReturn.Should().Be(135_000m);
+            result.CashAdjustedReturnPercent.Should().BeNull("135,000 / -10,000 would show a gain as -1,350%");
+        }, openingSecurities: -130_000m);
+
     private static void AssertPerformanceUnavailable(BrokeragePortfolioPerformanceDto performance)
     {
         performance.HasSufficientHistory.Should().BeFalse();
@@ -362,7 +375,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         IReadOnlyList<BrokerageCashTransactionDto> rows,
         Func<BrokeragePortfolioSyncService, Guid, CashWindowAdapter, CancellationToken, Task> verify,
         Action<CashWindowAdapter>? arrange = null,
-        decimal closingEquity = 125_000m)
+        decimal closingEquity = 125_000m,
+        decimal? openingSecurities = null)
     {
         var root = CreateTempRoot();
         try
@@ -381,7 +395,8 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
                 "SYNTH-CASH", "Synthetic cash", "USD", CashClose.AddDays(-30), "tests"), ct);
             await service.LinkAccountAsync(id, new BrokerageAccountLinkRequestDto("alpaca", "SYNTH-CASH"), ct);
             await accounts.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
-                id, new DateOnly(2026, 7, 29), "USD", 120_000m, "manual-opening-balance"), ct);
+                id, new DateOnly(2026, 7, 29), "USD", 120_000m, "manual-opening-balance",
+                SecuritiesMarketValue: openingSecurities), ct);
             await service.RunSyncAsync(id, ct: ct);
             time.UtcNow = CashEnd.AddSeconds(-1);
             activity.Root = root;
@@ -400,10 +415,11 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         public string Root { get; set; } = string.Empty;
         public IServiceProvider Services { get; set; } = null!;
         public BrokerageActivityCoverageDto? Window { get; set; } = new(CashEnd.AddDays(-30), CashEnd);
-        public DateTimeOffset RetrievedAt { get; init; } = CashEnd;
+        public DateTimeOffset RetrievedAt { get; set; } = CashEnd;
         public bool? CashSupported { get; set; } = true;
         public IReadOnlyList<BrokerageCashTransactionDto> Rows { get; set; } = [];
-        public IReadOnlyList<BrokerageActivityEventDto> Events { get; set; } = [];
+        public IReadOnlyList<BrokerageFillSnapshotDto> Fills { get; set; } = [];
+        public IReadOnlyList<BrokerageActivityEventDto>? Events { get; set; } = [];
         public bool Complete { get; set; } = true;
 
         public Task<BrokerageActivitySnapshotDto> GetActivitySnapshotAsync(
@@ -411,7 +427,7 @@ public sealed partial class BrokeragePortfolioSyncServiceTests
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(new BrokerageActivitySnapshotDto(
-                ProviderId, externalAccountId, RetrievedAt, [], [], Rows, Activities: Events,
+                ProviderId, externalAccountId, RetrievedAt, [], Fills, Rows, Activities: Events,
                 Cursor: new BrokerageActivityCursorDto(null, null, 1, Rows.Count, Complete))
             { CashTransactionsSupported = CashSupported, Coverage = Window });
         }

@@ -34,7 +34,7 @@ public static partial class WorkstationEndpoints
             {
                 return Results.Problem("Personal table views are unavailable for this host.", statusCode: 501);
             }
-        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSession()
+        }).WithName("GetWorkstationTableViews").RequireAuthenticatedSessionOrDemoOperatorRead()
             .Produces<IReadOnlyList<WorkstationTableViewDto>>(200).Produces(403).Produces(501);
 
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationTableViews), async (
@@ -85,6 +85,7 @@ public static partial class WorkstationEndpoints
                 ["mode"] = "Mode",
                 ["engine"] = "Engine",
                 ["status"] = "Status",
+                ["reproducibility"] = "Market data (sealed or mutable)",
                 ["pnl"] = "P&L (retained run denomination)",
                 ["return"] = "Total return (fraction)",
                 ["sharpe"] = "Sharpe",
@@ -119,6 +120,7 @@ public static partial class WorkstationEndpoints
                 "mode" => row.Mode.ToString(),
                 "engine" => row.Engine.ToString(),
                 "status" => row.Status.ToString(),
+                "reproducibility" => row.Reproducibility,
                 "pnl" => row.NetPnl,
                 "return" => row.TotalReturn,
                 "sharpe" => row.SharpeRatio,
@@ -192,34 +194,48 @@ public static partial class WorkstationEndpoints
             // Mirrors the portfolio/trading position reads used by the instrument dossier.
             "instrument-dossier-positions",
             "trading-positions", "trading-orders", "trading-fills", "trading-execution-audit", "trading-execution-blotter",
-            "trading-broker-order-discrepancies", "trading-broker-affected-runs",
+            "trading-broker-order-discrepancies", "trading-broker-affected-runs", "trading-broker-orders-awaiting-evidence",
             "trading-cancel-incident-orders",
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
-            "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison",
+            "execution-journal", "trading-refused-orders", "execution-quality", "portfolio-cash-ladder-comparison",
             // Mirrors /api/portfolio/broker-financing-capacity.
-            "broker-financing-currency-totals", "broker-financing-accounts");
+            "broker-financing-currency-totals", "broker-financing-accounts",
+            // Mirrors /api/portfolio/broker-account-changes.
+            "broker-account-changes",
+            // Mirrors /api/portfolio/margin-loan-history.
+            "margin-loan-history-accounts", "margin-loan-history-days");
         // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
-            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
-        // Mirrors /api/fund-structure/nav-comparison.
+            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements",
+            "source-agreement-saved");
+        // Mirrors /api/fund-structure/nav-comparison and /nav-known-on.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
-            "portfolio-nav-comparison");
+            "portfolio-nav-comparison", "portfolio-nav-known-on");
+        // Mirrors /api/accounting-system/reconciliation/latest.
+        Add([UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
+            "accounting-trial-balance-file-comparison");
         // Mirrors the family-office overview and ownership graph reads.
         Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
                 UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
             "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts", "capital-account-currency-roll-forward",
-            "capital-posting-by-currency", "capital-posting-sources");
+            "capital-posting-by-currency", "capital-posting-sources",
+            "fund-unit-dealing-orders", "fund-unit-register-activity", "fund-unit-register-holdings", "fund-unit-register-ledger-tie",
+            // Mirror the unit-register ledger check and NAV bridge reads.
+            "fund-unit-register-ledger-check", "fund-nav-bridge");
         // Mirrors the fund-capital distribution, investor-statement, liquidity-ladder and class-return previews.
         Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports],
-            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-liquidity-ladder", "fund-class-return-periods");
+            "fund-distribution-entitlements", "fund-investor-unit-statement", "fund-class-return-periods");
+        // The ladder is also built from the retained unit registers, under the private-capital permissions.
+        Add([UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
+            "fund-liquidity-ladder");
         Add([UserPermission.ViewDirectLending],
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,
                 UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance],
-            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "financing-cost-borrow-fee-checks", "margin-stress-results", "margin-stress-positions", "margin-stress-proposal-comparison", "accounting-statement-schedules",
+            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "financing-cost-borrow-fee-checks", "margin-stress-results", "margin-stress-positions", "margin-stress-proposal-comparison", "margin-stress-retained-comparison", "margin-stress-retained-currencies", "accounting-statement-schedules",
             "cash-transfer-positions", "cash-transfer-items", "cash-transfer-account-coverage",
             "accounting-external-gl-providers", "accounting-external-gl-mappings", "accounting-external-gl-reconciliation",
             "accounting-approval-workflows", "accounting-break-audit-differences", "close-checklist-history",
@@ -253,6 +269,12 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewReporting, UserPermission.ManageReporting],
             "reporting-export-profiles", "reporting-private-capital-events", "reporting-capital-subledgers",
             "reporting-released-artifacts", "reporting-run-audit", "reporting-series-revisions", "reporting-access-grants", "reporting-delivery-history");
+        // Mirrors the scoped reporting read endpoints for retained movements, traces, previews and reviews.
+        Add([UserPermission.ViewReporting, UserPermission.ManageReporting, UserPermission.ApproveReporting,
+                UserPermission.DeliverReporting, UserPermission.AdminMaintenance],
+            "financial-movement-journals", "financial-movement-inputs", "financial-dependency-links",
+            "financial-related-lines", "financial-correction-effects", "financial-correction-postings",
+            "financial-impact-history");
         Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
             "data-provider-health", "provider-evidence-age-data", "data-backfill-queue", "data-remediation-queue", "data-export-packages");
         Add([UserPermission.ViewCorporateActions],
@@ -262,7 +284,9 @@ public static partial class WorkstationEndpoints
         Add([UserPermission.ViewHistoricalData],
             "data-query-results");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster],
-            "data-upload-preview", "data-workbook-preview");
+            "data-upload-preview", "data-workbook-preview",
+            // Mirrors ManageFinancialStatementBatches, including inspection of retained source rows.
+            "statement-batch-controls", "statement-batch-rows", "statement-batch-segments");
         Add([UserPermission.ViewHistoricalData, UserPermission.TriggerBackfill],
             "data-ingestion-operations", "backfill-coverage-evidence");
         Add([UserPermission.ManageCredentials],

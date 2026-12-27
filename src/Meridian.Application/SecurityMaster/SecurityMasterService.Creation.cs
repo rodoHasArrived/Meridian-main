@@ -20,6 +20,7 @@ public sealed partial class SecurityMasterService
         // profile override, the codec and the recorded event all see the class the record will carry.
         request = request with { AssetClass = SecurityAssetClassCatalog.Canonicalize(request.AssetClass) };
         EnsureClassificationTextIsUnambiguous(request.AssetClass, request.AssetSpecificTerms);
+        EnsureStructuredCreditTermsAreDeclared(request.AssetClass, request.AssetSpecificTerms);
         // Resolve the submitted profile and refuse contradictory metadata before domain mapping.
         var assetClassOverride = GetProfileBackedAssetClassOverride(request.AssetClass, request.AssetSpecificTerms);
         var result = SecurityMasterCommandFacade.Create(MapRequestOrRefuse(() => SecurityMasterMapping.ToCreateCommand(request)));
@@ -32,6 +33,34 @@ public sealed partial class SecurityMasterService
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom);
         return new PreparedCreate(request, result, assetClassOverride, assetTermsOverride, projection);
+    }
+
+    /// <summary>
+    /// Refuses a structured-credit create that supplies a term the schema does not declare. The codec
+    /// ignores such a key, so the operator would be told the create succeeded and the term would be gone.
+    /// </summary>
+    private static void EnsureStructuredCreditTermsAreDeclared(string assetClass, System.Text.Json.JsonElement terms)
+    {
+        if (!SecurityStructuredCreditSupport.AppliesTo(assetClass)
+            || terms.ValueKind != System.Text.Json.JsonValueKind.Object
+            || SecurityTermsEnvelope.IsProfileGovernedPayload(assetClass, terms))
+            return;
+
+        var declared = SecurityAssetTermsSchema.Fields(assetClass)
+            .SelectMany(static field => field.Aliases.Prepend(field.Key))
+            .Concat([SecurityTermsEnvelope.SchemaVersionKey, SecurityTermsEnvelope.FormatKey,
+                SecurityTermsEnvelope.AssetClassTermsVersionKey, SecurityTermsEnvelope.RetainedEconomicTermsKey])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknown = terms.EnumerateObject()
+            .Where(property => SecurityAssetTermsSchema.IsPopulatedTermValue(property.Value) && !declared.Contains(property.Name))
+            .Select(static property => property.Name)
+            .ToArray();
+        if (unknown.Length > 0)
+        {
+            throw new SecurityMasterWriteRefusedException(
+                $"{assetClass} does not store {string.Join(", ", unknown.Select(static name => $"'{name}'"))}. "
+                + "Nothing was created; correct the field name or remove it.");
+        }
     }
 
     private sealed record PreparedCreate(
@@ -59,7 +88,7 @@ public sealed partial class SecurityMasterService
         }
     }
 
-    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct)
+    private async Task<SecurityMasterCreateResult> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct, bool approvedPublication = false)
     {
         var (preparedRequest, result, assetClassOverride, assetTermsOverride, projection) =
             await PrepareCreateAsync(request, ct).ConfigureAwait(false);
@@ -79,7 +108,8 @@ public sealed partial class SecurityMasterService
             request.SourceSystem,
             request.Reason,
             projection.Version,
-            validFrom: request.EffectiveFrom);
+            validFrom: request.EffectiveFrom,
+            approvedRevisionId: approvedPublication && Guid.TryParse(request.SourceRecordId, out var revisionId) ? revisionId : null);
 
         // Creation is the first canonical write of every governed field the record supplies, so it
         // seeds the per-field attribution the same way an amend does — diffed against an empty
@@ -107,34 +137,26 @@ public sealed partial class SecurityMasterService
         }
         await SaveSnapshotIfNeededAsync(economic, _serviceCts.Token).ConfigureAwait(false);
 
+        IReadOnlyList<Guid>? conflictIds = null;
         if (persistedProjection is not null)
-            await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
-
-        // Enqueue a best-effort corporate action backfill for the newly-created security so
-        // that historical corp action data is available immediately for backtesting.
-        if (_corporateActionFetcher is not null)
         {
-            var ticker = projection.PrimaryIdentifierValue;
-            var securityId = projection.SecurityId;
-            var ct2 = _serviceCts.Token;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await _corporateActionFetcher.FetchAndPersistAsync(ticker, securityId, ct2)
-                        .ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) { }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex,
-                        "Background corporate action sync failed for new security {Ticker} ({SecurityId})",
-                        ticker, securityId);
-                }
-            }, ct2);
+            var opened = await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
+            // A racing amendment may already have replaced the accepted revision.
+            if (persistedProjection.Version == projection.Version)
+                conflictIds = opened;
         }
 
-        return SecurityMasterMapping.ToDetail(projection);
+        // A create may run inside an outer approval transaction.
+        if (_corporateActionRefresh is not null && _options.EnableCorporateActionRefresh)
+        {
+            await PostgresSecurityMasterMutation.AfterCommitAsync(projection.SecurityId, () =>
+            {
+                TryScheduleCorporateActionRefresh(projection, request.EffectiveFrom);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+
+        return new SecurityMasterCreateResult(SecurityMasterMapping.ToDetail(projection), conflictIds);
     }
 
 }

@@ -17,6 +17,7 @@ import {
 } from "@/lib/historical-chart/indicators";
 import { createIndicatorsWorker } from "@/lib/historical-chart/indicators-worker-client";
 import { useOffThreadCompute } from "@/lib/perf/off-thread-compute";
+import { formatFixed, formatDecimal } from "@/lib/format";
 
 // Re-exported for backward compatibility with existing importers/tests.
 export {
@@ -1058,7 +1059,7 @@ function buildSmaOverlays({ closes, midXs, yForPrice, precomputed }: BuildSmaOve
       .map((value, i) =>
         value === null
           ? null
-          : `${midXs[i]!.toFixed(2)},${yForPrice(value).toFixed(2)}`
+          : `${formatFixed(midXs[i]!, 2)},${formatFixed(yForPrice(value), 2)}`
       )
       .filter((p): p is string => p !== null)
       .join(" ");
@@ -1098,10 +1099,10 @@ function buildBollingerOverlay({ closes, midXs, yForPrice, precomputedBands }: B
   for (let i = 0; i < bands.length; i++) {
     const band = bands[i];
     if (!band) continue;
-    const x = midXs[i]!.toFixed(2);
-    const upperY = yForPrice(band.upper).toFixed(2);
-    const lowerY = yForPrice(band.lower).toFixed(2);
-    const middleY = yForPrice(band.middle).toFixed(2);
+    const x = formatFixed(midXs[i]!, 2);
+    const upperY = formatFixed(yForPrice(band.upper), 2);
+    const lowerY = formatFixed(yForPrice(band.lower), 2);
+    const middleY = formatFixed(yForPrice(band.middle), 2);
     upperPts.push(`${x},${upperY}`);
     lowerPts.push(`${x},${lowerY}`);
     middlePts.push(`${x},${middleY}`);
@@ -1156,7 +1157,7 @@ function buildRsiPanel({
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
     if (v === null || !Number.isFinite(v)) continue;
-    pts.push(`${midXs[i]!.toFixed(2)},${yForRsi(v).toFixed(2)}`);
+    pts.push(`${formatFixed(midXs[i]!, 2)},${formatFixed(yForRsi(v), 2)}`);
     lastValue = v;
   }
 
@@ -1191,7 +1192,7 @@ function buildRsiPanel({
     overboughtLabel: { value: "70", x: width - padX, y: Math.max(overboughtY - 2, areaTop + 9) },
     oversoldLabel: { value: "30", x: width - padX, y: Math.min(oversoldY + 9, areaTop + areaHeight - 2) },
     lastValue,
-    lastValueLabel: lastValue === null ? "-" : lastValue.toFixed(1),
+    lastValueLabel: lastValue === null ? "-" : formatDecimal(lastValue, 1),
     lastValueTone,
     lastValueY: lastValue === null ? null : yForRsi(lastValue),
     values
@@ -1447,7 +1448,7 @@ export function buildCompareChartViewModel({
       color: input.color,
       isBase: input.isBase,
       status: "ready",
-      points: observations.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" "),
+      points: observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" "),
       observations,
       lastChangePct,
       lastChangeLabel: formatChangePct(lastChangePct),
@@ -1508,20 +1509,20 @@ export function buildHistoricalChartSparklineViewModel({
     ...historicalBarEvidence(symbol, timeframe, bar, index, [barPrice("Close", bar.close, "Last stored trade price in the bar.")]),
     x: xFor(timestamp), y: yFor(bar.close)
   }));
-  const points = observations.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+  const points = observations.map(({ x, y }) => `${formatFixed(x, 2)},${formatFixed(y, 2)}`).join(" ");
   const last = chartBars[chartBars.length - 1]!;
   const lastPoint = {
     x: xFor(last.timestamp),
     y: yFor(last.bar.close)
   };
-  const baseY = (height - padY).toFixed(2);
-  const areaSegments = [`M ${xFor(chartBars[0]!.timestamp).toFixed(2)} ${baseY}`];
+  const baseY = formatFixed(height - padY, 2);
+  const areaSegments = [`M ${formatFixed(xFor(chartBars[0]!.timestamp), 2)} ${baseY}`];
 
   for (const { bar, timestamp } of chartBars) {
-    areaSegments.push(`L ${xFor(timestamp).toFixed(2)} ${yFor(bar.close).toFixed(2)}`);
+    areaSegments.push(`L ${formatFixed(xFor(timestamp), 2)} ${formatFixed(yFor(bar.close), 2)}`);
   }
 
-  areaSegments.push(`L ${lastPoint.x.toFixed(2)} ${baseY} Z`);
+  areaSegments.push(`L ${formatFixed(lastPoint.x, 2)} ${baseY} Z`);
 
   return {
     width,
@@ -1633,7 +1634,7 @@ export function formatIntervalLabel(intervalMinutes: number): string {
   if (intervalMinutes === 60) return "1h";
   if (intervalMinutes < 1440) return `${intervalMinutes / 60}h`;
   if (intervalMinutes === 1440) return "1d";
-  return `${(intervalMinutes / 1440).toFixed(1)}d`;
+  return `${formatDecimal(intervalMinutes / 1440, 1)}d`;
 }
 
 function formatDateForRequest(date: Date): string {
@@ -1673,7 +1674,7 @@ function formatChangePct(value: number | null): string {
 
 function formatVolume(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "-";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  if (value >= 1_000_000) return `${formatDecimal(value / 1_000_000, 2)}M`;
+  if (value >= 1_000) return `${formatDecimal(value / 1_000, 1)}K`;
   return value.toLocaleString();
 }

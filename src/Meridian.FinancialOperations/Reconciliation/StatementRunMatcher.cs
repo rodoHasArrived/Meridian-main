@@ -24,7 +24,8 @@ internal static class StatementRunMatcher
         StatementToleranceProfile toleranceProfile,
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        StatementMatcherRevision revision = StatementMatcherRevision.Current)
     {
         ArgumentNullException.ThrowIfNull(import);
         ArgumentNullException.ThrowIfNull(rows);
@@ -82,7 +83,19 @@ internal static class StatementRunMatcher
                 ? NormalizeInternalTransaction(transaction, fxRateProvider, normalizedBase) : transaction)
             .ToArray();
 
-        var engineResult = new StatementMatchingEngine().Run(new StatementMatchingRequest(
+        // Revisions before v7 measured every window in calendar days and had no candidate-window or
+        // absorbed-difference settings; replaying them keeps those rules. Statement runs use the
+        // weekends-only calendar so a later holiday-file edit cannot change a retained run's replay.
+        var earlierRevision = revision != StatementMatcherRevision.Current;
+        if (earlierRevision)
+            toleranceProfile = toleranceProfile with
+            {
+                CandidateDateWindowDays = StatementToleranceProfile.DefaultCandidateDateWindowDays,
+                AbsorbedVarianceCap = null
+            };
+        // Bank feed corroboration measures its window on the same calendar as the ledger match it confirms.
+        IAccountingCalendar? calendar = earlierRevision ? null : BusinessDayAccountingCalendar.Default;
+        var engineResult = new StatementMatchingEngine(calendar, calendarDayWindows: earlierRevision).Run(new StatementMatchingRequest(
             statementPositions,
             statementCash,
             statementTransactions,
@@ -92,17 +105,19 @@ internal static class StatementRunMatcher
             ToEngineTolerance(toleranceProfile))
         {
             StatementPeriodStart = import.StatementPeriodStart == default ? null : import.StatementPeriodStart,
-            StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd
+            StatementPeriodEnd = statementPeriodEnd == default ? null : statementPeriodEnd,
+            Revision = revision
         });
 
         if (populations.BankActivity is { } bank)
             engineResult = BankActivityEvidenceMatcher.Apply(import, statementTransactions, rowByEvidence,
-                populations.LedgerTransactions, bank, toleranceProfile, engineResult);
+                populations.LedgerTransactions, bank, toleranceProfile, engineResult, calendar);
 
         var breaks = new List<StatementRunBreak>();
         var matchGroups = new List<StatementRunMatchGroupRecord>();
         var groupAllocations = new Dictionary<string, RetainedStatementMatchEvidence>(StringComparer.Ordinal);
-        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase);
+        var retainFxConversion = revision != StatementMatcherRevision.V4;
+        var matchEvidence = new StatementMatchEvidenceBuilder(normalizedBase, retainFxConversion: retainFxConversion);
         var matchCount = 0;
         var breakOrdinal = 0;
         // With no retained internal ledger transactions, every statement movement is structurally
@@ -124,7 +139,7 @@ internal static class StatementRunMatcher
                 // bought between coupons). That is a distinct break on the matched position.
                 if (result.Kind == StatementMatchKind.Position
                     && TryBuildAccruedInterestBreak(import.ImportId, result, rowByEvidence,
-                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, ref breakOrdinal) is { } accruedBreak)
+                        accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, retainFxConversion, ref breakOrdinal) is { } accruedBreak)
                 {
                     breaks.Add(accruedBreak);
                 }
@@ -169,9 +184,97 @@ internal static class StatementRunMatcher
             };
 
             breaks.Add(new StatementRunBreak(record, result, statementRow, matchEvidence.Build(result)));
+
+            // Only the market value kept this holding from matching, so its accrued interest is still
+            // checked. v5 skipped that check.
+            if (revision != StatementMatcherRevision.V5
+                && result.BreakCode == StatementMatchingEngine.PositionValueUnavailableBreakCode
+                && TryBuildAccruedInterestBreak(import.ImportId, result, rowByEvidence,
+                    accruedTolerance, fxRateProvider, normalizedBase, createdAtUtc, retainFxConversion, ref breakOrdinal) is { } accrued)
+            {
+                breaks.Add(accrued);
+            }
         }
 
-        return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations);
+        // Every within-tolerance match was small enough on its own; their total may not be. The limit is
+        // in the base currency, so it can judge only the differences stated in that currency. A bank run
+        // compares in the account's currency instead, so its total is restated in the ledger book's base
+        // currency, and only at a rate whose date is known.
+        var limitCurrency = populations.BankActivity is null ? normalizedBase
+            : string.IsNullOrWhiteSpace(populations.BookBaseCurrency) ? null
+            : populations.BookBaseCurrency.Trim().ToUpperInvariant();
+        var absorbed = StatementToleranceAbsorption.Summarize(matchGroups, groupAllocations);
+        IReadOnlyList<string> conversions = [];
+        if (populations.BankActivity is not null && limitCurrency is not null)
+            (absorbed, conversions) = StatementToleranceAbsorption.RestateIn(absorbed, limitCurrency, statementPeriodEnd, fxRateProvider);
+        var aggregate = StatementVariancePolicy.Evaluate(StatementVariancePolicy.ScopeOf(import), toleranceProfile,
+            absorbed, limitCurrency);
+        if (aggregate.Outcome == Meridian.Contracts.Reconciliation.StatementVarianceOutcome.Blocked)
+            throw new InvalidDataException($"Cannot assess the statement variance limit. {aggregate.Reason}.");
+        if (aggregate.BreakCode is { } absorbedBreakCode)
+            breaks.Add(BuildAbsorbedVarianceBreak(import.ImportId, absorbedBreakCode, matchGroups, absorbed, conversions,
+                toleranceProfile.AbsorbedVarianceCap!.Value, limitCurrency, createdAtUtc, matchEvidence, ref breakOrdinal));
+
+        return new StatementRunMatchResult(breaks, matchCount, matchGroups, groupAllocations)
+        { Aggregate = earlierRevision ? null : aggregate };
+    }
+
+    /// <summary>
+    /// One review break for a run whose total accepted inside tolerance exceeds the profile's limit, or
+    /// cannot be checked against it. Its amount is the part stated in the limit's currency. It
+    /// cites every absorbed match on both sides and changes none of them: the matches stay matched, and
+    /// nothing posts.
+    /// </summary>
+    private static StatementRunBreak BuildAbsorbedVarianceBreak(
+        string importId,
+        string breakCode,
+        IReadOnlyList<StatementRunMatchGroupRecord> matchGroups,
+        StatementToleranceAbsorptionSummary absorbed,
+        IReadOnlyList<string> conversions,
+        decimal cap,
+        string? currency,
+        DateTimeOffset createdAtUtc,
+        StatementMatchEvidenceBuilder matchEvidence,
+        ref int breakOrdinal)
+    {
+        var absorbing = matchGroups
+            .Where(group => group.MatchTier == nameof(StatementMatchTier.Tolerance)
+                && (StatementToleranceAbsorption.MonetaryVariance(group) ?? 0m) != 0m)
+            .ToArray();
+        var statementReferences = absorbing.SelectMany(static group => group.StatementEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var internalReferences = absorbing.SelectMany(static group => group.InternalEvidenceReferences)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var sourceReference = $"{importId}:{StatementToleranceAbsorption.AggregateCategory}";
+        var comparable = currency is null ? 0m : absorbed.In(currency).Total;
+        var result = new StatementMatchResult(
+            StatementMatchKind.Transaction,
+            StatementMatchTier.Candidate,
+            0m,
+            [StatementToleranceAbsorption.AggregateRuleId],
+            null,
+            null,
+            new StatementMatchVariance(Amount: comparable),
+            new StatementMatchTolerance(Amount: cap),
+            StatementToleranceAbsorption.Describe(absorbed, cap, currency, conversions))
+        {
+            BreakCode = breakCode,
+            BrokerEvidenceReferences = statementReferences,
+            InternalEvidenceReferences = internalReferences
+        };
+        var record = new ReconciliationBreakRecord(
+            BreakId: BuildBreakId(importId, breakOrdinal++, sourceReference, breakCode),
+            RunId: importId,
+            ImportId: importId,
+            SourceReference: sourceReference,
+            BreakCode: breakCode,
+            Category: StatementToleranceAbsorption.AggregateCategory,
+            Delta: comparable,
+            Tolerance: cap,
+            ToleranceBreached: true,
+            CreatedAtUtc: createdAtUtc,
+            Status: "Open");
+        return new StatementRunBreak(record, result, null, matchEvidence.Build(result));
     }
 
     /// <summary>
@@ -267,6 +370,7 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency,
         DateTimeOffset createdAtUtc,
+        bool retainFxConversion,
         ref int breakOrdinal)
     {
         if (result.BrokerEvidenceReference is not { } brokerEvidence
@@ -329,7 +433,10 @@ internal static class StatementRunMatcher
             Status: "Open");
         var evidence = StatementMatchEvidenceBuilder.AccruedInterest(engineResult, row, internalPosition,
             converted ? custodianAccrued : statedAccrued, converted ? baseCurrency : sourceCurrency,
-            baseCurrency, breakCode == StatementAccruedInterestReconciliation.VarianceBreakCode);
+            baseCurrency, breakCode == StatementAccruedInterestReconciliation.VarianceBreakCode,
+            retainFxConversion && converted
+                ? DescribeConversion(statedAccrued, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider)
+                : null);
         return new StatementRunBreak(record, engineResult, row, evidence);
     }
 
@@ -342,15 +449,21 @@ internal static class StatementRunMatcher
     {
         // A stated market value is authoritative: a bond's quantity is face and its price is per
         // 100 face, so quantity x price would overstate value a hundredfold.
-        var marketValueSource = row.MarketValue ?? row.Price * row.Quantity;
-        if (row.MarketValue is null && marketValueSource == 0m && row.CashAmount != 0m)
-        {
-            marketValueSource = row.CashAmount;
-        }
+        // Broker connectors carry the stated value of a position in CashAmount, because their canonical
+        // artifact has no market-value column. It is taken unless it contradicts the position's sign.
+        var quotedValue = row.Price * row.Quantity;
+        var statedValue = row.MarketValue
+            ?? (row.CashAmount != 0m && (row.Quantity == 0m || Math.Sign(row.CashAmount) == Math.Sign(row.Quantity))
+                ? row.CashAmount
+                : null);
+        var marketValueSource = statedValue ?? quotedValue;
+        // When the stated value is quantity x price, the quoted price is per unit and stays comparable.
+        var isUnitPrice = row.MarketValue is null
+            && (statedValue is null || quotedValue == 0m || Math.Abs(statedValue.Value - quotedValue) <= 0.01m);
 
         // Market value can only be compared in the base currency. When the row is foreign and no FX
-        // rate is available, drop the market value to null so the engine matches on quantity alone
-        // rather than comparing incomparable-currency amounts.
+        // rate is available, drop the market value to null rather than compare incomparable-currency
+        // amounts, and say why, so the engine offers the pair for review when the book states a value.
         decimal? marketValue = fxRateProvider.TryConvert(marketValueSource, row.Currency, baseCurrency, row.TradeDate, out var convertedMarketValue)
             ? convertedMarketValue
             : null;
@@ -364,13 +477,25 @@ internal static class StatementRunMatcher
             marketValue,
             evidence)
         {
+            MarketValueNotCompared = marketValue is null
+                ? DescribeMissingRate(row.Currency, baseCurrency, row.TradeDate)
+                : null,
+            FxConversion = marketValue is null
+                ? null
+                : DescribeConversion(marketValueSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider),
             // With a stated market value the quoted price may be per 100 face rather than per unit,
             // so the engine derives the comparable unit price from value and quantity instead.
-            Price = marketValue is null || row.MarketValue is not null
+            Price = marketValue is null || !isUnitPrice
                 ? null
                 : NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider)
         };
     }
+
+    private static string DescribeMissingRate(string? currency, string baseCurrency, DateOnly asOf)
+        => string.IsNullOrWhiteSpace(currency)
+            ? $"Market value not compared: the statement row states no currency to convert to {baseCurrency}."
+            : string.Create(CultureInfo.InvariantCulture,
+                $"Market value not compared: no {currency.Trim().ToUpperInvariant()}\u2192{baseCurrency} rate for {asOf:yyyy-MM-dd}.");
 
     private static NormalizedStatementCashBalance MapCash(
         CanonicalStatementRow row,
@@ -381,7 +506,7 @@ internal static class StatementRunMatcher
         string baseCurrency)
     {
         var sourceCurrency = NormalizeCurrency(row.Currency, baseCurrency);
-        var (comparisonCurrency, amount) = ToBaseCurrency(row.CashAmount, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider);
+        var (comparisonCurrency, amount, conversion) = ToBaseCurrency(row.CashAmount, sourceCurrency, baseCurrency, row.TradeDate, fxRateProvider);
         // A cash balance is a closing balance only when it is dated at the run's closing period. Keep the
         // source as-of date for evidence and mark an out-of-period row ineligible for matching. This
         // prevents a stale cash row from reconciling if a faulty internal source happens to return the
@@ -394,7 +519,7 @@ internal static class StatementRunMatcher
             evidence,
             row.TradeDate,
             IsForStatementPeriodEnd: row.TradeDate == statementPeriodEnd)
-        { ComparisonCurrency = comparisonCurrency };
+        { ComparisonCurrency = comparisonCurrency, FxConversion = conversion };
     }
 
     private static NormalizedStatementTransaction MapTransaction(
@@ -405,7 +530,7 @@ internal static class StatementRunMatcher
         string baseCurrency)
     {
         var netAmountSource = row.CashAmount != 0m ? row.CashAmount : row.Price * row.Quantity;
-        var (currency, amount) = ToBaseCurrency(netAmountSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider);
+        var (currency, amount, conversion) = ToBaseCurrency(netAmountSource, row.Currency, baseCurrency, row.TradeDate, fxRateProvider);
         return new NormalizedStatementTransaction(
             evidence,
             string.IsNullOrWhiteSpace(row.ExternalTransactionId) ? null : row.ExternalTransactionId,
@@ -419,7 +544,8 @@ internal static class StatementRunMatcher
             amount,
             evidence)
         {
-            Price = NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider)
+            Price = NormalizePrice(row.Price, row.Currency, baseCurrency, row.TradeDate, fxRateProvider),
+            FxConversion = conversion
         };
     }
 
@@ -430,8 +556,8 @@ internal static class StatementRunMatcher
         DateOnly asOf)
     {
         var sourceCurrency = NormalizeCurrency(cash.Currency, baseCurrency);
-        var (comparisonCurrency, amount) = ToBaseCurrency(cash.Balance, sourceCurrency, baseCurrency, asOf, fxRateProvider);
-        return cash with { Currency = sourceCurrency, Balance = amount, ComparisonCurrency = comparisonCurrency };
+        var (comparisonCurrency, amount, conversion) = ToBaseCurrency(cash.Balance, sourceCurrency, baseCurrency, asOf, fxRateProvider);
+        return cash with { Currency = sourceCurrency, Balance = amount, ComparisonCurrency = comparisonCurrency, FxConversion = conversion };
     }
 
     private static InternalLedgerTransaction NormalizeInternalTransaction(
@@ -439,11 +565,12 @@ internal static class StatementRunMatcher
         IReconciliationFxRateProvider fxRateProvider,
         string baseCurrency)
     {
-        var (currency, amount) = ToBaseCurrency(transaction.NetAmount, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider);
+        var (currency, amount, conversion) = ToBaseCurrency(transaction.NetAmount, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider);
         return transaction with
         {
             Currency = currency,
             NetAmount = amount,
+            FxConversion = conversion,
             Price = transaction.Price is { } price
                 ? NormalizePrice(price, transaction.Currency, baseCurrency, transaction.TradeDate, fxRateProvider)
                 : null
@@ -456,7 +583,7 @@ internal static class StatementRunMatcher
     /// currency so the engine's currency-identity check surfaces it as a break instead of matching
     /// across incompatible currencies.
     /// </summary>
-    private static (string Currency, decimal Amount) ToBaseCurrency(
+    private static (string Currency, decimal Amount, StatementFxConversion? Conversion) ToBaseCurrency(
         decimal amount,
         string? currency,
         string baseCurrency,
@@ -465,8 +592,27 @@ internal static class StatementRunMatcher
     {
         var from = string.IsNullOrWhiteSpace(currency) ? baseCurrency : currency.Trim().ToUpperInvariant();
         return fxRateProvider.TryConvert(amount, from, baseCurrency, asOf, out var converted)
-            ? (baseCurrency, converted)
-            : (from, amount);
+            ? (baseCurrency, converted, DescribeConversion(amount, from, baseCurrency, asOf, fxRateProvider))
+            : (from, amount, null);
+    }
+
+    /// <summary>Retains the rate behind a conversion so a reviewer can recompute it; null when nothing was converted.</summary>
+    private static StatementFxConversion? DescribeConversion(decimal amount, string? currency, string baseCurrency,
+        DateOnly asOf, IReconciliationFxRateProvider fxRateProvider)
+    {
+        var from = NormalizeCurrency(currency, baseCurrency);
+        if (string.Equals(from, baseCurrency, StringComparison.Ordinal)
+            || !fxRateProvider.TryGetRate(from, baseCurrency, asOf, out var rate))
+        {
+            return null;
+        }
+
+        // Never attach the date or source of a rate other than the one the amount was converted at.
+        var resolved = fxRateProvider.TryResolveRate(from, baseCurrency, asOf, out var resolution) && resolution.Rate == rate
+            ? resolution
+            : null;
+        return new StatementFxConversion(from, baseCurrency, amount.ToString(CultureInfo.InvariantCulture),
+            rate.ToString(CultureInfo.InvariantCulture), resolved?.RateDate, resolved?.Method, resolved?.Source);
     }
 
     private static decimal? NormalizePrice(decimal price, string? currency, string baseCurrency,
@@ -484,6 +630,12 @@ internal static class StatementRunMatcher
 
     private static bool IsToleranceBreached(StatementMatchResult result)
     {
+        // An unavailable comparison cannot be shown to be inside tolerance, so it is not reported as such.
+        if (result.BreakCode == StatementMatchingEngine.PositionValueUnavailableBreakCode)
+        {
+            return true;
+        }
+
         if (result.Variance.Quantity is { } quantityVariance
             && Math.Abs(quantityVariance) > (result.Tolerance.Quantity ?? 0m))
         {
@@ -537,7 +689,10 @@ internal sealed record StatementRunMatchResult(
     IReadOnlyList<StatementRunBreak> Breaks,
     int MatchCount,
     IReadOnlyList<StatementRunMatchGroupRecord> MatchGroups,
-    IReadOnlyDictionary<string, RetainedStatementMatchEvidence> GroupAllocations);
+    IReadOnlyDictionary<string, RetainedStatementMatchEvidence> GroupAllocations)
+{
+    public StatementVarianceDecision? Aggregate { get; init; }
+}
 
 /// <summary>
 /// A single break produced by the match pass, carrying the persisted record, the originating engine

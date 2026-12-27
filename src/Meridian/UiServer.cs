@@ -9,6 +9,7 @@ using Meridian.Application.Composition;
 using Meridian.Application.Composition.Startup;
 using Meridian.Core.Config;
 using Meridian.Application.Monitoring;
+using Meridian.Contracts.Pipeline;
 using Meridian.Application.Pipeline;
 using Meridian.Application.UI;
 using Meridian.Platform.Tracing;
@@ -39,6 +40,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -81,6 +83,7 @@ public sealed class UiServer : IAsyncDisposable
     private bool _startCompleted;
     private bool _startFailed;
     private Task? _disposeTask;
+    private EndpointWarmup? _endpointWarmup;
 
     /// <summary>
     /// Creates a new UiServer using the centralized ServiceCompositionRoot.
@@ -123,6 +126,9 @@ public sealed class UiServer : IAsyncDisposable
         {
             var serverBuildStopwatch = Stopwatch.StartNew();
 
+            // Before anything is composed or written: a lost file must not become a local workstation.
+            MissingConfigurationGuard.EnsureCanStart(configPath);
+
             // Unified persistence config must resolve before service composition and the
             // ledger/readiness gates below read the per-domain connection-string variables.
             Meridian.Storage.MeridianDatabaseEnvironment.ApplyUnifiedDatabaseUrl();
@@ -132,8 +138,8 @@ public sealed class UiServer : IAsyncDisposable
             {
                 Serilog.Log.Warning(
                     "PERSISTENCE: {PersistenceMode} — store domains without a database: {MissingDomains}. " +
-                    "Journal entries, reconciliations, and approvals in these domains are held in memory and will be " +
-                    "lost on restart. Set MERIDIAN_DATABASE_URL (or the per-domain MERIDIAN_*_CONNECTION_STRING variables) to persist them.",
+                    "Each is unavailable, or kept only in local files or in memory. " +
+                    "Set MERIDIAN_DATABASE_URL (or the per-domain MERIDIAN_*_CONNECTION_STRING variables) to persist them.",
                     persistenceStatus.Mode.ToUpperInvariant(),
                     string.Join(", ", persistenceStatus.MissingDomains));
             }
@@ -251,8 +257,14 @@ public sealed class UiServer : IAsyncDisposable
                             sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
                             sp.GetRequiredService<Meridian.Contracts.Ledger.IAccountingAutomaticPostingPolicyValidator>(),
                             sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
-                            sp.GetRequiredService<Meridian.Contracts.AssetOperations.IAssetOperationsQueryService>()));
+                            sp.GetRequiredService<Meridian.Contracts.AssetOperations.IAssetOperationsQueryService>(),
+                            sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                                ?? new Meridian.Platform.Scheduling.TradingCalendar()));
                 }
+                Task<string?> OwnerTenantAsync(IServiceProvider sp, CancellationToken ct)
+                    => sp.GetRequiredService<ILedgerJournalStore>() is PostgresLedgerJournalStore ledger
+                        ? ledger.ResolveOwnerTenantAsync(postingContext.LedgerBookId, ct)
+                        : Task.FromResult<string?>(null);
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,
                     useFileLedger
@@ -273,6 +285,8 @@ public sealed class UiServer : IAsyncDisposable
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
                         options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
+                        if (!useFileLedger)
+                            options.OwnerTenantSource = OwnerTenantAsync;
                     });
                 if (useFileLedger)
                 {
@@ -287,7 +301,8 @@ public sealed class UiServer : IAsyncDisposable
                         tradeFillStoreRoot, postingContext,
                         sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
                         sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
-                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync,
+                        ct => OwnerTenantAsync(sp, ct)));
                 }
             }
             else
@@ -341,7 +356,7 @@ public sealed class UiServer : IAsyncDisposable
             {
                 var detailed = new DetailedHealthCheck();
                 detailed.RegisterProviders(
-                    pipelineStats: sp.GetRequiredService<EventPipeline>().GetStatistics,
+                    pipelineStats: LivePipelineStatistics(sp),
                     systemHealth: sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>().GetSnapshot);
                 return detailed;
             });
@@ -353,13 +368,12 @@ public sealed class UiServer : IAsyncDisposable
             {
                 var backpressure = new Meridian.Platform.Monitoring.BackpressureAlertService(
                     logger: sp.GetService<ILogger<Meridian.Platform.Monitoring.BackpressureAlertService>>());
-                backpressure.RegisterPipelineProvider(sp.GetRequiredService<EventPipeline>().GetStatistics);
+                backpressure.RegisterPipelineProvider(LivePipelineStatistics(sp));
                 return backpressure;
             });
 
             builder.Services.AddSingleton<StatusEndpointHandlers>(sp =>
             {
-                var pipeline = sp.GetRequiredService<EventPipeline>();
                 var depthCollector = sp.GetRequiredService<MarketDepthCollector>();
                 var errors = sp.GetRequiredService<ErrorLogRecorder>();
                 var detailed = sp.GetRequiredService<DetailedHealthCheck>();
@@ -368,19 +382,20 @@ public sealed class UiServer : IAsyncDisposable
                 var latency = sp.GetRequiredService<Meridian.DataIntegration.Monitoring.ProviderLatencyService>();
 
                 // US equity sessions (pre-market through after-hours) gate the /health freshness
-                // check, so a quiet feed overnight or on a holiday does not read as degraded.
+                // check. The overnight session does not: most feeds carry no data then, so a quiet feed
+                // overnight or on a holiday does not read as degraded.
                 var tradingCalendar = new Meridian.Platform.Scheduling.TradingCalendar();
                 var handlers = new StatusEndpointHandlers(
                     Metrics.GetSnapshot,
-                    pipeline.GetStatistics,
+                    LivePipelineStatistics(sp),
                     () => depthCollector.GetRecentIntegrityEvents(),
                     () => errors.Buffer,
                     degradedModeProvider: () => EvaluateDegradedMode(sp),
-                    marketSessionActive: () => tradingCalendar.GetCurrentStatus().IsAnySessionActive);
+                    marketSessionActive: () => tradingCalendar.GetCurrentStatus().IsDaySessionActive);
                 handlers.RegisterExtendedProviders(
                     detailedHealth: () => detailed.GetDetailedHealthAsync(),
                     backpressure: backpressure.GetStatus,
-                    providerLatency: latency.GetSummary,
+                    providerLatency: () => (LivePipelineRegistry.Process.Current?.ProviderLatency ?? latency.GetSummary)(),
                     // Served while a collector streams in this process (--mode desktop); otherwise
                     // the registry is empty and the endpoint reports "not configured".
                     connectionHealth: () => Meridian.DataIntegration.Monitoring.ConnectionHealthRegistry.Process.Monitor?.GetSnapshot(),
@@ -441,7 +456,10 @@ public sealed class UiServer : IAsyncDisposable
             builder.Services.AddSingleton(
                 new Meridian.Audit.Compliance.ImmutableAuditLogService(
                     Path.Combine(resolvedDataRoot, "compliance", "audit", "audit-log.jsonl")));
-            builder.Services.AddSingleton<AccessReviewService>();
+            builder.Services.AddSingleton(sp => new AccessReviewService(
+                sp.GetRequiredService<IAccessRoleAssignmentStore>(),
+                sp.GetService<TimeProvider>(),
+                Path.Combine(resolvedDataRoot, "compliance", "access-reviews", "access-reviews.jsonl")));
 
             // Select the host portfolio and market-data trigger for the execution mode.
             // AddBrokerageExecution composes the corresponding gateway and its read-only view.
@@ -497,7 +515,14 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetRequiredService<Meridian.Contracts.Ledger.IConfiguredLedgerAccountResolver>(),
                         sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
                         sp.GetRequiredService<LedgerPostingConsumer>(), sp.GetRequiredService<ITradeFillHandoffFailureStore>(),
-                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>()));
+                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>(),
+                        sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar()));
+                }
+                // A demo that also runs canonical accounting keeps the recovered book as it is.
+                else if (DemoWorkspaceLayout.IsDemoModeRequested(Array.Empty<string>()))
+                {
+                    builder.Services.AddHostedService<DemoPaperBookHostedService>();
                 }
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<PaperTradingPortfolio>());
                 // Production IPositionTracker projection over the live portfolio state. Gives the
@@ -514,6 +539,39 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<BrokeragePortfolioState>();
                 builder.Services.AddSingleton<IPortfolioState>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
                 builder.Services.AddSingleton<IPositionTracker>(sp => sp.GetRequiredService<BrokeragePortfolioState>());
+                if (tradeFillPostingOptions is { Enabled: true, BrokerLots: { } brokerLots })
+                {
+                    // The broker portfolio is read-only and knows only average cost, so broker
+                    // fills take their cost basis from a lot book Meridian keeps itself.
+                    var brokerLotDirectory = BrokerFillLotBook.DirectoryFor(
+                        Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger"), tradeFillPostingOptions.LedgerBookId);
+                    // The file ledger has no books or accounts to take a scope from.
+                    var recordsLedgerScope = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.Postgres;
+                    builder.Services.AddSingleton(sp => new BrokerFillLotBook(
+                        brokerLotDirectory,
+                        brokerLots,
+                        sp.GetRequiredService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(),
+                        sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>()
+                            ?? new Meridian.Platform.Scheduling.TradingCalendar(),
+                        sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterRedirectStore>())
+                    {
+                        LedgerBookId = tradeFillPostingOptions.LedgerBookId,
+                        LedgerScopeSource = recordsLedgerScope
+                            ? new BrokerFillLedgerScopeReader(
+                                sp.GetRequiredService<ILedgerJournalStore>(),
+                                sp.GetRequiredService<Meridian.PortfolioRecords.Accounts.IAccountQueryService>(),
+                                tradeFillPostingOptions.LedgerBookId).ReadAsync
+                            : null
+                    });
+                    builder.Services.AddSingleton<ITradeFillLotEvidenceSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
+                    builder.Services.AddSingleton<IBrokerLotHoldingsSource>(sp => sp.GetRequiredService<BrokerFillLotBook>());
+                }
+                else if (tradeFillPostingOptions.Enabled)
+                {
+                    Serilog.Log.Warning(
+                        "Broker fills are retained but will not post to the ledger until {Setting} declares the opening lots of each account",
+                        $"{TradeFillLedgerPostingHostOptions.SectionKey}:{nameof(TradeFillLedgerPostingHostOptions.BrokerLots)}");
+                }
             }
             // Order routing is fail-closed: the hosted composition requires the pre-trade risk gate and
             // authoritative portfolio state (live compositions read broker observations; scoped
@@ -1190,7 +1248,7 @@ public sealed class UiServer : IAsyncDisposable
                         $"PERSISTENCE: PARTIAL — store domains without a database: {string.Join(", ", persistence.MissingDomains)}."),
                     _ => new RuntimeReadinessCheckResult(
                         LifecycleCheckStatus.Degraded,
-                        "PERSISTENCE: NONE — every money-path store is in-memory and loses data on restart. " +
+                        "PERSISTENCE: NONE — no store has a database; each is unavailable, or kept only in local files or in memory. " +
                         "Set MERIDIAN_DATABASE_URL to enable persistence.")
                 });
             }));
@@ -1236,7 +1294,7 @@ public sealed class UiServer : IAsyncDisposable
             LifecycleCheckRequirement.Required,
             _ =>
             {
-                var utilization = sp.GetRequiredService<EventPipeline>().GetStatistics().QueueUtilization;
+                var utilization = LivePipelineStatistics(sp)().QueueUtilization;
                 var result = utilization switch
                 {
                     >= 95 => new RuntimeReadinessCheckResult(
@@ -1252,6 +1310,10 @@ public sealed class UiServer : IAsyncDisposable
                 return ValueTask.FromResult(result);
             }));
     }
+
+    // In desktop mode the collector ingests through its own pipeline and this host's stays idle.
+    private static Func<PipelineStatistics> LivePipelineStatistics(IServiceProvider sp) =>
+        LivePipelineRegistry.Process.StatisticsOr(sp.GetRequiredService<EventPipeline>().GetStatistics);
 
     /// <summary>
     /// Evaluates the degraded-mode posture surfaced by /api/status: whether the configured
@@ -1370,6 +1432,11 @@ public sealed class UiServer : IAsyncDisposable
             }
 
             var stopwatch = Stopwatch.StartNew();
+            // Kept across a retry after a failed database check.
+            _endpointWarmup ??= EndpointWarmup.Start(
+                ((IEndpointRouteBuilder)_app).DataSources,
+                EndpointWarmup.WorkersFor(Environment.ProcessorCount),
+                _logger);
             await EnsureDatabaseReadinessAsync(ct).ConfigureAwait(false);
             try
             {
@@ -1567,6 +1634,15 @@ public sealed class UiServer : IAsyncDisposable
                     _applicationStopCompleted = true;
                 else
                     failures.Add(stopFailure);
+            }
+
+            if (_endpointWarmup is { } endpointWarmup)
+            {
+                var warmupFailure = await RunBoundedLifecycleCleanupAsync(
+                    _ => endpointWarmup.StopAsync(),
+                    "UiServer endpoint warm-up stop").ConfigureAwait(false);
+                if (warmupFailure is not null)
+                    failures.Add(warmupFailure);
             }
 
             var disposeFailure = await RunBoundedLifecycleCleanupAsync(

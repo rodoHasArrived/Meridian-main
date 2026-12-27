@@ -1,9 +1,10 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Globalization;
 using Meridian.Contracts.Workstation;
 using Meridian.Documents;
 using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Export;
 
 namespace Meridian.Ui.Shared.Services;
@@ -292,6 +293,11 @@ public sealed class ReportWriterGridArtifactService
         ]);
     }
 
+    internal static string? BuildPdfRowLimitNotice(int rowCount) => rowCount > PdfPreviewRowLimit
+        ? FormattableString.Invariant(
+            $"PARTIAL REPORT: this PDF shows the first {PdfPreviewRowLimit} of {rowCount} rows. Download the XLSX or CSV for all rows.")
+        : null;
+
     private static byte[] BuildPdf(ReportWriterGridRenderDto grid, ReportBrandingThemeDto? brandingTheme)
     {
         var columns = BuildExportColumns(grid);
@@ -310,9 +316,14 @@ public sealed class ReportWriterGridArtifactService
 
         var header = new List<ReportDocumentField>
         {
-            new("Grid", $"{grid.GridId} · {grid.Kind}"),
-            new("Rows", $"{rows.Length.ToString(CultureInfo.InvariantCulture)} shown of {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)}")
+            new("Grid", $"{grid.GridId} · {grid.Kind}")
         };
+        // The notice already states both counts; repeating them costs a table row per page.
+        var notice = BuildPdfRowLimitNotice(grid.Rows.Count);
+        if (notice is null)
+        {
+            header.Add(new("Rows", $"{rows.Length.ToString(CultureInfo.InvariantCulture)} shown of {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)}"));
+        }
         if (grid.Lineage is { } lineage)
         {
             header.Add(new("Lineage", FormattableString.Invariant(
@@ -329,12 +340,8 @@ public sealed class ReportWriterGridArtifactService
             tables.Add(new ReportDocumentTable("Disclaimer", ["Detail"], [[brandingTheme.Disclaimer.Trim()]]));
         }
 
-        var moreRows = grid.Rows.Count > PdfPreviewRowLimit
-            ? FormattableString.Invariant($"{grid.Rows.Count - PdfPreviewRowLimit} additional row(s) available in XLSX.")
-            : null;
-        var footer = string.Join(" · ", new[] { moreRows, brandingTheme?.FooterText?.Trim() }
-            .Where(static note => !string.IsNullOrWhiteSpace(note)));
-        var model = new ReportDocumentModel(grid.Title, header, tables, FooterNote: footer);
+        var model = new ReportDocumentModel(
+            grid.Title, header, tables, FooterNote: brandingTheme?.FooterText?.Trim(), Notice: notice);
         return new ClientGradeReportRenderer().RenderGridPdf(model,
             columns.Select(static column => column.IsNumeric).ToArray(),
             brandingTheme?.FirmName, NormalizeHexColor(brandingTheme?.PrimaryColor, "#1F4E79"));
@@ -386,7 +393,7 @@ public sealed class ReportWriterGridArtifactService
             .ToArray();
 
     private static IReadOnlyList<IReadOnlyList<object?>> BuildValidationRows(ReportWriterGridRenderDto grid) =>
-        (grid.ValidationChecks ?? BuildValidationChecks(grid))
+        (grid.ValidationChecks ?? ReportWriterGridValidation.BuildFallbackChecks(grid))
             .Select(static check => (IReadOnlyList<object?>)
             [
                 check.CheckId,
@@ -429,7 +436,7 @@ public sealed class ReportWriterGridArtifactService
             : BuildDataDictionary(grid);
         var validationChecks = grid.ValidationChecks is { Count: > 0 }
             ? grid.ValidationChecks
-            : BuildValidationChecks(grid);
+            : ReportWriterGridValidation.BuildFallbackChecks(grid);
 
         return grid with
         {
@@ -460,37 +467,6 @@ public sealed class ReportWriterGridArtifactService
                     BuildFieldDescription(column, dataType, generated, sourceField));
             })
             .ToArray();
-    }
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> BuildValidationChecks(ReportWriterGridRenderDto grid)
-    {
-        var checks = new List<ReportWriterGridValidationCheckDto>
-        {
-            new(
-                "row-count",
-                grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                grid.Lineage is null
-                    ? $"Rendered {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                    : $"Rendered {grid.Rows.Count.ToString(CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(CultureInfo.InvariantCulture)}."),
-            new(
-                "column-dictionary",
-                grid.Columns.Count == BuildDataDictionary(grid).Count ? "Passed" : "Failed",
-                $"Dictionary covers {BuildDataDictionary(grid).Count.ToString(CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(CultureInfo.InvariantCulture)} rendered column(s)."),
-            new(
-                "source-field-lineage",
-                grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                grid.Lineage is { SourceFields.Count: > 0 }
-                    ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(CultureInfo.InvariantCulture)} source field(s)."
-                    : "No source field lineage was retained with this grid."),
-            new(
-                "warnings",
-                grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                grid.Warnings.Count == 0
-                    ? "No render warnings were retained."
-                    : $"{grid.Warnings.Count.ToString(CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-        };
-
-        return checks;
     }
 
     private static string ResolveSourceField(ReportWriterGridColumnDto column, ReportWriterGridRenderDto grid)

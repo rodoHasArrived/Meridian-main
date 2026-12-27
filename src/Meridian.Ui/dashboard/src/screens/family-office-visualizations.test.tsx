@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
 import { FamilyOfficeScreen } from "./family-office-screen";
-import { PrivateCapitalLifecyclePanel } from "@/components/meridian/private-capital-lifecycle-panel";
+import { PrivateCapitalLifecyclePanel } from "@/features/private-capital-lifecycle/private-capital-lifecycle-panel";
 import { buildFamilyOfficeOverviewFixture, FAMILY_OFFICE_FIXTURE_IDS as ids } from "./family-office-screen.mapper.test-fixture";
 import { mapFamilyOfficeOverview } from "./family-office-screen.mapper";
 import { buildFamilyOfficeScreenViewModel } from "./family-office-screen.view-model";
-import type { privateCapitalApi } from "@/lib/api/private-capital-records.api";
+import type { privateCapitalApi } from "@/features/private-capital-lifecycle/private-capital-records.api";
 import type { PrivateCapitalRecords } from "@/types/private-capital.types";
 
-vi.mock("@/lib/api/private-capital-records.api", () => ({ privateCapitalApi: {
+vi.mock("@/features/private-capital-lifecycle/private-capital-records.api", () => ({ privateCapitalApi: {
   records: vi.fn().mockResolvedValue({ commitments: [], snapshots: [], generatedAt: "2026-11-12T00:00:00Z", canManage: false }),
   choices: vi.fn(), register: vi.fn(), preview: vi.fn(), accept: vi.fn()
 } }));

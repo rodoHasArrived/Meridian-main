@@ -1,5 +1,6 @@
 using System.Globalization;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Reconciliation;
 using Meridian.Domain.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
@@ -245,6 +246,18 @@ public sealed class LedgerJournalInternalTransactionSource(
         return Project(records ?? [], query, aliases, periodStart);
     }
 
+    /// <summary>
+    /// Projects journals the caller already read, under the same attribution and exclusion rules a
+    /// comparison uses. Unlike <see cref="GetTransactionsAsync"/>, a failed read stays the caller's to handle.
+    /// </summary>
+    public static IReadOnlyList<InternalLedgerTransaction> ProjectPosted(
+        IReadOnlyList<LedgerJournalEntryRecord> records, InternalLedgerTransactionQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(query);
+        return Project(records, query, new HashSet<string>(query.AccountAliases, StringComparer.OrdinalIgnoreCase), query.PeriodStart);
+    }
+
     private static IReadOnlyList<InternalLedgerTransaction> Project(
         IReadOnlyList<LedgerJournalEntryRecord> records,
         InternalLedgerTransactionQuery query,
@@ -298,9 +311,13 @@ public sealed class LedgerJournalInternalTransactionSource(
                 continue;
             }
 
-            var transactionType = ClassifyTransactionType(entry);
-            var externalTransactionId = ResolveExternalTransactionId(entry.Metadata);
-            var settlementDate = ResolveSettlementDate(entry.Metadata) ?? tradeDate;
+            // A transfer moves two bank accounts under two bank identities. Read this account's own.
+            var transactionType = ResolveAccountTag(cashLines, entry.Metadata, BankMovementJournalSource.TransactionTypeTag)
+                ?? ClassifyTransactionType(entry);
+            var externalTransactionId = ResolveAccountTag(cashLines, entry.Metadata, ExternalTransactionIdTag)
+                ?? ResolveExternalTransactionId(entry.Metadata);
+            var settlementDate = ParseSettlementDate(ResolveAccountTag(cashLines, entry.Metadata, SettlementDateTag))
+                ?? ResolveSettlementDate(entry.Metadata) ?? tradeDate;
             // Quantity only applies to a single-currency movement; an FX conversion's per-currency
             // legs carry no share count.
             var quantity = currencyGroups.Length == 1 ? ResolveQuantity(entry.Metadata) : 0m;
@@ -380,18 +397,12 @@ public sealed class LedgerJournalInternalTransactionSource(
                 && aliases.Contains(explicitLineAccounts[0]));
 
         return entry.Lines
-            .Where(IsCashLine)
+            .Where(static line => LedgerCashAccounts.IsPostingChartCash(line.Account))
             .Where(line => line.Account.FinancialAccountId is { } lineAccount
                 ? aliases.Contains(lineAccount.Trim())
                 : unscopedCashBelongsToAccount)
             .ToArray();
     }
-
-    private static bool IsCashLine(LedgerEntry line) =>
-        line.Account.AccountType == LedgerAccountType.Asset
-        && (string.Equals(line.Account.Name, "Cash", StringComparison.Ordinal)
-            || (line.Account.Name.StartsWith("Cash (", StringComparison.Ordinal)
-                && line.Account.Name.EndsWith(")", StringComparison.Ordinal)));
 
     private static string ResolveCashCurrency(LedgerEntry line, string baseCurrency)
     {
@@ -429,6 +440,15 @@ public sealed class LedgerJournalInternalTransactionSource(
     /// </summary>
     private static string ClassifyTransactionType(JournalEntry entry)
     {
+        // A journal prepared from a verified bank line retains that line's own type. Account shape
+        // cannot tell interest from a fee or another receipt.
+        if (entry.Metadata.Tags is { } tags
+            && tags.TryGetValue(BankMovementJournalSource.TransactionTypeTag, out var statementType)
+            && !string.IsNullOrWhiteSpace(statementType))
+        {
+            return statementType.Trim();
+        }
+
         if (entry.Metadata.ActivityType is { } activity)
         {
             if (TradeActivityTypes.Contains(activity))
@@ -505,7 +525,18 @@ public sealed class LedgerJournalInternalTransactionSource(
     private static DateOnly? ResolveSettlementDate(JournalEntryMetadata metadata) =>
         metadata.Tags is { } tags
             && tags.TryGetValue(SettlementDateTag, out var settlementText)
-            && DateOnly.TryParse(settlementText, CultureInfo.InvariantCulture, DateTimeStyles.None, out var settlementDate)
-        ? settlementDate
+        ? ParseSettlementDate(settlementText)
+        : null;
+
+    private static DateOnly? ParseSettlementDate(string? text) =>
+        DateOnly.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+
+    private static string? ResolveAccountTag(LedgerEntry[] cashLines, JournalEntryMetadata metadata, string name) =>
+        metadata.Tags is { } tags
+            && cashLines.Select(static line => line.Account.FinancialAccountId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is [{ } account]
+            && Guid.TryParse(account, out var accountId)
+            && tags.TryGetValue(BankMovementJournalSource.AccountTag(accountId, name), out var value)
+            && !string.IsNullOrWhiteSpace(value)
+        ? value.Trim()
         : null;
 }

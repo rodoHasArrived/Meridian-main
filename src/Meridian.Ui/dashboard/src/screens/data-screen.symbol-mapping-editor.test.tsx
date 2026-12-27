@@ -91,6 +91,21 @@ describe("SymbolMappingEditor", () => {
     expect(screen.queryByRole("button", { name: "Retry loading mapping evidence" })).not.toBeInTheDocument();
   });
 
+  it("retains and labels the last-good snapshot after refresh failure and blocks writes", async () => {
+    const api = apiFixture(), user = userEvent.setup();
+    vi.mocked(api.rollout).mockResolvedValueOnce(snapshot).mockRejectedValueOnce(new Error("Rollout evidence offline"));
+    renderWithRouter(<HeaderRefresh><SymbolMappingEditor api={api} /></HeaderRefresh>);
+    await screen.findByText("Retained yahoo comparison mismatches");
+
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
+
+    await screen.findByText("Mapping change unavailable");
+    expect(screen.getByRole("status")).toHaveTextContent(/Stale last-good mapping and rollout snapshot/);
+    expect(screen.getByText("Retained yahoo comparison mismatches")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save symbol mapping" })).toBeDisabled();
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
   it("fails closed after a save error and retains the operator's draft", async () => {
     const api = apiFixture(), user = userEvent.setup();
     vi.mocked(api.save).mockRejectedValue(new Error("Write outcome uncertain"));

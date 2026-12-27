@@ -252,7 +252,6 @@ internal sealed class OrderFillProcessor(
                 key,
                 _ => new FillProcessingProgress(
                     fillIncrement,
-                    delta.CumulativeQuantity,
                     acceptedOrder,
                     sessionId));
         }
@@ -505,13 +504,11 @@ internal sealed class OrderFillProcessor(
 
     private sealed class FillProcessingProgress(
         ExecutionReport fillIncrement,
-        decimal cumulativeFilledQuantity,
         OrderState? order,
         string? sessionId)
     {
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public ExecutionReport FillIncrement { get; } = fillIncrement;
-        public decimal CumulativeFilledQuantity { get; } = cumulativeFilledQuantity;
         public OrderState? Order { get; } = order;
         public string? SessionId { get; } = sessionId;
         public bool IsTrackedOrder => Order is not null;

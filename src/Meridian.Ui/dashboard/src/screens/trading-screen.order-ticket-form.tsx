@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { usesTrackedCaps } from "@/design-system/label-case";
+import { OrderRefusalDetail } from "./trading-screen.order-refusal";
 import { typeLabels } from "./trading-screen.order-rules";
 import { cn } from "@/lib/utils";
 import type { useOrderTicketViewModel } from "@/screens/trading-screen.view-model";
@@ -101,7 +102,7 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
         {orderTicket.termsBlocker && (
           <p className="text-xs text-warning" role="status">{orderTicket.termsBlocker}</p>
         )}
-        <span className="sr-only" aria-live="polite">{orderTicket.statusAnnouncement}</span>
+        <span className="sr-only" aria-live="polite">{orderTicket.journalFeedback ? null : orderTicket.statusAnnouncement}</span>
 
         {orderTicket.phase !== "reconciliation" && preview}
 
@@ -145,6 +146,7 @@ export function TradingOrderTicketForm({ orderTicket, preview }: {
             {orderTicket.errorText}
           </div>
         )}
+        <OrderRefusalDetail refusal={orderTicket.riskRefusal} />
 
         <div className="panel-action-zone justify-start">
           <Button

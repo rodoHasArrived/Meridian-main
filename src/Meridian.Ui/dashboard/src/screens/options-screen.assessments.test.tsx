@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithRouter } from "@/test/render";
@@ -22,11 +22,22 @@ function mount() { return renderWithRouter(<OptionAssessmentPanel account={accou
 
 describe("option broker assessment evidence", () => {
   beforeEach(() => { vi.clearAllMocks(); api.list.mockResolvedValue([]); api.preview.mockResolvedValue(preview); api.accept.mockResolvedValue(retained); });
-  it("keeps history errors explicit and never substitutes sample assessments", async () => {
-    api.list.mockRejectedValue(new Error("retained source failed verification"));
-    const user = userEvent.setup(); mount(); await user.click(screen.getByRole("button", { name: "Load assessment history" }));
-    await screen.findByRole("alert"); expect(screen.queryByText(/matching imported assessment\(s\)/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Retained broker assessment history" })).not.toBeInTheDocument();
+  it("retains and labels last-good history after refresh failure, blocking new imports", async () => {
+    api.list.mockResolvedValueOnce([retained]).mockRejectedValueOnce(new Error("retained source failed verification"));
+    const user = userEvent.setup(); mount();
+    await user.click(screen.getByRole("button", { name: "Load assessment history" }));
+    expect((await screen.findByText("Nov 12, 2026, 12:00:00 UTC")).closest("h4")).toHaveTextContent("Approved as of Nov 12, 2026, 12:00:00 UTC");
+    await user.upload(screen.getByLabelText(/Original broker source document/), new File(["broker source"], "source.txt", { type: "text/plain" }));
+    await screen.findByText("source.txt attached");
+    await user.click(screen.getByRole("button", { name: "Preview evidence import" }));
+    await screen.findByRole("region", { name: "Reviewed broker assessment preview" });
+    await user.click(screen.getByRole("button", { name: "Load assessment history" }));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("status")).toHaveTextContent(/Stale last-good assessment history/);
+    expect(screen.getByRole("region", { name: "Retained broker assessment history" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Retained broker assessment history" })).getByText("Nov 12, 2026, 12:00:00 UTC").closest("h4")).toHaveTextContent("Approved as of Nov 12, 2026, 12:00:00 UTC");
+    expect(screen.getByRole("button", { name: "Accept reviewed evidence import" })).toBeDisabled();
+    expect(api.accept).not.toHaveBeenCalled();
   });
   it("requires a source and explicit preview, then retries uncertain acceptance with the exact command", async () => {
     api.accept.mockRejectedValueOnce(new Error("network outcome unknown")).mockResolvedValueOnce(retained);
@@ -49,7 +60,7 @@ describe("option broker assessment evidence", () => {
   it("reports dated permission and restrictions separately from the imported outcome", async () => {
     api.list.mockResolvedValue([{ ...retained, assessment: { ...assessment, permissionEvidence: "Options level as reported", restrictionEvidence: "Account restricted for new positions" } }]);
     const user = userEvent.setup(); mount(); await user.click(screen.getByRole("button", { name: "Load assessment history" }));
-    await screen.findByText("Approved as of 2026-11-12T12:00:00Z");
+    expect((await screen.findByText("Nov 12, 2026, 12:00:00 UTC")).closest("h4")).toHaveTextContent("Approved as of Nov 12, 2026, 12:00:00 UTC");
     expect(screen.getByText(/Permission evidence: Options level as reported/)).toBeInTheDocument();
     expect(screen.getByText(/Restrictions \/ collateral evidence: Account restricted/)).toBeInTheDocument();
     expect(screen.getByText(/A historical match establishes no present broker acceptance/)).toBeInTheDocument();

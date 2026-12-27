@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Meridian.Contracts.CashFlows;
 using Meridian.Storage;
@@ -17,12 +18,19 @@ public sealed class FileBondExerciseNoticeStore(StorageOptions options, TimeProv
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>Files seen decided. A decision is immutable, so the pending read never opens them again.</summary>
+    private readonly ConcurrentDictionary<string, byte> _decidedPaths = new(StringComparer.Ordinal);
+
     public async Task<BondExerciseNoticeDto> RecordAsync(BondExerciseNoticeDto notice, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(notice);
         var issues = notice.Validate();
         if (issues.Count > 0 || notice.ApprovalState != ExerciseNoticeApprovalState.Recorded || notice.DecidedBy is not null)
             throw new ArgumentException("Exercise notice is incomplete or not in the Recorded state: " + string.Join(" ", issues));
+        // Checked when recording only, so records retained before this rule stay readable. The extra day allows
+        // for a recorder whose local date is ahead of UTC.
+        if (notice.ReceivedDate > DateOnly.FromDateTime(notice.RecordedAtUtc.UtcDateTime).AddDays(1))
+            throw new ArgumentException("A notice cannot be recorded before it is received. The received date is in the future.");
         var path = FilePath(notice.SecurityId, notice.NoticeId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -66,10 +74,47 @@ public sealed class FileBondExerciseNoticeStore(StorageOptions options, TimeProv
         return notices.OrderBy(n => n.ExerciseDate).ThenBy(n => n.RecordedAtUtc).ToArray();
     }
 
+    public async Task<PendingExerciseNotices> ListAwaitingDecisionAsync(CancellationToken ct = default)
+    {
+        if (!Directory.Exists(_root))
+            return new([], 0);
+        var pending = new List<BondExerciseNoticeDto>();
+        var unreadable = 0;
+        foreach (var file in Directory.EnumerateFiles(_root, "*.json", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_decidedPaths.ContainsKey(file))
+                continue;
+            // Held per file, so an inbox read never has a notice open while this host replaces it with its decision.
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var notice = await ReadAsync(file, ct).ConfigureAwait(false);
+                if (!string.Equals(FilePath(notice.SecurityId, notice.NoticeId), file, StringComparison.Ordinal))
+                    throw new InvalidDataException("Exercise notice identity does not match its path.");
+                if (notice.ApprovalState == ExerciseNoticeApprovalState.Recorded)
+                    pending.Add(notice);
+                else
+                    _decidedPaths.TryAdd(file, 0);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            {
+                // One damaged record must not hide the others, and must not be mistaken for a decided one.
+                unreadable++;
+            }
+            finally { _gate.Release(); }
+        }
+        return new(pending.OrderBy(static n => n.RecordedAtUtc).ThenBy(static n => n.NoticeId).ToArray(), unreadable);
+    }
+
     public async Task<BondExerciseNoticeDto> DecideAsync(Guid securityId, Guid noticeId, bool approve, string actor, string? reason, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var path = FilePath(securityId, noticeId);
+        // Checked before the lock: a lock file cannot be opened in a folder that was never created, and the
+        // lock's retry would otherwise spend seconds on an unknown notice and then fail as a storage fault.
+        if (!File.Exists(path))
+            throw new InvalidOperationException("The exercise notice does not exist.");
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -162,7 +207,7 @@ public sealed class FileBondExerciseNoticeStore(StorageOptions options, TimeProv
 
     private static async Task<BondExerciseNoticeDto> ReadAsync(string path, CancellationToken ct)
     {
-        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous);
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.Asynchronous);
         var notice = await JsonSerializer.DeserializeAsync(input, BondExerciseNoticeJsonContext.Default.BondExerciseNoticeDto, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("Empty exercise notice.");
         if (notice.Validate().Count > 0)

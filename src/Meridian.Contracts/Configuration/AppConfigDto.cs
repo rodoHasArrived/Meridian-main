@@ -126,6 +126,14 @@ public sealed class StorageConfigDto
     /// </summary>
     [JsonPropertyName("sinks")]
     public List<string>? Sinks { get; set; }
+
+    /// <summary>Days to keep archived WAL segments; null or zero keeps them regardless of age.</summary>
+    [JsonPropertyName("walArchiveRetentionDays")]
+    public int? WalArchiveRetentionDays { get; set; }
+
+    /// <summary>Cap in megabytes on archived WAL segments per workload; null or zero sets no cap.</summary>
+    [JsonPropertyName("walArchiveMaxMegabytes")]
+    public long? WalArchiveMaxMegabytes { get; set; }
 }
 
 /// <summary>
@@ -649,6 +657,27 @@ public sealed class IBOptionsDto
 
     [JsonPropertyName("tickByTick")]
     public bool TickByTick { get; set; } = true;
+
+    [JsonPropertyName("clientIds")]
+    public IBClientIdOptionsDto? ClientIds { get; set; }
+}
+
+/// <summary>
+/// Optional Interactive Brokers client ID per connection role. Unset roles derive from the base client ID.
+/// </summary>
+public sealed class IBClientIdOptionsDto
+{
+    [JsonPropertyName("brokerage")]
+    public int? Brokerage { get; set; }
+
+    [JsonPropertyName("data")]
+    public int? Data { get; set; }
+
+    [JsonPropertyName("backfill")]
+    public int? Backfill { get; set; }
+
+    [JsonPropertyName("dataServices")]
+    public int? DataServices { get; set; }
 }
 
 /// <summary>

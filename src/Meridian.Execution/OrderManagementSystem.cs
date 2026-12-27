@@ -23,6 +23,9 @@ namespace Meridian.Execution;
 [ImplementsAdr("ADR-013", "Uses bounded channels for execution event pipeline")]
 public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentSubmitter, IOrderManagementLifecycle, IDisposable, IAsyncDisposable
 {
+    // A second quote can fill the balance before the first slice has been journaled.
+    // Preserve per-order economics when the report pump outruns the submit acknowledgement.
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _paperSubmissions = new(StringComparer.Ordinal);
     private readonly OrderStateTable _orders = new();
     private readonly IExecutionGateway _gateway;
     private readonly OrderIntentJournal? _intentJournal;
@@ -99,7 +102,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderAuthorityOptions? authorityOptions = null,
         IOperationalCaseHistoryStore? orderIntentHistory = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
-        IOrderAccountPermissionSource? accountPermissions = null)
+        IOrderAccountPermissionSource? accountPermissions = null,
+        IOrderConnectionAuthority? orderConnections = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _intentJournal = orderIntentHistory is null ? null : new OrderIntentJournal(orderIntentHistory);
@@ -141,7 +145,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             operatorControls, liveOrderReadinessGate, portfolioState, sessionPolicy, marketReferences, instrumentCoverage,
             runAuthority: strategyRunAuthority, authorityOptions: authorityOptions,
             liveStrategyAuthorization: liveStrategyAuthorization,
-            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies, accountPermissions: accountPermissions);
+            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies, accountPermissions: accountPermissions,
+            orderConnections: orderConnections);
         _executionFailureState = new ExecutionFailureState(logger);
         _executionReportHub = new ExecutionReportHub(_options, () => gateway.GatewayId, auditTrail, logger, _executionFailureState);
         _executionAudit = new OrderExecutionAudit(auditTrail, () => gateway.GatewayId, logger);
@@ -188,6 +193,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         OrderSubmissionAuthority? authority,
         CancellationToken ct)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         OrderResult result;
         if (_portfolioState is not PaperTradingPortfolio { UsesCanonicalAccounting: true })
         {
@@ -200,6 +206,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             { result = await PlaceOrderCoreAsync(request, authority, ct).ConfigureAwait(false); }
             finally { _canonicalSubmissionGate.Release(); }
         }
+
+        Services.OrderSubmissionMetrics.Observe(result.Success, started);
 
         // A typed submission that routed passed authority at preflight and again at dispatch.
         return authority is not null && result.Success && result.AuthorityDecision is null
@@ -239,6 +247,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         var correlationId = prepared.CorrelationId;
         var runId = prepared.RunId;
         var sessionId = BindNativePaperSessions ? null : prepared.SessionId;
+        // Whatever this attempt still has waiting in the journal is on disk before the caller hears back.
+        await using var journalAttempt = new JournalAttempt(this, orderId, journalAttemptId);
+        var deferIntent = CanDeferIntent(prepared);
         var usePaperClaim = journalAttemptId.HasValue && _gateway is PaperTradingGateway;
         var claimedTicket = usePaperClaim && prepared.Authority.Origin == OrderCommandOrigin.OperatorTicket;
         if (claimedTicket && await ClaimPaperTicketAsync(safeRequest, journalAttemptId!.Value,
@@ -267,12 +278,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         if (usePaperClaim && !claimedTicket)
         {
-            if (await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), ct).ConfigureAwait(false) is not null)
+            if (await ClaimPaperIntentAsync(safeRequest, journalAttemptId!.Value, RetainedAuthority(prepared), deferIntent, ct).ConfigureAwait(false) is not null)
                 return await RejectDuplicateClientOrderIdAsync(orderId, safeRequest, actor, brokerName, runId,
                     correlationId, ct, journalAttemptId).ConfigureAwait(false);
         }
         else if (!claimedTicket)
-            await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared), deferIntent).ConfigureAwait(false);
         var admission = await _admissionPolicy.EvaluatePreflightAsync(prepared, ct,
             allowPermissionEscalation: _escalationQueue is not null).ConfigureAwait(false);
         if (admission.Refusal is { } refusal)
@@ -340,7 +351,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 using var stagedAuthority = RetainedAuthority(prepared) is { } authorityToStage && _escalationQueue is not null
                     ? _escalationQueue.StageAuthority(orderId, authorityToStage)
                     : null;
-                var riskResult = await _riskValidator.ValidateResolvedOrderAsync(resolvedOrder, ct).ConfigureAwait(false);
+                var riskResult = await ValidateRiskAsync(_riskValidator, resolvedOrder, journalAttemptId, ct).ConfigureAwait(false);
                 riskDecision = riskResult;
                 if (!riskResult.IsApproved)
                 {
@@ -396,6 +407,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 if (riskResult.Warnings.Count > 0)
                 {
                     riskWarnings = riskWarnings is null ? riskResult.Warnings : [.. riskWarnings, .. riskResult.Warnings];
+                    await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                     await RecordRiskWarningsAsync(
                         orderId,
                         safeRequest,
@@ -435,6 +447,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     }
                     else if (authorityRefusal is { Reason: { } reason } && !queue.CarriesPermissionApproval(safeRequest))
                     {
+                        await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                         using var staged = queue.StageAuthority(orderId, prepared.Authority.ToRecord());
                         var parked = queue.ParkPermissionException(safeRequest, reason, prepared.Authority.Actor, runId, correlationId, scope);
                         SettleRiskReservations(riskDecision, commit: false, orderId);
@@ -577,7 +590,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 }
             }
 
-            await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
+            await RecordJournalIntentAsync(safeRequest, "OpeningCheckpoint", journalAttemptId, ct, RetainedAuthority(prepared), deferFlush: true).ConfigureAwait(false);
             if (!TryRegisterOrder(orderId, orderState, out var incarnation))
             {
                 // Lost a race with a concurrent submission that claimed the same client order id
@@ -608,6 +621,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     var boundOrder = _orders.TryBindPaperSession(orderId, incarnation, sessionId);
                     if (boundOrder is null)
                     {
+                        await EnsureJournalDurableAsync(journalAttemptId, CancellationToken.None).ConfigureAwait(false);
                         await RecordSessionOrderUpdateAsync(sessionId, orderState with { Status = OrderStatus.Rejected },
                             CancellationToken.None).ConfigureAwait(false);
                         throw new InvalidOperationException("The tracked order changed before its paper session could be bound.");
@@ -659,13 +673,23 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
 
         using var retentionLease = TrackBrokerageSubmissionForRetention(orderId);
+        TaskCompletionSource? paperSubmission = null;
+        if (_gateway is PaperTradingGateway { SharesLiquidity: true })
+        {
+            paperSubmission = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _paperSubmissions[orderId] = paperSubmission;
+        }
         try
         {
             ct.ThrowIfCancellationRequested();
             // Retain the identity before the network boundary. A lost acknowledgement or
             // process exit must never make an already accepted client id available again.
             if (_gateway is IBrokerageGateway || _recoveryJournal.HasStore)
+            {
+                await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
                 RetainBrokerageDispatch(orderState);
+            }
+            // Flushes this attempt's intent and opening checkpoint with it; if that fails, nothing is routed.
             await RecordJournalIntentAsync(safeRequest, "Dispatch", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
             var recoveryVersion = _recoveryJournal.CaptureVersion(orderId);
             if (await _admissionPolicy.EvaluateDispatchMarketChecksAsync(safeRequest, ct).ConfigureAwait(false) is { } marketRefusal)
@@ -689,6 +713,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             !string.Equals(current.Reason, approved.Reason, StringComparison.Ordinal)))
                         throw new BrokerageRequestNotSentException("Account permission evidence changed after operator approval.");
                 }
+                // Last, so a connection turned off at any earlier point still stops this order.
+                if (_admissionPolicy.EvaluateOrderConnection() is { } connectionRefusal)
+                    throw new BrokerageRequestNotSentException(connectionRefusal.Reason ?? "The broker connection does not allow new orders.");
                 dispatchAttempted = true;
                 submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }
@@ -797,7 +824,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                         Metadata: BuildOrderSubmittedAuditMetadata(
                             operatorControlDecision,
                             liveOrderReadinessDecision,
-                            RetainedAuthority(prepared))), CancellationToken.None).ConfigureAwait(false);
+                            RetainedAuthority(prepared),
+                            riskDecision)), CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -881,17 +909,23 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
         catch (Exception ex)
         {
+            // A gateway can prove that it refused the order before sending anything. That is the same
+            // outcome as a refusal before the gateway call. Every other failure after the call began
+            // stays ambiguous, and so does a claimed non-send that broker evidence contradicts.
+            var outcomeUncertain = dispatchAttempted
+                && (ex is not BrokerageRequestNotSentException || HasBrokerEvidence(orderId));
+
             // Settled before anything fallible runs. A throwing logger provider on this line
             // would otherwise skip settlement entirely and hold the slot for the process's
             // lifetime, eventually blocking every later order.
             //
-            // Committed when dispatch was attempted: the submit is ambiguous and the order may
+            // Committed when the outcome is uncertain: the submit is ambiguous and the order may
             // still execute, so a rate limiter has to over-count. Under-counting would let a
             // runaway algorithm bypass the ceiling by producing ambiguous submissions, which is
-            // the behaviour the ceiling exists to stop. A failure before the gateway call is
-            // provably pre-dispatch and releases the slot.
-            SettleRiskReservations(riskDecision, commit: dispatchAttempted, orderId);
-            if (dispatchAttempted)
+            // the behaviour the ceiling exists to stop. A failure proved to
+            // precede the send releases the slot.
+            SettleRiskReservations(riskDecision, commit: outcomeUncertain, orderId);
+            if (outcomeUncertain)
                 _recoveryJournal.RequireRecovery(orderId);
 
             _logger.LogError(ex, "Failed to submit order {OrderId} for {Symbol}", LogSanitizer.Sanitize(orderId), LogSanitizer.Sanitize(safeRequest.Symbol));
@@ -901,7 +935,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // release would let a retry route a second approved order against one decision — the
             // same ambiguity that makes the rate slot commit rather than roll back. An operator can
             // re-approve; a duplicate execution cannot be taken back.
-            if (!dispatchAttempted)
+            if (!outcomeUncertain)
             {
                 RestoreConsumedApprovals(consumedApprovalId, "a submission failure before dispatch", orderId);
             }
@@ -909,11 +943,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             // Dispatch failure is an unknown outcome, not a broker rejection. In particular,
             // the report pump may already have confirmed fills before the response was lost.
             var rejectedState = _orders.AddOrUpdate(orderId,
-                _ => orderState with { Status = dispatchAttempted ? OrderStatus.PendingNew : OrderStatus.Rejected },
-                (_, current) => dispatchAttempted
+                _ => orderState with { Status = outcomeUncertain ? OrderStatus.PendingNew : OrderStatus.Rejected },
+                (_, current) => outcomeUncertain
                     ? current
                     : current with { Status = OrderStatus.Rejected, LastUpdatedAt = DateTimeOffset.UtcNow });
-            if (!dispatchAttempted && ex is BrokerageRequestNotSentException)
+            await CompleteJournalAttemptAsync(orderId, journalAttemptId).ConfigureAwait(false);
+            if (!outcomeUncertain && ex is BrokerageRequestNotSentException)
             {
                 await RecordJournalOperationAsync(rejectedState, "Rejected", CancellationToken.None, detail: ex.Message).ConfigureAwait(false);
                 await RecordJournalStateAsync(rejectedState, CancellationToken.None).ConfigureAwait(false);
@@ -927,8 +962,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 await _auditTrail.RecordAsync(new ExecutionAuditEntry(
                     AuditId: Guid.NewGuid().ToString("N"),
                     Category: "Order",
-                    Action: dispatchAttempted ? "OrderSubmissionUncertain" : "OrderRejected",
-                    Outcome: dispatchAttempted ? "RecoveryRequired" : "Rejected",
+                    Action: outcomeUncertain ? "OrderSubmissionUncertain" : "OrderRejected",
+                    Outcome: outcomeUncertain ? "RecoveryRequired" : "Rejected",
                     OccurredAt: DateTimeOffset.UtcNow,
                     Actor: actor,
                     BrokerName: brokerName,
@@ -937,10 +972,10 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     Symbol: safeRequest.Symbol,
                     CorrelationId: correlationId,
                     Message: ex.Message,
-                    // Stamped only when dispatch was attempted, because only then did the slot
+                    // Stamped only when the outcome is uncertain, because only then did the slot
                     // stay consumed. Marking a pre-dispatch failure would tell the status
                     // projection to count capacity the throttle had already released.
-                    Reason: dispatchAttempted ? AmbiguousSubmissionReason : null,
+                    Reason: outcomeUncertain ? AmbiguousSubmissionReason : null,
                     Scope: BuildOrderAuditScope(safeRequest, runId)),
                     // CancellationToken.None: a cancelled caller must not erase the record of
                     // capacity the throttle is still holding on their behalf.
@@ -953,16 +988,33 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 OrderId = orderId,
                 ErrorMessage = ex.Message,
                 OrderState = rejectedState,
-                RequiresOrderReconciliation = dispatchAttempted,
+                RequiresOrderReconciliation = outcomeUncertain,
                 RiskWarnings = riskWarnings,
                 RiskDecision = riskDecision?.ToSummary()
             };
         }
+        finally
+        {
+            if (paperSubmission is not null)
+            {
+                paperSubmission.TrySetResult();
+                _paperSubmissions.TryRemove(new KeyValuePair<string, TaskCompletionSource>(orderId, paperSubmission));
+            }
+        }
     }
 
     /// <summary>
+    /// True when tracked state shows the broker holding or acting on an order. The report pump writes
+    /// this independently of the submission, so it outranks a gateway's claim that nothing was sent.
+    /// </summary>
+    private bool HasBrokerEvidence(string orderId) =>
+        _brokerIdentities.TryGetActiveId(orderId, out _)
+        || (_orders.TryGetValue(orderId, out var state)
+            && (state.FilledQuantity != 0m || state.Status != OrderStatus.PendingNew));
+
+    /// <summary>
     /// Audit reason marking the one <c>OrderRejected</c> entry whose rate slot was <em>not</em>
-    /// released: a gateway submission that threw after dispatch was attempted. The order may still
+    /// released: a gateway submission that threw after dispatch without proving nothing was sent. The order may still
     /// execute, so the throttle over-counts rather than under-counts, and the status projection has
     /// to count this entry when it falls back to reconstructing usage from audit history.
     /// </summary>
@@ -972,7 +1024,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     public IReadOnlyList<OrderState> GetOpenOrders()
     {
         return _orders.Values
-            .Where(o => o.Status is OrderStatus.PendingNew or OrderStatus.Accepted or OrderStatus.PartiallyFilled or OrderStatus.PendingCancel)
+            .Where(static o => OrderStatusFacts.IsWorking(o.Status))
             .ToList()
             .AsReadOnly();
     }
@@ -1103,6 +1155,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         // mapping before the kill switch relies on it.
         _brokerIdentities.ForgetActiveId(orderId);
         _adoptedFillGaps.TryRemove(orderId, out _);
+        _flaggedOverfills.TryRemove(orderId, out _);
 
         return true;
     }
@@ -1274,6 +1327,9 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 // second sighting of the same child a no-op.
                 RegisterGatewayChildOrders(orderId!, updatedState, report);
 
+                if (isFillReport)
+                    await FlagBrokerOverfillAsync(orderId!, updatedState, originalReport).ConfigureAwait(false);
+
                 if (isFillReport && updatedState.FilledQuantity <= previousFilledQuantity)
                 {
                     // The cumulative books nothing, which for an adopted order may mean an
@@ -1365,6 +1421,83 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
     }
 
+    /// <summary>
+    /// A broker that reports more executed than the order authorised has over-filled it. The order
+    /// state and the booked fills stop at the authorised quantity, because nothing granted the
+    /// excess, but the excess is real at the broker: the position there is larger than the book,
+    /// and exposure is understated until it is reconciled. Recovery and reconciliation already refuse
+    /// this shape; on the live stream it is logged and audited as needing attention so the break is
+    /// visible the moment it happens rather than at the next position reconciliation.
+    /// </summary>
+    private async Task FlagBrokerOverfillAsync(string orderId, OrderState state, ExecutionReport report)
+    {
+        if (report.FilledQuantity <= state.Quantity
+            || state.Side != report.Side
+            || !string.Equals(state.Symbol, report.Symbol, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // A broker resending the same cumulative must not flood the audit trail; a further advance
+        // past the last flagged quantity is new evidence and is flagged again.
+        var flagged = false;
+        _flaggedOverfills.AddOrUpdate(
+            orderId,
+            _ => { flagged = true; return report.FilledQuantity; },
+            (_, previous) =>
+            {
+                flagged = report.FilledQuantity > previous;
+                return flagged ? report.FilledQuantity : previous;
+            });
+        if (!flagged)
+            return;
+
+        var excess = report.FilledQuantity - state.Quantity;
+        _logger.LogError(
+            "Broker reported {ReportedFilled} executed on order {OrderId} ({Symbol}), which authorised {Authorised}; {Excess} executed beyond the order is not booked and the broker position must be reconciled",
+            report.FilledQuantity,
+            LogSanitizer.Sanitize(orderId),
+            LogSanitizer.Sanitize(state.Symbol),
+            state.Quantity,
+            excess);
+
+        try
+        {
+            await _executionAudit.RecordLifecycleAsync(
+                action: BrokerOverfillAuditAction,
+                outcome: "AttentionRequired",
+                orderId: orderId,
+                state: state,
+                report: report,
+                message: $"The broker reported {report.FilledQuantity:G29} executed against an order for {state.Quantity:G29}. "
+                    + $"The {excess:G29} beyond the order is not booked; reconcile the {state.Symbol} position at the broker.",
+                ct: CancellationToken.None,
+                metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["reportedFilledQuantity"] = report.FilledQuantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["authorisedQuantity"] = state.Quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["excessQuantity"] = excess.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
+                    ["symbol"] = state.Symbol,
+                    ["side"] = state.Side.ToString()
+                }).ConfigureAwait(false);
+        }
+        catch (Exception auditException)
+        {
+            // A later report of the same cumulative quantity can retry the alert.
+            // Preserve a newer alert if a higher cumulative arrived in the meantime.
+            _flaggedOverfills.TryRemove(new KeyValuePair<string, decimal>(orderId, report.FilledQuantity));
+            _logger.LogError(
+                auditException,
+                "Could not audit the broker over-fill on order {OrderId}",
+                LogSanitizer.Sanitize(orderId));
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, decimal> _flaggedOverfills = new(StringComparer.Ordinal);
+
+    /// <summary>Audit action recorded when a broker reports more executed than an order authorised.</summary>
+    public const string BrokerOverfillAuditAction = "BrokerOverfillNotBooked";
+
     private async Task RecordSessionOrderUpdateAsync(
         string? sessionId,
         OrderState orderState,
@@ -1406,6 +1539,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             TrimRetainedOrdersIfNeeded();
         }
 
+        if (_sessionPersistence is not null && !string.IsNullOrWhiteSpace(sessionId))
+            await EnsureJournalDurableAsync(journalAttemptId, ct).ConfigureAwait(false);
         await RecordSessionOrderUpdateAsync(sessionId, rejectedState, ct).ConfigureAwait(false);
         await RecordOrderRejectionAsync(
             orderId,

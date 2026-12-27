@@ -65,11 +65,6 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddTransient<IBatchBacktestService>(sp => new BatchBacktestService(
             sp.GetRequiredService<ILogger<BatchBacktestService>>(),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
-        services.AddTransient<Meridian.Backtesting.WalkForward.IWalkForwardService>(sp =>
-            new Meridian.Backtesting.WalkForward.WalkForwardService(
-                sp.GetRequiredService<ILogger<Meridian.Backtesting.WalkForward.WalkForwardService>>(),
-                sp.GetRequiredService<IBatchBacktestService>(),
-                sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>()));
         services.AddTransient<BacktestViewModel>();
         services.AddTransient<BatchBacktestViewModel>();
         services.AddTransient<ChartingPageViewModel>();
@@ -115,8 +110,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 Schema = Environment.GetEnvironmentVariable("MERIDIAN_SECURITY_MASTER_SCHEMA") ?? "security_master",
                 SnapshotIntervalVersions = ParseInt("MERIDIAN_SECURITY_MASTER_SNAPSHOT_INTERVAL", 50),
                 ProjectionReplayBatchSize = ParseInt("MERIDIAN_SECURITY_MASTER_REPLAY_BATCH_SIZE", 500),
-                PreloadProjectionCache = ParseBool("MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE", true),
-                ResolveInactiveByDefault = ParseBool("MERIDIAN_SECURITY_MASTER_RESOLVE_INACTIVE", true)
+                PreloadProjectionCache = ParseBool("MERIDIAN_SECURITY_MASTER_PRELOAD_CACHE", true)
             });
             services.AddSingleton<ISecurityMasterEventStore, PostgresSecurityMasterEventStore>();
             services.AddSingleton<ISecurityMasterSnapshotStore, PostgresSecurityMasterSnapshotStore>();
@@ -172,7 +166,12 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
             return new FileOperationalCaseHistoryStore(configService.ConfiguredDataRoot);
         });
         services.AddSingleton<IStrategyRepository>(sp =>
-            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>()));
+            new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
+                // Runs completed by any host under this data root point to an archived journal;
+                // without the archive their exact detail cannot be opened here.
+                new JsonlStrategyRunLedgerArchive(
+                    sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot,
+                    new Meridian.Storage.Archival.AtomicFileWriterAdapter())));
         services.AddSingleton<PromotionRecordStoreOptions>(sp =>
         {
             var configService = sp.GetRequiredService<WpfServices.ConfigService>();
@@ -191,7 +190,7 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
                 Path.Combine(resolvedDataRoot, "workstation"),
                 sp.GetRequiredService<ILogger<FileReconciliationRunRepository>>());
         });
-        services.AddSingleton<ReconciliationProjectionService>();
+        services.AddStrategyReconciliationChecks();
         services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
         services.AddSingleton<CashFlowProjectionService>();
         services.AddSingleton<StrategyRunContinuityService>();
@@ -216,8 +215,30 @@ public sealed class StrategyFeatureModule : IDesktopFeatureModule
         services.AddSingleton(sp => new StrategyRunReviewQueueService(
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<IStrategyRunReviewStore>(),
-            sp.GetRequiredService<StrategyRunReviewService>()));
+            sp.GetRequiredService<StrategyRunReviewService>(),
+            monitoring: sp.GetRequiredService<StrategyRunMonitoringService>()));
+        // Reads the observations the host's trading engine retained. The desktop runs no engine, so
+        // it reports what a run did and not whether it is loaded.
+        services.AddSingleton<IStrategyRunObservationStore>(sp =>
+            new JsonlStrategyRunObservationStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyRunMonitoringService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyRunObservationStore>(),
+            sp.GetRequiredService<StrategyDeploymentDraftService>()));
+        // The desktop promotion gate verifies a cited deployment draft against the same store as the host.
+        services.AddSingleton<IStrategyDeploymentDraftStore>(sp =>
+            new JsonlStrategyDeploymentDraftStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
+        services.AddSingleton(sp => new StrategyDeploymentDraftService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<IStrategyDeploymentDraftStore>(),
+            sp.GetService<IPromotionRecordStore>()));
+        services.AddSingleton<IDeploymentDraftPromotionEvidence>(sp => sp.GetRequiredService<StrategyDeploymentDraftService>());
+        // The desktop promotion gate refuses the strategy versions the host has retired.
+        services.AddSingleton<IInvestmentThesisStore>(sp =>
+            new JsonlInvestmentThesisStore(sp.GetRequiredService<WpfServices.ConfigService>().ConfiguredDataRoot));
         services.AddSingleton<PromotionService>();
+        services.AddSingleton<WpfServices.IStrategyPromotionApiClient, WpfServices.StrategyPromotionApiClient>();
+        services.AddTransient<StrategyPromotionReviewViewModel>();
         services.AddSingleton<NavAttributionService>();
         services.AddSingleton<ReportGenerationService>();
         services.AddSingleton<FundOperationsWorkspaceReadService>();

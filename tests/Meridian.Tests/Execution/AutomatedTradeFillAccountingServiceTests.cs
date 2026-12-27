@@ -41,6 +41,19 @@ public sealed class AutomatedTradeFillAccountingServiceTests
         MarketDataInputEvidenceTags.Read(first[0].Metadata.Tags)[0].QualityScore.Should().Be(.3);
     }
 
+    [Fact]
+    public async Task After_hours_fill_is_booked_on_the_exchange_trade_date_not_the_utc_day()
+    {
+        using var fixture = new Fixture();
+        // 19:30 Eastern on Monday 5 January is already 6 January in UTC.
+        var fill = fixture.Fill() with { OccurredAt = DateTimeOffset.Parse("2026-01-06T00:30:00Z"), Commission = 1m };
+
+        var entries = await fixture.Service.PostAsync(fill, fixture.Context, fixture.SecurityId);
+
+        entries.Should().HaveCountGreaterThan(1).And.OnlyContain(entry =>
+            entry.Metadata.EffectiveDate == new DateOnly(2026, 1, 5) && entry.Timestamp == fill.OccurredAt);
+    }
+
     [Theory]
     [InlineData("Contracts", 1)]
     [InlineData("Shares", 100)]

@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { TableWorkbench } from "@/components/meridian/table-workbench";
+import { CashForecastGuide } from "@/components/meridian/cash-forecast-guide";
 import { Button } from "@/components/ui/button";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { TextArea } from "@/components/ui/text-area";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { describeApiError } from "@/lib/api-errors";
@@ -72,11 +74,12 @@ function usePreview() {
 export function CapitalLiquidityPanel() {
   const [open, setOpen] = useState(false);
   const sectionId = useId();
-  return <section className="panel-surface space-y-4 p-4" aria-label="Capital liquidity and class return">
+  return <section id="capital-liquidity" className="panel-surface scroll-mt-6 space-y-4 p-4" aria-label="Capital liquidity and class return">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h3 className="workspace-section-title">Capital liquidity and class return</h3>
         <p className="text-sm text-muted-foreground">Preview only: no call is issued, no payable is posted and no cash moves.</p>
+        <CashForecastGuide current="fund" />
       </div>
       <Button variant="outline" aria-expanded={open} aria-controls={sectionId} onClick={() => setOpen(value => !value)}>
         {open ? "Hide liquidity" : "Plan capital liquidity"}
@@ -123,11 +126,11 @@ function LiquidityLadderForm() {
         </FormRow>
       </FormGrid>
       <FormRow label="Settled cash by currency (CSV)" labelFor={fields + "-cash"}>
-        <textarea id={fields + "-cash"} className="min-h-16 w-full rounded border border-border bg-background p-2 font-mono text-xs"
+        <TextArea id={fields + "-cash"} className="min-h-16 font-mono text-xs"
           placeholder={SETTLED_CASH_HEADER.join(",")} value={cashText} onChange={event => { setCashText(event.currentTarget.value); reset(); }} />
       </FormRow>
       <FormRow label="Capital activity (CSV)" labelFor={fields + "-activity"}>
-        <textarea id={fields + "-activity"} className="min-h-28 w-full rounded border border-border bg-background p-2 font-mono text-xs"
+        <TextArea id={fields + "-activity"} className="min-h-28 font-mono text-xs"
           placeholder={CAPITAL_ACTIVITY_HEADER.join(",")} value={activityText} onChange={event => { setActivityText(event.currentTarget.value); reset(); }} />
       </FormRow>
       <p className="text-xs text-muted-foreground">Kinds: commitment, call (reference = commitment), receipt (reference = call, already in settled cash), pending-subscription, redemption-dealt, redemption-requested (amount may be blank), distribution.</p>
@@ -143,7 +146,7 @@ const STATUS_TITLE: Record<FundCurrencyLiquidityLadder["status"], string> = {
   Blocked: "ladder blocked: settled cash unavailable"
 };
 
-function CurrencyLadder({ ladder, currency }: { ladder: FundCapitalLiquidityLadder; currency: FundCurrencyLiquidityLadder }) {
+export function CurrencyLadder({ ladder, currency }: { ladder: FundCapitalLiquidityLadder; currency: FundCurrencyLiquidityLadder }) {
   const ccy = currency.currency;
   const shortfall = currency.gaps.find(gap => gap.measure === "contractual");
   return <section className="space-y-3" aria-label={`${ccy} liquidity ladder`}>
@@ -233,11 +236,11 @@ function ClassReturnForm() {
         </FormRow>
       </FormGrid>
       <FormRow label="NAV per unit marks (CSV, blank price = unavailable)" labelFor={fields + "-marks"}>
-        <textarea id={fields + "-marks"} className="min-h-20 w-full rounded border border-border bg-background p-2 font-mono text-xs"
+        <TextArea id={fields + "-marks"} className="min-h-20 font-mono text-xs"
           placeholder={NAV_MARKS_HEADER.join(",")} value={marksText} onChange={event => { setMarksText(event.currentTarget.value); reset(); }} />
       </FormRow>
       <FormRow label="Distributions per unit (CSV, optional)" labelFor={fields + "-dist"}>
-        <textarea id={fields + "-dist"} className="min-h-12 w-full rounded border border-border bg-background p-2 font-mono text-xs"
+        <TextArea id={fields + "-dist"} className="min-h-12 font-mono text-xs"
           placeholder={DISTRIBUTION_PER_UNIT_HEADER.join(",")} value={distributionsText} onChange={event => { setDistributionsText(event.currentTarget.value); reset(); }} />
       </FormRow>
       <Button type="button" disabled={!canPreview || busy} onClick={() => void preview()}>{busy ? "Linking return…" : "Preview class return"}</Button>

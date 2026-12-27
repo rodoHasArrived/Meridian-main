@@ -51,6 +51,9 @@ prove a symbol is entitled or that a request returns data, and order routing and
 are reported by the execution order terms and multi-asset coverage reads instead. An unknown
 `instrumentType` returns 400 with the known types.
 
+Each instrument type also carries `backtesting`: which kinds of backtest can price it. That does not
+depend on a provider. See [Which instruments can be backtested](backtest-preflight-and-stage-telemetry.md#which-instruments-can-be-backtested).
+
 Interactive Brokers backfill requires the vendor API build. Nasdaq Data Link supports limited
 anonymous backfill, and Robinhood symbol search can use its public endpoint when enabled.
 
@@ -104,7 +107,7 @@ currently enabled.
 | `Alpaca` (`alpaca`) | Yes | Yes | Yes | Yes | Yes | Yes | Feed, asset class, credentials, and paper/live environment are separately selected; all 16 Market Data corporate-action families are mapped to review-only observations with bounded coverage and retained raw evidence. |
 | `AlphaVantage` (`alphavantage`) | — | Yes | Yes | — | Yes | — | Credential/enable-gated history and keyword search; adjusted-daily dividend/split projection is review-only. Intraday acquisition by New York calendar month returns bars and window evidence in memory only; no production caller routes it into backfill storage, strategies or fills. |
 | `Core` | — | — | — | — | — | — | Shared factories, contracts, pacing, and orchestration; not an independent provider family. |
-| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. Each daily-bar acquisition is attested `Complete`, `Partial` or `Empty` with its refusals, unrequested windows and retained receipt ID (`IHistoricalAcquisitionEvidenceProvider`); adapters without this capability are `Unattested`. See [Declarative Connectors](../development/declarative-connectors.md#acquisition-completeness). |
+| `Declarative` | — | — | — | — | — | — | Excluded from the catalog. Each instance configured under `Backfill.DeclarativeConnectors` becomes its own historical provider (daily bars from JSON or CSV responses) and, when its definition declares `corporateActions`, an always review-only corporate-action provider. A definition that declares `fxFixings` becomes a reference exchange-rate publisher, with or without bars. Each daily-bar acquisition is attested `Complete`, `Partial` or `Empty` with its refusals, unrequested windows and retained receipt ID (`IHistoricalAcquisitionEvidenceProvider`); adapters without this capability are `Unattested`. See [Declarative Connectors](../development/declarative-connectors.md#acquisition-completeness). |
 | `Ecb` (`ecb`) | — | — | — | — | — | — | Euro reference FX publisher for dated fixings, not a market-data provider family; see [Reference Rate Sources](../operators/reference-rate-sources.md). |
 | `Edgar` (`edgar`) | — | — | Yes | — | — | — | SEC company/ticker discovery; filing and Security Master ingestion use separate contracts. |
 | `Failover` | — | — | — | — | — | — | Composite streaming orchestration over catalogued providers; no independent family descriptor. |

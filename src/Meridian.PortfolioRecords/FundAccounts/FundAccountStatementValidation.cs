@@ -68,8 +68,14 @@ internal static class FundAccountStatementValidation
                     nameof(request.Lines));
             }
 
-            if (request.RemovedFeedLineIds is not null && !BankStatementLineDto.CanRetainAmount(line.Amount))
-                throw new ArgumentException("The feed amount cannot be retained at bank statement precision.");
+            // The columns hold six decimals. PostgreSQL would round a finer amount without a warning.
+            if (!BankStatementLineDto.CanRetainAmount(line.Amount)
+                || line.ClosingBalance is { } closingBalance && !BankStatementLineDto.CanRetainAmount(closingBalance))
+            {
+                throw new ArgumentException(
+                    "A bank statement amount or closing balance is too large or has more than six decimal places.",
+                    nameof(request.Lines));
+            }
 
             var sequence = line.LineSequence ?? index + 1;
             if (sequence <= 0 || !sequences.Add(sequence) || !lineIds.Add(line.LineId))

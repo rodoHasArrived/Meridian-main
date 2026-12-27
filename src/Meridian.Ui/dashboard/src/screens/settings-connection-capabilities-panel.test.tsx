@@ -60,11 +60,65 @@ function open() {
 }
 
 describe("connection capabilities panel", () => {
+  it("does not show a manifest connection that carries the selected connection's identifier", async () => {
+    const load = vi.fn().mockResolvedValue([report({ displayName: "Imported twin", source: "IntegrationManifest" }), report()]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+    expect(await screen.findByRole("table", { name: "Capabilities of Broker A" })).toBeInTheDocument();
+  });
+
   it("does not ask the server until the operator opens it", () => {
     const load = vi.fn().mockResolvedValue([report()]);
     render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
 
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it("shows which paths of the running host use the connection, apart from what is set up", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "AccountSync", state: "ConfiguredNotServed", reason: "This host's one sync adapter for this provider is selected for 'Fund 1'." },
+      { path: "OrderRouting", state: "NotConfirmed", reason: "Not known until it connects.", environment: "paper" }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Where this host uses Broker A" });
+    const sync = within(table).getByRole("row", { name: /Account sync/ });
+    expect(sync).toHaveTextContent("Not in use");
+    expect(sync).toHaveTextContent("selected for 'Fund 1'");
+    const orders = within(table).getByRole("row", { name: /Orders/ });
+    expect(orders).toHaveTextContent("Not confirmed");
+    expect(orders).toHaveTextContent("Environment: paper");
+  });
+
+  it("names the import that cannot use an owned connection, and why", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "AccountingImport", state: "ConfiguredNotServed", reason: "Accounting import cannot use a connection that has an owner." }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Xero" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const row = within(await screen.findByRole("table", { name: "Where this host uses Broker A" })).getByRole("row", { name: /Accounting import/ });
+    expect(row).toHaveTextContent("Not in use");
+    expect(row).toHaveTextContent("cannot use a connection that has an owner");
+  });
+
+  it("reports bank sync and bank transfers separately", async () => {
+    const load = vi.fn().mockResolvedValue([report({ runtime: [
+      { path: "BankSync", state: "NotConfirmed", reason: "The host's bank sync settings authorize this connection.", environment: "sandbox" },
+      { path: "BankTransfer", state: "ConfiguredNotServed", reason: "Bank transfers cannot use a connection that has an owner." }] })]);
+    render(<ConnectionCapabilitiesPanel displayName="Plaid" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    const table = await screen.findByRole("table", { name: "Where this host uses Broker A" });
+    expect(within(table).getByRole("row", { name: /Bank linking and sync/ })).toHaveTextContent("Not confirmed");
+    expect(within(table).getByRole("row", { name: /^Bank transfers/ })).toHaveTextContent("Not in use");
+  });
+
+  it("says so when the host does not report the running adapters", async () => {
+    const load = vi.fn().mockResolvedValue([report()]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")} api={{ load, loadBrokerReports, loadEntitlements }} />);
+    open();
+
+    expect(await screen.findByText("This host does not report whether it is using this connection.")).toBeInTheDocument();
   });
 
   it("shows each capability with its own status, and the mode block on order execution", async () => {
@@ -190,6 +244,64 @@ describe("connection capabilities panel", () => {
     const orders = within(screen.getByRole("table", { name: "Capabilities of Broker A" })).getByRole("row", { name: /Order execution/ });
     expect(orders).toHaveTextContent("Set up");
     expect(orders).toHaveTextContent("Reported blocked");
+  });
+
+  it("marks an allowed verdict that rests on a stale report as what the institution last said", async () => {
+    const load = vi.fn().mockResolvedValue([report({
+      capabilities: [row({ capability: "OrderExecution", support: "DeclaredByAdapter", sendsInstructions: true })]
+    })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [entitlement({ entitlement: "ReportedAllowed", staleEvidence: true })]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const orders = within(await screen.findByRole("table", { name: "Capabilities of Broker A" })).getByRole("row", { name: /Order execution/ });
+    await waitFor(() => expect(orders).toHaveTextContent("Reported not blocked"));
+    expect(orders).toHaveTextContent("Stale: last said, not current");
+  });
+
+  it("says when the broker reported margin, and that a provider which does not read it does not offer it", async () => {
+    const load = vi.fn().mockResolvedValue([report({
+      capabilities: [
+        row({ capability: "MarginRequirements", support: "DeclaredByAdapter", state: "ReportedOnly", enabledBindingCount: 0, accountScopedBindingCount: 0 }),
+        row({ capability: "SettlementStatus", support: "NotSupported", state: "NotOffered", enabledBindingCount: 0, accountScopedBindingCount: 0 })
+      ]
+    })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [
+        entitlement({ capability: "MarginRequirements", entitlement: "Reported", lastAnsweredAt: "2026-12-14T04:12:30-05:00", entitlementReason: "The institution reported maintenance margin." }),
+        entitlement({ capability: "SettlementStatus", support: "NotSupported", entitlement: "NotOffered", entitlementReason: "This connection does not read it." })
+      ]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Alpaca" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const table = within(await screen.findByRole("table", { name: "Capabilities of Broker A" }));
+    const margin = table.getByRole("row", { name: /Margin requirements/ });
+    await waitFor(() => expect(margin).toHaveTextContent("Reported by broker at 2026-12-14 09:12 UTC"));
+    expect(margin).toHaveTextContent("Reported only");
+    const settlement = table.getByRole("row", { name: /Settlement status/ });
+    expect(within(settlement).getAllByText("Not offered")).toHaveLength(3);
+  });
+
+  it("says when the vendor last refused history that is set up here, apart from a broker block", async () => {
+    const reason = "The last request for daily bars was refused at 2026-12-14 09:12 UTC: the vendor said the plan does not include it.";
+    const load = vi.fn().mockResolvedValue([report({ capabilities: [row({ capability: "HistoricalBars" })] })]);
+    const institution = vi.fn().mockResolvedValue([entitlements({
+      capabilities: [entitlement({ capability: "HistoricalBars", entitlement: "VendorRefused", entitlementReason: reason, conflict: true })]
+    })]);
+    render(<ConnectionCapabilitiesPanel displayName="Tiingo" connection={connection("broker-a")}
+      api={{ load, loadBrokerReports, loadEntitlements: institution }} />);
+    open();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Historical bars is set up here, but the vendor last refused it");
+    expect(alert).toHaveTextContent("Check the plan and the key with the vendor.");
+    expect(alert).not.toHaveTextContent("institution");
+    expect(screen.getByText("Vendor last refused")).toBeInTheDocument();
   });
 
   it("shows an unreported permission as not reported, never as allowed", async () => {

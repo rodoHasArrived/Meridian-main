@@ -18,6 +18,7 @@ import { SettingsChip } from "@/screens/settings-screen.section-primitives";
 import { toSeverity } from "@/design-system/status-styles";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { TimeText } from "@/components/ui/time-text";
 interface SettingsDiagnosticsSectionProps {
   vm: SettingsScreenViewModel;
   overview: SystemOverviewResponse | null;
@@ -223,7 +224,7 @@ const recentEventColumns: DenseDataTableColumn<SettingsRecentEventTableRow>[] = 
     id: "timestamp",
     label: "Timestamp",
     className: "font-mono text-muted-foreground",
-    render: (event) => event.timestamp
+    render: (event) => <TimeText value={event.timestamp} fallback={event.timestamp} precision="second" />
   }
 ];
 

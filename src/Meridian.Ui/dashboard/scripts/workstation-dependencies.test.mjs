@@ -68,3 +68,36 @@ test("checks composed UI, configured aliases and executable resource directories
     "design-system/primitives/label.ts -> styles/helper.ts"
   ]);
 });
+
+test("classifies shared-looking component directories so a relocation cannot hide an upward dependency", (t) => {
+  const root = checkout(t, {
+    "src/components/operations/inject-style.ts": "export const inject = () => {};",
+    "src/components/operations/gate-rail.tsx": 'import "../../lib/api"; export const GateRail = () => null;',
+    "src/components/accounting/LedgerTable.tsx": 'import "../../screens/accounting-screen.view-model"; export const LedgerTable = () => null;',
+    "src/components/data/pagination.tsx": 'import { inject } from "../operations/inject-style"; import "./provider-setup-panel"; export const Pagination = inject;',
+    "src/components/data/provider-setup-panel.tsx": 'import "../../lib/api"; export const Setup = () => null;',
+    "src/lib/api.ts": "export const api = 1;",
+    "src/screens/accounting-screen.view-model.ts": "export const model = 1;"
+  });
+  assert.deepEqual([...dependencyViolations(root).keys()], [
+    "components/accounting/LedgerTable.tsx -> screens/accounting-screen.view-model.ts",
+    "components/data/pagination.tsx -> components/data/provider-setup-panel.tsx",
+    "components/operations/gate-rail.tsx -> lib/api.ts"
+  ]);
+});
+
+test("rejects new importers of a browser module the registry records as deprecated", (t) => {
+  const root = checkout(t, {
+    "src/design-system/primitives.tsx": 'export { Button } from "./primitives/button";',
+    "src/design-system/primitives/button.tsx": "export const Button = 1;",
+    "src/screens/orders.tsx": 'import { Button } from "@/design-system/primitives"; export const Orders = Button;',
+    "src/features/quality/watch.tsx": 'import { Button } from "@/design-system/primitives/button"; export const Watch = Button;'
+  });
+  const contracts = path.join(root, "component-contracts.json");
+  fs.writeFileSync(contracts, JSON.stringify({ contracts: {}, compatibility: [{
+    id: "meridian.browser.primitives-barrel", lifecycle: "deprecated", path: "src/Meridian.Ui/dashboard/src/design-system/primitives.tsx",
+    replacement: "Import the named adapter from its owning module.", removalCondition: "No importers remain." }] }));
+  const violations = dependencyViolations(root, { contracts });
+  assert.deepEqual([...violations.keys()], ["screens/orders.tsx -> design-system/primitives.tsx"]);
+  assert.match(violations.get("screens/orders.tsx -> design-system/primitives.tsx"), /imports deprecated .* Import the named adapter/);
+});

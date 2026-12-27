@@ -5,6 +5,8 @@ using Meridian.Application.Pipeline;
 using Meridian.Application.Services;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Monitoring;
+using Meridian.Contracts.Workstation;
+using Meridian.Core.Monitoring.Core;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Platform.Diagnostics;
 using Meridian.Storage;
@@ -198,18 +200,31 @@ public static class HealthEndpoints
         .WithDescription("Returns storage health including root path existence, total size, file count, and the free and total space of the volume that holds the root. Size and count come from a scan reused for up to 60 seconds; usageAsOf is when it ran.")
         .Produces<StorageHealthResponse>(200);
 
-        // Event stream health
-        group.MapGet(UiApiRoutes.HealthEvents, ([FromServices] IEventMetrics? metrics) =>
+        // Monitoring alerts raised by this process, newest first
+        group.MapGet(UiApiRoutes.HealthEvents, ([FromServices] IAlertDispatcher? dispatcher, int? limit) =>
         {
-            return Results.Json(new
-            {
-                metricsAvailable = metrics != null,
-                timestamp = DateTimeOffset.UtcNow
-            }, jsonOptions);
+            return dispatcher is null
+                ? Results.Problem("Monitoring alerts are not available on this host.", statusCode: StatusCodes.Status503ServiceUnavailable)
+                : Results.Json(
+                    dispatcher.GetRecentAlerts(Math.Clamp(limit ?? 50, 1, 200)).Select(ToSystemEvent).ToArray(),
+                    jsonOptions);
         })
         .WithName("GetHealthEvents").RequirePermission(UserPermission.ViewDiagnostics)
-        .WithDescription("Returns event stream health status and metrics availability.")
-        .Produces(200);
+        .WithDescription("Returns recent monitoring alerts, newest first. Accepts a limit from 1 to 200; the default is 50. Alerts are held in memory and start empty after a restart.")
+        .Produces<SystemEventDto[]>(200)
+        .Produces(503);
+
+        // Service objectives and their latest readings
+        group.MapGet(UiApiRoutes.HealthObjectives, ([FromServices] ServiceObjectiveMonitor? monitor) =>
+        {
+            return monitor is null
+                ? Results.Problem("Service objectives are not evaluated on this host.", statusCode: StatusCodes.Status503ServiceUnavailable)
+                : Results.Json(monitor.GetBoard(), jsonOptions);
+        })
+        .WithName("GetHealthObjectives").RequirePermission(UserPermission.ViewDiagnostics)
+        .WithDescription("Returns every service objective with its latest reading, or the reason it is not measured.")
+        .Produces<ServiceObjectiveBoardDto>(200)
+        .Produces(503);
 
         // Health metrics
         group.MapGet(UiApiRoutes.HealthMetrics, ([FromServices] IEventMetrics? metrics, [FromServices] ErrorTracker? errorTracker) =>
@@ -330,4 +345,15 @@ public static class HealthEndpoints
             return;
         }
     }
+
+    // The exception is left out: its text can carry connection details this permission does not cover.
+    private static SystemEventDto ToSystemEvent(MonitoringAlert alert) => new(
+        alert.Id,
+        alert.Category.ToString(),
+        alert.Severity.ToString(),
+        alert.Source,
+        alert.Title,
+        alert.Message,
+        alert.Timestamp,
+        alert.Context?.ToDictionary(static pair => pair.Key, static pair => pair.Value?.ToString() ?? string.Empty));
 }

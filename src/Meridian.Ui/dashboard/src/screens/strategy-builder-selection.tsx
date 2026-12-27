@@ -37,8 +37,10 @@ function selectionKey(values: Values) {
   return JSON.stringify(Object.keys(values).sort().map(name => [name, values[name]]));
 }
 
-export function selectionHistory(study: StrategyBuilderWalkForwardDiagnostics) {
+// A study recorded with an embargo leaves that many unused days between training and test.
+export function selectionHistory(study: StrategyBuilderWalkForwardDiagnostics, embargoDays = 0) {
   if (study.basis !== "RuleContribution" && study.basis !== "NetPnl") return null;
+  if (!Number.isInteger(embargoDays) || embargoDays < 0) return null;
   const groups = new Map<string, Selection>();
   let previous: Selection | undefined;
   let comparisons = 0;
@@ -49,7 +51,7 @@ export function selectionHistory(study: StrategyBuilderWalkForwardDiagnostics) {
   for (const [index, row] of study.windows.entries()) {
     const values = row.selectedParameters;
     if (row.index !== index || !isRealDate(row.trainFrom) || !isRealDate(row.trainTo) ||
-        row.trainFrom > row.trainTo || dayNumber(row.trainTo) + 1 !== dayNumber(row.testFrom) ||
+        row.trainFrom > row.trainTo || dayNumber(row.trainTo) + 1 + embargoDays !== dayNumber(row.testFrom) ||
         !isRealDate(row.testFrom) || !isRealDate(row.testTo) || row.testFrom > row.testTo ||
         (index > 0 && study.windows[index - 1].testTo >= row.testFrom)) return null;
     if (row.status === "NoSelection") {
@@ -121,11 +123,12 @@ export function matchesStudy(result: StrategyBuilderWalkForwardResponse, editor:
   });
 }
 
-export function SelectionReview({ study, editor }: {
+export function SelectionReview({ study, editor, embargoDays = 0 }: {
   study: StrategyBuilderWalkForwardDiagnostics;
   editor?: CandidateEditor;
+  embargoDays?: number;
 }) {
-  const history = selectionHistory(study);
+  const history = selectionHistory(study, embargoDays);
   if (!history) return <p className="text-sm text-warning">Inconsistent selection history. Repeat the study before editing parameters.</p>;
   const { groups, comparisons, changes, switches, missing } = history;
   if (!groups.length || !groups[0].label) return null;

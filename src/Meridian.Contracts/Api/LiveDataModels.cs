@@ -111,12 +111,26 @@ public sealed record QuotesSnapshotItem(
 
 /// <summary>
 /// Multi-symbol quotes snapshot response. Used by the watchlist screen to refresh prices for
-/// every subscribed symbol from a single endpoint.
+/// every subscribed symbol from a single endpoint. <c>Detail</c> is set only on a workstation
+/// stream opened for a selected symbol; every other response leaves it null.
 /// </summary>
 public sealed record QuotesSnapshotResponse(
     DateTimeOffset Timestamp,
     int Count,
-    IReadOnlyList<QuotesSnapshotItem> Quotes
+    IReadOnlyList<QuotesSnapshotItem> Quotes,
+    MarketDetailSnapshot? Detail = null
+);
+
+/// <summary>
+/// The quote, recent trades, and order book of one symbol, read together so a screen never pairs a
+/// current quote with an older book. The parts are the same payloads their REST routes return.
+/// </summary>
+public sealed record MarketDetailSnapshot(
+    string Symbol,
+    DateTimeOffset Timestamp,
+    QuotesResponse Quote,
+    TradesResponse Trades,
+    OrderBookResponse OrderBook
 );
 
 /// <summary>

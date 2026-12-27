@@ -1,4 +1,8 @@
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { getOperatorPreferenceSyncStatus } from "@/lib/operator-preference-events";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { getInvestigations, resetInvestigationsCache, startInvestigation } from "@/lib/investigations";
+import { strategyDraftOwner } from "@/lib/strategy-draft-storage";
 import * as authApi from "@/lib/api/auth.api";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
@@ -500,6 +504,17 @@ describe("App", () => {
     expect(mockedUseWorkstationData).toHaveBeenCalled();
   });
 
+  it("offers sign-in when the activation check is refused with 401", async () => {
+    vi.mocked(apiGetJson).mockImplementation((path) =>
+      Promise.reject(createApiErrorFromResponseBody(path, 401, "{}")));
+
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+
+    expect(await screen.findByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/host is running/i)).not.toBeInTheDocument();
+    expect(mockedUseWorkstationData).not.toHaveBeenCalled();
+  });
+
   it("keeps a failed provenance probe as UNKNOWN with a retry control, never a SIMULATED brand", async () => {
     let allowDemoMode = false;
     let demoModeRequests = 0;
@@ -676,6 +691,28 @@ describe("App", () => {
     }
   });
 
+  it("explains missing setup when workspace data failed to load, which is when it is needed most", async () => {
+    const headline = "Investment accounting: not configured on this host";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (!String(input).includes("/setup-assistant/page-readiness?page=%2Faccounting")) throw new Error("offline");
+      return new Response(JSON.stringify({
+        evaluatedAtUtc: "2026-12-22T15:00:00Z",
+        evaluatedBy: "host",
+        page: "/accounting",
+        capabilities: [{ id: "investment-accounting", label: "Investment accounting", status: "NotConfigured", headline, statusDetail: "Needs: Ledger database connection", needsAttention: true, steps: [] }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    try {
+      mockWorkstationData({ loading: false, usingDevelopmentFixtures: false, session: null, accounting: null, error: "Permission denied." });
+      renderWithRouter(<App />, { initialEntries: ["/accounting"] });
+
+      expect(await screen.findByRole("region", { name: headline })).toBeInTheDocument();
+      expect(screen.getByText("Workspace data unavailable")).toBeInTheDocument();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("does not read host preferences for a fixture session", async () => {
     vi.mocked(getOperatorPreferences).mockClear();
     mockWorkstationData({
@@ -775,6 +812,23 @@ describe("App", () => {
     expect(main).toHaveAttribute("aria-busy", "false");
   });
 
+  it("says that Reporting failed instead of loading forever", async () => {
+    const refreshWorkspace = vi.fn();
+    mockWorkstationData({
+      reportingReadStatus: "failed",
+      session: { displayName: "Ops Desk", role: "Operator", environment: "paper", activeWorkspace: "reporting", commandCount: 7 },
+      workspaceErrors: { reporting: "No ledger store is configured." }, refreshWorkspace
+    });
+
+    renderWithRouter(<App />, { initialEntries: ["/reporting"] });
+
+    expect(await screen.findByText("Reporting could not be loaded")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Reporting unavailable" })).toHaveTextContent("No ledger store is configured.");
+    expect(screen.queryByText("Loading Reporting")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry Reporting" }));
+    expect(refreshWorkspace).toHaveBeenCalledWith("reporting");
+  });
+
   it("marks the named workbench landmark busy during bootstrap", async () => {
     mockWorkstationData({ loading: true });
 
@@ -809,7 +863,7 @@ describe("App", () => {
     expect(within(confidence).queryByText("Scope")).not.toBeInTheDocument();
     // The selected item's evidence time is in its detail rail; the queue says why it is ranked there.
     expect(within(confidence).queryByText("Selected evidence")).not.toBeInTheDocument();
-    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent(/^Why ranked here: Ranked \d+ of \d+\. Sorted by severity/);
+    expect(screen.getByTestId("today-rank-reason")).toHaveTextContent(/^Why ranked here: Ranked \d+ of \d+ in Waiting for approval\. Sorted by severity/);
     expect(within(screen.getByRole("region", { name: "Priority decision" })).getByRole("region", { name: "Workstation status" })).toHaveAttribute("data-status-tone", "blocked");
     expect(screen.getByTestId("today-attention-count")).toHaveTextContent(/^\d+ needs? attention · blocked \+ action, excluding snoozed/);
     const trust = screen.getByRole("region", { name: "Workstation build, environment, provenance, and provider health" });
@@ -847,7 +901,7 @@ describe("App", () => {
       // The badge lets the pointer through to the link, so the link's tooltip names the unit.
       expect(link).toHaveAttribute("title", "Today: Daily Control Tower · 5 items in Today's finance queue");
     }
-    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("5 need attention · blocked + action, excluding snoozed");
+    expect(screen.getByTestId("today-attention-count")).toHaveTextContent("5 need attention · blocked + action, excluding snoozed and setup not started");
     expect(within(screen.getByRole("tablist", { name: "Queue source" })).getByRole("tab", { name: /^All/ })).toHaveTextContent("5");
     expect(todayQueue.querySelectorAll("tbody tr[data-dense-row-id]")).toHaveLength(5);
     const inboxRow = within(todayQueue).getByRole("row", { name: "Promotion checklist incomplete" });
@@ -859,7 +913,8 @@ describe("App", () => {
       name: "Reporting: Report pack approval waiting. Monthly board pack still needs an operator sign-off. Open report packs."
     }).some((link) => link.getAttribute("href") === "/reporting/report-packs")).toBe(true);
 
-    // The evidence pane opens on the leading (worst) decision; any other row is one click away.
+    // The evidence pane follows the selected row.
+    await user.click(screen.getByRole("row", { name: "Brokerage sync failed" }));
     expect(screen.getByRole("region", { name: /Brokerage sync failed evidence summary/i })).toBeInTheDocument();
     await user.click(screen.getByRole("row", { name: "Report pack approval waiting" }));
     const evidenceSummary = screen.getByRole("region", { name: /Report pack approval waiting evidence summary/i });
@@ -959,7 +1014,7 @@ describe("App", () => {
 
     expect(document.querySelector('[data-design-system-component="Masthead"]')).toHaveClass("mds-masthead");
     expect(screen.queryByText("Data", { selector: ".sub" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Providers");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Provider health");
     const strip = screen.getByRole("region", { name: "Workstation build, environment, provenance, and provider health" });
     await userEvent.click(strip.querySelector("summary") as HTMLElement);
     const trustDetails = within(strip).getByRole("group", {
@@ -1020,6 +1075,20 @@ describe("App", () => {
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).toBe(session);
   });
 
+  it("hides the workspace during a host outage and keeps only strategy drafts available", async () => {
+    const caller = { username: "alice", companyId: "company-a", identity: "company-a:alice" };
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce(caller)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(caller);
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(await screen.findByRole("heading", { name: "The Meridian host cannot be reached" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Operating scope bar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Work on strategy drafts offline" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+  });
+
   it("drops sensitive panel state when a different operator returns to the same desk", async () => {
     const user = userEvent.setup();
     vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", identity: "company-a:alice" });
@@ -1033,6 +1102,91 @@ describe("App", () => {
     await screen.findByRole("group", { name: /Signed in as bob/ });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mockedUseWorkstationData.mock.calls.at(-1)?.[0]?.sessionKey).not.toBe(previousSession);
+  });
+
+  it("keeps a local operator's investigations and preferences in the browser, and says why", async () => {
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "local", companyId: "demo", identity: "local", isLocalOperator: true });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await waitFor(() => expect(getOperatorPreferenceSyncStatus()).toEqual({ state: "local", reason: "no-sign-in" }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.click(await screen.findByText("Open investigations"));
+    expect(await screen.findByText(/in this browser.*because no one is signed in/i)).toBeInTheDocument();
+  });
+
+  it("keeps each operator's investigations out of the next operator's palette", async () => {
+    const user = userEvent.setup();
+    const alice = strategyDraftOwner("alice", "company-a");
+    startInvestigation(alice, "Why did alice's mark move?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "alice", companyId: "company-a", identity: "company-a:alice" });
+    renderWithRouter(<App />, { initialEntries: ["/trading"] });
+    await screen.findByRole("group", { name: /Signed in as alice/ });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByText("Open investigation: Why did alice's mark move?")).toBeInTheDocument();
+
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "bob", companyId: "company-a", identity: "company-a:bob" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await screen.findByRole("group", { name: /Signed in as bob/ });
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByText("Open investigations")).toBeInTheDocument();
+    expect(screen.queryByText(/alice's mark/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no scope", {}, null],
+    ["its own scope", { fundId: "fund-a", fundAccountId: "account-a" }, "fund-a"]
+  ])("reopens an investigation page captured with %s in that scope", async (_name, captured, fundId) => {
+    const user = userEvent.setup();
+    const owner = strategyDraftOwner("carol", "company-a");
+    startInvestigation(owner, "Which positions moved?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValue({ username: "carol", companyId: "company-a", identity: "company-a:carol" });
+    function LocationProbe() {
+      const location = useLocation();
+      return <output aria-label="Current route">{location.pathname}{location.search}</output>;
+    }
+    try {
+      writeStoredOperatingScope(captured);
+      const first = renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+      await screen.findByRole("group", { name: /Signed in as carol/ });
+      await user.keyboard("{Control>}k{/Control}");
+      await user.click(await screen.findByText(/^Add .* to investigation$/));
+      await waitFor(() => expect(getInvestigations(owner).investigations[0]?.pages).toHaveLength(1));
+      first.unmount();
+
+      writeStoredOperatingScope({ entityId: "entity-b", fundId: "fund-b", fundAccountId: "account-b" });
+      renderWithRouter(<><App /><LocationProbe /></>, { initialEntries: ["/trading"] });
+      await screen.findByRole("group", { name: /Signed in as carol/ });
+      await user.keyboard("{Control>}k{/Control}");
+      await user.click(await screen.findByText("Open investigation: Which positions moved?"));
+      await user.click(await screen.findByRole("link", { name: /^Reopen / }));
+
+      await waitFor(() => expect(screen.getByLabelText("Current route")).toHaveTextContent("/portfolio"));
+      const params = new URLSearchParams((screen.getByLabelText("Current route").textContent ?? "").split("?")[1]);
+      expect(params.get("fundId")).toBe(fundId);
+      expect(params.get("entityId")).toBeNull();
+      expect(readStoredOperatingScope()).toMatchObject({ fundId: "fund-b" });
+    } finally {
+      vi.mocked(authApi.getSignedInOperator).mockReset().mockImplementation(async () => signedInUsername.value
+        ? { username: signedInUsername.value, identity: signedInUsername.value } : null);
+    }
+  });
+
+  it("warns when a page added from the palette could not be saved", async () => {
+    const user = userEvent.setup();
+    const owner = strategyDraftOwner("dana", "company-a");
+    startInvestigation(owner, "Which positions moved?");
+    vi.mocked(authApi.getSignedInOperator).mockResolvedValueOnce({ username: "dana", companyId: "company-a", identity: "company-a:dana" });
+    renderWithRouter(<App />, { initialEntries: ["/portfolio"] });
+    await screen.findByRole("group", { name: /Signed in as dana/ });
+    await user.keyboard("{Control>}k{/Control}");
+    const add = await screen.findByText(/^Add .* to investigation$/);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try {
+      await user.click(add);
+      expect(await screen.findByText(/was added, but it is not saved/)).toBeInTheDocument();
+    } finally {
+      setItem.mockRestore();
+      resetInvestigationsCache();
+    }
   });
 
   it("announces the active workspace's failed refresh even when no global error was set", async () => {

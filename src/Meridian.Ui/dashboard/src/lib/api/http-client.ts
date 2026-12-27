@@ -1,6 +1,6 @@
 // Shared HTTP transport for the workstation API client: JSON/blob/form requests, mutation headers,
 // error mapping, and development-fixture fallback. Re-exported publicly through @/lib/api.
-import { ApiResponseFormatError, createApiErrorFromResponseBody } from "@/lib/api-errors";
+import { ApiResponseFormatError, createApiErrorFromResponseBody, isAbortError } from "@/lib/api-errors";
 
 export const developmentFixtureHeader = "x-meridian-dev-fixture";
 
@@ -52,11 +52,8 @@ export async function getJson<T>(path: string, options: JsonReadOptions<T> = {})
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   const fixtureResponse = response.headers?.get?.(developmentFixtureHeader) === "true";
-  if (options.requireCompleteResponse && (response.status !== 200 || response.redirected ||
-    fixtureResponse || response.headers?.has?.("content-range"))) {
-    throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
-  }
   if (fixtureResponse) {
     markDevelopmentFixtureUsage();
   }
@@ -66,6 +63,13 @@ export async function getJson<T>(path: string, options: JsonReadOptions<T> = {})
     throw new ApiResponseFormatError(path, new Error("The service returned no evidence."));
   }
   return result;
+}
+
+function checkEvidenceResponse(path: string, response: Response, options: ApiRequestOptions) {
+  if (options.requireCompleteResponse && (response.status !== 200 || response.redirected ||
+    response.headers?.get?.(developmentFixtureHeader) === "true" || response.headers?.has?.("content-range"))) {
+    throw new ApiResponseFormatError(path, new Error("Expected a complete response from the service."));
+  }
 }
 
 const developmentFallbackStatuses = new Set([404, 500, 502, 503, 504]);
@@ -93,7 +97,11 @@ export function markDevelopmentFixtureUsage() {
   developmentFixtureUsage = true;
 }
 
-type PostOptions = ApiRequestOptions & { previewRevision?: string };
+export type PostOptions = ApiRequestOptions & {
+  previewRevision?: string;
+  /** Retry identity for commands whose body carries no metadata envelope. */
+  commandId?: string;
+};
 
 export async function postJson<T>(path: string, body?: unknown, options: PostOptions = {}): Promise<T> {
   return postJsonDocument<T>(path, body !== undefined ? JSON.stringify(body) : undefined, options);
@@ -120,7 +128,8 @@ async function postDocument(path: string, body: string | undefined, options: Pos
     signal: options.signal,
     headers: {
       ...buildMutationHeaders(),
-      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {})
+      ...(options.previewRevision ? { "X-Meridian-Preview-Revision": options.previewRevision } : {}),
+      ...(options.commandId ? { "X-Command-Id": options.commandId } : {})
     },
     body
   });
@@ -129,6 +138,7 @@ async function postDocument(path: string, body: string | undefined, options: Pos
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   return response;
 }
 
@@ -208,6 +218,7 @@ export async function putJson<T>(path: string, body?: unknown, options: ApiReque
     throw await buildApiError(path, response);
   }
 
+  checkEvidenceResponse(path, response, options);
   return readJsonResponse<T>(path, response);
 }
 
@@ -305,6 +316,11 @@ async function readJsonResponse<T>(path: string, response: Response, decodeJson?
       return await response.json() as T;
     }
   } catch (error) {
+    // A cancelled request, or a host that went away part-way through its answer, is not an empty
+    // answer: reported as one, it reaches screens as missing data they do not expect.
+    if (isAbortError(error) || error instanceof TypeError) {
+      throw error;
+    }
     const text = await readResponseSuccessBody(textFallback);
     if (!text.trim()) {
       return null as T;

@@ -1,21 +1,13 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Meridian.Application.SecurityMaster;
 using Meridian.Backtesting.Sdk;
-using Meridian.Contracts.Api;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
-using Meridian.Ledger;
 using Meridian.Reporting;
-using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Strategies.Interfaces;
-using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
-using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -30,18 +22,15 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
     private readonly ISecurityValidationService _validationService;
     private readonly ISecurityMasterConflictService _conflictService;
     private readonly ISecurityMasterIngestStatusService _ingestStatusService;
-    private readonly IStrategyRepository _strategyRepository;
     private readonly PortfolioReadService _portfolioReadService;
-    private readonly LedgerReadService _ledgerReadService;
-    private readonly IReconciliationRunService? _reconciliationRunService;
-    private readonly ReportGenerationService _reportGenerationService;
-    private readonly ISecurityMasterPricingService? _pricingService;
+    private readonly SecurityPricingEvidenceReader _pricingReader;
     private readonly ISecurityMasterCashFlowService? _cashFlowService;
-    private readonly IDataVendorEntitlementService? _entitlementService;
+    private readonly SecurityEntitlementEvidenceReader _entitlementReader;
     private readonly ISecurityMasterDataQualityService? _dataQualityService;
-    private readonly IFundProfileTenancyRegistry? _tenancyRegistry;
-    private readonly IHttpContextAccessor? _httpContextAccessor;
     private readonly ISecurityMasterGovernanceRequirements? _governanceRequirements;
+
+    private readonly SecurityMasterDownstreamImpactReader _impactReader;
+    private readonly ISecurityMasterBulkConflictCommand _bulkCommand;
 
     public SecurityMasterWorkbenchQueryService(
         Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService queryService,
@@ -63,27 +52,27 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         Meridian.Contracts.FixedIncome.IBondCalculationPolicy? bondCalculationPolicy = null,
         TimeProvider? timeProvider = null,
         Microsoft.Extensions.Logging.ILogger<SecurityMasterWorkbenchQueryService>? logger = null,
-        ISecurityMasterGovernanceRequirements? governanceRequirements = null)
+        ISecurityMasterGovernanceRequirements? governanceRequirements = null,
+        SecurityMasterDownstreamImpactReader? impactReader = null,
+        ISecurityMasterBulkConflictCommand? bulkCommand = null)
     {
         _queryService = queryService ?? throw new ArgumentNullException(nameof(queryService));
         _validationService = validationService ?? throw new ArgumentNullException(nameof(validationService));
         _conflictService = conflictService ?? throw new ArgumentNullException(nameof(conflictService));
         _ingestStatusService = ingestStatusService ?? throw new ArgumentNullException(nameof(ingestStatusService));
-        _strategyRepository = strategyRepository ?? throw new ArgumentNullException(nameof(strategyRepository));
         _portfolioReadService = portfolioReadService ?? throw new ArgumentNullException(nameof(portfolioReadService));
-        _ledgerReadService = ledgerReadService ?? throw new ArgumentNullException(nameof(ledgerReadService));
-        _reportGenerationService = reportGenerationService ?? throw new ArgumentNullException(nameof(reportGenerationService));
-        _reconciliationRunService = reconciliationRunService;
-        _pricingService = pricingService;
+        _pricingReader = new SecurityPricingEvidenceReader(pricingService);
         _cashFlowService = cashFlowService;
-        _entitlementService = entitlementService;
+        _entitlementReader = new SecurityEntitlementEvidenceReader(entitlementService);
         _dataQualityService = dataQualityService;
-        _tenancyRegistry = tenancyRegistry;
-        _httpContextAccessor = httpContextAccessor;
         _governanceRequirements = governanceRequirements;
         _calendars = calendars;
         _bondCalculationPolicy = bondCalculationPolicy;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _impactReader = impactReader ?? new SecurityMasterDownstreamImpactReader(
+            strategyRepository, portfolioReadService, ledgerReadService, reportGenerationService,
+            reconciliationRunService, tenancyRegistry, httpContextAccessor, _timeProvider);
+        _bulkCommand = bulkCommand ?? new SecurityMasterBulkConflictCommand(_queryService, _conflictService, _impactReader, _timeProvider);
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<SecurityMasterWorkbenchQueryService>.Instance;
     }
 
@@ -95,19 +84,15 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         ct.ThrowIfCancellationRequested();
         var nowUtc = _timeProvider.GetUtcNow();
 
-        // Tenant isolation (SEC-005): sanitize the operator-supplied fund scope ONCE here so every
-        // fund-scoped evidence path the snapshot and its instrument passport fan out to — downstream
-        // impact, open lots, pricing (golden-copy/hierarchy), and entitlement applicability —
-        // is unscoped for a fund owned by another tenant, not just runs/lots. Own/blank funds and registry
-        // uncertainty pass through unchanged (fail open to the single-company-per-deployment boundary).
-        fundProfileId = await SanitizeFundScopeAsync(fundProfileId, ct).ConfigureAwait(false);
+        var selection = await _impactReader.Selections.CaptureAsync(securityId, fundProfileId, nowUtc, ct)
+            .ConfigureAwait(false);
 
         var detailTask = _queryService.GetByIdAsync(securityId, ct);
-        var historyTask = _queryService.GetHistoryAsync(new SecurityHistoryRequest(securityId, 50), ct);
+        var historyTask = _queryService.GetHistoryAsync(new SecurityHistoryRequest(securityId, int.MaxValue), ct);
         var economicTask = _queryService.GetEconomicDefinitionByIdAsync(securityId, ct);
         var tradingTask = _queryService.GetTradingParametersAsync(securityId, nowUtc, ct);
         var corporateActionsTask = _queryService.GetCorporateActionsAsync(securityId, ct);
-        var conflictsTask = _conflictService.GetOpenConflictsAsync(ct);
+        var conflictsTask = _conflictService.GetStoredOpenConflictsAsync(securityId, ct);
         var validationTask = _validationService.ValidateSecurityAsync(securityId, ct);
 
         await Task.WhenAll(
@@ -125,41 +110,45 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
             return null;
         }
 
-        var history = (await historyTask.ConfigureAwait(false))
+        // Valid time and changed fields compare each event with the ones recorded before it, so the
+        // display window is cut after they are placed, never before.
+        var fullHistory = await historyTask.ConfigureAwait(false);
+        var history = fullHistory
             .OrderByDescending(static item => item.EventTimestamp)
+            .Take(HistoryDisplayLimit)
             .ToArray();
         var economic = await economicTask.ConfigureAwait(false);
         var trading = await tradingTask.ConfigureAwait(false);
         var corporateActions = (await corporateActionsTask.ConfigureAwait(false))
             .OrderByDescending(static action => action.ExDate)
             .ToArray();
-        var selectedConflicts = (await conflictsTask.ConfigureAwait(false))
-            .Where(conflict =>
-                conflict.SecurityId == securityId &&
-                string.Equals(conflict.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(static conflict => conflict.DetectedAt)
+        // The snapshot lists every recorded row; schedules use only the actions in force.
+        var effectiveCorporateActions = CorporateActionEffectiveStateProjector
+            .ProjectEffectiveActions(corporateActions, nowUtc)
+            .OrderByDescending(static action => action.ExDate)
             .ToArray();
+        var selectedConflicts = await conflictsTask.ConfigureAwait(false);
         var validationReport = await validationTask.ConfigureAwait(false);
 
         var winningSource = ParseWinningSource(economic?.Provenance);
-        var downstreamImpact = await BuildDownstreamImpactAsync(detail, fundProfileId, ct).ConfigureAwait(false);
+        var downstreamImpact = await _impactReader.ReadSelectedAsync(detail, selection, ct).ConfigureAwait(false);
         var assessments = selectedConflicts
-            .Select(conflict => AssessConflict(conflict, detail, economic, trading, winningSource, downstreamImpact))
+            .Select(conflict => SecurityMasterConflictAssessmentPolicy.Assess(conflict, detail, economic, trading, downstreamImpact))
             .ToArray();
-        var trustPosture = BuildTrustPosture(economic, trading, corporateActions, assessments, winningSource, validationReport);
+        var trustPosture = BuildTrustPosture(economic, trading, corporateActions, assessments, winningSource, validationReport, nowUtc);
         var provenanceCandidates = BuildProvenanceCandidates(detail, winningSource, assessments);
         var recommendedActions = BuildRecommendedActions(detail, trustPosture, assessments, downstreamImpact, validationReport);
-        var identifierSummary = BuildIdentifierSummary(detail);
+        var identifierSummary = BuildIdentifierSummary(detail, nowUtc);
         var schemaCompatibility = BuildSchemaCompatibility(detail, economic);
-        var changeHistory = BuildChangeHistory(history);
+        var changeHistory = BuildChangeHistory(fullHistory).Take(HistoryDisplayLimit).ToArray();
         var declaredExercise = await ResolveDeclaredExerciseAsync(detail, nowUtc, ct).ConfigureAwait(false);
-        var scheduleSummary = BuildScheduleSummary(detail, economic, corporateActions, winningSource, declaredExercise);
-        var cashFlowBlocker = await ResolveCashFlowBlockerAsync(detail, nowUtc, ct).ConfigureAwait(false);
+        var scheduleSummary = BuildScheduleSummary(detail, economic, effectiveCorporateActions, winningSource, declaredExercise, DateOnly.FromDateTime(nowUtc.UtcDateTime));
+        var (cashFlowSource, cashFlowBlocker) = await ReadCashFlowEvidenceAsync(detail, nowUtc, ct).ConfigureAwait(false);
         if (cashFlowBlocker is not null)
             scheduleSummary = scheduleSummary with { Summary = $"{scheduleSummary.Summary} Cash-flow calculation is blocked ({cashFlowBlocker.Code}): {cashFlowBlocker.Reason}" };
         var lotModel = BuildLotModel(detail, economic, trading);
-        var scheduleBook = BuildScheduleBook(detail, economic, corporateActions, history, winningSource, scheduleSummary, declaredExercise);
-        var openLotReadModel = await BuildOpenLotReadModelAsync(detail, economic, trading, fundProfileId, nowUtc, ct).ConfigureAwait(false);
+        var scheduleBook = BuildScheduleBook(detail, economic, effectiveCorporateActions, history, winningSource, scheduleSummary, declaredExercise, DateOnly.FromDateTime(nowUtc.UtcDateTime));
+        var openLotReadModel = await BuildOpenLotReadModelAsync(detail, economic, trading, selection, ct).ConfigureAwait(false);
         var corporateActionDescriptors = BuildCorporateActionDescriptors(corporateActions, nowUtc);
 
         var snapshot = new SecurityMasterTrustSnapshotDto(
@@ -204,7 +193,7 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
 
         return snapshot with
         {
-            InstrumentPassport = await BuildInstrumentPassportAsync(snapshot, trading, fundProfileId, ct).ConfigureAwait(false)
+            InstrumentPassport = await BuildInstrumentPassportAsync(snapshot, trading, selection.Context, cashFlowSource, ct).ConfigureAwait(false)
         };
     }
 
@@ -270,130 +259,11 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
             .ToArray();
     }
 
-    public async Task<BulkResolveSecurityMasterConflictsResult> BulkResolveConflictsAsync(
+    /// <summary>Compatibility entry point for callers migrating to the command.</summary>
+    public Task<BulkResolveSecurityMasterConflictsResult> BulkResolveConflictsAsync(
         BulkResolveSecurityMasterConflictsRequest request,
         CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ct.ThrowIfCancellationRequested();
-
-        var requestedConflictIds = request.ConflictIds?
-            .Where(static conflictId => conflictId != Guid.Empty)
-            .Distinct()
-            .ToArray()
-            ?? [];
-
-        if (requestedConflictIds.Length == 0)
-        {
-            return new BulkResolveSecurityMasterConflictsResult(
-                Requested: 0,
-                Eligible: 0,
-                Resolved: 0,
-                Skipped: 0,
-                ResolvedConflictIds: [],
-                SkippedReasons: new Dictionary<Guid, string>());
-        }
-
-        var openConflicts = await _conflictService.GetOpenConflictsAsync(ct).ConfigureAwait(false);
-        var openConflictMap = openConflicts
-            .Where(conflict => string.Equals(conflict.Status, "Open", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(static conflict => conflict.ConflictId, static conflict => conflict);
-
-        var resolvedConflictIds = new List<Guid>(requestedConflictIds.Length);
-        var skippedReasons = new Dictionary<Guid, string>();
-        var contextCache = new Dictionary<Guid, SecurityWorkbenchContext>();
-        var eligibleCount = 0;
-
-        foreach (var conflictId in requestedConflictIds)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            if (!openConflictMap.TryGetValue(conflictId, out var conflict))
-            {
-                skippedReasons[conflictId] = "Conflict is not open or no longer exists.";
-                continue;
-            }
-
-            if (!contextCache.TryGetValue(conflict.SecurityId, out var context))
-            {
-                var loadedContext = await LoadContextAsync(conflict.SecurityId, request.FundProfileId, ct).ConfigureAwait(false);
-                if (loadedContext is null)
-                {
-                    skippedReasons[conflictId] = "Security snapshot could not be loaded for bulk review.";
-                    continue;
-                }
-
-                context = loadedContext;
-                contextCache[conflict.SecurityId] = context;
-            }
-
-            var assessment = AssessConflict(
-                conflict,
-                context.Detail,
-                context.EconomicDefinition,
-                context.TradingParameters,
-                context.WinningSource,
-                context.DownstreamImpact);
-
-            if (!assessment.IsBulkEligible)
-            {
-                skippedReasons[conflictId] = assessment.BulkIneligibilityReason ?? "Conflict does not meet the low-risk bulk policy.";
-                continue;
-            }
-
-            eligibleCount++;
-            var updated = await _conflictService
-                .ResolveAsync(
-                    new ResolveConflictRequest(
-                        ConflictId: conflictId,
-                        Resolution: assessment.RecommendedResolution,
-                        ResolvedBy: request.ResolvedBy,
-                        Reason: request.Reason),
-                    ct)
-                .ConfigureAwait(false);
-
-            if (updated is null)
-            {
-                skippedReasons[conflictId] = "Conflict could not be resolved by the server.";
-                continue;
-            }
-
-            resolvedConflictIds.Add(conflictId);
-        }
-
-        return new BulkResolveSecurityMasterConflictsResult(
-            Requested: requestedConflictIds.Length,
-            Eligible: eligibleCount,
-            Resolved: resolvedConflictIds.Count,
-            Skipped: requestedConflictIds.Length - resolvedConflictIds.Count,
-            ResolvedConflictIds: resolvedConflictIds,
-            SkippedReasons: skippedReasons);
-    }
-
-    private async Task<SecurityWorkbenchContext?> LoadContextAsync(
-        Guid securityId,
-        string? fundProfileId,
-        CancellationToken ct)
-    {
-        var detailTask = _queryService.GetByIdAsync(securityId, ct);
-        var economicTask = _queryService.GetEconomicDefinitionByIdAsync(securityId, ct);
-        var tradingTask = _queryService.GetTradingParametersAsync(securityId, DateTimeOffset.UtcNow, ct);
-
-        await Task.WhenAll(detailTask, economicTask, tradingTask).ConfigureAwait(false);
-
-        var detail = await detailTask.ConfigureAwait(false);
-        if (detail is null)
-        {
-            return null;
-        }
-
-        var economic = await economicTask.ConfigureAwait(false);
-        var trading = await tradingTask.ConfigureAwait(false);
-        var winningSource = ParseWinningSource(economic?.Provenance);
-        var downstreamImpact = await BuildDownstreamImpactAsync(detail, fundProfileId, ct).ConfigureAwait(false);
-
-        return new SecurityWorkbenchContext(detail, economic, trading, winningSource, downstreamImpact);
-    }
+        => _bulkCommand.ExecuteAsync(request, ct);
 
     private static SecurityMasterWorkstationDto MapToWorkstationSecurity(
         SecurityDetailDto detail,
@@ -473,13 +343,6 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
             Reason: TryGetJsonString(provenance.Value, "reason"));
     }
 
-    private sealed record SecurityWorkbenchContext(
-        SecurityDetailDto Detail,
-        SecurityEconomicDefinitionRecord? EconomicDefinition,
-        TradingParametersDto? TradingParameters,
-        WinningSourceInfo? WinningSource,
-        SecurityMasterDownstreamImpactDto DownstreamImpact);
-
     private sealed record SnapshotOpenLotEnvelope(
         string? AccountId,
         string? AccountDisplayName,
@@ -498,7 +361,10 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
         SecurityPricingHierarchyDto? PricingHierarchy,
         SecurityCashFlowSourceDto? CashFlowSource,
         IReadOnlyList<DataVendorEntitlementDto> VendorEntitlements,
-        SecurityMasterQualityReportDto? QualityReport);
+        SecurityMasterQualityReportDto? QualityReport,
+        DateTimeOffset AsOfUtc,
+        string? PricingUnavailable,
+        string? EntitlementsUnavailable);
 
     private sealed record SecurityMasterOperatingScope(
         string? ClientId,
@@ -516,11 +382,5 @@ public sealed partial class SecurityMasterWorkbenchQueryService : ISecurityMaste
 
         public int GetHashCode((string VendorName, DataVendorDataType DataType) obj) =>
             HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.VendorName), obj.DataType);
-    }
-
-    private enum ConflictSide : byte
-    {
-        ProviderA = 0,
-        ProviderB = 1
     }
 }

@@ -8,6 +8,13 @@ namespace Meridian.Contracts.ReferenceRates;
 /// <paramref name="BaseCurrency"/> on <paramref name="FixingDate"/>. It is an observation of a
 /// publisher's fixing, not a tradable quote and not an accounting rate until an operator approves it.
 /// </summary>
+/// <param name="OriginalValue">
+/// The published text: units of <paramref name="QuoteCurrency"/> for <paramref name="QuotedUnits"/>
+/// units of <paramref name="BaseCurrency"/>.
+/// </param>
+/// <param name="QuotedUnits">
+/// A power of ten above one when the publisher quotes per 10, 100, ... units. <paramref name="Rate"/> is always for one unit.
+/// </param>
 public sealed record ReferenceFxFixingDto(
     string Publisher,
     string BaseCurrency,
@@ -16,11 +23,14 @@ public sealed record ReferenceFxFixingDto(
     decimal Rate,
     string OriginalValue,
     string SeriesKey,
-    string? FixingDescription);
+    string? FixingDescription,
+    int QuotedUnits = 1);
 
 /// <summary>
 /// The fixings one request returned. A date with no row is a date the publisher did not fix;
-/// nothing is carried forward into it.
+/// nothing is carried forward into it. <paramref name="BaseCurrency"/> is one side of every fixing:
+/// the base side when the publisher counts foreign currency per base unit, the quote side when it
+/// counts base currency per foreign unit.
 /// </summary>
 public sealed record ReferenceFxFixingBatch(
     string Publisher,
@@ -40,7 +50,7 @@ public interface IReferenceFxFixingSource
 
     string DisplayName { get; }
 
-    /// <summary>The currency every fixing of this publisher is quoted against.</summary>
+    /// <summary>The currency every fixing of this publisher is quoted against, on either side of the fixing.</summary>
     string BaseCurrency { get; }
 
     /// <summary>
@@ -135,7 +145,7 @@ public sealed record ReferenceRateSourceDto(
     IReadOnlyList<ReferenceRateSeriesDto> Series,
     string Notes);
 
-/// <summary>Optional self-description for an interest-rate fixing source with a fixed series list.</summary>
+/// <summary>Optional self-description for an interest-rate or exchange-rate fixing source.</summary>
 public interface IReferenceRateSourceDescriptor
 {
     string DisplayName { get; }

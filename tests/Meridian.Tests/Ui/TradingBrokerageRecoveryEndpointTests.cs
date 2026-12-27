@@ -433,7 +433,7 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
             bool hasCompany = true,
             string linkedProvider = "alpaca",
             bool registerBrokerPortfolio = false,
-            Guid? additionalAuthorizedAccount = null, bool study = false)
+            Guid? additionalAuthorizedAccount = null, bool study = false, bool economics = false)
         {
             var accountId = Guid.NewGuid();
             var accountService = new InMemoryFundAccountService();
@@ -507,13 +507,16 @@ public sealed partial class TradingBrokerageRecoveryEndpointTests
             // Tests registering the same service types reuse one compiled route graph; each keeps
             // its own services and caller identity.
             var app = await SharedEndpointGraph.CreateAsync(
-                graphVariant: $"trading-brokerage-recovery:execution={registerBrokerPortfolio}:study={study}",
+                graphVariant: $"trading-brokerage-recovery:execution={registerBrokerPortfolio}:study={study}:economics={economics}",
                 createBuilder: static () => WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     EnvironmentName = Environments.Development
                 }),
                 configureServices: services =>
                 {
+                    if (economics)
+                        services.AddSingleton(new EconomicStudyReceipts(root,
+                            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()));
                     services.AddSingleton<IAccountQueryService>(accountService);
                     services.AddSingleton<IFundAccountService>(accountService);
                     services.AddSingleton<IScopedAuthorizationService>(new AccountAuthorization(

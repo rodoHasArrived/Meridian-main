@@ -14,21 +14,27 @@ export function UpgradeReadinessSection({ assess }: { assess: () => Promise<Setu
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [showAll, setShowAll] = useState(false);
+
   async function run() {
     setBusy(true);
+    setResult(null);
+    setError(null);
+    setShowAll(false);
     try {
       setResult(await assess());
-      setError(null);
-    } catch (reason: unknown) {
-      // A failed assessment must not leave an earlier result looking current.
-      setResult(null);
-      setError(reason instanceof Error ? reason.message : "The upgrade assessment could not be completed.");
+    } catch {
+      setError("Check the host connection and your session, then assess again");
     } finally {
       setBusy(false);
     }
   }
 
   const vm = result ? buildUpgradeReadinessViewModel(result) : null;
+
+  const canFilter = vm && vm.reviewCount > 0 && vm.reviewCount < vm.checks.length;
+  const visible = vm?.checks.filter(({ check }) =>
+    !canFilter || showAll || (check.status !== "Passed" && check.status !== "NotApplicable"));
 
   return (
     <section aria-label="Upgrade and recovery readiness" className="space-y-2 text-sm">
@@ -38,29 +44,41 @@ export function UpgradeReadinessSection({ assess }: { assess: () => Promise<Setu
           {result ? "Assess again" : "Assess upgrade readiness"}
         </Button>
       </div>
-      {!result && !error
-        ? <p className="text-xs text-muted-foreground">Reads each configured database's migration ledger, the configuration file, and free space. Nothing is changed.</p>
+      <div role="status" className="flex flex-wrap items-center gap-2">
+        {busy ? "Reading host storage and migration ledgers…" : null}
+        {vm && result ? <>
+          <StatusBadge status={vm.overall.severity} label={vm.overall.label} />
+          <span>{result.summary}</span>
+        </> : null}
+      </div>
+      {!result && !error && !busy
+        ? <p className="text-xs text-muted-foreground">Checks storage and opens read-only connections to supported databases. No migrations run. You must verify recovery separately.</p>
         : null}
       {error ? <p role="alert" className="text-destructive">Upgrade readiness is unknown: {error}. Treat the installation as not assessed.</p> : null}
       {vm && result ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-            <StatusBadge status={vm.overall.severity} label={vm.overall.label} />
-            <span>{result.summary}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Version {result.applicationVersion} · {new Date(result.evaluatedAtUtc).toLocaleString()} · Showing {visible?.length} of {vm.checks.length} checks</p>
+            {canFilter ? (
+              <Button size="sm" variant="ghost" aria-pressed={showAll} onClick={() => setShowAll(value => !value)}>
+                {showAll ? "Show only issues and recovery" : "Show all checks"}
+              </Button>
+            ) : null}
           </div>
           <ul className="divide-y divide-border border-y border-border" aria-label="Upgrade readiness checks">
-            {vm.checks.map(({ check, presentation }) => (
+            {visible?.map(({ check, presentation }) => (
               <li key={check.id} className="grid gap-2 py-3 lg:grid-cols-[14rem_minmax(0,1fr)_auto] lg:items-start">
                 <div className="space-y-1">
                   <h4 className="font-medium">{check.label}</h4>
                   <StatusBadge status={presentation.severity} label={presentation.label} />
                 </div>
-                <div className="space-y-1 text-muted-foreground">
+                <div className="min-w-0 space-y-1 break-words text-muted-foreground">
                   <p>{check.detail}</p>
                   {check.items.length > 0
-                    ? <ul className="list-disc pl-5 text-xs">{check.items.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
+                    ? <ul className="list-disc pl-5 text-xs">{check.items.map((item) => <li key={item}><code className="break-all">{item}</code></li>)}</ul>
                     : null}
                   {check.remediation ? <p className="text-foreground">{check.remediation.summary}</p> : null}
+                  {check.remediation?.configurationKeys.map(key => <code key={key} className="mr-2 break-all text-xs">{key}</code>)}
                   {check.remediation?.requiresHostRestart ? <p className="text-xs">Takes effect after the host restarts.</p> : null}
                   {check.remediation?.documentationPath ? <p className="text-xs">Guide: <code>{check.remediation.documentationPath}</code></p> : null}
                 </div>
@@ -72,7 +90,6 @@ export function UpgradeReadinessSection({ assess }: { assess: () => Promise<Setu
           </ul>
           <ul className="list-disc pl-5 text-xs text-muted-foreground">
             {result.notices.map((notice) => <li key={notice}>{notice}</li>)}
-            <li>Assessed for version {result.applicationVersion} at {new Date(result.evaluatedAtUtc).toLocaleString()}.</li>
           </ul>
         </div>
       ) : null}

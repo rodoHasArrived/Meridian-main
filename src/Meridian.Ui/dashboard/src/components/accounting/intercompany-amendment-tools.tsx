@@ -7,6 +7,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import type { ApiRequestOptions } from "@/lib/api";
 import type { AgreementDetail, AgreementProposal } from "@/types/intercompany-agreements";
 import type { AgreementProposalChanges, ProfileRepinResult } from "@/types/intercompany-amendments";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 const failure = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
 const show = (value?: string | null) => value == null || value === "" ? "Not set" : value;
@@ -31,10 +32,19 @@ export function ProposalFieldChanges({ agreementId, proposal, load }: {
   return <div className="space-y-1" aria-label="Changed agreement fields">
     <h5 className="font-semibold">Changed fields against {changes.baseAgreementVersion ? `version ${changes.baseAgreementVersion}` : "no approved version"}</h5>
     {changes.changes.length === 0 ? <p className="text-sm">The proposal repeats the base version's terms; nothing has changed yet.</p> :
-      <table className="w-full text-left text-sm"><caption className="sr-only">Changed agreement fields</caption>
-        <thead><tr><th scope="col">Field</th><th scope="col">Base version</th><th scope="col">Proposed</th></tr></thead>
-        <tbody>{changes.changes.map(change => <tr key={change.field}><th scope="row" className="break-all font-normal">{change.field}</th>
-          <td className="break-words">{show(change.before)}</td><td className="break-words">{show(change.after)}</td></tr>)}</tbody></table>}
+      <DenseDataTable
+        ariaLabel="Changed agreement field values"
+        caption="Changed agreement fields"
+        emptyText="No changed fields"
+        maxVisibleRows={null}
+        rows={changes.changes}
+        getRowId={change => change.field}
+        columns={[
+          { id: "field", label: "Field", rowHeader: true, className: "break-all", render: change => change.field },
+          { id: "before", label: "Base version", className: "break-words", render: change => show(change.before) },
+          { id: "after", label: "Proposed", className: "break-words", render: change => show(change.after) }
+        ]}
+      />}
   </div>;
 }
 

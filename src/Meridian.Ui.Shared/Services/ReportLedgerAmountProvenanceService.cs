@@ -27,6 +27,7 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         var comparisons = IndexComparatives(population);
         return population.ReportAmounts.Select(amount => amount with
         {
+            AmountText = amount.Amount.ToString("G29", System.Globalization.CultureInfo.InvariantCulture),
             SubjectId = $"report:{manifest.RunId}:{amount.AmountId}",
             SourceSnapshotHash = manifest.AuthoritativeSource.CheckpointHash,
             AmountPassport = ReportReference($"report:{manifest.RunId}:{amount.AmountId}", amount, manifest.AuthoritativeSource),

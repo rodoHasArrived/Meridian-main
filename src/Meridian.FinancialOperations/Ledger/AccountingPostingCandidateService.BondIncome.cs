@@ -75,7 +75,10 @@ public sealed partial class AccountingPostingCandidateService
             throw new InvalidOperationException("Governed bond-income candidates require a same-currency lot and adopted dated FX authority for any translation.");
         var lines = entry.Lines.Select(line => new LedgerEntry(line.EntryId, line.JournalEntryId, line.Timestamp,
             line.Account, line.Debit, line.Credit, line.Description, line.Dimensions,
-            new(acquisition.AcquisitionCurrency, acquisition.FunctionalCurrency, line.Debit, line.Credit, 1m))).ToArray();
+            new(acquisition.AcquisitionCurrency, acquisition.FunctionalCurrency, line.Debit, line.Credit, 1m))
+        {
+            ChartAccount = line.ChartAccount
+        }).ToArray();
         return new(entry.JournalEntryId, entry.Timestamp, entry.Description, lines, entry.Metadata);
     }
 }

@@ -25,8 +25,10 @@ public sealed class OperationsContinuityReconciliationBridgeTests
     private static readonly ReconciliationBreakQueueScope BetaScope =
         new("tenant-beta", "company-beta");
 
-    [Fact]
-    public async Task RunReconciliationAsync_ShouldProjectSecurityMasterIssuesAsWorkflowBreakCases()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RunReconciliationAsync_ShouldProjectSecurityMasterIssuesAsWorkflowBreakCases(int accountingCases)
     {
         var derivation = new OperationsStatusDerivationService();
         var repository = new InMemoryOperationsContinuityRepository(derivation);
@@ -36,6 +38,15 @@ public sealed class OperationsContinuityReconciliationBridgeTests
         await repository.SaveAsync(workflow);
 
         var reconciliationDetail = CreateReconciliationDetail();
+        if (accountingCases == 2)
+        {
+            var issue = reconciliationDetail.SecurityMasterAccountingIssues!.Single();
+            reconciliationDetail = reconciliationDetail with
+            {
+                Summary = reconciliationDetail.Summary with { SecurityMasterAccountingIssueCount = accountingCases },
+                SecurityMasterAccountingIssues = [issue, issue with { AccountId = "acct-2", EvidenceLink = "/second-receipt" }]
+            };
+        }
         var breakQueueItem = CreateBreakQueueItem(reconciliationDetail, AlphaScope, "fund-controller");
         var foreignBreakQueueItem = CreateBreakQueueItem(reconciliationDetail, BetaScope, "foreign-controller");
         var reconciliationService = new StaticReconciliationRunService(reconciliationDetail);
@@ -93,11 +104,19 @@ public sealed class OperationsContinuityReconciliationBridgeTests
             breakCase.ApprovalState == "awaiting-approval" &&
             breakCase.BlockedOutputs != null &&
             breakCase.BlockedOutputs.Contains("Investor statements"));
+        var accounting = result.Workflow.BreakCases.Where(c => c.Category == "SecurityMasterAccounting").ToArray();
+        accounting.Should().HaveCount(accountingCases);
+        if (accountingCases == 2)
+        {
+            var second = accounting.Single(c => c.BreakId != breakQueueItem.BreakId);
+            second.Owner.Should().NotBe("fund-controller");
+            second.EvidenceLinks.Should().Contain(link => link.Route == "/second-receipt");
+        }
         result.Workflow.ReconciliationLanes.Should().HaveCount(7);
         result.Workflow.ReconciliationLanes.Should().Contain(lane =>
             lane.LaneId == "mbs-factor-reconciliation" &&
             lane.Status == OperationsReconciliationLaneStatusDto.ReviewRequired &&
-            lane.BreakCount == 1 &&
+            lane.BreakCount == accountingCases &&
             lane.EvidenceLinks.Any(link => link.Route == "/workstation/accounting/reconciliation"));
         result.Workflow.ReconciliationLanes.Should().Contain(lane =>
             lane.LaneId == "position-reconciliation" &&

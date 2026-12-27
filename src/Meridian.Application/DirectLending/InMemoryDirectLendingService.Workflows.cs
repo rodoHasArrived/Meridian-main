@@ -326,9 +326,10 @@ public sealed partial class InMemoryDirectLendingService
                     $"Prepayment penalty principal basis conflict for loan '{loanId}': supplied basis does not match the authoritative current principal balance."));
             }
 
-            var penaltyRate = stored.TermsVersions[^1].Terms.PrepaymentPenaltyRate ?? 0m;
+            var penaltyTerms = stored.TermsVersions[^1].Terms;
+            var penaltyRate = penaltyTerms.PrepaymentPenaltyRate ?? 0m;
             var penaltyAmount = penaltyRate > 0m
-                ? Math.Round(authoritativePrincipal * penaltyRate, 2, MidpointRounding.AwayFromZero)
+                ? Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(authoritativePrincipal * penaltyRate, penaltyTerms.BaseCurrency.ToString())
                 : 0m;
 
             stored.Servicing = stored.Servicing with
@@ -399,6 +400,11 @@ public sealed partial class InMemoryDirectLendingService
                 var index = bucket.FindIndex(item => item.JournalEntryId == journalEntryId);
                 if (index >= 0)
                 {
+                    // Posting is recorded once; a repeat returns the original posting time.
+                    if (bucket[index].Status == JournalEntryStatus.Posted)
+                        return Task.FromResult<JournalEntryDto?>(bucket[index]);
+                    if (bucket[index].Status != JournalEntryStatus.Draft)
+                        throw new DirectLendingCommandException(new DirectLendingCommandError(DirectLendingErrorCode.Conflict, $"Journal '{journalEntryId}' is {bucket[index].Status} and cannot be posted."));
                     bucket[index] = bucket[index] with { PostedAt = DateTimeOffset.UtcNow, Status = JournalEntryStatus.Posted };
                     return Task.FromResult<JournalEntryDto?>(bucket[index]);
                 }
@@ -464,12 +470,21 @@ public sealed partial class InMemoryDirectLendingService
 
     public Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, ResolveReconciliationExceptionRequest request, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        if (DirectLendingServiceSupport.ValidateExceptionResolution(request) is { } invalid)
+            throw new DirectLendingCommandException(invalid);
         lock (_gate)
         {
             var index = _reconciliationExceptions.FindIndex(item => item.ExceptionId == exceptionId);
             if (index < 0)
             {
                 return Task.FromResult<ReconciliationExceptionDto?>(null);
+            }
+
+            if (_reconciliationExceptions[index] is { ResolvedAt: not null } retained)
+            {
+                ReconciliationExceptionResolution.EnsureSame(retained, request.ResolutionNote, request.AssignedTo);
+                return Task.FromResult<ReconciliationExceptionDto?>(retained);
             }
 
             _reconciliationExceptions[index] = _reconciliationExceptions[index] with
@@ -586,7 +601,7 @@ public sealed partial class InMemoryDirectLendingService
             // Date-aware day count keyed on the period start: Act/Act uses the actual year
             // length of the accrual period's start date (366 in leap years).
             var amount = Meridian.FSharp.DirectLendingInterop.DirectLendingInterop.CalculateDailyAccrualAmountForDate(stored.Servicing.Balances.PrincipalOutstanding, annualRate, (int)stored.TermsVersions[^1].Terms.DayCountBasis, currentDate) * Math.Max(1, nextDate.DayNumber - currentDate.DayNumber);
-            flows.Add(new ProjectedCashFlowDto(Guid.NewGuid(), run.ProjectionRunId, stored.LoanId, seq++, "Interest", nextDate, currentDate, nextDate, decimal.Round(amount, 2, MidpointRounding.AwayFromZero), stored.TermsVersions[^1].Terms.BaseCurrency, stored.Servicing.Balances.PrincipalOutstanding, annualRate, JsonSerializer.Serialize(new { type = "interest" }), DateTimeOffset.UtcNow));
+            flows.Add(new ProjectedCashFlowDto(Guid.NewGuid(), run.ProjectionRunId, stored.LoanId, seq++, "Interest", nextDate, currentDate, nextDate, Meridian.Contracts.Ledger.LedgerCurrencyRounding.RoundCurrency(amount, stored.TermsVersions[^1].Terms.BaseCurrency.ToString()), stored.TermsVersions[^1].Terms.BaseCurrency, stored.Servicing.Balances.PrincipalOutstanding, annualRate, JsonSerializer.Serialize(new { type = "interest" }), DateTimeOffset.UtcNow));
         }
 
         if (stored.Servicing.Balances.PrincipalOutstanding > 0m)

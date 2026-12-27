@@ -237,6 +237,13 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         self.assertNotEqual(regenerated, rendered)
         self.assertIn("Nobody, Viewer", regenerated)
 
+    def test_code_added_above_a_route_does_not_change_its_row(self):
+        before = reference.render(SURFACE, reference.collect(self.root, SURFACE))
+        source = self.root / "src/Endpoints/WorkstationEndpoints.Items.cs"
+        source.write_text("// a new comment\n\n" + ENDPOINTS, encoding="utf-8")
+        self.assertEqual(before, reference.render(SURFACE, reference.collect(self.root, SURFACE)))
+        self.assertIn("(../../src/Endpoints/WorkstationEndpoints.Items.cs)", before)
+
     def test_markers_must_be_present_once(self):
         with self.assertRaises(ValueError):
             reference.update_document("# no markers\n", "generated", SURFACE)
@@ -337,6 +344,28 @@ class RouteAuthorizationReferenceTests(unittest.TestCase):
         run = acquisition[("POST", "/api/backfill/run")]
         self.assertEqual(run.permissions, ("TriggerBackfill",))
         self.assertIn("tenant", run.scopes)
+
+    def test_reconciliation_contract_follows_all_feature_mappings(self):
+        surface = next(item for item in reference.SURFACES if item.key == "reconciliation")
+        routes = reference.collect(reference.REPOSITORY, surface)
+        # Compare the generated authorization coverage with the independently captured
+        # runtime paths. Some reconciliation routes are outside the /reconciliation prefix.
+        fixture = reference.REPOSITORY / "tests/fixtures/http/workstation-feature-routes.txt"
+        runtime = {(parts[0], parts[1]) for line in fixture.read_text(encoding="utf-8").splitlines()
+                   if "reconciliation" in (parts := line.split(" | "))[1].lower()}
+        # Statement ingestion, margin and operations have separate entry points.
+        documented = {(item.method, item.route) for item in routes}
+        match_check = ("POST", "/api/workstation/reconciliation/break-queue/{breakId}/match-check")
+        self.assertIn(match_check, documented)
+        self.assertEqual(len(documented - {match_check}), 41)
+        check = next(item for item in routes if (item.method, item.route) == match_check)
+        self.assertEqual(surface.inherited_scope, "tenant")
+        self.assertTrue(check.company_scope)
+        self.assertEqual(check.mode, "any")
+        self.assertEqual(check.rate_limit, "mutation")
+        self.assertEqual(set(check.permissions), {"AdminMaintenance", "ManageDirectLending", "ModifySecurityMaster"})
+        self.assertEqual(len(routes), len(documented))
+        self.assertTrue(documented <= runtime, documented - runtime)
 
     def test_repository_reference_is_current(self):
         stdout, stderr = io.StringIO(), io.StringIO()

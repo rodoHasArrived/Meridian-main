@@ -58,6 +58,18 @@ public sealed class DesignSystemResourceTests
         });
     }
 
+    [Theory]
+    [InlineData("OFL-IBMPlexMono.txt")]
+    [InlineData("OFL-IBMPlexSans.txt")]
+    public void FontLicences_ShouldShipAsReadableFilesBesideTheApp(string filename)
+    {
+        // The desktop project copies its output, including these content files, into this test's output.
+        var shipped = Path.Combine(AppContext.BaseDirectory, "licenses", filename);
+        File.Exists(shipped).Should().BeTrue($"{filename} must ship as a file with the desktop app");
+        File.ReadAllBytes(shipped).Should().Equal(
+            File.ReadAllBytes(RunMatUiAutomationFacade.GetRepoFilePath($"Meridian Design System/assets/fonts/{filename}")));
+    }
+
     [Fact]
     public void IndependentPage_ShouldSupplyBodyInheritanceAndPreserveDataAndSymbolFamilies()
     {
@@ -101,7 +113,7 @@ public sealed class DesignSystemResourceTests
             ((SolidColorBrush)button.Foreground).Color.Should().Be(Color.FromRgb(0xF5, 0xF3, 0xEE));
             BrushColor("FocusVisualPrimaryBrush").Should().Be(Color.FromRgb(0x2D, 0x6F, 0xB3));
             BrushColor("NavActiveBackgroundBrush").Should().Be(Color.FromRgb(0xE7, 0xED, 0xF2));
-            BrushColor("SidebarActiveIndicatorBrush").Should().Be(Color.FromRgb(0x49, 0x6C, 0x8F));
+            BrushColor("SidebarActiveIndicatorBrush").Should().Be(Color.FromRgb(0xC5, 0x63, 0x43));
             BrushColor("ModePaperBrush").Should().Be(Color.FromRgb(0x5D, 0x72, 0x86));
             BrushColor("ModeLiveBrush").Should().Be(BrushColor("ErrorColorBrush"));
             BrushColor("ModeFixtureBrush").Should().Be(BrushColor("WarningColorBrush"));

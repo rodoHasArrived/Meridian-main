@@ -48,7 +48,7 @@ public sealed class DegradedModeStatus
     [JsonPropertyName("persistenceMode")]
     public string PersistenceMode { get; set; } = "none";
 
-    /// <summary>Store domains currently running without a database (in-memory or unregistered).</summary>
+    /// <summary>Store domains currently running without a database: unavailable, or kept only in local files or in memory.</summary>
     [JsonPropertyName("missingPersistenceDomains")]
     public string[] MissingPersistenceDomains { get; set; } = Array.Empty<string>();
 }

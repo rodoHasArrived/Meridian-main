@@ -25,11 +25,14 @@ import {
   STUDY_RUNNING_BLOCKER,
   USE_STORED_DIVIDENDS_HINT
 } from "@/screens/strategy-builder-screen.copy";
+import { WindowUseNotice } from "@/screens/strategy-builder-window-use";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
+import { ChangedBarsPanel, DataCutoffField, RunDataCutoff } from "@/screens/strategy-builder-bar-versions";
 import { BacktestDataBasis, WorkingSetBasisField } from "@/screens/strategy-builder-working-set";
 import { RegimeBreakdown, TradeTrust } from "@/screens/strategy-builder-trust";
+import { BenchmarkComparison } from "@/screens/strategy-builder-benchmark";
 import {
   BASELINE_EXPLANATION,
   BASELINE_LABEL,
@@ -86,7 +89,7 @@ interface BacktestPanelProps {
   definitionSymbols?: readonly string[];
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries" | "workingSetId">;
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries" | "workingSetId" | "dataReceivedThrough">;
 
 const NO_SERIES: readonly string[] = [];
 
@@ -118,12 +121,14 @@ function RegimeSeriesField({ id, form, errors, seriesNames, onFormChange }: {
   );
 }
 
-function FormField({ id, field, label, hint, type = "text", form, errors, onFormChange }: {
+function FormField({ id, field, label, hint, type = "text", inputMode = "decimal", form, errors, onFormChange }: {
   id: string;
   field: ScalarField;
   label: string;
   hint?: string;
   type?: "text" | "date";
+  /** Keyboard for a text field: numbers by default, letters for a symbol. */
+  inputMode?: "decimal" | "text";
   form: BacktestForm;
   errors: Record<string, string>;
   onFormChange: BacktestPanelProps["onFormChange"];
@@ -136,9 +141,9 @@ function FormField({ id, field, label, hint, type = "text", form, errors, onForm
       <Input
         id={inputId}
         type={type}
-        inputMode={type === "text" ? "decimal" : undefined}
+        inputMode={type === "text" ? inputMode : undefined}
         className={type === "text" ? "font-mono" : undefined}
-        value={form[field]}
+        value={form[field] ?? ""}
         error={Boolean(error)}
         autoComplete="off"
         aria-describedby={[hint ? `${inputId}-hint` : null, error ? `${inputId}-error` : null].filter(Boolean).join(" ") || undefined}
@@ -205,7 +210,9 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
 
 const NO_INSTRUMENTS: StrategyDefinition["instruments"] = [];
 
-function BacktestResults({ result, definition, stale, regimeSeries }: {
+function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, onFormChange }: {
+  dataCutoff: string;
+  onFormChange: BacktestPanelProps["onFormChange"];
   result: StrategyBuilderBacktestResponse;
   definition: StrategyDefinition | null;
   stale: boolean;
@@ -301,6 +308,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
     { id: "action", label: "Action", render: (row) => <Badge variant={row.variant}>{row.action}</Badge> },
     { id: "reason", label: "Reason", render: (row) => (row.reason ? <code className="font-mono">{row.reason}</code> : NOT_AVAILABLE) },
     { id: "notional", label: "Notional", numeric: true, sortValue: (row) => row.notional, render: (row) => formatAmount(row.notional) },
+    ...(decisions.some((row) => row.selection) ? [{ id: "selection", label: "Selection", render: (row: DecisionRow) => row.selection ?? NOT_AVAILABLE }] : []),
     ...seriesNames.map((name): DenseDataTableColumn<DecisionRow> => ({
       id: `series:${name}`,
       label: name,
@@ -309,7 +317,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
       sortValue: (row) => row.series[name],
       render: (row) => formatSeriesValue(row.series[name])
     }))
-  ], [seriesNames]);
+  ], [decisions, seriesNames]);
 
   const fillColumns = useMemo<DenseDataTableColumn<StrategyBuilderFill & { id: string }>[]>(() => [
     { id: "date", label: "Date", rowHeader: true, sortValue: (row) => row.date, render: (row) => <LocalDateText value={row.date} /> },
@@ -355,6 +363,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
           </ul>
         </section>
       ) : null}
+      <WindowUseNotice use={result.windowUse} />
       {warnings.dataQuality.length > 0 ? (
         <section aria-label="Data quality warnings" className="rounded-[2px] border border-warning/60 border-l-[3px] border-l-warning bg-warning/10 px-3.5 py-3">
           <h4 className="text-sm font-semibold text-foreground">
@@ -385,6 +394,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
             Amounts are in the currency of the stored prices; the result does not state one. Returns are relative to initial capital and
             drawdown to peak equity.
           </p>
+          <BenchmarkComparison metrics={result.benchmark} />
 
           {comparison.length > 0 ? (
             <section aria-label="Strategy and baseline" className="min-w-0 space-y-2">
@@ -511,6 +521,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
         </section>
       ) : null}
       {result.summary ? <BacktestDataBasis evidence={result.workingSet} /> : null}
+      <RunDataCutoff receivedThrough={result.dataReceivedThroughUtc} current={dataCutoff} onFormChange={onFormChange} />
       {dataSources.length > 0 ? (
         <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
           <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>
@@ -568,8 +579,12 @@ export function StrategyBuilderBacktestPanel({
             <FormField {...field} field="commissionPerShare" label="Commission per share" hint="0 for none." />
             <FormField {...field} field="commissionMinimum" label="Minimum commission per order" />
             <RegimeSeriesField id={id} form={form} errors={formErrors} seriesNames={seriesNames} onFormChange={onFormChange} />
+            <FormField {...field} field="benchmarkSymbol" label="Benchmark symbol" inputMode="text"
+              hint="Optional, for example SPY. The run is measured against its stored daily bars; it is never traded." />
           </div>
           <WorkingSetBasisField form={form} error={formErrors.workingSetId} symbols={definitionSymbols} onFormChange={onFormChange} />
+          <DataCutoffField form={form} error={formErrors.dataReceivedThrough} onFormChange={onFormChange} />
+          <ChangedBarsPanel form={form} symbols={definitionSymbols} />
           <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3">
             <legend className="px-1 text-sm font-semibold text-foreground">Corporate actions</legend>
             <p className="mb-2 text-xs leading-5 text-muted-foreground">Where dividends and splits come from in this run.</p>
@@ -617,7 +632,8 @@ export function StrategyBuilderBacktestPanel({
             </div>
           ) : null}
         </div>
-        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries} /> : null}
+        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries}
+          dataCutoff={form.dataReceivedThrough} onFormChange={onFormChange} /> : null}
       </CardContent>
     </Card>
   );

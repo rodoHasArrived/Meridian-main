@@ -58,7 +58,7 @@ public sealed class PostgresConsolidationPostingAuthority(ConsolidationService c
             if (sources.Any(source => source.AccountingArrangementId is not null))
                 arrangementLease = await (arrangements ?? throw new InvalidOperationException("Accounting arrangement authority is unavailable."))
                     .AcquireAuthorityLeaseAsync(ct).ConfigureAwait(false);
-            if (evidence.RuleVersion is "w10-v3" or "w10-v4")
+            if (ConsolidationRuleVersions.Translates(evidence.RuleVersion))
                 fxLease = await (fxAuthority ?? throw new InvalidOperationException("FX authority is unavailable."))
                     .AcquireAuthorityLeaseAsync(ct).ConfigureAwait(false);
             if (evidence.RuleVersion != "w10-v1" && legacyAttributions is not null)

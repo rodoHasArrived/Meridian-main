@@ -24,7 +24,7 @@ using ISmService = Meridian.Contracts.SecurityMaster.ISecurityMasterService;
 namespace Meridian.Wpf.Tests.ViewModels;
 
 [Collection("DesktopAuthenticationEnvironment")]
-public sealed class SecurityMasterViewModelTests
+public sealed partial class SecurityMasterViewModelTests
 {
     [Fact]
     public void MutationCommands_WhenOperatorIsViewOnly_AreDisabledAndDoNotReachServices()
@@ -170,71 +170,6 @@ public sealed class SecurityMasterViewModelTests
     private static string BackfillOnlyUsersJson()
         => $$"""[{"username":"backfill-operator","passwordHash":"{{PasswordHashing.HashPassword("pw")}}","role":"ReadOnly","permissions":["ViewSecurityMaster","TriggerBackfill"]}]""";
 
-    [Theory]
-    [InlineData(".json", "{", 0, "Import file refused")]
-    [InlineData(".csv", "Ticker,Name,AssetClass,Currency\nSYN,Synthetic equity,Equity, ", 1, "Currency")]
-    public void ImportSelectedFile_DisplaysRejectedInputAndFinalRowCount(
-        string extension, string content, int countedRows, string diagnostic)
-    {
-        using var env = new DesktopAuthenticationSessionTests.EnvironmentVariableScope()
-            .Set("MDC_USERS", DesktopAuthenticationSessionTests.HashedDesktopAdminUsersJson())
-            .Set("MDC_USERNAME", null)
-            .Set("MDC_PASSWORD_HASH", null)
-            .Set("MDC_AUTH_MODE", null)
-            .Set("MDC_ANONYMOUS_ROLE", null);
-        var session = DesktopAuthenticationSessionTests.CreateSession("Production");
-        session.SignIn("desktop-admin", "pw").Succeeded.Should().BeTrue();
-        WpfTestThread.Run(async () =>
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var path = Path.Combine(Path.GetTempPath(), $"securities-{Guid.NewGuid():N}{extension}");
-            var securityService = Substitute.For<ISmService>();
-            var importer = new SecurityMasterImportService(securityService, new SecurityMasterCsvParser(),
-                NullLogger<SecurityMasterImportService>.Instance);
-            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(),
-                importService: importer, authenticationSession: session);
-            try
-            {
-                await File.WriteAllTextAsync(path, content, timeout.Token);
-                await viewModel.ImportSelectedFileAsync(path, timeout.Token);
-
-                viewModel.IsImportResultVisible.Should().BeTrue();
-                viewModel.ImportTotal.Should().Be(countedRows);
-                viewModel.ImportProcessed.Should().Be(countedRows);
-                viewModel.ImportFailed.Should().Be(countedRows);
-                viewModel.ImportResultSummary.Should().Contain(diagnostic);
-                await securityService.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
-            }
-            finally
-            {
-                File.Delete(path);
-            }
-        });
-    }
-
-    [Fact]
-    public void RefreshWorkflowCommand_FileRefused_DisplaysFileDiagnostic()
-    {
-        WpfTestThread.Run(async () =>
-        {
-            const string reason = "Expected an array of securities.";
-            var client = new StubSecurityMasterOperatorWorkflowClient(new SecurityMasterIngestStatusResponse
-            {
-                LastCompleted = new SecurityMasterCompletedImportStatusResponse
-                {
-                    FileError = reason,
-                    FileExtension = ".json",
-                    ErrorCount = 1,
-                    CompletedAtUtc = new DateTimeOffset(2026, 4, 16, 14, 5, 0, TimeSpan.Zero)
-                }
-            }, []);
-            using var viewModel = CreateViewModel(CreateNavigationService(), new StubWorkstationSecurityMasterApiClient(), client);
-
-            await WaitForConditionAsync(() => viewModel.ImportSessionText.Contains(reason, StringComparison.Ordinal));
-            viewModel.RuntimeStatusDetail.Should().Contain("Last ingest refused");
-        });
-    }
-
     [Fact]
     public void RefreshWorkflowCommand_LoadsIngestStatus_AndResolvesConflictQueue()
     {
@@ -309,6 +244,16 @@ public sealed class SecurityMasterViewModelTests
             viewModel.ShowReportPackAction.Should().BeTrue();
             viewModel.RuntimeStatusDetail.Should().Contain("Last ingest completed");
             viewModel.ImportSessionText.Should().Contain("Last ingest:");
+
+            workflowClient.ConflictListUnavailable = true;
+            await viewModel.RefreshWorkflowCommand.ExecuteAsync(null);
+            viewModel.ImportSessionText.Should().Contain("Last ingest:").And.Contain("comparison unavailable");
+            viewModel.OpenConflictCount.Should().Be(1);
+            viewModel.ConflictSummaryText.Should().Contain("unavailable");
+            viewModel.AcceptSecondaryConflictCommand.CanExecute(null).Should().BeFalse();
+            workflowClient.ConflictListUnavailable = false;
+            await viewModel.RefreshWorkflowCommand.ExecuteAsync(null);
+            viewModel.AcceptSecondaryConflictCommand.CanExecute(null).Should().BeTrue();
 
             viewModel.ConflictNoteText = "Confirmed against downstream books.";
             await viewModel.AcceptSecondaryConflictCommand.ExecuteAsync(null);
@@ -945,7 +890,9 @@ public sealed class SecurityMasterViewModelTests
                     SkippedReasons: new Dictionary<Guid, string>())
             };
 
-            using var viewModel = CreateViewModel(navigation, snapshotClient);
+            var funds = CreateFundContextService();
+            await SelectFundAsync(funds, "fund-alpha");
+            using var viewModel = CreateViewModel(navigation, snapshotClient, funds: funds);
 
             await viewModel.LoadSelectedTrustSnapshotAsync(securityId);
             await viewModel.ApplyBulkRecommendedResolutionsCommand.ExecuteAsync(null);
@@ -1829,7 +1776,8 @@ public sealed class SecurityMasterViewModelTests
         ITradingParametersBackfillService? backfillService = null,
         ISecurityMasterImportService? importService = null,
         ISmService? securityService = null,
-        DesktopAuthenticationSession? authenticationSession = null)
+        DesktopAuthenticationSession? authenticationSession = null,
+        FundContextService? funds = null)
     {
         queryService ??= Substitute.For<ISmQueryService>();
         queryService.GetCorporateActionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -1848,7 +1796,7 @@ public sealed class SecurityMasterViewModelTests
                 RetrievedAtUtc = DateTimeOffset.UtcNow
             }, []),
             snapshotClient,
-            CreateFundContextService(),
+            funds ?? CreateFundContextService(),
             navigation,
             queryService,
             securityService ?? Substitute.For<ISmService>(),
@@ -2326,7 +2274,7 @@ public sealed class SecurityMasterViewModelTests
                 SecurityId: snapshot.SecurityId,
                 ClientId: null,
                 AccountId: "acct-1",
-                FundProfileId: "fund-alpha",
+                FundProfileId: snapshot.DownstreamImpact.FundProfileId,
                 Status: "Ready",
                 Summary: "Security Master operating model has applicable entitlement, source, control, and approval evidence for the selected scope.",
                 Stages:
@@ -2345,10 +2293,10 @@ public sealed class SecurityMasterViewModelTests
                         EntitlementId: Guid.Parse("508961E3-A4B7-43FC-AE5D-C155BC795A34"),
                         VendorName: "LSEG/Refinitiv",
                         DataType: DataVendorDataType.Pricing,
-                        Scope: "FundProfile",
+                        Scope: snapshot.DownstreamImpact.IsScoped ? "FundProfile" : "Global",
                         ClientId: null,
                         AccountId: null,
-                        FundProfileId: "fund-alpha",
+                        FundProfileId: snapshot.DownstreamImpact.FundProfileId,
                         SecurityId: null,
                         IsApplicable: true,
                         IsMostSpecific: true,
@@ -2567,6 +2515,8 @@ public sealed class SecurityMasterViewModelTests
                 ResolvedConflictIds: [],
                 SkippedReasons: new Dictionary<Guid, string>());
 
+        public Func<CancellationToken, Task<ApiResponse<BulkResolveSecurityMasterConflictsResult>>>? BulkResponse { get; init; }
+        public int BulkRequestCount { get; private set; }
         public BulkResolveSecurityMasterConflictsRequest? LastBulkRequest { get; private set; }
 
         public Task<SecurityMasterTrustSnapshotDto?> GetTrustSnapshotAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default)
@@ -2584,7 +2534,10 @@ public sealed class SecurityMasterViewModelTests
 
         public Task<ApiResponse<BulkResolveSecurityMasterConflictsResult>> BulkResolveConflictsAsync(BulkResolveSecurityMasterConflictsRequest request, CancellationToken ct = default)
         {
+            BulkRequestCount++;
             LastBulkRequest = request;
+            if (BulkResponse is not null)
+                return BulkResponse(ct);
             return Task.FromResult(ApiResponse<BulkResolveSecurityMasterConflictsResult>.Ok(BulkResolveResult));
         }
 
@@ -2643,6 +2596,7 @@ public sealed class SecurityMasterViewModelTests
             _conflicts = conflicts.ToList();
         }
 
+        public Task<SecurityMasterConflict?>? PendingResolution { get; set; }
         public string? LastResolution { get; private set; }
 
         public string? LastResolvedBy { get; private set; }
@@ -2652,14 +2606,21 @@ public sealed class SecurityMasterViewModelTests
         public Task<SecurityMasterIngestStatusResponse?> GetIngestStatusAsync(CancellationToken ct = default)
             => Task.FromResult<SecurityMasterIngestStatusResponse?>(_status);
 
+        public bool ConflictListUnavailable { get; set; }
+        public Task<IReadOnlyList<SecurityMasterConflict>>? NextConflictRead { get; set; }
+
         public Task<IReadOnlyList<SecurityMasterConflict>> GetOpenConflictsAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<SecurityMasterConflict>>(_conflicts.ToList());
+            => NextConflictRead ?? (ConflictListUnavailable
+                ? Task.FromException<IReadOnlyList<SecurityMasterConflict>>(new IOException("unavailable"))
+                : Task.FromResult<IReadOnlyList<SecurityMasterConflict>>(_conflicts.ToList()));
 
         public Task<SecurityMasterConflict?> ResolveConflictAsync(Guid conflictId, string resolution, string resolvedBy, string? reason, CancellationToken ct = default)
         {
             LastResolution = resolution;
             LastResolvedBy = resolvedBy;
             LastReason = reason;
+            if (PendingResolution is not null)
+                return PendingResolution;
 
             var existing = _conflicts.FirstOrDefault(conflict => conflict.ConflictId == conflictId);
             if (existing is null)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Contracts.FundStructure;
@@ -9,7 +10,9 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage;
+using Meridian.Ui.Shared.Services;
 using NSubstitute;
+using Npgsql;
 
 namespace Meridian.Tests.Application;
 
@@ -71,6 +74,77 @@ public sealed class OperationsContinuityPostgresRoundTripTests
 
         (await database.OperationsStore.GetAsync(workflow.WorkflowId)).Should().BeNull();
         (await database.OperationsStore.GetTimelineAsync(workflow.WorkflowId)).Should().BeEmpty();
+    }
+
+    [LedgerDatabaseFact]
+    public async Task PostgresOperationsContinuityStore_AfterTheClockWasSetBack_KeepsTheChainIntactAndGrowing()
+    {
+        // DL-29: ordered by time, the event written after the correction came before the one it follows.
+        // The intact chain read as broken, and the next event linked to the wrong one.
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var context = await CreateLedgerContextAsync(database, "clock-set-back", "Open");
+        var workflow = await CreateLedgerValidatedWorkflowAsync(
+            CreateService(database), Guid.NewGuid(), context.Period.PeriodId.ToString("D"), context.Book.LedgerBookId);
+        var before = await database.OperationsStore.GetTimelineAsync(workflow.WorkflowId);
+        var draft = new OperationsWorkflowAuditDraft(workflow.WorkflowId, workflow.FundAccountId, workflow.PeriodId,
+            "note", workflow.Status, workflow.Status, null, null, null, "ops-user", null, null, []);
+        var fast = OperationsWorkflowAuditHashing.Create(draft, before[^1].CurrentHash, DateTimeOffset.UtcNow.AddHours(2));
+        var corrected = OperationsWorkflowAuditHashing.Create(draft, fast.CurrentHash, DateTimeOffset.UtcNow);
+        await InsertAuditAsync(database, fast);
+        await InsertAuditAsync(database, corrected);
+
+        var appended = await database.OperationsStore.AppendAsync(draft);
+
+        appended.PreviousHash.Should().Be(corrected.CurrentHash);
+        (await database.OperationsStore.GetTimelineAsync(workflow.WorkflowId)).Select(entry => entry.AuditId)
+            .Should().Equal([.. before.Select(entry => entry.AuditId), fast.AuditId, corrected.AuditId, appended.AuditId]);
+    }
+
+    [LedgerDatabaseFact]
+    public async Task PostgresOperationsContinuityStore_WhileTheClockIsBehindTheLastEvent_NeverDatesAnEventBeforeIt()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        var context = await CreateLedgerContextAsync(database, "clock-behind", "Open");
+        var workflow = await CreateLedgerValidatedWorkflowAsync(
+            CreateService(database), Guid.NewGuid(), context.Period.PeriodId.ToString("D"), context.Book.LedgerBookId);
+        var before = await database.OperationsStore.GetTimelineAsync(workflow.WorkflowId);
+        var draft = new OperationsWorkflowAuditDraft(workflow.WorkflowId, workflow.FundAccountId, workflow.PeriodId,
+            "note", workflow.Status, workflow.Status, null, null, null, "ops-user", null, null, []);
+        var fast = OperationsWorkflowAuditHashing.Create(draft, before[^1].CurrentHash, DateTimeOffset.UtcNow.AddHours(2));
+        await InsertAuditAsync(database, fast);
+
+        var appended = await database.OperationsStore.AppendAsync(draft);
+
+        appended.PreviousHash.Should().Be(fast.CurrentHash);
+        appended.OccurredAtUtc.Should().Be(fast.OccurredAtUtc);
+        (await database.OperationsStore.GetTimelineAsync(workflow.WorkflowId)).Should().HaveCount(before.Count + 2);
+    }
+
+    private static async Task InsertAuditAsync(LedgerPostgresTestDatabase database, OperationsWorkflowAuditDto audit)
+    {
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+        await using var connection = new NpgsqlConnection(database.Options.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            insert into {database.Options.SchemaName}.operations_continuity_audit
+                (audit_id, occurred_at_utc, workflow_id, fund_account_id, period_id, event_type, from_state, to_state,
+                 actor, references_json, previous_hash, current_hash, audit_json)
+            values (@id, @at, @workflow, @account, @period, @type, @from, @to, @actor, '[]', @previous, @current, cast(@json as jsonb));
+            """;
+        command.Parameters.AddWithValue("id", audit.AuditId);
+        command.Parameters.AddWithValue("at", audit.OccurredAtUtc.UtcDateTime);
+        command.Parameters.AddWithValue("workflow", audit.WorkflowId);
+        command.Parameters.AddWithValue("account", audit.FundAccountId);
+        command.Parameters.AddWithValue("period", audit.PeriodId);
+        command.Parameters.AddWithValue("type", audit.EventType);
+        command.Parameters.AddWithValue("from", audit.FromState.ToString());
+        command.Parameters.AddWithValue("to", audit.ToState.ToString());
+        command.Parameters.AddWithValue("actor", audit.Actor);
+        command.Parameters.AddWithValue("previous", audit.PreviousHash!);
+        command.Parameters.AddWithValue("current", audit.CurrentHash);
+        command.Parameters.AddWithValue("json", JsonSerializer.Serialize(audit, json));
+        (await command.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
     [LedgerDatabaseFact]
@@ -221,7 +295,70 @@ public sealed class OperationsContinuityPostgresRoundTripTests
         rejectedJournalEntries.Should().BeEmpty();
     }
 
-    private static OperationsContinuityWorkflowService CreateService(LedgerPostgresTestDatabase database)
+    [LedgerDatabaseFact]
+    public Task PostLedgerEntries_WhenUnknownAccountsAreRefused_AcceptsAccountsTheBooksChartCodes()
+        => PostToConfiguredAccountsUnderEnforcementAsync(coded: true);
+
+    [LedgerDatabaseFact]
+    public Task PostLedgerEntries_WhenUnknownAccountsAreRefused_RefusesUncodedChartAccounts()
+        => PostToConfiguredAccountsUnderEnforcementAsync(coded: false);
+
+    private static async Task PostToConfiguredAccountsUnderEnforcementAsync(bool coded)
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        database.Options.ChartEnforcement = LedgerChartEnforcementMode.Enforce;
+        var context = await CreateLedgerContextAsync(database, "chart", "Open");
+        var bookId = context.Book.LedgerBookId;
+        var configuration = new AccountingConfigurationService(
+            database.AccountingConfigurationStore, new InMemoryAccountingActionAuditStore());
+        var workspace = await configuration.GetWorkspaceAsync(context.Book.FundProfileId, bookId,
+            tenantId: "tenant-operations-continuity", companyId: "company-operations-continuity");
+        await database.AccountingConfigurationStore.SaveAsync(workspace with
+        {
+            Status = AccountingConfigurationStatusDto.Active,
+            ConfigurationVersion = "chart-v1",
+            ChartOfAccounts =
+            [
+                new ChartOfAccountsNodeDto("house-cash", "assets/house-cash", "House Cash", "Asset") { AccountCode = coded ? "9100" : null },
+                new ChartOfAccountsNodeDto("house-interest", "income/house-interest", "House Interest", "Revenue") { AccountCode = coded ? "9300" : null }
+            ]
+        });
+        var service = CreateService(database, configuration);
+        var workflow = await CreateLedgerValidatedWorkflowAsync(
+            service, Guid.NewGuid(), context.Period.PeriodId.ToString("D"), bookId);
+        var candidate = CreateJournalCandidate(
+            context.Period.PeriodId, workflow.FundAccountId, bookId, context.Period.Version, "configured-chart");
+        candidate = candidate with
+        {
+            Lines =
+            [
+                candidate.Lines[0] with { AccountName = "House Cash" },
+                candidate.Lines[1] with { AccountName = "House Interest" }
+            ]
+        };
+
+        var result = await service.PostLedgerEntriesAsync(workflow.WorkflowId, new OperationsLedgerPostRequestDto(
+            workflow.Version, "ops-user", LedgerBatchId: "ledger-batch-chart", PostingKind: "period-close", PeriodOpen: true,
+            Rationale: "Post to accounts from the book's own chart.", CorrelationId: "postgres-chart",
+            EvidenceLinks: EvidenceLinks(), JournalCandidate: candidate));
+
+        var journals = await database.JournalStore.GetByPeriodAsync(context.Period.PeriodId);
+        if (!coded)
+        {
+            result.Success.Should().BeFalse();
+            result.ErrorCode.Should().Be("LEDGER_JOURNAL_APPEND_REJECTED");
+            journals.Should().BeEmpty();
+            return;
+        }
+
+        result.Success.Should().BeTrue(DescribeFailure(result));
+        journals.Should().ContainSingle().Subject.Entry.Lines.Select(line => line.ChartAccount).Should().Equal(
+            new LedgerAccountChartReference("house-cash", "chart-v1", "9100"),
+            new LedgerAccountChartReference("house-interest", "chart-v1", "9300"));
+    }
+
+    private static OperationsContinuityWorkflowService CreateService(
+        LedgerPostgresTestDatabase database, IAccountingConfigurationService? configuration = null)
     {
         var securityMaster = Substitute.For<ISecurityMasterQueryService>();
         var emptyObject = JsonSerializer.SerializeToElement(new { });
@@ -244,9 +381,11 @@ public sealed class OperationsContinuityPostgresRoundTripTests
             database.OperationsStore,
             database.OperationsStore,
             database.StatusDerivation,
-            ledgerJournalStore: null,
+            ledgerJournalStore: configuration is null ? null : database.JournalStore,
             transactionalCommitStore: database.OperationsStore,
-            securityMasterQueryService: securityMaster);
+            securityMasterQueryService: securityMaster,
+            configurationService: configuration,
+            tenancyRegistry: configuration is null ? null : new PostgresFundProfileTenancyRegistry(database.Options));
     }
 
     private static async Task<OperationsContinuityWorkflowDto> CreateLedgerValidatedWorkflowAsync(

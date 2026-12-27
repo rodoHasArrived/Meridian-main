@@ -9,9 +9,6 @@ namespace Meridian.Application.Integrations;
 /// </summary>
 public sealed class ProviderIntegrationStagingReviewService
 {
-    private const int DefaultRecentRunLimit = 10;
-    private const int MaxRecentRunLimit = 50;
-
     private readonly ILogger<ProviderIntegrationStagingReviewService> logger;
     private readonly IProviderIntegrationManifestStore store;
 
@@ -25,14 +22,14 @@ public sealed class ProviderIntegrationStagingReviewService
 
     public async Task<ProviderIntegrationStagingReviewDto> GetReviewAsync(
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await GetReviewAsync(null, connectionId, recentRunLimit, ct).ConfigureAwait(false);
 
     public async Task<ProviderIntegrationStagingReviewDto> GetReviewAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
         => await ProviderIntegrationServiceBoundary.RunAsync(
             logger,
@@ -43,7 +40,7 @@ public sealed class ProviderIntegrationStagingReviewService
     private async Task<ProviderIntegrationStagingReviewDto> GetReviewCoreAsync(
         string? tenantId,
         string connectionId,
-        int recentRunLimit = DefaultRecentRunLimit,
+        int recentRunLimit = ProviderIntegrationRecentRunLimit.Default,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
@@ -53,7 +50,7 @@ public sealed class ProviderIntegrationStagingReviewService
         _ = await scopedStore.GetConnectionAsync(connectionId, ct).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Provider integration connection '{connectionId}' was not found.");
         var syncRuns = (await scopedStore.ListSyncRunsAsync(connectionId, ct).ConfigureAwait(false))
-            .Take(NormalizeLimit(recentRunLimit))
+            .Take(ProviderIntegrationRecentRunLimit.Normalize(recentRunLimit))
             .ToArray();
 
         var records = new List<IntegrationStagingRecordDto>();
@@ -107,16 +104,6 @@ public sealed class ProviderIntegrationStagingReviewService
             records.Count,
             records.Count(record => record.ValidationWarnings.Count == 0),
             records.Count(record => record.ValidationWarnings.Count > 0));
-    }
-
-    private static int NormalizeLimit(int recentRunLimit)
-    {
-        if (recentRunLimit <= 0)
-        {
-            return DefaultRecentRunLimit;
-        }
-
-        return Math.Min(recentRunLimit, MaxRecentRunLimit);
     }
 
     private IProviderIntegrationManifestStore ResolveStore(string? tenantId)

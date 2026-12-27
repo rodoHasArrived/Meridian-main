@@ -93,7 +93,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         int port = 7497,
         int clientId = 1,
         bool enableAutoReconnect = true,
-        bool enableHeartbeat = true)
+        bool enableHeartbeat = true,
+        int maxReconnectAttempts = ProviderConnectionSupervisor.UnlimitedReconnectAttempts)
     {
         _router = router ?? throw new ArgumentNullException(nameof(router));
         _signal = new EReaderMonitorSignal();
@@ -112,10 +113,12 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
         _connectionSupervisor = new ProviderConnectionSupervisor(
             providerName: "Interactive Brokers",
-            maxReconnectAttempts: 10,
+            // TWS and Gateway restart daily and can stay down for hours, so the default has no limit.
+            maxReconnectAttempts: maxReconnectAttempts,
             retryBaseDelay: TimeSpan.FromSeconds(1),
             maxRetryDelay: TimeSpan.FromMinutes(2),
-            logger: _log);
+            logger: _log,
+            attemptsBeforeFailed: 10);
         _connectionSupervisor.StateChanged += OnConnectionSupervisorStateChanged;
     }
 
@@ -457,7 +460,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 CompleteConnectionTransactionAsync,
                 ct).ConfigureAwait(false);
 
-            if (reconnected)
+            // Lost again already: the reconnect of that loss reports the restoration.
+            if (reconnected && _connectionSupervisor.IsConnected)
             {
                 ConnectionRestored?.Invoke(this, EventArgs.Empty);
             }
@@ -1217,7 +1221,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void tickByTickAllLast(int reqId, int tickType, long time, double price, decimal size, TickAttribLast tickAttribLast, string exchange, string specialConditions)
     {
         RecordMessageReceived();
-        _router.OnTickByTickAllLast(reqId, tickType, time, price, (double)size, exchange, specialConditions);
+        _router.OnTickByTickAllLast(reqId, tickType, time, price, size, exchange, specialConditions);
         TickByTickReceived?.Invoke(this, (reqId, new ProviderTickByTickObservation(
             DateTimeOffset.FromUnixTimeSeconds(time), tickType == 1 ? "last" : "all-last",
             (decimal)price, size, Exchange: exchange, SpecialConditions: specialConditions)));
@@ -1253,7 +1257,10 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     public void error(int id, long errorTime, int errorCode, string errorMsg, string advancedOrderRejectJson)
     {
-        RecordMessageReceived();
+        // The vendor client also reports a refused connect here. That is not a message from TWS, and
+        // counting it would make a dead feed look fresh on every reconnect attempt.
+        if (IsTransportConnected)
+            RecordMessageReceived();
 
         // Handle pacing violations
         if (IsPacingViolation(errorCode, errorMsg))
@@ -1845,7 +1852,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             },
             Transmit = true,
             OrderRef = request.ClientOrderId ?? request.StrategyId ?? string.Empty,
-            OutsideRth = ParseBooleanMetadata(request.Metadata, "outside_rth")
+            OutsideRth = request.SessionIntent is { } sessionIntent
+                ? sessionIntent == OrderSessionIntent.ExtendedHours
+                : ParseBooleanMetadata(request.Metadata, "outside_rth")
         };
 
         if (request.LimitPrice is decimal limitPrice)

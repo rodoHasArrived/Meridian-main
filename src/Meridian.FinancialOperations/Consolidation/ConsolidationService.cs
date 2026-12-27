@@ -43,7 +43,7 @@ public sealed partial class ConsolidationService(
             var revisions = await history.ListLedgerBookIdentityRevisionsAsync(book.LedgerBookId, ct).ConfigureAwait(false);
             book = LedgerBookPolicyRevisionRules.InForceBook(book, revisions, request.AsOf);
         }
-        if (book.AccountingPolicyVersion is "w10-v2" or "w10-v3" or "w10-v4")
+        if (ConsolidationRuleVersions.IsGoverned(book.AccountingPolicyVersion))
             return await CalculateGovernedAsync(request, book, ct, formerMembers).ConfigureAwait(false);
         var perimeter = await perimeterResolver.ResolveAsync(request.OrganizationId, request.OwnershipRootId,
             new DateTimeOffset(request.AsOf.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), ct).ConfigureAwait(false);

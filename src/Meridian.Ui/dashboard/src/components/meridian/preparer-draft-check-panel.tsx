@@ -14,6 +14,7 @@ import {
   isSupportedDraftReceipt, preparerDraftSubjectId, recordPreparerDraftCheck, revokePreparerDraftCheck,
   type DraftAttestationWorkspace, type PreparerDraftSnapshot
 } from "@/lib/preparer-draft-check-api";
+import { TimeText } from "@/components/ui/time-text";
 
 type Pending = { kind: "check"; request: AttestationRequest }
   | { kind: "declaration"; request: DeclarationRequest } | { kind: "revoke"; request: RevocationRequest };
@@ -156,7 +157,7 @@ function DraftCheck({ securityId, runId }: { securityId: string; runId: string }
           const revokeReason = revocationReasons[receipt.receiptId] ?? "";
           return <article key={receipt.receiptId} className="grid gap-2 rounded-sm border border-border/60 p-2">
             <p className="font-semibold">{supported ? PREPARER_ATTESTATION_DISCLOSURE : "Review classification unavailable; this record grants no approval."}</p>
-            <p className="break-words">{receipt.attestedBy} at {receipt.recordedAt}: {receipt.reason}</p>
+            <p className="break-words">{receipt.attestedBy} at <TimeText value={receipt.recordedAt} precision="second" />: {receipt.reason}</p>
             <p>Source provenance: {receipt.sourceProvenance}. Historical assertion; current support has not been reassessed.</p>
             {revoked ? <p className="break-words">Revoked by {revoked.actor}: {revoked.reason}. Original assertion retained.</p> : null}
             {supported ? <PreparerAttestationProofDownload receiptId={receipt.receiptId} disabled={loading || busy} /> : null}

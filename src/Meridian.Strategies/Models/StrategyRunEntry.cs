@@ -29,6 +29,13 @@ public sealed record StrategyRunWalkForwardEvidence(
     string? SourceReference = null)
 {
     /// <summary>
+    /// The <see cref="RetainedWalkForwardReport"/> the figures were derived from. Null on evidence
+    /// recorded before reports were retained; the live promotion gate does not accept that evidence.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReportId { get; init; }
+
+    /// <summary>
     /// Validates the metric domains, returning an error message or <c>null</c> when valid.
     /// Failing metric values (weak Sharpe, deep drawdown, heavy degradation) are recordable —
     /// the promotion policy judges those — but values outside their mathematical domain
@@ -53,7 +60,7 @@ public sealed record StrategyRunWalkForwardEvidence(
 /// An immutable record of a single strategy run (backtest, paper, or live).
 /// Stored by <see cref="Storage.StrategyRunStore"/> and used by the promotion workflow.
 /// </summary>
-public sealed record StrategyRunEntry(
+public sealed partial record StrategyRunEntry(
     string RunId,
     string StrategyId,
     string StrategyName,
@@ -102,10 +109,14 @@ public sealed record StrategyRunEntry(
 {
     public string? StrategyArtifactId { get; init; }
 
+    /// <summary>The share of its account this run may use; null when it was approved without one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Execution.Sdk.StrategyRunBudget? Budget { get; init; }
+
     public StrategyRunEntry WithStrategyArtifact(string artifactId)
     {
         var bound = this with { StrategyArtifactId = artifactId };
-        return bound with { InputHashSha256 = ComputeArtifactBoundInputHash(bound) };
+        return bound with { InputHashSha256 = ComputeBoundInputHash(bound) };
     }
 
     public IReadOnlyList<string> OperatorAcceptanceCriteria { get; init; } =
@@ -182,7 +193,8 @@ public sealed record StrategyRunEntry(
     {
         get
         {
-            if (HasSummaryOnlyResult)
+            // A run copied from Strategy Builder evidence keeps the recorded count without its fills.
+            if (HasSummaryOnlyResult && !IsStrategyBuilderEvidence)
                 return null;
 
             var rows = Metrics?.Fills?.Count;
@@ -399,7 +411,8 @@ public sealed record StrategyRunEntry(
             Metrics = metrics,
             RetainedProviderProvenance = RunType == RunType.Backtest && metrics is { ProviderProvenance: null }
                 ? ResearchProviderProvenance.Create(metrics.Request,
-                    ResearchProviderProvenance.StartFromElapsed(now, metrics.ElapsedTime), now)
+                    ResearchProviderProvenance.StartFromElapsed(now, metrics.ElapsedTime), now,
+                    datasetIdentity: metrics.ResearchWorkingSet?.DatasetIdentity)
                 : null,
             LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
             LifecycleFacts = [],

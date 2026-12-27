@@ -48,6 +48,15 @@ public static partial class LedgerEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (OverflowException)
+            {
+                return Results.Problem("The amounts are too large to be totalled exactly.", statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (InvalidDataException ex)
+            {
+                // The saved profile the request names no longer passes its integrity check.
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message });
@@ -86,6 +95,15 @@ public static partial class LedgerEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (OverflowException)
+            {
+                return Results.Problem("The amounts are too large to be totalled exactly.", statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (InvalidDataException ex)
+            {
+                // The saved profile the request names no longer passes its integrity check.
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message });
@@ -102,11 +120,113 @@ public static partial class LedgerEndpoints
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
     }
 
+    /// <summary>Retained import profiles, the layout of a file about to be mapped, and past imports.</summary>
+    private static void MapJournalFileImportRegistryEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
+    {
+        app.MapGet(UiApiRoutes.LedgerJournalFileImportProfiles, (string? fundProfileId, HttpContext context)
+            => WithImportRegistryAsync(context, fundProfileId, HasLedgerReadPermission, async (registry, scope)
+                => Results.Json(await registry.ListProfilesAsync(scope, context.RequestAborted).ConfigureAwait(false), jsonOptions)))
+        .WithName("ListJournalFileImportProfiles")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
+        .Produces<JournalFileImportProfileListDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden);
+
+        app.MapGet(UiApiRoutes.LedgerJournalFileImportProfile, (string profileId, string? fundProfileId, int? revision, HttpContext context)
+            => WithImportRegistryAsync(context, fundProfileId, HasLedgerReadPermission, async (registry, scope)
+                => await registry.GetProfileAsync(scope, profileId, revision, context.RequestAborted).ConfigureAwait(false) is { } record
+                    ? Results.Json(record, jsonOptions) : Results.NotFound()))
+        .WithName("GetJournalFileImportProfile")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
+        .Produces<JournalFileImportProfileRecordDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound);
+
+        app.MapPut(UiApiRoutes.LedgerJournalFileImportProfile, (string profileId, SaveJournalFileImportProfileRequestDto request, HttpContext context)
+            => WithImportRegistryAsync(context, request?.FundProfileId, HasLedgerMutationPermission, async (registry, scope) =>
+            {
+                if (request?.Profile is null || request.Profile.ProfileId?.Trim() != profileId)
+                    return Results.BadRequest(new { error = "The route and body profile ids differ." });
+                return Results.Json(await registry.SaveProfileAsync(scope, request.Profile, request.ExpectedRevision,
+                    ResolveMutationActor(context, request.Actor ?? string.Empty), context.RequestAborted).ConfigureAwait(false), jsonOptions);
+            }))
+        .WithName("SaveJournalFileImportProfile")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+        .Produces<JournalFileImportProfileRecordDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .RequireFundScopedWriteTenant()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        app.MapPost(UiApiRoutes.LedgerJournalFileImportInspect, (InspectLedgerFileRequestDto request, HttpContext context) =>
+        {
+            if (!HasLedgerMutationPermission(context))
+                return EndpointHelpers.Forbidden();
+            try
+            {
+                return Results.Json(LedgerFileInspector.Inspect(request, JournalFileStaging.MaxFileBytes, context.RequestAborted), jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        })
+        .WithName("InspectJournalFile")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+        .Produces<LedgerFileLayoutDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        app.MapGet(UiApiRoutes.LedgerJournalFileImportReceipts, (string? fundProfileId, Guid ledgerBookId, int? limit, HttpContext context)
+            => WithImportRegistryAsync(context, fundProfileId, HasLedgerReadPermission, async (registry, scope)
+                => Results.Json(await registry.ListReceiptsAsync(scope, ledgerBookId, limit, context.RequestAborted).ConfigureAwait(false), jsonOptions)))
+        .WithName("ListJournalFileImportReceipts")
+        .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports)
+        .Produces<JournalFileImportReceiptListDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>Checks the permission, then the fund, and only then opens the registry under the session's own tenant and company.</summary>
+    private static async Task<IResult> WithImportRegistryAsync(HttpContext context, string? fundProfileId, Func<HttpContext, bool> permitted,
+        Func<JournalFileImportRegistry, JournalFileImportScope, Task<IResult>> run)
+    {
+        if (!permitted(context))
+            return EndpointHelpers.Forbidden();
+        if (string.IsNullOrWhiteSpace(fundProfileId))
+            return Results.BadRequest(new { error = "Select the fund profile the journals belong to." });
+        var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+        if (!await IsBodyFundScopeAccessibleAsync(context, tenant, fundProfileId).ConfigureAwait(false))
+            return EndpointHelpers.Forbidden();
+        if (context.RequestServices.GetService<JournalFileImportRegistry>() is not { } registry)
+            return ServiceUnavailable();
+        try
+        {
+            return await run(registry, new(tenant.TenantId, tenant.CompanyId, fundProfileId)).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidDataException ex)
+        {
+            return Results.Problem(ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
     private static JournalFileImportService? ResolveJournalFileImportService(HttpContext context)
     {
         var workbench = ResolveManualJournalEntryWorkbenchService(context);
         var drafts = context.RequestServices.GetService<IManualJournalEntryDraftStore>();
-        return workbench is null || drafts is null ? null : new JournalFileImportService(workbench, drafts);
+        return workbench is null || drafts is null ? null : new JournalFileImportService(workbench, drafts,
+            registry: context.RequestServices.GetService<JournalFileImportRegistry>());
     }
 
     /// <summary>The caller's server-resolved tenant and actor replace any client-supplied values.</summary>

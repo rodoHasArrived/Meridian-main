@@ -15,15 +15,15 @@ namespace Meridian.Application.Backfill;
 /// <param name="InstanceRevision">Definition plus instance settings revision.</param>
 /// <param name="Environment">Environment label.</param>
 /// <param name="BaseHost">Host every request is confined to.</param>
-/// <param name="PriceBasis">Declared price basis.</param>
-/// <param name="Currency">Declared currency.</param>
+/// <param name="PriceBasis">Declared price basis; <c>notApplicable</c> when the instance serves no historical bars.</param>
+/// <param name="Currency">Declared currency of bars, or the base currency of an instance that only publishes fixings.</param>
 /// <param name="Markets">Declared markets.</param>
 /// <param name="Priority">Fallback priority.</param>
 /// <param name="AuthenticationType">none, bearer, header or query.</param>
 /// <param name="SecretReference">Secret name, when the instance authenticates.</param>
 /// <param name="SecretSource">Where an operator supplies the secret.</param>
 /// <param name="RevisionRetained">Whether this exact instance revision is already retained as evidence.</param>
-/// <param name="Capabilities">Read capabilities the definition declares (<c>historicalBars</c>, <c>corporateActions</c>).</param>
+/// <param name="Capabilities">Read capabilities the definition declares (<c>historicalBars</c>, <c>corporateActions</c>, <c>fxFixings</c>).</param>
 /// <param name="UpstreamLineage">Upstream source the instance redistributes, used when independent confirmations are counted.</param>
 public sealed record DeclarativeConnectorInstanceView(
     string InstanceId,
@@ -155,11 +155,11 @@ public sealed class DeclarativeConnectorCatalogService
             .Select(d => new DeclarativeConnectorInstanceView(
                 d.Provenance.InstanceId, d.Spec.ConnectorId, d.Spec.DisplayName, d.Spec.ConnectorVersion,
                 d.Provenance.DefinitionRevision, d.Provenance.InstanceRevision, d.Provenance.Environment, d.Provenance.BaseHost,
-                d.Provenance.PriceBasis.ToString(), d.Provenance.Currency, d.Spec.Markets, d.Config.Priority,
+                DescribeBasis(d.Spec), d.Provenance.Currency, d.Spec.Markets, d.Config.Priority,
                 d.Spec.AuthenticationType.ToString().ToLowerInvariant(), d.SecretReference,
                 d.SecretReference is null ? null : _runtime.DescribeSecret(d.SecretReference),
                 retainedRevisions.Contains(d.Provenance.InstanceRevision),
-                d.Spec.CorporateActions is null ? ["historicalBars"] : ["historicalBars", "corporateActions"],
+                d.Spec.Capabilities,
                 d.Spec.UpstreamLineage))
             .ToArray();
 
@@ -191,12 +191,16 @@ public sealed class DeclarativeConnectorCatalogService
             return new(false, parsed.Definition?.ConnectorId, parsed.Definition?.ConnectorVersion, null, null, null, parsed.Diagnostics, null);
 
         var spec = parsed.Spec!;
-        return new(true, spec.ConnectorId, spec.ConnectorVersion, spec.Revision, spec.PriceBasis.ToString(), spec.Currency,
+        return new(true, spec.ConnectorId, spec.ConnectorVersion, spec.Revision, DescribeBasis(spec), spec.Currency,
             [], DeclarativeConnectorDocument.Export(parsed.Definition!));
 
         static DeclarativeConnectorValidationResponse Invalid(DeclarativeConnectorDiagnostic diagnostic)
             => new(false, null, null, null, null, null, [diagnostic], null);
     }
+
+    /// <summary>The declared basis, or <c>notApplicable</c> for a definition that serves no price bars.</summary>
+    private static string DescribeBasis(DeclarativeConnectorSpec spec)
+        => spec.HistoricalBars is null ? "notApplicable" : spec.PriceBasis.ToString();
 
     /// <summary>The response for a definition larger than <see cref="MaxDefinitionBytes"/>.</summary>
     public static DeclarativeConnectorValidationResponse TooLarge()

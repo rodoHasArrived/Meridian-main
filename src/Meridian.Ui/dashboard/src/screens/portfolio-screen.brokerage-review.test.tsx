@@ -80,6 +80,22 @@ describe("Brokerage access and retained account evidence", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("shows two logins at one broker as separate rows", async () => {
+    const row = { providerId: "alpaca", portfolioSupported: true, activitySupported: true };
+    serve({
+      "/api/fund-accounts/brokerage-sync/discovery": {
+        isComplete: false, unverifiedLinks: 0, providers: [
+          { ...row, connectionId: "fund-1", status: "Success", accountCount: 1 },
+          { ...row, connectionId: "fund-2", status: "Unavailable", accountCount: 0 }
+        ]
+      }
+    });
+    render(<BrokerDiscovery />);
+    await userEvent.click(screen.getByRole("button", { name: "Check broker access" }));
+    expect(await screen.findByLabelText("alpaca · fund-1")).toHaveTextContent("Matched accounts1");
+    expect(screen.getByLabelText("alpaca · fund-2")).toHaveTextContent("Not available");
+  });
+
   it("keeps restricted and absent balances explicit and preserves native decimals without adding mixed currencies", async () => {
     const request = serve();
     render(<BrokerageAccountReview account={account} />);
@@ -244,6 +260,33 @@ describe("Brokerage access and retained account evidence", () => {
       expect(screen.getByText(/No matching broker report/)).toBeVisible();
       expect(screen.queryByText(/Close only/)).toBeNull();
     }
+  });
+
+  it("shows each return with its method, basis and the reason one is withheld", async () => {
+    const figure = { currency: "USD", periodStart: "2026-11-01", periodEnd: "2026-12-09", subPeriodCount: 1, candidateRates: [], source: "brokerage-balance-snapshots" };
+    serve({ [`${base}/performance`]: { ...measured, coverage, returnFigures: [
+      { ...figure, convention: "TimeWeighted", status: "Reported", value: 0.05, annualizedValue: null, reasons: ["Measured from balances."] },
+      { ...figure, convention: "MoneyWeighted", status: "ReviewRequired", value: 0.99, annualizedValue: 0.99, reasons: ["Cash transaction(s) odd-7 could not be classified."] }
+    ] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    const table = await screen.findByRole("table", { name: "Investment return by method" });
+    const timeWeighted = within(table).getByRole("row", { name: /Time-weighted/ });
+    expect(timeWeighted).toHaveTextContent("+5.00%");
+    expect(timeWeighted).toHaveTextContent("Broker balances, USD");
+    const moneyWeighted = within(table).getByRole("row", { name: /Money-weighted/ });
+    expect(moneyWeighted).toHaveTextContent("Withheld");
+    expect(moneyWeighted).toHaveTextContent("odd-7");
+    expect(moneyWeighted).not.toHaveTextContent("99");
+    expect(screen.getByText(/Deposits, withdrawals and cash transfers do not/)).toHaveTextContent("withheld when the broker shows holdings transferred in or out");
+  });
+
+  it("withholds every return when the activity read has no proven coverage", async () => {
+    serve({ [`${base}/performance`]: { ...measured, returnFigures: [{ convention: "TimeWeighted", status: "Reported", value: 0.05, reasons: [] }] } });
+    render(<BrokerageAccountReview account={account} />);
+    await review();
+    expect(await screen.findByText(/Return withheld/)).toBeVisible();
+    expect(screen.queryByText(/5\.00%/)).toBeNull();
   });
 
   it("aborts a pending review on account change", async () => {

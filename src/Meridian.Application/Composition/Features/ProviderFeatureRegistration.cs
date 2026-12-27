@@ -53,7 +53,10 @@ internal sealed class ProviderFeatureRegistration : IServiceFeatureRegistration
         services.AddProviderServices(
             registrationConfig,
             sp => LoadProviderBootstrapConfig(sp, sp.GetRequiredService<ConfigStore>()),
-            LoggingSetup.ForContext<ProviderFactory>());
+            LoggingSetup.ForContext<ProviderFactory>(),
+            // Module discovery runs before the container exists, so it cannot resolve a logger.
+            discoveryLog: new Serilog.Extensions.Logging.SerilogLoggerFactory(LoggingSetup.Logger)
+                .CreateLogger(typeof(Meridian.Infrastructure.DataSources.DataSourceRegistry).FullName!));
         return services;
     }
 

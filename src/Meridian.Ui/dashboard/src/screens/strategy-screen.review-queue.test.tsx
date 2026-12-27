@@ -38,7 +38,12 @@ afterEach(() => vi.unstubAllGlobals());
 describe("reviewQueueCountsText", () => {
   it("says how each run was read and leaves out the counts that are zero", () => {
     expect(reviewQueueCountsText(counts({ deployedRuns: 3, awaitingReview: 1, reviewedCurrent: 1, notEnded: 1 })))
-      .toBe("3 paper and live runs read: 1 ended without a review; 1 reviewed and unchanged; 1 not ended, so not yet reviewable.");
+      .toBe("3 paper and live runs read: 1 ended without a review; 1 reviewed and unchanged; 1 still open with nothing to report.");
+  });
+
+  it("counts running runs that need attention first, and those past the age limit", () => {
+    expect(reviewQueueCountsText(counts({ deployedRuns: 2, runningAttention: 1, runningReviewDue: 1 })))
+      .toBe("2 paper and live runs read: 1 running and needing attention; 1 running for longer than the age limit without a review.");
   });
 
   it("does not report an empty library as nothing needing review", () => {
@@ -47,6 +52,19 @@ describe("reviewQueueCountsText", () => {
 });
 
 describe("StrategyRunReviewQueuePanel", () => {
+  it("lists a running run with what it shows", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(queue({
+      items: [item({
+        runId: "paper-3", state: "running-attention", urgency: "act", endedAt: null, reason: "The run has fallen further than the loss tolerance it was approved under.",
+        runningFindings: [{ code: "loss-tolerance-exceeded", severity: "act", summary: "s", detail: "The largest fall between day closes is 10000.00.", since: "2026-11-03T13:00:00Z" }]
+      })]
+    }))));
+    render(<StrategyRunReviewQueuePanel canOpenRun={() => true} onOpenRun={vi.fn()} />);
+
+    expect(await screen.findByText("Running and needs attention")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "What run paper-3 shows" })).getByText("The largest fall between day closes is 10000.00.")).toBeInTheDocument();
+  });
+
   it("lists what the server read and opens a run that is in the library", async () => {
     const adverse = item({
       itemId: "run-review/adverse-review/paper-2/rr-1", runId: "paper-2", state: "adverse-review", urgency: "act", holdsLivePromotion: true,

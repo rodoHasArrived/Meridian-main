@@ -54,9 +54,8 @@ public sealed class BrokerageExecutionReconciliationService
         // cancellation and expiry do not prove that no earlier execution arrived late.
         var recoveryOrders = orderManager.GetRecoveryOrders(fundAccountId)
             .Concat(orderManager.GetRetainedBrokerageOrders(fundAccountId)
-                .Where(static order => order.Status is OrderStatus.PendingNew or OrderStatus.Accepted
-                    or OrderStatus.PartiallyFilled or OrderStatus.PendingCancel
-                    or OrderStatus.Cancelled or OrderStatus.Expired))
+                .Where(static order => OrderStatusFacts.IsWorking(order.Status)
+                    || order.Status is OrderStatus.Cancelled or OrderStatus.Expired))
             .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
             .ToArray();
         if (recoveryOrders.Length == 0)

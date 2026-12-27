@@ -15,9 +15,9 @@ describe("Governed consolidation presentation", () => {
       drafts: [], blockers: [], translationReserve: { "entity-a": -4.01 }, translationDifferences: { "entity-a": -4 }, roundingDifferences: { "entity-a": -0.01 } };
     renderWithRouter(<ConsolidationResults view={view} />);
     expect(screen.getByText("w10-v4")).toBeVisible();
-    const balances = within(screen.getByRole("region", { name: "Group balance table" }));
+    const balances = within(screen.getByRole("region", { name: "Group balance table scroll area" }));
     expect(balances.getAllByRole("cell").slice(0, 5).map((cell) => cell.textContent)).toEqual(["130.00", "(110.00)", "(10.00)", "120.00", "10.00"]);
-    const matching = within(screen.getByRole("region", { name: "Reciprocal match table" }));
+    const matching = within(screen.getByRole("region", { name: "Reciprocal match table scroll area" }));
     expect(matching.getByRole("columnheader", { name: "Accounting profile and transaction" })).toBeVisible();
     expect(matching.getByText("100.00 EUR")).toBeVisible();
     expect(matching.getByText("3.25 USD")).toBeVisible();
@@ -49,9 +49,9 @@ describe("Governed consolidation presentation", () => {
         lines: [{ lineId: "precision-line", side: "Debit", amount: originalAmount, currency: originalCurrency, accountPath: "Assets:Receivable", entityId: "entity-a" }] }],
       translationReserve: { "entity-a": amount }, translationDifferences: { "entity-a": amount }, roundingDifferences: { "entity-a": 0 } };
     renderWithRouter(<ConsolidationResults view={view} />);
-    const balances = within(screen.getByRole("region", { name: "Group balance table" }));
+    const balances = within(screen.getByRole("region", { name: "Group balance table scroll area" }));
     expect(balances.getAllByRole("cell").slice(0, 5).map((cell) => cell.textContent)).toEqual([formatted, zero, zero, formatted, formatted]);
-    const matching = within(screen.getByRole("region", { name: "Reciprocal match table" }));
+    const matching = within(screen.getByRole("region", { name: "Reciprocal match table scroll area" }));
     expect(matching.getByText(`${originalFormatted} ${originalCurrency}`)).toBeVisible();
     expect(matching.getByText(`Unmatched ${originalZero} / ${originalZero} ${originalCurrency}`)).toBeVisible();
     const differences = within(screen.getByRole("region", { name: "Translation and rounding differences" }));

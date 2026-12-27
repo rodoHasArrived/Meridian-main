@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Contracts.CashFlows.Arrangements;
@@ -77,7 +78,7 @@ public static class FinancialArrangementBuilder
             Error("PerspectiveInvalid", "perspective", "Perspective must be Lender or Borrower.");
 
         var anyRate = d.FixedRate is not null || d.Floating is not null || d.RateRevisions is { Count: > 0 }
-            || (d.Fees ?? []).Any(f => f?.Basis is ArrangementFeeBasis.PercentOfOriginalPrincipal or ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods)
+            || (d.Fees ?? []).Any(f => f is not null && f.Basis != ArrangementFeeBasis.FixedAmount)
             || d.Prepayment?.FeeRate is not null;
         if (anyRate && d.RateUnit is null)
             Error("RateUnitRequired", "rateUnit", "State whether rates are a Fraction, Percent or BasisPoints; a bare number is not interpreted.");
@@ -191,7 +192,7 @@ public static class FinancialArrangementBuilder
                 Error("PrincipalScheduleOutOfTerm", "repayment.schedule", "Each repayment must be positive and fall after the start date and on or before maturity.");
             else if (rows.Select(r => r.PaymentDate).Distinct().Count() != rows.Count)
                 Error("PrincipalScheduleDuplicate", "repayment.schedule", "Each repayment date may appear once.");
-            else if (d.Principal > 0)
+            else if (d.Principal > 0 && d.DelayedDraw is null)
             {
                 var total = rows.Sum(r => r.Amount);
                 if (total > d.Principal)
@@ -216,15 +217,16 @@ public static class FinancialArrangementBuilder
                 Error("FeeIdRequired", "fees", "Each fee needs an identifier.");
             if (!Enum.IsDefined(fee.Kind) || !Enum.IsDefined(fee.Basis))
                 Error("FeeInvalid", "fees", "Unknown fee kind or basis.");
-            else if (fee.Kind == ArrangementFeeKind.Commitment)
-                Unsupported("CommitmentFeeUnsupported", "fees", "A commitment fee depends on undrawn balances; the builder has no drawdown model, so it is not calculated.");
+            else if (fee.Kind == ArrangementFeeKind.Commitment && !template.CalculableFees.Contains(fee.Kind))
+                Unsupported("CommitmentFeeUnsupported", "fees", "A commitment fee depends on undrawn balances, which this template does not carry. Use a delayed-draw template, whose stated draws determine them.");
             else if (!template.CalculableFees.Contains(fee.Kind))
                 Unsupported("FeeNotSupportedByTemplate", "fees", $"{fee.Kind} fees are not part of this template.");
             if ((fee.Kind == ArrangementFeeKind.AnnualOpeningBalance) != (fee.Basis == ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods))
                 Error("FeeAccrualBasisInvalid", "fees", "An annual opening-principal fee requires the annual rate basis using the loan accrual periods, day count and payment dates.");
             if (fee.Amount < 0)
                 Error("FeeNegative", "fees", "A fee amount cannot be negative.");
-            if (fee.Basis is ArrangementFeeBasis.PercentOfOriginalPrincipal or ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods)
+            FinancialArrangementDelayedDraw.ValidateFeeBasis(d, fee, issues);
+            if (fee.Basis != ArrangementFeeBasis.FixedAmount)
                 CheckRate(fee.Amount, "fees", allowNegative: false);
         }
         if (fees.Where(f => f is not null).Select(f => f.FeeId).Distinct(StringComparer.Ordinal).Count() != fees.Count(f => f is not null))
@@ -273,6 +275,8 @@ public static class FinancialArrangementBuilder
                 Error("FeeIdDuplicate", "prepayment.feeId", $"The prepayment fee identifier {prepayment.EffectiveFeeId} is already used by another fee.");
         }
         FinancialArrangementCapitalizedInterest.Validate(d, template, issues);
+        FinancialArrangementDelayedDraw.Validate(d, template, issues);
+        FinancialArrangementDatedTerms.Validate(d, issues);
         return issues;
     }
 
@@ -310,7 +314,7 @@ public static class FinancialArrangementBuilder
             _ => CashFlowAmortization.ExplicitPrincipal
         };
         var stream = new ContractualCashFlowStream(
-            StreamId, d.Principal, d.PaymentMonths, d.DayCount,
+            StreamId, FinancialArrangementDelayedDraw.InitialPrincipal(d), d.PaymentMonths, d.DayCount,
             FixedRate: ToFraction(d.FixedRate, unit),
             Direction: d.Perspective == ArrangementPerspective.Borrower ? CashFlowLegDirection.Pay : CashFlowLegDirection.Receive,
             ExchangesPrincipal: true,
@@ -338,7 +342,13 @@ public static class FinancialArrangementBuilder
             ReferenceCap: d.Floating?.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate ? ToFraction(d.Floating.Cap, unit) : null,
             SpreadSteps: d.Floating?.SpreadSteps is { Count: > 0 } spreadSteps
                 ? spreadSteps.OrderBy(x => x.EffectiveDate).Select(x => new ContractualSpreadStep(x.EffectiveDate, ToFraction(x.Spread, unit)!.Value * 10000m)).ToArray()
-                : null);
+                : null)
+        {
+            Advances = FinancialArrangementDelayedDraw.LaterAdvances(d),
+            BoundSteps = d.Floating?.BoundSteps?.OrderBy(s => s.EffectiveDate).Select(s => d.Floating.FloorCapBasis == ArrangementFloorCapBasis.ReferenceRate
+                ? new ContractualBoundStep(s.EffectiveDate, null, null, ToFraction(s.Floor, unit), ToFraction(s.Cap, unit))
+                : new ContractualBoundStep(s.EffectiveDate, ToFraction(s.Floor, unit), ToFraction(s.Cap, unit), null, null)).ToArray()
+        };
         var exerciseEntries = (d.Calls ?? []).OrderBy(c => c.FirstCallDate).Select(c => new ContractualExerciseEntry(CashFlowExerciseSide.Call, c.FirstCallDate, null,
                 CashFlowExerciseStyle.Bermudan, c.CleanPricePercentOfPar, StreamId))
             // Holder puts map onto the engine's existing Put side with the same Bermudan coupon-date grid.
@@ -360,10 +370,17 @@ public static class FinancialArrangementBuilder
                         $"The schedule has {dates.Count} payment periods; at least one must remain for repayment."));
                     return (null, diagnostics);
                 }
+                if (FinancialArrangementDelayedDraw.RepaymentStartIssue(d, dates, interestOnly) is { } startIssue)
+                {
+                    diagnostics.Add(startIssue);
+                    return (null, diagnostics);
+                }
                 var amortizing = dates.Count - interestOnly;
-                var regular = decimal.Round(d.Principal / amortizing, 2, MidpointRounding.AwayFromZero);
+                // What is repaid is what was advanced: the principal, or the total drawn of a commitment.
+                var advanced = FinancialArrangementDelayedDraw.TotalAdvanced(d);
+                var regular = decimal.Round(advanced / amortizing, CurrencyMinorUnits.GetPrecision(d.Currency), MidpointRounding.AwayFromZero);
                 var schedule = dates.Skip(interestOnly)
-                    .Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == amortizing - 1 ? d.Principal - regular * (amortizing - 1) : regular))
+                    .Select((date, i) => new StructuredPrincipalScheduleEntry(date, i == amortizing - 1 ? advanced - regular * (amortizing - 1) : regular))
                     .ToArray();
                 if (schedule[^1].Amount < 0)
                 {
@@ -388,6 +405,11 @@ public static class FinancialArrangementBuilder
                     return (null, diagnostics);
                 }
             }
+            if (FinancialArrangementDatedTerms.BoundaryIssue(d, () => ContractualCashFlowEngine.AccrualPeriods(contract, stream, calendars).Select(p => p.AccrualStart).ToHashSet()) is { } boundary)
+            {
+                diagnostics.Add(boundary);
+                return (null, diagnostics);
+            }
         }
         catch (ArgumentException ex)
         {
@@ -410,7 +432,7 @@ public static class FinancialArrangementBuilder
         {
             return CalculatePreview(request, calendars, curves, exercises: null);
         }
-        catch (OverflowException) when (HasOpeningBalanceFee(request.Definition))
+        catch (OverflowException) when (HasOpeningBalanceFee(request.Definition) || FinancialArrangementEventFees.HasEventFee(request.Definition))
         {
             var definition = request.Definition;
             var asOfDate = request.AsOfDate ?? definition.StartDate;
@@ -460,7 +482,7 @@ public static class FinancialArrangementBuilder
                 Prepayments: prepayments is { Count: > 0 } ? prepayments : null,
                 CurvePins: request.CurvePins is { Count: > 0 } pins ? pins : null, ContractOverride: contract);
             result = feePeriods is null
-                ? ContractualCashFlowEngine.Calculate(contract, engineRequest, calendars, curves ?? [], FinancialArrangementVersions.Builder, hash)
+                ? ContractualCashFlowEngine.Calculate(contract, engineRequest, calendars, curves ?? [], FinancialArrangementDelayedDraw.SourceVersion(d), hash)
                 : ContractualCashFlowEngine.Calculate(contract, engineRequest, calendars, curves ?? [], FinancialArrangementVersions.OpeningBalanceFee,
                     hash, ContractualCashFlowVersions.PrepaymentV1, feePeriods) with
                 { ResolvedContract = null };
@@ -485,12 +507,18 @@ public static class FinancialArrangementBuilder
             diagnostics.Add(new("AsOfAfterMaturity", ArrangementDiagnosticSeverity.Error, "asOfDate", "No contractual payment remains on or after the as-of date."));
         if (result.IsCalculated && d.CapitalizedInterest is not null)
             FinancialArrangementCapitalizedInterest.ValidateResolvedSchedule(result, diagnostics);
+        var commitment = result.IsCalculated && d.DelayedDraw is not null
+            ? FinancialArrangementDelayedDraw.Utilization(d, contract, calendars, diagnostics)
+            : null;
         if (!result.IsCalculated || Blocking(diagnostics))
             return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), [], null, exportableContract, result, assumptions);
 
         var sign = d.Perspective == ArrangementPerspective.Borrower ? -1m : 1m;
         var exerciseSide = exercises is { Count: > 0 } && exercises[0].Side == CashFlowExerciseSide.Put ? "Put" : "Call";
         var lines = new List<ArrangementCashFlowLine>();
+        lines.AddRange(FinancialArrangementDelayedDraw.DrawdownLines(d, result, asOf, sign));
+        lines.AddRange(FinancialArrangementDelayedDraw.CommitmentFeeLines(d, commitment, asOf, sign));
+        lines.AddRange(FinancialArrangementEventFees.Lines(d, asOf, sign));
         foreach (var e in result.Events)
         {
             if (e.CashInterest != 0)
@@ -520,24 +548,33 @@ public static class FinancialArrangementBuilder
             ?? ContractualCashFlowEngine.PaymentDates(contract, contract.Streams[0], calendars);
         foreach (var fee in d.Fees ?? [])
         {
+            if (fee.Kind == ArrangementFeeKind.Commitment || FinancialArrangementEventFees.IsEventFee(fee.Kind))
+                continue;
             if (fee.Kind == ArrangementFeeKind.AnnualOpeningBalance)
             {
-                var annualRate = ToFraction(fee.Amount, d.RateUnit)!.Value;
                 foreach (var period in feePeriods!.Where(p => p.PaymentDate >= asOf))
                 {
+                    var stated = FinancialArrangementDatedTerms.AmountOn(fee, period.Start);
+                    var annualRate = ToFraction(stated, d.RateUnit)!.Value;
                     var accrued = decimal.Round(period.OpeningBalance * annualRate * period.YearFraction, 8, MidpointRounding.AwayFromZero);
                     if (accrued == 0)
                         continue;
-                    var evidence = new ArrangementFeeAccrual(period.PeriodId, fee.Amount, d.RateUnit!.Value, d.DayCount, period.YearFraction);
+                    var evidence = new ArrangementFeeAccrual(period.PeriodId, stated, d.RateUnit!.Value, d.DayCount, period.YearFraction);
                     lines.Add(new(period.PaymentDate, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * accrued,
                         period.Start, period.End, period.OpeningBalance, null, nameof(ArrangementFeeBasis.AnnualRateOnLoanAccrualPeriods))
                     { FeeAccrual = evidence });
                 }
                 continue;
             }
-            var amount = fee.Basis == ArrangementFeeBasis.FixedAmount
-                ? fee.Amount
-                : decimal.Round(d.Principal * ToFraction(fee.Amount, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
+            // A recurring charge uses the amount in force when the period it is paid for began.
+            var periodStarts = fee.Kind == ArrangementFeeKind.PeriodicFixed && fee.Steps is not null
+                ? ContractualCashFlowEngine.AccrualPeriods(contract, contract.Streams[0], calendars).GroupBy(p => p.PaymentDate).ToDictionary(g => g.Key, g => g.Max(p => p.AccrualStart))
+                : null;
+            decimal Amount(DateOnly date)
+            {
+                var stated = FinancialArrangementDatedTerms.AmountOn(fee, periodStarts?.GetValueOrDefault(date, date) ?? date);
+                return fee.Basis == ArrangementFeeBasis.FixedAmount ? stated : decimal.Round(d.Principal * ToFraction(stated, d.RateUnit)!.Value, 8, MidpointRounding.AwayFromZero);
+            }
             IEnumerable<DateOnly> dates = fee.Kind switch
             {
                 ArrangementFeeKind.Upfront => [d.StartDate],
@@ -545,14 +582,15 @@ public static class FinancialArrangementBuilder
                 ArrangementFeeKind.Exit => [paymentDates[^1]],
                 _ => []
             };
-            foreach (var date in dates.Where(date => date >= asOf && amount != 0))
-                lines.Add(new(date, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * amount, null, null, null, null,
-                    fee.Basis == ArrangementFeeBasis.FixedAmount ? $"{fee.Kind}:FixedAmount" : $"{fee.Kind}:PercentOfOriginalPrincipal"));
+            foreach (var date in dates.Where(date => date >= asOf && Amount(date) != 0))
+                lines.Add(new(date, ArrangementCashFlowComponent.Fee, fee.FeeId, sign * Amount(date), null, null, null, null,
+                    $"{fee.Kind}:{fee.Basis}"));
         }
         var ordered = lines.OrderBy(l => l.Date).ThenBy(l => l.Component).ThenBy(l => l.ComponentId, StringComparer.Ordinal).ToArray();
         var finalBalance = result.Events.Count > 0 ? result.Events[^1].ClosingBalance : hasOpeningBalanceFee ? 0m : d.Principal;
         return new(d, hash, asOf, diagnostics, Capabilities(d, diagnostics, contract, result), ordered,
-            Totals(ordered, asOf, finalBalance, d.Perspective), exportableContract, result, assumptions);
+            Totals(ordered, asOf, finalBalance, d.Perspective), exportableContract, result, assumptions)
+        { Commitment = commitment };
     }
 
     /// <summary>
@@ -579,10 +617,12 @@ public static class FinancialArrangementBuilder
         var principalLines = lines.Where(l => l.Component == ArrangementCashFlowComponent.Principal).ToArray();
         decimal? wal = principal == 0 ? null
             : decimal.Round(principalLines.Sum(l => normalize(l.Amount) * (l.Date.DayNumber - asOf.DayNumber) / 365m) / principal, 8, MidpointRounding.AwayFromZero);
-        var cash = lines.Where(l => l.Component != ArrangementCashFlowComponent.CapitalizedInterest).ToArray();
+        var drawdowns = Sum(ArrangementCashFlowComponent.Drawdown);
+        var cash = lines.Where(l => l.Component is not (ArrangementCashFlowComponent.CapitalizedInterest or ArrangementCashFlowComponent.Drawdown)).ToArray();
         return new(interest, capitalized, principal, fees, interest + principal + fees + premium, finalBalance, wal,
             cash.Length == 0 ? null : cash.Min(l => l.Date), cash.Length == 0 ? null : cash.Max(l => l.Date))
-        { RedemptionPremium = premium };
+        // Advances flow against payments, so their signed sum is negated to report a magnitude.
+        { RedemptionPremium = premium, Drawdowns = Math.Abs(drawdowns) };
     }
 
     private static string RateBasis(FinancialArrangementDefinition d, ContractualCashFlowEvent e, DateOnly asOf, StructuredCashFlowScenario scenario)
@@ -633,6 +673,9 @@ public static class FinancialArrangementBuilder
                 : "Voluntary prepayment right retained without an early-repayment fee; no prepayment is assumed.");
         if (d.CapitalizedInterest is { } pik)
             list.Add(FinancialArrangementCapitalizedInterest.Assumption(pik));
+        if (d.DelayedDraw is { } delayed)
+            list.AddRange(FinancialArrangementDelayedDraw.Assumptions(d, delayed));
+        list.AddRange(FinancialArrangementDatedTerms.Assumptions(d));
         return list;
     }
 
@@ -643,8 +686,8 @@ public static class FinancialArrangementBuilder
         var unsupported = diagnostics.Where(x => x.Severity == ArrangementDiagnosticSeverity.Unsupported).Select(x => x.Code).Distinct().ToArray();
         var valid = contract is not null && errors == 0 && unsupported.Length == 0;
         var calculated = valid && result is { IsCalculated: true };
-        var list = new List<ArrangementCapability>
-        {
+        List<ArrangementCapability> list =
+        [
             new("DefinitionAccepted", FinancialArrangementTemplates.Find(d.TemplateId) is null ? ArrangementSupportLevel.Unsupported : ArrangementSupportLevel.Supported,
                 "The definition names a supported template and is portable as versioned JSON."),
             new("EconomicValidation", valid ? ArrangementSupportLevel.Supported : ArrangementSupportLevel.Unsupported,
@@ -660,16 +703,15 @@ public static class FinancialArrangementBuilder
             new("AnalyticalComparison", calculated ? ArrangementSupportLevel.Supported : ArrangementSupportLevel.Unsupported,
                 "Totals, weighted-average life, a single-rate discounted value and effective annual cost against other arrangements."),
             new("HypotheticalOverride", contract is null || HasOpeningBalanceFee(d) ? ArrangementSupportLevel.Unsupported
-                    : d.Fees is { Count: > 0 } ? ArrangementSupportLevel.Partial : ArrangementSupportLevel.Supported,
+                    : d.Fees is { Count: > 0 } || d.DelayedDraw is not null ? ArrangementSupportLevel.Partial : ArrangementSupportLevel.Supported,
                 d.Fees is { Count: > 0 }
                     ? "Arrangement fees are calculated in the workbench. The shared engine contract covers underlying principal and interest only."
+                    : d.DelayedDraw is not null
+                    ? "The shared engine contract carries the draws, but projection views outside this workbench show an advance only in net cash and balances, not as its own column."
                     : "The built contract can be supplied as a hypothetical override to Security Master and direct-lending projection previews."),
-            new("FairValue", ArrangementSupportLevel.Unsupported, "No valuation methodology (curve, credit spread, optionality) is attached to builder arrangements."),
-            new("Risk", ArrangementSupportLevel.Unsupported, "Not included in exposure, duration or concentration analysis."),
-            new("TreasuryForecast", ArrangementSupportLevel.Unsupported, "Hypothetical arrangements never become expected or settled cash in the cash ladder."),
-            new("Accounting", ArrangementSupportLevel.Unsupported, "No accounting policy is attached; nothing is accrued, recognized or posted."),
+            .. FinancialArrangementStatements.Current,
             new("TransactionAuthority", ArrangementSupportLevel.Unsupported, "A definition never grants authority to originate, trade, settle or move cash.")
-        };
+        ];
         // Stated only when a put exists, so previews and packets without one keep their statements byte for byte.
         if (d.Puts is { Count: > 0 })
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), new("PutOptionality", ArrangementSupportLevel.Partial,
@@ -683,6 +725,8 @@ public static class FinancialArrangementBuilder
                 + "Hypothetical prepayment scenarios on scheduled payment dates are available separately; behavioural prepayment speeds and fee accounting are not."));
         if (d.CapitalizedInterest is not null)
             list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementCapitalizedInterest.Capability(calculated));
+        if (d.DelayedDraw is not null)
+            list.Insert(list.FindIndex(c => c.Capability == "AnalyticalComparison"), FinancialArrangementDelayedDraw.Capability(d, calculated));
         return list;
     }
 

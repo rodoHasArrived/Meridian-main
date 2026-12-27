@@ -364,7 +364,8 @@
       "status": "partial",
       "implementationPaths": [
         "tests/Meridian.Wpf.Tests/ViewModels/AnalysisExportViewModelTests.cs",
-        "tests/Meridian.Wpf.Tests/ViewModels/DataExportViewModelTests.cs",
+        "tests/Meridian.Tests/Ui/DataExportViewModelTests.cs",
+        "tests/Meridian.Wpf.Tests/ViewModels/DataExportPageSourceTests.cs",
         "tests/Meridian.Wpf.Tests/ViewModels/ExportPresetsViewModelTests.cs"
       ],
       "workflowCoverage": [
@@ -375,7 +376,7 @@
         }
       ],
       "validationCommands": [
-        "dotnet test tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj --filter \"FullyQualifiedName~AnalysisExportViewModelTests|FullyQualifiedName~DataExportViewModelTests|FullyQualifiedName~ExportPresetsViewModelTests\" /p:EnableWindowsTargeting=true /p:EnableFullWpfBuild=true --logger \"console;verbosity=normal\""
+        "dotnet test tests/Meridian.Wpf.Tests/Meridian.Wpf.Tests.csproj --filter \"FullyQualifiedName~AnalysisExportViewModelTests|FullyQualifiedName~DataExportPageSourceTests|FullyQualifiedName~ExportPresetsViewModelTests\" /p:EnableWindowsTargeting=true /p:EnableFullWpfBuild=true --logger \"console;verbosity=normal\""
       ],
       "maturity": "Active but partial",
       "maturityEvidence": [

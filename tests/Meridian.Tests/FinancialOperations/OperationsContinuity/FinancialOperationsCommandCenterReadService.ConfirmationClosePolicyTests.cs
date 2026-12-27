@@ -74,7 +74,7 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         OperationsContinuityWorkflowDto workflow, IIntercompanyConfirmationCloseGate gate)
         => new(new StubOperationsContinuityWorkflowService(workflow), new StubCloseCalendarService(ReadyCalendar(workflow)),
             new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
-            CreateClosePlanService(workflow), CreateSubjectSource(), confirmationCloseGate: gate);
+            CreateClosePlanService(workflow), CreateSubjectSource(), confirmationCloseGate: gate, coverage: ReadyCoverage());
 
     private sealed class StubConfirmationCloseGate(Func<CloseReadinessScopeDto, IntercompanyConfirmationCloseGateResultDto?> result)
         : IIntercompanyConfirmationCloseGate

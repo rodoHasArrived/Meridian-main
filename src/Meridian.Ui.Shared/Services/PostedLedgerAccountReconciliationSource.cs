@@ -7,6 +7,9 @@ using Meridian.Storage.Ledger;
 
 namespace Meridian.Ui.Shared.Services;
 
+/// <summary>The journal moved during the comparison, so the same comparison can succeed if repeated.</summary>
+public sealed class PostedJournalChangedException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// Compares broker evidence with posted cash and canonical open lots. Carrying-value marks are
 /// excluded from cost basis only after validating their retained evidence. Incomplete acquisition
@@ -114,7 +117,7 @@ public sealed class PostedLedgerAccountReconciliationSource(ILedgerJournalStore 
         }
         var after = await store.QueryAsync(query, ct);
         if (records.Count != after.Count || sequence != (after.Count == 0 ? 0 : after.Max(r => r.GlobalSequence)))
-            throw new InvalidOperationException("The posted journal changed while reconciling; retry with a stable ledger population.");
+            throw new PostedJournalChangedException("The posted journal changed while reconciling; retry with a stable ledger population.");
         return result;
     }
 

@@ -1,6 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Application.Composition.Features;
 using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.CashFlow;
+using Meridian.Instruments;
+using Microsoft.Extensions.DependencyInjection;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +27,147 @@ public sealed class SecurityMasterCashFlowValidTimeTests
     private static readonly DateTimeOffset AsOf = IssueInstant;
 
     [Fact]
+    public async Task RegisteredBondModule_PreservesPrincipalCouponRoundingAndSourceEvidence()
+    {
+        var services = new ServiceCollection();
+        InstrumentServiceRegistration.AddCashFlowEvidence(services);
+        using var host = services.BuildServiceProvider();
+        var registry = host.GetRequiredService<InstrumentProjectionRegistry>();
+        var id = Guid.NewGuid();
+        var latest = Definition(id, 7, couponRate: 5.123456785m);
+
+        var projection = await Project(id, latest, reader: null, instruments: registry);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.SourceKind.Should().Be(StructuredCashFlowSourceKind.CalculatedBullet);
+        projection.SourceLastUpdatedUtc.Should().Be(IssueInstant);
+        projection.SecurityId.Should().Be(id);
+        projection.AsOf.Should().Be(AsOf);
+        projection.Schedule.Select(row => row.PeriodDate).Should().Equal(
+            AsOf.AddYears(1), AsOf.AddYears(2), AsOf.AddYears(3), AsOf.AddYears(4));
+        projection.Schedule.Select(row => row.InterestAmount).Should().AllBeEquivalentTo(51_234.5679m);
+        projection.Schedule.Select(row => row.PrincipalAmount).Should().Equal(0m, 0m, 0m, 1_000_000m);
+    }
+
+    [Fact]
+    public void SyntheticInstrument_UsesOnlyDeclaredCalculatedTreatmentsAndCannotChangeEvidence()
+    {
+        var services = new ServiceCollection();
+        var synthetic = new SyntheticProjectionModule();
+        services.AddSingleton<IInstrumentProjectionModule>(synthetic);
+        InstrumentServiceRegistration.AddCashFlowEvidence(services);
+        using var host = services.BuildServiceProvider();
+        var registry = host.GetRequiredService<InstrumentProjectionRegistry>();
+        var terms = SecurityMasterValidTimeQuery.ToDetail(Definition(Guid.NewGuid(), 7, 5m))
+            with
+        { AssetClass = synthetic.AssetClass };
+        var request = new InstrumentProjectionInput(terms, StructuredCashFlowSourceKind.CalculatedBullet,
+            StructuredCashFlowScenario.Base, StructuredCashFlowStaleness.Fresh, IssueInstant, AsOf, null,
+            new Dictionary<string, SecurityForwardCurve>(), false);
+
+        var result = registry.Project(request);
+        result.Schedule.Should().ContainSingle().Which.PrincipalAmount.Should().Be(7m);
+        result.SourceLastUpdatedUtc.Should().Be(IssueInstant);
+        registry.Project(request with { SourceKind = StructuredCashFlowSourceKind.CalculatedSinker })
+            .Blocker!.Code.Should().Be("UnsupportedInstrumentTreatment");
+        registry.Project(request with { SourceKind = StructuredCashFlowSourceKind.ClientProvided })
+            .Blocker!.Code.Should().Be("UnsupportedInstrumentTreatment");
+        synthetic.CallCount.Should().Be(1);
+        synthetic.ChangeIdentity = true;
+        registry.Project(request).Blocker!.Code.Should().Be("InstrumentEvidenceMismatch");
+    }
+
+    [Fact]
+    public void Registration_RejectsCompetingCalculatorsAndAuthoritativeProviderClaims()
+    {
+        var module = new SyntheticProjectionModule();
+        var duplicate = () => new InstrumentProjectionRegistry([module, module]);
+        duplicate.Should().Throw<ArgumentException>().WithMessage("*Synthetic*");
+        var invalid = () => new InstrumentProjectionRegistry([new SyntheticProjectionModule
+        {
+            SupportedSources = [StructuredCashFlowSourceKind.ClientProvided]
+        }]);
+        invalid.Should().Throw<ArgumentException>().WithMessage("*Synthetic*");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Calculator_UsesVersionedInputsAndRefusesMissingTerms(bool withTimeline, bool omitTerms)
+    {
+        var id = Guid.NewGuid();
+        var latest = Definition(id, 7, 5m);
+        var reader = withTimeline ? new FakeValidTimeReader(Segments((IssueInstant, latest))) : null;
+        var module = new SyntheticProjectionModule { AssetClass = "Bond", OmitTerms = omitTerms };
+        var result = await Project(id, latest, reader, instruments: new([module]));
+
+        result.Should().NotBeNull();
+        if (omitTerms)
+        {
+            result!.Blocker!.Code.Should().Be("InstrumentTermsMissing");
+            result.Schedule.Should().BeEmpty();
+        }
+        else
+        {
+            result!.BlockedReason.Should().BeNull();
+            result.Schedule.Should().ContainSingle().Which.PrincipalAmount.Should().Be(7m);
+            result.TermsUsed.Should().NotBeNull();
+        }
+    }
+
+    [Theory]
+    [InlineData(StructuredCashFlowSourceKind.CalculatedSinker, "UnsupportedInstrumentTreatment")]
+    [InlineData(StructuredCashFlowSourceKind.CalculatedBullet, "InstrumentReplayUnavailable")]
+    public async Task NewCaptures_CannotSilentlyUseADifferentCalculator(StructuredCashFlowSourceKind source, string blocker)
+    {
+        var id = Guid.NewGuid();
+        var detail = SecurityMasterValidTimeQuery.ToDetail(Definition(id, 7, 5m));
+        var terms = detail with { AssetSpecificTerms = SecurityTermsEnvelope.StampDeclaredFormat(detail.AssetSpecificTerms) };
+        var module = new SyntheticProjectionModule { AssetClass = terms.AssetClass };
+        var store = Substitute.For<ISecurityMasterCashFlowStore>();
+        store.GetSourceAsync(id, Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowSourceDto(id, source, IssueInstant, false, null, null));
+        var query = Substitute.For<SecurityMasterQueryContract>();
+        query.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(terms);
+        var service = new SecurityMasterCashFlowService(store, [], query, NullLogger<SecurityMasterCashFlowService>.Instance,
+            instruments: new([module]));
+        var context = new Meridian.Contracts.FixedIncome.BondCalculationContext(AsOf);
+
+        var projection = await service.GetProjectionAsOfAsync(id, StructuredCashFlowScenario.Base, AsOf);
+        var captured = await service.GetProjectionAsync(terms, StructuredCashFlowScenario.Base, context);
+        var refusal = await service.GetProjectionBlockerAsync(terms, context);
+
+        if (source == StructuredCashFlowSourceKind.CalculatedSinker)
+            projection!.Blocker!.Code.Should().Be(blocker);
+        else
+            projection!.Schedule.Should().ContainSingle();
+        captured!.Blocker!.Code.Should().Be(blocker);
+        captured.Schedule.Should().BeEmpty();
+        refusal!.Code.Should().Be(blocker);
+    }
+
+    private sealed class SyntheticProjectionModule : IInstrumentProjectionModule
+    {
+        public string AssetClass { get; init; } = "Synthetic";
+        public bool OmitTerms { get; init; }
+        public IReadOnlyCollection<StructuredCashFlowSourceKind> SupportedSources { get; init; } =
+            [StructuredCashFlowSourceKind.CalculatedBullet];
+        public int CallCount { get; private set; }
+        public bool ChangeIdentity { get; set; }
+
+        public StructuredCashFlowProjectionDto Project(InstrumentProjectionInput input)
+        {
+            CallCount++;
+            return new(ChangeIdentity ? Guid.Empty : input.Security.SecurityId, input.SourceKind, input.Scenario,
+                input.AsOf, [new(input.AsOf.AddYears(1), input.Security.Version, 0m, 0m)],
+                input.Staleness, input.SourceLastUpdatedUtc,
+                TermsUsed: OmitTerms ? null : StructuredCashFlowTermsResolver.Resolve(input.Security));
+        }
+    }
+
+    [Fact]
     public async Task NoReader_ProjectsFromTheLatestTerms_WithoutTermsPeriods()
     {
         var id = Guid.NewGuid();
@@ -32,6 +177,7 @@ public sealed class SecurityMasterCashFlowValidTimeTests
 
         projection!.BlockedReason.Should().BeNull();
         projection.TermsPeriods.Should().BeNull();
+        projection.TermsCoverage.Should().BeNull();
         projection.Schedule.Should().HaveCount(4);
         projection.Schedule.Select(static row => row.InterestAmount).Should().AllBeEquivalentTo(60_000m,
             "without a reader every row uses the latest recorded 6% coupon");
@@ -48,6 +194,7 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         var withReader = await Project(id, only, reader);
 
         withReader!.TermsPeriods.Should().BeNull();
+        withReader.TermsCoverage.Should().Be(new StructuredCashFlowTermsCoverage(IssueInstant, new DateOnly(2026, 1, 1), 0));
         withReader.BlockedReason.Should().Be(baseline!.BlockedReason);
         withReader.Schedule.Should().BeEquivalentTo(baseline.Schedule, options => options.WithStrictOrdering());
         withReader.Schedule.Select(static row => row.InterestAmount).Should().AllBeEquivalentTo(50_000m);
@@ -73,6 +220,172 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         projection.TermsPeriods.Should().Equal(
             new StructuredCashFlowTermsPeriod(1, IssueInstant, changeFrom),
             new StructuredCashFlowTermsPeriod(2, changeFrom, null));
+    }
+
+    [Theory]
+    [InlineData("Annual", "SemiAnnual")]
+    [InlineData("SemiAnnual", "Annual")]
+    public async Task FrequencyChangeMidPeriod_RefusesAnOverlapOrGap(string previous, string next)
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: previous);
+        var amended = Definition(id, 2, 5m, frequency: next);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
+            .And.Contain("accrual");
+        projection.Schedule.Should().BeEmpty();
+        projection.TermsPeriods.Should().BeNull();
+        projection.FactorSchedule.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FrequencyChangeWithPriorPaymentFiltered_StillRejectsMissingFirstAccrual()
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: "SemiAnnual");
+        var amended = Definition(id, 2, 5m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+
+        var projection = await Project(id, amended, reader, asOf: IssueInstant.AddMonths(7));
+
+        projection!.Schedule.Should().BeEmpty();
+        projection.BlockedReason.Should().Contain("accrual").And.Contain("2026-08-01");
+    }
+
+    [Theory]
+    [InlineData(2029)]
+    [InlineData(2031)]
+    public async Task AmendedMaturity_DoesNotOmitOrDuplicateRedemption(int year)
+    {
+        var id = Guid.NewGuid();
+        var before = Definition(id, 1, 5m);
+        var after = Definition(id, 2, 5m, maturity: new DateOnly(year, 1, 1));
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddMonths(42), after)));
+
+        var projection = await Project(id, after, reader);
+
+        projection!.Schedule.Should().BeEmpty();
+        projection.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
+            .And.Contain("maturity");
+    }
+
+    [Fact]
+    public async Task FutureLegRevisionMissingNotional_RefusesCombiningPer100WithActualAmounts()
+    {
+        var id = Guid.NewGuid();
+        var before = SwapDefinition(id, 1, true);
+        var after = SwapDefinition(id, 2, true, notional: null);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddYears(2), after)));
+
+        var projection = await Project(id, after, reader);
+
+        projection!.Schedule.Should().BeEmpty();
+        projection.LegSchedules.Should().BeNull();
+        projection.BlockedReason.Should().Contain("per-100");
+    }
+
+    [Fact]
+    public async Task MalformedEarlierPeriod_BlocksTheRepairedSecurityWithThePath()
+    {
+        var id = Guid.NewGuid();
+        var malformed = SwapDefinition(id, 1, true, notional: 0m);
+        var repaired = SwapDefinition(id, 2, true);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, malformed), (IssueInstant.AddYears(2), repaired)));
+
+        var projection = await Project(id, repaired, reader);
+
+        projection!.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        projection.BlockedReason.Should().StartWith("The terms valid from 2026-01-01 (version 1) cannot be projected: ")
+            .And.Contain("legs[0].notional");
+        projection.Schedule.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("omitted-instalment")]
+    [InlineData("different-face")]
+    [InlineData("omitted-factor")]
+    public async Task RepricingCannotResetPreviouslyPaidPrincipal(string scenario)
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: "SemiAnnual");
+        var amended = Definition(id, 2, 6m, frequency: "SemiAnnual");
+        if (scenario == "omitted-factor")
+        {
+            original = StructuredCreditNote(id, 1, 5m);
+            amended = StructuredCreditNote(id, 2, 6m);
+            original = Change(original, "factorScheduleEntries", new[]
+            {
+                new { asOfDate = "2026-01-01", factor = 1m }, new { asOfDate = "2026-03-01", factor = .8m }
+            });
+        }
+        else if (scenario == "omitted-instalment")
+            original = Change(original, "principalSchedule", new[] { new { paymentDate = "2026-03-01", amount = 200_000m } });
+        else
+            amended = Change(amended, "par", 2_000_000m);
+
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
+            .And.Contain("principal");
+        projection.Schedule.Should().BeEmpty();
+        projection.FactorSchedule.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ForwardInstalment_LeavesPriorPrincipalHistoryIntact()
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m, frequency: "SemiAnnual");
+        var amended = Change(Definition(id, 2, 6m, frequency: "SemiAnnual"), "principalSchedule",
+            new[] { new { paymentDate = "2026-10-01", amount = 200_000m } });
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddMonths(6), amended)));
+
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.Schedule.Should().ContainSingle(row => row.PrincipalAmount == 200_000m);
+        projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(1_000_000m);
+    }
+
+    private static SecurityEconomicDefinitionRecord Change(SecurityEconomicDefinitionRecord definition, string key, object value)
+    {
+        var fields = JsonSerializer.Deserialize<Dictionary<string, object>>(definition.LegacyAssetSpecificTerms!.Value)!;
+        fields[key] = value;
+        return definition with { LegacyAssetSpecificTerms = JsonSerializer.SerializeToElement(fields) };
+    }
+
+    [Fact]
+    public async Task FrequencyChangeOnCommonBoundary_PreservesOnePrincipalAndOneCouponPerInterval()
+    {
+        var id = Guid.NewGuid();
+        var original = Definition(id, 1, 5m);
+        var amended = Definition(id, 2, 5m, frequency: "SemiAnnual");
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, original), (IssueInstant.AddYears(2), amended)));
+
+        var projection = await Project(id, amended, reader);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.Schedule.Select(r => r.InterestAmount).Should().Equal(50_000m, 50_000m, 25_000m, 25_000m, 25_000m, 25_000m);
+        projection.Schedule.Sum(r => r.PrincipalAmount).Should().Be(1_000_000m);
+    }
+
+    [Fact]
+    public async Task CurrencyChangeBetweenPeriods_RefusesCurrencylessAggregation()
+    {
+        var id = Guid.NewGuid();
+        var previous = Definition(id, 1, 5m) with { Currency = "EUR" };
+        var latest = Definition(id, 2, 6m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, previous), (IssueInstant.AddYears(2), latest)));
+
+        var refused = await Project(id, latest, reader);
+
+        refused!.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
+            .And.Contain("currency");
+        refused.Schedule.Should().BeEmpty();
     }
 
     [Fact]
@@ -167,6 +480,7 @@ public sealed class SecurityMasterCashFlowValidTimeTests
 
         projection!.BlockedReason.Should().BeNull();
         projection.Schedule.Should().HaveCount(4, "no row is dropped for predating the first valid-from");
+        projection.TermsCoverage.Should().Be(new StructuredCashFlowTermsCoverage(firstValidFrom, new DateOnly(2026, 1, 1), 2));
         projection.Schedule.Select(static row => row.InterestAmount).Should().Equal(50_000m, 50_000m, 50_000m, 60_000m);
     }
 
@@ -274,8 +588,8 @@ public sealed class SecurityMasterCashFlowValidTimeTests
     public async Task SwapDirectionReversalWithStableLegIds_RefusesNetAndPerLegSchedules()
     {
         var id = Guid.Parse("d37ec610-fdb8-48e3-bf6e-c16fb3399858");
-        var before = SwapDefinition(1, receiveFirst: true);
-        var latest = SwapDefinition(2, receiveFirst: false);
+        var before = SwapDefinition(id, 1, receiveFirst: true);
+        var latest = SwapDefinition(id, 2, receiveFirst: false);
         var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddYears(2), latest)));
         var standalone = await Project(id, latest, reader: null);
         standalone!.BlockedReason.Should().BeNull();
@@ -291,7 +605,26 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         refused.LegSchedules.Should().BeNullOrEmpty();
         refused.TermsPeriods.Should().BeNull();
 
-        SecurityEconomicDefinitionRecord SwapDefinition(long version, bool receiveFirst)
+    }
+
+    [Fact]
+    public async Task SwapRepricing_SelectsAccrualIntervalsBeforeNettingByPaymentDate()
+    {
+        var id = Guid.NewGuid();
+        var before = SwapDefinition(id, 1, receiveFirst: true);
+        var latest = SwapDefinition(id, 2, receiveFirst: true, receiveRate: 0.05m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddYears(2), latest)));
+
+        var projection = await Project(id, latest, reader);
+
+        projection!.BlockedReason.Should().BeNull();
+        projection.LegSchedules!.Single(leg => leg.LegId == "leg-a").Schedule
+            .Select(row => row.InterestAmount).Should().Equal(40_000m, 40_000m, 50_000m, 50_000m);
+        projection.Schedule.Select(row => row.InterestAmount).Should().Equal(10_000m, 10_000m, 20_000m, 20_000m);
+        projection.TermsCoverage!.RowsBeforeFirstValidFrom.Should().Be(0);
+    }
+
+    private static SecurityEconomicDefinitionRecord SwapDefinition(Guid id, long version, bool receiveFirst, decimal receiveRate = 0.04m, decimal? notional = 1_000_000m)
             => Definition(id, version, 0m) with
             {
                 AssetClass = "Derivative",
@@ -308,13 +641,12 @@ public sealed class SecurityMasterCashFlowValidTimeTests
                     legs = new[]
                     {
                         new { legId = "leg-a", legType = "Fixed", currency = "USD", direction = receiveFirst ? "Receive" : "Pay",
-                            fixedRate = 0.04m, notional = 1_000_000m, paymentFrequency = "Annual", dayCount = "30/360" },
+                            fixedRate = receiveRate, notional, paymentFrequency = "Annual", dayCount = "30/360" },
                         new { legId = "leg-b", legType = "Fixed", currency = "USD", direction = receiveFirst ? "Pay" : "Receive",
-                            fixedRate = 0.03m, notional = 1_000_000m, paymentFrequency = "Annual", dayCount = "30/360" }
+                            fixedRate = 0.03m, notional, paymentFrequency = "Annual", dayCount = "30/360" }
                     }
                 })
             };
-    }
 
     [Fact]
     public async Task SameLegSetAcrossTermPeriods_ComposesEachLegByPeriod()
@@ -379,11 +711,13 @@ public sealed class SecurityMasterCashFlowValidTimeTests
     private static async Task<StructuredCashFlowProjectionDto?> Project(
         Guid id,
         SecurityEconomicDefinitionRecord latest,
-        ISecurityTermsValidTimeReader? reader)
+        ISecurityTermsValidTimeReader? reader,
+        DateTimeOffset? asOf = null,
+        InstrumentProjectionRegistry? instruments = null)
     {
         var store = Substitute.For<ISecurityMasterCashFlowStore>();
         store.GetSourceAsync(id, Arg.Any<CancellationToken>())
-            .Returns(new SecurityCashFlowSourceDto(id, StructuredCashFlowSourceKind.CalculatedBullet, DateTimeOffset.UtcNow, false, null, null));
+            .Returns(new SecurityCashFlowSourceDto(id, StructuredCashFlowSourceKind.CalculatedBullet, IssueInstant, false, null, null));
         var query = Substitute.For<SecurityMasterQueryContract>();
         // The projection row is the latest definition read the way the valid-time composition reads
         // every other period, so the only difference between periods is their terms.
@@ -394,9 +728,9 @@ public sealed class SecurityMasterCashFlowValidTimeTests
             Array.Empty<IStructuredCashFlowProvider>(),
             query,
             NullLogger<SecurityMasterCashFlowService>.Instance,
-            validTime: reader);
+            validTime: reader, instruments: instruments);
 
-        return await service.GetProjectionAsOfAsync(id, StructuredCashFlowScenario.Base, AsOf);
+        return await service.GetProjectionAsOfAsync(id, StructuredCashFlowScenario.Base, asOf ?? AsOf);
     }
 
     private static SecurityEconomicDefinitionRecord Definition(
@@ -404,16 +738,18 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         long version,
         decimal couponRate,
         string cusip = "123456789",
-        bool declareUnit = true)
+        bool declareUnit = true,
+        string frequency = "Annual",
+        DateOnly? maturity = null)
     {
         object terms = declareUnit
             ? new
             {
                 issueDate = DateOnly.FromDateTime(IssueInstant.UtcDateTime),
-                maturity = Maturity,
+                maturity = maturity ?? Maturity,
                 par = 1_000_000m,
                 couponRate,
-                paymentFrequency = "Annual",
+                paymentFrequency = frequency,
                 dayCountConvention = "30/360",
                 assetClassTermsVersion = 2,
                 scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent" }
@@ -421,10 +757,10 @@ public sealed class SecurityMasterCashFlowValidTimeTests
             : new
             {
                 issueDate = DateOnly.FromDateTime(IssueInstant.UtcDateTime),
-                maturity = Maturity,
+                maturity = maturity ?? Maturity,
                 par = 1_000_000m,
                 couponRate,
-                paymentFrequency = "Annual",
+                paymentFrequency = frequency,
                 dayCountConvention = "30/360",
                 assetClassTermsVersion = 2
             };

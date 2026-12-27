@@ -87,10 +87,7 @@ internal sealed class BrokerOrderSweep(
             // Defensive: GetOpenOrdersAsync should already return only working orders, but a
             // terminal row slipping through would make the sweep report a failure over an order
             // that cannot fill.
-            .Where(static order => order.Status is OrderStatus.PendingNew
-                or OrderStatus.Accepted
-                or OrderStatus.PartiallyFilled
-                or OrderStatus.PendingCancel)
+            .Where(static order => OrderStatusFacts.IsWorking(order.Status))
             .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
             .ToList();
 
@@ -145,7 +142,7 @@ internal sealed class BrokerOrderSweep(
         ExecutionReport? report = null;
         try
         {
-            report = await CancelAtGatewayAsync(
+            report = await _gateway.CancelByIdentifierAsync(
                 new OrderCancellationIdentifier(
                     order.OrderId,
                     OrderCancellationIdentifierKind.BrokerOrderId),
@@ -206,10 +203,7 @@ internal sealed class BrokerOrderSweep(
                 ?? throw new InvalidOperationException("The broker did not return an open-order book.");
             return (
                 brokerOrders
-                    .Where(static order => order.Status is OrderStatus.PendingNew
-                        or OrderStatus.Accepted
-                        or OrderStatus.PartiallyFilled
-                        or OrderStatus.PendingCancel)
+                    .Where(static order => OrderStatusFacts.IsWorking(order.Status))
                     .DistinctBy(static order => order.OrderId, StringComparer.Ordinal)
                     .ToList(),
                 null);
@@ -222,13 +216,6 @@ internal sealed class BrokerOrderSweep(
             return (Array.Empty<BrokerOrder>(), exception.Message);
         }
     }
-
-    private Task<ExecutionReport> CancelAtGatewayAsync(
-        OrderCancellationIdentifier identifier,
-        CancellationToken ct) =>
-        _gateway is IExplicitOrderCancellationGateway explicitCancellationGateway
-            ? explicitCancellationGateway.CancelOrderAsync(identifier, ct)
-            : _gateway.CancelOrderAsync(identifier.Value, ct);
 }
 
 internal sealed record BrokerOrderCancellationEvidence(KillSwitchSweepFailure? Failure, ExecutionReport? Report);

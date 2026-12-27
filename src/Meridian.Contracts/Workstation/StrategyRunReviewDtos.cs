@@ -167,6 +167,15 @@ public static class StrategyRunReviewQueueTokens
     /// <summary>The latest review asked for more observation and still describes the run.</summary>
     public const string StateObserving = "observing";
 
+    /// <summary>
+    /// The run has no recorded end, and its monitoring reading asks for attention in a way no
+    /// review recorded since has answered.
+    /// </summary>
+    public const string StateRunningAttention = "running-attention";
+
+    /// <summary>The run has been open longer than the age limit the caller asked for and nobody has reviewed it.</summary>
+    public const string StateRunningReviewDue = "running-review-due";
+
     /// <summary>Nothing of the strategy was started after the adverse review.</summary>
     public const string FollowUpNone = "none";
 
@@ -214,6 +223,11 @@ public sealed record StrategyRunReviewFollowUpDto(
 /// Earlier ended runs of the same strategy, mode and account with no review, which this item stands for.
 /// </param>
 /// <param name="FollowUp">For an adverse review, what was started for the strategy afterwards; otherwise null.</param>
+/// <param name="RunningFindings">
+/// For a run with no recorded end, the monitoring findings that ask for attention, whether or not
+/// a review has answered them. Empty for an ended run.
+/// </param>
+/// <param name="ConditionSince">When the condition arose, where it is known and is not the latest review or the run's end.</param>
 public sealed record StrategyRunReviewQueueItemDto(
     string ItemId,
     string RunId,
@@ -237,12 +251,16 @@ public sealed record StrategyRunReviewQueueItemDto(
     bool HoldsLivePromotion,
     IReadOnlyList<string> DescendantLiveRunIds,
     int EarlierUnreviewedRunCount,
-    StrategyRunReviewFollowUpDto? FollowUp);
+    StrategyRunReviewFollowUpDto? FollowUp,
+    IReadOnlyList<StrategyRunMonitoringFindingDto>? RunningFindings = null,
+    DateTimeOffset? ConditionSince = null);
 
 /// <summary>How every paper and live run visible to the caller was read. The counts add up to <paramref name="DeployedRuns"/>.</summary>
-/// <param name="NotEnded">Unreviewed runs with no recorded end. A running run retains no result to review.</param>
+/// <param name="NotEnded">Unreviewed runs with no recorded end whose monitoring reading asks for nothing, or that could not be read.</param>
 /// <param name="ReviewedCurrent">Runs whose latest review supports them and still describes them.</param>
 /// <param name="EarlierUnreviewed">Unreviewed runs that a later run of the same strategy, mode and account stands for.</param>
+/// <param name="RunningAttention">Runs with no recorded end whose monitoring reading asks for attention.</param>
+/// <param name="RunningReviewDue">Unreviewed runs open longer than the caller's age limit.</param>
 public sealed record StrategyRunReviewQueueCountsDto(
     int DeployedRuns,
     int NotEnded,
@@ -252,7 +270,9 @@ public sealed record StrategyRunReviewQueueCountsDto(
     int ReviewStale,
     int Observing,
     int ReviewedCurrent,
-    int EarlierUnreviewed);
+    int EarlierUnreviewed,
+    int RunningAttention = 0,
+    int RunningReviewDue = 0);
 
 /// <summary>
 /// The paper and live runs that need a reviewer's attention, most pressing first. Reading it

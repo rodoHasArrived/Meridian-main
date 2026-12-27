@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Api;
 using Meridian.Core.Logging;
@@ -21,6 +22,14 @@ public sealed class ConfigTemplateGenerator
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
+
+    /// <summary>A template starts a new installation, so it carries that installation's settings.</summary>
+    private static string SerializeTemplate<T>(T config)
+    {
+        var document = (JsonObject)JsonSerializer.SerializeToNode(config, JsonOptions)!;
+        NewInstallationDefaults.AddTo(document);
+        return document.ToJsonString(JsonOptions);
+    }
 
     /// <summary>
     /// Generates a minimal configuration template.
@@ -58,7 +67,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Minimal",
             Description = "Minimal configuration with basic settings",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Basic
         };
     }
@@ -118,7 +127,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Full",
             Description = "Complete configuration template with all available options",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Advanced
         };
     }
@@ -158,7 +167,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Alpaca",
             Description = "Configuration for Alpaca Markets data streaming",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Provider,
             EnvironmentVariables = new Dictionary<string, string>
             {
@@ -225,7 +234,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Backfill",
             Description = "Configuration optimized for historical data backfill",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.UseCase
         };
     }
@@ -274,7 +283,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Production",
             Description = "Production-ready configuration with security and reliability settings",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Advanced,
             EnvironmentVariables = new Dictionary<string, string>
             {
@@ -357,7 +366,7 @@ public sealed class ConfigTemplateGenerator
         {
             Name = "Docker",
             Description = "Configuration template for Docker/container deployments with environment variable placeholders",
-            Json = JsonSerializer.Serialize(config, JsonOptions),
+            Json = SerializeTemplate(config),
             Category = ConfigTemplateCategory.Deployment,
             EnvironmentVariables = new Dictionary<string, string>
             {

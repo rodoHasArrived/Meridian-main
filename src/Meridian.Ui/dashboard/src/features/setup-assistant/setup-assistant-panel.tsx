@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
+import { compareSetupChecks, EvidenceLabel, GoalReview } from "./setup-review";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson, apiPostJson, apiPutJson } from "@/lib/api/http-client";
-import type { ApplySetupDataRootRequestDto, SetupAssistantPlanDto, SetupCapabilityDto, SetupDataRootApplyResultDto, SetupDataRootPreviewDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
+import type { ApplySetupDataRootRequestDto, SetupAssistantPlanDto, SetupCapabilityDto, SetupDataRootApplyResultDto, SetupDataRootPreviewDto, SetupGeneratedPricesDto, SetupGeneratedPricesResultDto, SetupPrerequisiteDto, SetupPlanStepDto, SetupUpgradeReadinessDto, UpdateSetupAssistantProgressRequestDto } from "@/types";
 import { DataDirectorySection } from "./data-directory-section";
 import { SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, SETUP_ASSISTANT_DATA_ROOT_ROUTE } from "./data-directory.view-model";
+import { GeneratedPricesSection, SETUP_ASSISTANT_GENERATED_PRICES_ROUTE, type GeneratedPricesApi } from "./generated-prices-section";
 import { UpgradeReadinessSection } from "./upgrade-readiness-section";
 import { SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE } from "./upgrade-readiness.view-model";
 import {
@@ -14,10 +15,12 @@ import {
   SETUP_ASSISTANT_RECHECK_ROUTE,
   SETUP_ASSISTANT_ROUTE,
   addCapabilityRequest,
+  canRemoveCapability,
   buildSetupAssistantViewModel,
   formatFreeSpace,
   presentCapabilityStatus,
   presentPrerequisiteStatus,
+  removeCapabilityRequest,
   selectProfileRequest,
   toggleDeferralRequest
 } from "./setup-assistant.view-model";
@@ -32,15 +35,21 @@ export interface SetupAssistantApi {
   previewDataRoot?: (proposedDataRoot: string) => Promise<SetupDataRootPreviewDto>;
   /** Explicit, host-rechecked save of DataRoot (needs ModifyConfig). */
   applyDataRoot?: (request: ApplySetupDataRootRequestDto) => Promise<SetupDataRootApplyResultDto>;
+  /** Turn the built-in generated price source on or off; omitted where the host does not offer it. */
+  generatedPrices?: GeneratedPricesApi;
 }
 
 export const defaultSetupAssistantApi: SetupAssistantApi = {
-  load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, allowDevelopmentFallback: false }),
-  update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request),
-  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE),
-  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { allowDevelopmentFallback: false }),
+  load: (signal) => apiGetJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_ROUTE, { signal, requireCompleteResponse: true }),
+  update: (request) => apiPutJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_PROGRESS_ROUTE, request, { requireCompleteResponse: true }),
+  recheck: () => apiPostJson<SetupAssistantPlanDto>(SETUP_ASSISTANT_RECHECK_ROUTE, undefined, { requireCompleteResponse: true }),
+  assessUpgrade: () => apiGetJson<SetupUpgradeReadinessDto>(SETUP_ASSISTANT_UPGRADE_READINESS_ROUTE, { requireCompleteResponse: true }),
   previewDataRoot: (proposedDataRoot) => apiPostJson<SetupDataRootPreviewDto>(SETUP_ASSISTANT_DATA_ROOT_PREVIEW_ROUTE, { proposedDataRoot }),
-  applyDataRoot: (request) => apiPutJson<SetupDataRootApplyResultDto>(SETUP_ASSISTANT_DATA_ROOT_ROUTE, request)
+  applyDataRoot: (request) => apiPutJson<SetupDataRootApplyResultDto>(SETUP_ASSISTANT_DATA_ROOT_ROUTE, request),
+  generatedPrices: {
+    load: (signal) => apiGetJson<SetupGeneratedPricesDto>(SETUP_ASSISTANT_GENERATED_PRICES_ROUTE, { signal }),
+    update: (request) => apiPutJson<SetupGeneratedPricesResultDto>(SETUP_ASSISTANT_GENERATED_PRICES_ROUTE, request)
+  }
 };
 
 /**
@@ -54,27 +63,41 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const profileSelectId = useId();
+  const [refreshingStorage, setRefreshingStorage] = useState(false);
+  const [showGeneratedPrices, setShowGeneratedPrices] = useState(false);
+  const requestId = useRef(0);
+  const [planRevision, setPlanRevision] = useState(0);
+  const [changes, setChanges] = useState<string[] | null>(null);
 
   useEffect(() => {
+    requestId.current++;
+    setChanges(null);
+    setBusy(false);
     const controller = new AbortController();
     setPlan(null);
     setError(null);
     api.load(controller.signal)
       .then((result) => { if (!controller.signal.aborted) setPlan(result); })
-      .catch((reason: unknown) => {
+      .catch(() => {
         if (controller.signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : "Setup readiness could not be loaded.");
+        setError("Check the host connection and your sign-in");
       });
     return () => controller.abort();
   }, [api, attempt]);
 
-  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false) => {
+  const run = useCallback(async (action: () => Promise<SetupAssistantPlanDto>, checking = false, previous?: SetupAssistantPlanDto) => {
+    const id = ++requestId.current;
     setBusy(true);
+    setChanges(null);
     try {
-      setPlan(await action());
+      const next = await action();
+      if (id !== requestId.current) return;
+      if (previous) setChanges(compareSetupChecks(previous, next));
+      setPlanRevision(value => value + 1);
+      setPlan(next);
       setError(null);
     } catch (reason: unknown) {
+      if (id !== requestId.current) return;
       if (checking) {
         setPlan(null);
         setError("The host could not verify the current prerequisites.");
@@ -82,7 +105,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
         setError(describeSaveFailure(reason));
       }
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   }, []);
 
@@ -100,35 +123,26 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
     );
   }
 
-  const selectedProfile = plan.profiles.find((profile) => profile.id === vm.selectedProfileId);
-
   return (
     <section aria-label="Setup Assistant" className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">Setup Assistant</h2>
         <Link className="ml-auto text-sm underline underline-offset-4" to="/setup">Review workspace setup</Link>
-        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck, true)}>
+        <Button size="sm" variant="outline" busy={busy} busyLabel="Rechecking…" onClick={() => void run(api.recheck, true, plan)}>
           Recheck readiness
         </Button>
       </div>
+      {refreshingStorage ? <p role="status">Refreshing storage evidence…</p> : <>
       <p className="text-sm text-foreground" aria-live="polite">{vm.summary}</p>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-start">
-        <label htmlFor={profileSelectId} className="text-sm font-medium">What do you want to do with Meridian?</label>
-        <div className="space-y-1">
-          <Select
-            id={profileSelectId}
-            value={vm.selectedProfileId}
-            disabled={busy}
-            onChange={(event) => { if (event.target.value) void run(() => api.update(selectProfileRequest(event.target.value))); }}
-          >
-            <option value="">Choose a goal…</option>
-            {plan.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-          </Select>
-          {selectedProfile ? <p className="text-xs text-muted-foreground">{selectedProfile.description}</p> : null}
+      {changes && (
+        <div role="status" className="space-y-1 border-l-2 border-border pl-3 text-sm">
+          <p className="font-medium">{changes.length ? "Status changes since the previous check" : "No status changes for the selected capabilities or their prerequisites."}</p>
+          {changes.length > 0 && <ul>{changes.map((change, index) => <li key={index}>{change}</li>)}</ul>}
         </div>
-      </div>
+      )}
+      <GoalReview key={planRevision} plan={plan} busy={busy} onApply={id => void run(() => api.update(selectProfileRequest(id)))} />
 
       {vm.activeSteps.length > 0 ? (
         <div className="space-y-2">
@@ -157,6 +171,7 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
                 <div className="space-y-1 text-sm text-muted-foreground">
                   <p>{capability.outcome}</p>
                   <p>{capability.statusDetail}</p>
+                  <CapabilityPrerequisites capability={capability} prerequisites={plan.prerequisites} />
                   {capability.hasRegressed && capability.lastVerifiedAtUtc
                     ? <p className="text-foreground">Was verified ready on {new Date(capability.lastVerifiedAtUtc).toLocaleString()}; it is no longer ready.</p>
                     : null}
@@ -164,9 +179,17 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
                     ? <ul className="list-disc pl-5 text-xs">{capability.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
                     : null}
                 </div>
-                {capability.firstUseRoute && capability.firstUseLabel
-                  ? <Link className="whitespace-nowrap text-sm text-foreground underline decoration-dotted underline-offset-4" to={capability.firstUseRoute}>{capability.firstUseLabel}</Link>
-                  : <span />}
+                <div className="flex flex-col items-start gap-2">
+                  {capability.firstUseRoute && capability.firstUseLabel
+                    ? <Link className="whitespace-nowrap text-sm text-foreground underline decoration-dotted underline-offset-4" to={capability.firstUseRoute}>{capability.firstUseLabel}</Link>
+                    : null}
+                  {canRemoveCapability(plan, capability.id)
+                    ? <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove ${capability.label} from my setup`}
+                        onClick={() => void run(() => api.update(removeCapabilityRequest(plan, capability.id)))}>
+                        Remove from my setup
+                      </Button>
+                    : null}
+                </div>
               </li>
             );
           })}
@@ -210,6 +233,19 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
         </details>
       ) : null}
 
+      </>}
+
+      {api.generatedPrices ? (
+        <details className="text-sm" onToggle={(event) => setShowGeneratedPrices(event.currentTarget.open)}>
+          <summary className="cursor-pointer font-medium">Generated prices for offline work</summary>
+          <div className="mt-2">
+            {showGeneratedPrices
+              ? <GeneratedPricesSection api={api.generatedPrices} onChanged={() => void run(() => api.load(), true)} />
+              : null}
+          </div>
+        </details>
+      ) : null}
+
       {api.previewDataRoot && api.applyDataRoot ? (
         <details className="text-sm" open={plan.environment.dataRootChangePendingRestart || undefined}>
           <summary className="cursor-pointer font-medium">Change the data directory</summary>
@@ -218,15 +254,24 @@ export function SetupAssistantPanel({ api = defaultSetupAssistantApi }: { api?: 
               environment={plan.environment}
               labels={vm.capabilityLabels}
               api={{ preview: api.previewDataRoot, apply: api.applyDataRoot }}
-              onSaved={() => void run(() => api.load())}
+              onSaved={() => {
+                // A save (including an uncertain response) invalidates evidence about both roots.
+                setRefreshingStorage(true);
+                void run(() => api.load(), true).finally(() => setRefreshingStorage(false));
+              }}
             />
           </div>
         </details>
       ) : null}
 
-      {api.assessUpgrade ? <UpgradeReadinessSection assess={api.assessUpgrade} /> : null}
+      {!refreshingStorage && api.assessUpgrade ? (
+        <UpgradeReadinessSection
+          key={JSON.stringify([plan.environment.dataRoot, plan.environment.effectiveDataRoot, plan.environment.applicationVersion])}
+          assess={api.assessUpgrade}
+        />
+      ) : null}
 
-      <details className="text-sm">
+      <details className="text-sm" hidden={refreshingStorage}>
         <summary className="cursor-pointer font-medium">This installation</summary>
         <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[12rem_minmax(0,1fr)]">
           <dt className="text-muted-foreground">Version</dt><dd>{plan.environment.applicationVersion}</dd>
@@ -258,8 +303,8 @@ export function describeSaveFailure(reason: unknown): string {
   if (/\b401\b|authentication/i.test(message)) {
     return "Saving setup progress requires signing in. Sign in and reopen Settings to load your saved plan.";
   }
-  return message
-    ? `${message}. Reopen Settings to confirm your saved progress.`
+  return message === "Unknown setup profile"
+    ? "Unknown setup profile. Reopen Settings to load current choices."
     : "The setup change could not be saved. Reopen Settings to confirm your saved progress.";
 }
 
@@ -267,6 +312,7 @@ function CapabilityPrerequisites({ capability, prerequisites }: {
   capability: SetupCapabilityDto;
   prerequisites: SetupPrerequisiteDto[];
 }) {
+  if (!capability.requiredPrerequisiteIds.length && !capability.optionalPrerequisiteIds.length) return null;
   return (
     <details className="w-full text-sm">
       <summary className="cursor-pointer">Inspect prerequisites for {capability.label}</summary>
@@ -279,9 +325,8 @@ function CapabilityPrerequisites({ capability, prerequisites }: {
             {ids.map(id => {
               const item = prerequisites.find(candidate => candidate.id === id);
               if (!item) return <li key={id}>{id} — evidence unavailable</li>;
-              const status = presentPrerequisiteStatus(item.status);
               return <li key={id}>
-                <span>{item.label}</span> <StatusBadge status={status.severity} label={status.label} />
+                <EvidenceLabel item={item} />
                 <p>{item.detail}</p>
                 {item.remediation && <p>{item.remediation.summary}</p>}
                 {item.remediation?.route && item.remediation.actionLabel &&

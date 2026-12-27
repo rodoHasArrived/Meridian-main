@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
-using Meridian.Reporting;
 using Meridian.Contracts.Workstation;
+using Meridian.Reporting;
+using Meridian.Reporting.ReadModels;
 using Meridian.Storage.Export;
 using static Meridian.Contracts.Text.TextPrimitives;
 
@@ -95,7 +95,7 @@ public sealed partial class ReportPackRunReadService
         new("label", "string", "Human-readable consolidation label."),
         new("scope", "string", "Consolidation scope: Company, Fund, or Entity."),
         new("currency", "string", "Reporting currency."),
-        new("isReady", "boolean", "Whether the row has source-backed records."),
+        new("isReady", "boolean", "Whether the account figures are source-backed. False for a row with strategy runs only."),
         new("fundCount", "integer", "Distinct fund count represented by the row."),
         new("entityCount", "integer", "Distinct legal/entity count represented by the row."),
         new("accountCount", "integer", "Contributing account source count."),
@@ -109,7 +109,8 @@ public sealed partial class ReportPackRunReadService
         new("shadowNavVariance", "decimal", "Shadow NAV variance against aggregate net exposure."),
         new("sourceCount", "integer", "Contributing account plus run source count."),
         new("readinessSummary", "string", "Source-backed readiness description."),
-        new("versionStamp", "string", "Deterministic export/consolidation version marker.")
+        new("versionStamp", "string", "Deterministic export/consolidation version marker."),
+        .. CrossFundStrategyRunColumns.All
     ];
 
     private readonly IReportingTemplateCatalog _templateCatalog;
@@ -199,11 +200,14 @@ public sealed partial class ReportPackRunReadService
         // Production composition supplies the canonical delivery authority. In that mode the
         // legacy workflow and GUID-based delivery records are compatibility-only and must not be
         // presented as reporting truth, even when their services remain registered for local reads.
-        var allWorkflowRecords = includeCompatibilitySources
-            ? _workflowService?.ListRecords(200) ?? []
-            : [];
+        // Capped after the access filter: capping first let other tenants' newer packs crowd out
+        // the caller's own.
+        var workflowRecordPage = includeCompatibilitySources
+            ? _workflowService?.ListAccessibleRecordPage(200, accessContext) ?? AccessibleReportPackRecordPage.Empty
+            : AccessibleReportPackRecordPage.Empty;
+        var workflowRecords = workflowRecordPage.Records;
         var allDeliveryAttempts = includeCompatibilitySources
-            ? _deliveryService?.ListAttempts(500) ?? []
+            ? _deliveryService?.ListAllAttempts() ?? []
             : [];
         var allSchedules = _scheduleService?.ListSchedules(accessContext, 100) ?? [];
         var runSnapshots = ListRunSnapshots(accessContext, 200);
@@ -221,7 +225,6 @@ public sealed partial class ReportPackRunReadService
         var templatesById = templates
             .GroupBy(static template => template.TemplateId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var workflowRecords = FilterWorkflowRecords(allWorkflowRecords, accessContext);
         var runs = BuildRecentRuns(
             Math.Clamp(recentRunLimit, 1, 200),
             familyByTemplate,
@@ -231,7 +234,7 @@ public sealed partial class ReportPackRunReadService
         var deliveryAttempts = ReportingDeliveryReadModelSecurity.FilterVisibleAttempts(
             allDeliveryAttempts,
             accessContext,
-            allWorkflowRecords,
+            workflowRecords,
             runSnapshots);
         var schedules = FilterSchedules(
             allSchedules,
@@ -268,7 +271,7 @@ public sealed partial class ReportPackRunReadService
         var scopedDeliveryAttemptCount = deliveryAttempts.Count;
         var scopedWorkflowRecordCount = accessContext?.RequireBoundScope == true
             ? workflowRecords.Count
-            : allWorkflowRecords.Count;
+            : workflowRecords.Count + workflowRecordPage.InaccessibleCount;
         var hiddenStructuredExportCount = 0;
         var accessAudit = BuildAccessAuditSummary(
             accessContext,
@@ -315,7 +318,8 @@ public sealed partial class ReportPackRunReadService
             DailyWork: dailyWork,
             StarterKits: starterKits,
             StarterKitState: starterKitState,
-            CanonicalDeliveries: includeCompatibilitySources ? null : []);
+            CanonicalDeliveries: includeCompatibilitySources ? null : [],
+            RecordLimitWarning: workflowRecordPage.LimitWarning);
     }
 
     public static WorkstationReportingPayload BuildFallbackPayload() =>
@@ -1054,7 +1058,7 @@ public sealed partial class ReportPackRunReadService
             ("tags", string.Join("|", row.Tags)));
 
     internal static IReadOnlyDictionary<string, string> BuildReportWriterCrossFundRow(CrossFundReportingConsolidationDto row) =>
-        BuildReportWriterRow(
+        BuildReportWriterRow([
             ("dataset", "cross-fund-consolidation"),
             ("consolidationId", row.ConsolidationId),
             ("label", row.Label),
@@ -1078,7 +1082,8 @@ public sealed partial class ReportPackRunReadService
             ("shadowNavVariance", FormatStructuredDecimal(row.ShadowNavVariance)),
             ("sourceCount", row.SourceCount.ToString(CultureInfo.InvariantCulture)),
             ("readinessSummary", row.ReadinessSummary),
-            ("versionStamp", row.VersionStamp));
+            ("versionStamp", row.VersionStamp),
+            .. CrossFundStrategyRunColumns.ValuesOf(row)]);
 
     private static IReadOnlyDictionary<string, string> BuildReportWriterRow(params (string Key, string? Value)[] values)
     {
@@ -1179,7 +1184,7 @@ public sealed partial class ReportPackRunReadService
         (reporting.CrossFundConsolidations ?? [])
             .OrderBy(static row => row.Scope)
             .ThenBy(static row => row.Label, StringComparer.OrdinalIgnoreCase)
-            .Select(static row => BuildStructuredRow(
+            .Select(static row => BuildStructuredRow([
                 ("consolidationId", row.ConsolidationId),
                 ("label", row.Label),
                 ("scope", row.Scope.ToString()),
@@ -1198,7 +1203,8 @@ public sealed partial class ReportPackRunReadService
                 ("shadowNavVariance", FormatStructuredDecimal(row.ShadowNavVariance)),
                 ("sourceCount", row.SourceCount.ToString(CultureInfo.InvariantCulture)),
                 ("readinessSummary", row.ReadinessSummary),
-                ("versionStamp", row.VersionStamp)))
+                ("versionStamp", row.VersionStamp),
+                .. CrossFundStrategyRunColumns.ValuesOf(row)]))
             .ToArray();
 
     private static IReadOnlyDictionary<string, string?> BuildStructuredRow(params (string Key, string? Value)[] values)
@@ -2697,7 +2703,7 @@ public sealed partial class ReportPackRunReadService
         {
             foreach (var grid in manifest.ReportWriterGrids)
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -2723,7 +2729,7 @@ public sealed partial class ReportPackRunReadService
 
         foreach (var artifact in manifest.Artifacts.Where(static artifact => artifact.StartsWith("report-writer://", StringComparison.OrdinalIgnoreCase)))
         {
-            var gridId = ExtractReportWriterGridId(artifact);
+            var gridId = ReportWriterGridValidation.ExtractGridId(artifact);
             if (gridId is null)
             {
                 continue;
@@ -2731,7 +2737,7 @@ public sealed partial class ReportPackRunReadService
 
             if (templateGrids.TryGetValue(gridId, out var grid))
             {
-                var validation = BuildGeneratedGridValidationSummary(grid.GridId, manifest.RenderedReportWriterGrids);
+                var validation = ReportWriterGridValidation.Summarize(grid.GridId, manifest.RenderedReportWriterGrids);
                 yield return new WorkstationGeneratedReportWriterGridPayload(
                     grid.GridId,
                     grid.Title,
@@ -2747,7 +2753,7 @@ public sealed partial class ReportPackRunReadService
                 continue;
             }
 
-            var generatedValidation = BuildGeneratedGridValidationSummary(gridId, manifest.RenderedReportWriterGrids);
+            var generatedValidation = ReportWriterGridValidation.Summarize(gridId, manifest.RenderedReportWriterGrids);
             yield return new WorkstationGeneratedReportWriterGridPayload(
                 gridId,
                 gridId,
@@ -2761,82 +2767,6 @@ public sealed partial class ReportPackRunReadService
                 generatedValidation.Warning,
                 generatedValidation.Failed);
         }
-    }
-
-    private static (string? Summary, int? Passed, int? Warning, int? Failed) BuildGeneratedGridValidationSummary(
-        string gridId,
-        System.Collections.Immutable.ImmutableArray<ReportWriterGridRenderDto> renderedGrids)
-    {
-        if (renderedGrids.IsDefaultOrEmpty)
-        {
-            return (null, null, null, null);
-        }
-
-        var renderedGrid = renderedGrids.FirstOrDefault(grid =>
-            string.Equals(grid.GridId, gridId, StringComparison.OrdinalIgnoreCase));
-        if (renderedGrid is null)
-        {
-            return (null, null, null, null);
-        }
-
-        var checks = ResolveReportWriterGridValidationChecks(renderedGrid);
-        if (checks.Count == 0)
-        {
-            return (null, null, null, null);
-        }
-
-        var passed = checks.Count(static check => string.Equals(check.Status, "Passed", StringComparison.OrdinalIgnoreCase));
-        var warning = checks.Count(static check => string.Equals(check.Status, "Warning", StringComparison.OrdinalIgnoreCase));
-        var failed = checks.Count - passed - warning;
-        var summary = failed > 0
-            ? $"{passed} passed / {checks.Count} checks, {failed} failed"
-            : warning > 0
-                ? $"{passed} passed / {checks.Count} checks, {warning} review"
-                : $"{passed} passed / {checks.Count} checks";
-        return (summary, passed, warning, failed);
-    }
-
-    private static IReadOnlyList<ReportWriterGridValidationCheckDto> ResolveReportWriterGridValidationChecks(
-        ReportWriterGridRenderDto grid) =>
-        grid.ValidationChecks is { Count: > 0 }
-            ? grid.ValidationChecks
-            :
-            [
-                new ReportWriterGridValidationCheckDto(
-                    "row-count",
-                    grid.Lineage is null || grid.Lineage.OutputRowCount == grid.Rows.Count ? "Passed" : "Failed",
-                    grid.Lineage is null
-                        ? $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); no lineage row count was retained."
-                        : $"Rendered {grid.Rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} row(s); lineage expected {grid.Lineage.OutputRowCount.ToString(System.Globalization.CultureInfo.InvariantCulture)}."),
-                new ReportWriterGridValidationCheckDto(
-                    "column-dictionary",
-                    "Passed",
-                    $"Dictionary covers {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} of {grid.Columns.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} rendered column(s)."),
-                new ReportWriterGridValidationCheckDto(
-                    "source-field-lineage",
-                    grid.Lineage is { SourceFields.Count: > 0 } ? "Passed" : "Warning",
-                    grid.Lineage is { SourceFields.Count: > 0 }
-                        ? $"Lineage retains {grid.Lineage.SourceFields.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} source field(s)."
-                        : "No source field lineage was retained with this grid."),
-                new ReportWriterGridValidationCheckDto(
-                    "warnings",
-                    grid.Warnings.Count == 0 ? "Passed" : "Warning",
-                    grid.Warnings.Count == 0
-                        ? "No render warnings were retained."
-                        : $"{grid.Warnings.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)} render warning(s) retained: {string.Join("; ", grid.Warnings)}")
-            ];
-
-    private static string? ExtractReportWriterGridId(string artifact)
-    {
-        const string marker = "/grids/";
-        var index = artifact.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        if (index < 0)
-        {
-            return null;
-        }
-
-        var gridId = artifact[(index + marker.Length)..].Trim();
-        return string.IsNullOrWhiteSpace(gridId) ? null : gridId;
     }
 
     private static IEnumerable<string> BuildGenericRunDrilldownArtifacts(ReportingOutputManifest manifest)

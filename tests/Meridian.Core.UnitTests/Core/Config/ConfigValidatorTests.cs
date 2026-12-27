@@ -23,6 +23,19 @@ public class ConfigValidatorTests
         result.IsValid.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(12, true)]
+    [InlineData(-2, false)]
+    public void Validate_StreamingReconnectLimit_AcceptsMinusOneAndUp(int? limit, bool valid)
+    {
+        var config = new AppConfig(DataSources: new DataSourcesConfig { MaxReconnectAttempts = limit });
+
+        _validator.Validate(config).IsValid.Should().Be(valid);
+    }
+
     [Fact]
     public void Validate_EmptyDataRoot_IsInvalid()
     {
@@ -124,6 +137,53 @@ public class ConfigValidatorTests
         options.Port.Should().Be(7497);
         options.ClientId.Should().Be(1);
         options.UsePaperTrading.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(17)]
+    public void IBOptions_DefaultClientIds_KeepBrokerageOnTheBaseIdAndAreDistinct(int clientId)
+    {
+        var options = new IBOptions(ClientId: clientId);
+
+        options.ResolveClientIds().Should().Be(
+            new IBClientIdAssignments(clientId, clientId + 1, clientId + 2, clientId + 3));
+        ConfigValidationPipeline.CreateDefault()
+            .Validate(new AppConfig(DataSource: DataSourceKind.IB, IB: options))
+            .Should().NotContain(result => result.IsError);
+    }
+
+    [Theory]
+    [InlineData(7, 7, null, "Brokerage and Data share client ID 7")]
+    // An override can also collide with a role left on its default: base 1 puts Data on 2.
+    [InlineData(null, null, 2, "Data and Backfill share client ID 2")]
+    public void ConfigValidationPipeline_RejectsSharedIbClientIds(int? brokerage, int? data, int? backfill, string conflict)
+    {
+        var config = new AppConfig(
+            DataSource: DataSourceKind.IB,
+            IB: new IBOptions(ClientIds: new IBClientIdOptions(brokerage, data, backfill)));
+
+        var error = ConfigValidationPipeline.CreateDefault().Validate(config)
+            .Should().ContainSingle(result => result.IsError).Subject;
+
+        error.Property.Should().Be("IB.ClientIds");
+        error.Message.Should().StartWith(IBOptionsValidator.DuplicateClientIdErrorCode).And.Contain(conflict);
+        error.Suggestion.Should().NotBeNullOrWhiteSpace();
+        _validator.Validate(config).Errors.Should().ContainSingle()
+            .Which.ErrorCode.Should().Be(IBOptionsValidator.DuplicateClientIdErrorCode);
+    }
+
+    [Fact]
+    public void ConfigValidationPipeline_RejectsNegativeIbRoleClientId()
+    {
+        var config = new AppConfig(
+            DataSource: DataSourceKind.IB,
+            IB: new IBOptions(ClientIds: new IBClientIdOptions(Backfill: -1)));
+
+        ConfigValidationPipeline.CreateDefault().Validate(config)
+            .Should().ContainSingle(result => result.IsError)
+            .Which.Property.Should().Be("IB.ClientIds");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+import { LocalDateText } from "@/components/ui/local-date-text";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -97,7 +98,7 @@ export function IntercompanyAgreementOverview({ agreementId, asOf, initialLedger
     {busy ? <p role="status" className="text-sm">Loading the agreement overview…</p> : null}
     {error ? <StatusBanner role="alert" tone="warning" title="Agreement overview unavailable" detail={error} /> : null}
     {overview ? <>
-      <p className="text-sm">{overview.header.effectiveStatus} as of {overview.header.asOf}
+      <p className="text-sm">{overview.header.effectiveStatus} as of <LocalDateText value={overview.header.asOf} />
         {overview.header.daysToExpiry != null ? ` · ends in ${overview.header.daysToExpiry} days` : ""}
         {overview.header.pendingProposalState ? ` · ${overview.header.pendingProposalAction ?? "Pending"} proposal ${overview.header.pendingProposalState}` : ""}</p>
       {overview.upcomingDates.length

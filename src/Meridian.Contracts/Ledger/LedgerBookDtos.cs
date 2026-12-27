@@ -48,7 +48,7 @@ public enum LedgerPostingKindDto
     /// Period-close closing entries. Produced only by the governed period-close workflow after
     /// human approval, these are the sanctioned exception to the closed-period posting bar: they
     /// finalize the period being closed by zeroing temporary accounts and rolling net income to
-    /// retained earnings, so the posting guard permits them into soft- and hard-closed periods.
+    /// retained earnings, so the posting guard permits them only into soft-closed periods.
     /// </summary>
     ClosingEntry = 2
 }
@@ -339,6 +339,13 @@ public sealed record LedgerPeriodTrialBalanceLineDto(
     public string? BalanceProofSubjectId { get; init; }
     public LedgerAmountScopeDto? BalanceProofScope { get; init; }
     public string? BalanceProofCurrency { get; init; }
+
+    /// <summary>
+    /// The Number Passport handle for this row's net balance, issued only when the row is bound to a
+    /// single-basis population. Omitted otherwise, so the row shows that no passport is available.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Meridian.Contracts.Workstation.AmountPassportReferenceDto? BalanceAmountPassport { get; init; }
 }
 
 public sealed record LedgerPeriodSummaryDto(

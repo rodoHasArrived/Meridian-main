@@ -395,8 +395,155 @@ public sealed class PermissionValidationResponse
     public string[]? Issues { get; set; }
 }
 
-// NOTE: SelfTest*, ErrorCodes*, ShowConfig*, QuickCheck* models are defined in DiagnosticsService.cs
-// to avoid duplication and maintain single source of truth
+// Quick Check
+/// <summary>
+/// Reports a quick diagnostic check's success, overall status, and component findings.
+/// </summary>
+public sealed class QuickCheckResult
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public string Overall { get; set; } = string.Empty;
+    public List<QuickCheckItem> Checks { get; set; } = new();
+}
+
+/// <summary>
+/// Carries API overall quick-check status and individual findings.
+/// </summary>
+public sealed class QuickCheckResponse
+{
+    public string Overall { get; set; } = string.Empty;
+    public List<QuickCheckItem>? Checks { get; set; }
+}
+
+/// <summary>
+/// Describes a named quick-check status with optional supporting details.
+/// </summary>
+public sealed class QuickCheckItem
+{
+    public string Name { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string? Details { get; set; }
+}
+
+// Show Config
+/// <summary>
+/// Reports configuration-query success and the resulting configuration sections.
+/// </summary>
+public sealed class ShowConfigResult
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public List<ConfigSection> Sections { get; set; } = new();
+}
+
+/// <summary>
+/// Carries API configuration sections for diagnostic display.
+/// </summary>
+public sealed class ShowConfigResponse
+{
+    public List<ConfigSection>? Sections { get; set; }
+}
+
+/// <summary>
+/// Groups diagnostic configuration items under a section name.
+/// </summary>
+public sealed class ConfigSection
+{
+    public string Name { get; set; } = string.Empty;
+    public List<ConfigItem> Items { get; set; } = new();
+}
+
+/// <summary>
+/// Describes a configuration key, its value and source, and whether it is sensitive.
+/// </summary>
+public sealed class ConfigItem
+{
+    public string Key { get; set; } = string.Empty;
+    public string? Value { get; set; }
+    public string? Source { get; set; }
+    public bool IsSensitive { get; set; }
+}
+
+// Error Codes
+/// <summary>
+/// Reports error-catalog query success and the available error descriptions.
+/// </summary>
+public sealed class ErrorCodesResult
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public List<ErrorCodeInfo> ErrorCodes { get; set; } = new();
+}
+
+/// <summary>
+/// Carries the API error-code catalog for diagnostic lookup.
+/// </summary>
+public sealed class ErrorCodesResponse
+{
+    public List<ErrorCodeInfo>? ErrorCodes { get; set; }
+}
+
+/// <summary>
+/// Explains an error code's category, severity, meaning, and optional resolution.
+/// </summary>
+public sealed class ErrorCodeInfo
+{
+    public string Code { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string? Resolution { get; set; }
+    public string Severity { get; set; } = string.Empty;
+}
+
+// Self Test
+/// <summary>
+/// Selects storage, provider, configuration, and network checks for a diagnostic self-test.
+/// </summary>
+public sealed class SelfTestOptions
+{
+    public bool TestStorage { get; set; } = true;
+    public bool TestProviders { get; set; } = true;
+    public bool TestConfiguration { get; set; } = true;
+    public bool TestNetwork { get; set; } = true;
+}
+
+/// <summary>
+/// Reports self-test success with individual checks and passed, failed, and skipped totals.
+/// </summary>
+public sealed class SelfTestResult
+{
+    public bool Success { get; set; }
+    public string? Error { get; set; }
+    public List<SelfTestItem> Tests { get; set; } = new();
+    public int PassedCount { get; set; }
+    public int FailedCount { get; set; }
+    public int SkippedCount { get; set; }
+}
+
+/// <summary>
+/// Carries API self-test checks and aggregate outcome counts.
+/// </summary>
+public sealed class SelfTestResponse
+{
+    public bool AllPassed { get; set; }
+    public List<SelfTestItem>? Tests { get; set; }
+    public int PassedCount { get; set; }
+    public int FailedCount { get; set; }
+    public int SkippedCount { get; set; }
+}
+
+/// <summary>
+/// Describes a categorized self-test's status, message, and duration in milliseconds.
+/// </summary>
+public sealed class SelfTestItem
+{
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string? Message { get; set; }
+    public double DurationMs { get; set; }
+}
 
 
 

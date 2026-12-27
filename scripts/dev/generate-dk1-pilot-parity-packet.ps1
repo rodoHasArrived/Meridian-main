@@ -3,6 +3,9 @@ param(
     [string]$OutputRoot = "artifacts/provider-validation/_automation",
     [string]$SummaryJsonPath = "",
     [string]$OperatorSignoffPath = "",
+    # The paper run this packet supports for live promotion, and that run's input hash. Give both or neither.
+    [string]$PromotionRunId = "",
+    [string]$PromotionInputHashSha256 = "",
     [switch]$AllowFailedSummary,
     [string]$CheckpointPath = "",
     [string[]]$ForceCheckpointStep = @(),
@@ -12,6 +15,15 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'SharedPreflight.ps1')
+
+$PromotionRunId = $PromotionRunId.Trim()
+$PromotionInputHashSha256 = $PromotionInputHashSha256.Trim().ToLowerInvariant()
+if ([string]::IsNullOrEmpty($PromotionRunId) -ne [string]::IsNullOrEmpty($PromotionInputHashSha256)) {
+    throw "Specify both -PromotionRunId and -PromotionInputHashSha256, or neither."
+}
+if (-not [string]::IsNullOrEmpty($PromotionInputHashSha256) -and $PromotionInputHashSha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "-PromotionInputHashSha256 must be a 64-character hexadecimal SHA-256."
+}
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $PSScriptRoot "SharedCheckpoint.ps1")
@@ -60,6 +72,8 @@ $checkpoint = Initialize-MeridianCheckpoint `
         summaryJsonPath = $SummaryJsonPath
         operatorSignoffPath = $OperatorSignoffPath
         allowFailedSummary = [bool]$AllowFailedSummary
+        promotionRunId = $PromotionRunId
+        promotionInputHashSha256 = $PromotionInputHashSha256
     }) `
     -ForceStep $ForceCheckpointStep `
     -AllowInputMismatch:$AllowCheckpointInputMismatch
@@ -909,6 +923,13 @@ $packet = [ordered]@{
     operatorSignoff = $null
     blockers = @($blockers)
 }
+if (-not [string]::IsNullOrEmpty($PromotionRunId)) {
+    # Live promotion accepts the packet only for this run with these inputs.
+    $packet.promotionSubject = [ordered]@{
+        runId = $PromotionRunId
+        inputHashSha256 = $PromotionInputHashSha256
+    }
+}
 
 $expectedPacketReview = Get-PacketReview -Packet $packet -Path $jsonPath
 $operatorSignoff = Get-OperatorSignoffPacket `
@@ -930,6 +951,7 @@ $md = @(
     "- Source summary: ``$($packet.sourceSummary)``",
     "- Source result: $($packet.sourceResult)",
     "- Packet status: $($packet.status)",
+    "- Promotion subject: $(if ([string]::IsNullOrEmpty($PromotionRunId)) { 'none; not usable as live promotion evidence' } else { $PromotionRunId })",
     "",
     "## Pilot Sample Review",
     "",

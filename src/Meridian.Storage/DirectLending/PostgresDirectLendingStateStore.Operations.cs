@@ -6,6 +6,9 @@ namespace Meridian.Storage.DirectLending;
 public sealed partial class PostgresDirectLendingStateStore
 {
     public async Task<IReadOnlyList<CashTransactionDto>> GetCashTransactionsAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetCashTransactionsByLoanAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<CashTransactionDto>>> GetCashTransactionsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -24,16 +27,11 @@ public sealed partial class PostgresDirectLendingStateStore
                    recorded_at,
                    voided_at
             from {Qualified("servicer_remittance_cash")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by settlement_date desc, recorded_at desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<CashTransactionDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new CashTransactionDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 1,
+            static reader => new CashTransactionDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetString(2),
@@ -45,13 +43,13 @@ public sealed partial class PostgresDirectLendingStateStore
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.GetGuid(9),
                 new DateTimeOffset(reader.GetDateTime(10), TimeSpan.Zero),
-                !reader.IsDBNull(11)));
-        }
-
-        return results;
+                !reader.IsDBNull(11)), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<PaymentAllocationDto>> GetPaymentAllocationsAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetPaymentAllocationsByLoanAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<PaymentAllocationDto>>> GetPaymentAllocationsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -68,16 +66,11 @@ public sealed partial class PostgresDirectLendingStateStore
                    source_event_id,
                    created_at
             from {Qualified("payment_allocation")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by created_at, allocation_seq_no;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<PaymentAllocationDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new PaymentAllocationDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 1,
+            static reader => new PaymentAllocationDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
@@ -87,10 +80,7 @@ public sealed partial class PostgresDirectLendingStateStore
                 reader.GetDecimal(6),
                 reader.GetString(7),
                 reader.GetGuid(8),
-                new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero)));
-        }
-
-        return results;
+                new DateTimeOffset(reader.GetDateTime(9), TimeSpan.Zero)), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<FeeBalanceDto>> GetFeeBalancesAsync(Guid loanId, CancellationToken ct = default)
@@ -220,10 +210,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var flow in flows)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("projected_cash_flow")} (
@@ -270,8 +260,10 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("principal_basis", (object?)flow.PrincipalBasis ?? DBNull.Value);
             insert.Parameters.AddWithValue("annual_rate", (object?)flow.AnnualRate ?? DBNull.Value);
             insert.Parameters.AddWithValue("formula_trace_json", flow.FormulaTraceJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await EnqueueAssetPublicationAsync(connection, transaction, run.LoanId, "projection", run.ProjectionRunId, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -279,6 +271,9 @@ public sealed partial class PostgresDirectLendingStateStore
     }
 
     public async Task<IReadOnlyList<ProjectionRunDto>> GetProjectionRunsAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetProjectionRunsByLoanAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProjectionRunDto>>> GetProjectionRunsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -298,15 +293,19 @@ public sealed partial class PostgresDirectLendingStateStore
                    supersedes_projection_run_id,
                    generated_at
             from {Qualified("projection_run")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by generated_at desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
+        command.Parameters.AddWithValue("loan_ids", loanIds.ToArray());
 
-        return await ReadProjectionRunsAsync(command, ct).ConfigureAwait(false);
+        var rows = (await ReadProjectionRunsAsync(command, ct).ConfigureAwait(false)).ToLookup(static row => row.LoanId);
+        return loanIds.Distinct().ToDictionary(static loanId => loanId, loanId => (IReadOnlyList<ProjectionRunDto>)rows[loanId].ToArray());
     }
 
     public async Task<IReadOnlyList<ProjectedCashFlowDto>> GetProjectedCashFlowsAsync(Guid projectionRunId, CancellationToken ct = default)
+        => (await GetProjectedCashFlowsByRunAsync([projectionRunId], ct).ConfigureAwait(false))[projectionRunId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProjectedCashFlowDto>>> GetProjectedCashFlowsByRunAsync(IReadOnlyCollection<Guid> projectionRunIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -327,16 +326,11 @@ public sealed partial class PostgresDirectLendingStateStore
                    formula_trace_json::text,
                    created_at
             from {Qualified("projected_cash_flow")}
-            where projection_run_id = @projection_run_id
+            where projection_run_id = any(@projection_run_ids)
             order by flow_seq_no;
             """;
-        command.Parameters.AddWithValue("projection_run_id", projectionRunId);
-
-        var results = new List<ProjectedCashFlowDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(new ProjectedCashFlowDto(
+        return await ReadByKeyAsync(command, "projection_run_ids", projectionRunIds, 1,
+            static reader => new ProjectedCashFlowDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
@@ -350,12 +344,13 @@ public sealed partial class PostgresDirectLendingStateStore
                 reader.IsDBNull(10) ? null : reader.GetDecimal(10),
                 reader.IsDBNull(11) ? null : reader.GetDecimal(11),
                 NormalizeJsonText(reader.IsDBNull(12) ? null : reader.GetString(12)),
-                new DateTimeOffset(reader.GetDateTime(13), TimeSpan.Zero)));
-        }
-
-        return results;
+                new DateTimeOffset(reader.GetDateTime(13), TimeSpan.Zero)), ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Saves a journal draft, replacing an earlier draft with the same id. A journal that has left
+    /// draft is never rewritten: a slow or repeated delivery gets the retained journal back.
+    /// </summary>
     public async Task<JournalEntryDto> SaveJournalEntryAsync(JournalEntryDto entry, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -399,8 +394,10 @@ public sealed partial class PostgresDirectLendingStateStore
                     description = excluded.description,
                     recorded_at = excluded.recorded_at,
                     posted_at = excluded.posted_at,
-                    status = excluded.status;
+                    status = excluded.status
+                where journal_entry.status = @draft_status;
                 """;
+            insert.Parameters.AddWithValue("draft_status", JournalEntryStatus.Draft.ToString());
             insert.Parameters.AddWithValue("journal_entry_id", entry.JournalEntryId);
             insert.Parameters.AddWithValue("loan_id", (object?)entry.LoanId ?? DBNull.Value);
             insert.Parameters.AddWithValue("accounting_date", entry.AccountingDate);
@@ -412,7 +409,12 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("recorded_at", entry.RecordedAt.UtcDateTime);
             insert.Parameters.AddWithValue("posted_at", (object?)entry.PostedAt?.UtcDateTime ?? DBNull.Value);
             insert.Parameters.AddWithValue("status", entry.Status.ToString());
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            if (await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            {
+                await transaction.RollbackAsync(ct).ConfigureAwait(false);
+                return await GetJournalEntryAsync(entry.JournalEntryId, ct).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException($"Journal '{entry.JournalEntryId}' was removed while it was being saved.");
+            }
         }
 
         await using (var delete = connection.CreateCommand())
@@ -423,10 +425,10 @@ public sealed partial class PostgresDirectLendingStateStore
             await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
+        await using var batch = new NpgsqlBatch(connection, transaction);
         foreach (var line in entry.Lines)
         {
-            await using var insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            var insert = new NpgsqlBatchCommand();
             insert.CommandText =
                 $"""
                 insert into {Qualified("journal_line")} (
@@ -458,14 +460,19 @@ public sealed partial class PostgresDirectLendingStateStore
             insert.Parameters.AddWithValue("credit_amount", line.CreditAmount);
             insert.Parameters.AddWithValue("currency", line.Currency.ToString());
             insert.Parameters.AddWithValue("dimensions_json", line.DimensionsJson ?? "null");
-            await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            batch.BatchCommands.Add(insert);
         }
+        if (batch.BatchCommands.Count > 0)
+            await batch.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return entry;
     }
 
     public async Task<IReadOnlyList<JournalEntryDto>> GetJournalEntriesAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetJournalEntriesByLoanAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<JournalEntryDto>>> GetJournalEntriesByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -483,11 +490,12 @@ public sealed partial class PostgresDirectLendingStateStore
                    posted_at,
                    status
             from {Qualified("journal_entry")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by accounting_date desc, recorded_at desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-        return await LoadJournalEntriesAsync(connection, command, ct).ConfigureAwait(false);
+        command.Parameters.AddWithValue("loan_ids", loanIds.ToArray());
+        var rows = (await LoadJournalEntriesAsync(connection, command, ct).ConfigureAwait(false)).ToLookup(static row => row.LoanId);
+        return loanIds.Distinct().ToDictionary(static loanId => loanId, loanId => (IReadOnlyList<JournalEntryDto>)rows[loanId].ToArray());
     }
 
     public async Task<JournalEntryDto?> GetJournalEntryAsync(Guid journalEntryId, CancellationToken ct = default)
@@ -523,8 +531,11 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("journal_entry")}
             set posted_at = @posted_at,
                 status = @status
-            where journal_entry_id = @journal_entry_id;
+            where journal_entry_id = @journal_entry_id
+              and status = @draft_status;
             """;
+        // A posted journal keeps its original posting time; the caller reads back the retained row.
+        update.Parameters.AddWithValue("draft_status", JournalEntryStatus.Draft.ToString());
         update.Parameters.AddWithValue("posted_at", postedAt.UtcDateTime);
         update.Parameters.AddWithValue("status", JournalEntryStatus.Posted.ToString());
         update.Parameters.AddWithValue("journal_entry_id", journalEntryId);
@@ -715,6 +726,9 @@ public sealed partial class PostgresDirectLendingStateStore
     }
 
     public async Task<IReadOnlyList<ReconciliationRunDto>> GetReconciliationRunsAsync(Guid loanId, CancellationToken ct = default)
+        => (await GetReconciliationRunsByLoanAsync([loanId], ct).ConfigureAwait(false))[loanId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ReconciliationRunDto>>> GetReconciliationRunsByLoanAsync(IReadOnlyCollection<Guid> loanIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -728,28 +742,23 @@ public sealed partial class PostgresDirectLendingStateStore
                    status,
                    evidence_json::text
             from {Qualified("reconciliation_run")}
-            where loan_id = @loan_id
+            where loan_id = any(@loan_ids)
             order by requested_at desc;
             """;
-        command.Parameters.AddWithValue("loan_id", loanId);
-
-        var results = new List<ReconciliationRunDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(LoanReconciliationEvidence.Restore(new ReconciliationRunDto(
+        return await ReadByKeyAsync(command, "loan_ids", loanIds, 1,
+            static reader => LoanReconciliationEvidence.Restore(new ReconciliationRunDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.IsDBNull(2) ? null : reader.GetGuid(2),
                 new DateTimeOffset(reader.GetDateTime(3), TimeSpan.Zero),
                 reader.IsDBNull(4) ? null : new DateTimeOffset(reader.GetDateTime(4), TimeSpan.Zero),
-                reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6)));
-        }
-
-        return results;
+                reader.GetString(5)), reader.IsDBNull(6) ? null : reader.GetString(6)), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ReconciliationResultDto>> GetReconciliationResultsAsync(Guid reconciliationRunId, CancellationToken ct = default)
+        => (await GetReconciliationResultsByRunAsync([reconciliationRunId], ct).ConfigureAwait(false))[reconciliationRunId];
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ReconciliationResultDto>>> GetReconciliationResultsByRunAsync(IReadOnlyCollection<Guid> reconciliationRunIds, CancellationToken ct = default)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -772,16 +781,11 @@ public sealed partial class PostgresDirectLendingStateStore
                    created_at,
                    evidence_json::text
             from {Qualified("reconciliation_result")}
-            where reconciliation_run_id = @reconciliation_run_id
+            where reconciliation_run_id = any(@reconciliation_run_ids)
             order by created_at, reconciliation_result_id;
             """;
-        command.Parameters.AddWithValue("reconciliation_run_id", reconciliationRunId);
-
-        var results = new List<ReconciliationResultDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            results.Add(LoanReconciliationEvidence.Restore(new ReconciliationResultDto(
+        return await ReadByKeyAsync(command, "reconciliation_run_ids", reconciliationRunIds, 1,
+            static reader => LoanReconciliationEvidence.Restore(new ReconciliationResultDto(
                 reader.GetGuid(0),
                 reader.GetGuid(1),
                 reader.GetGuid(2),
@@ -796,10 +800,7 @@ public sealed partial class PostgresDirectLendingStateStore
                 reader.IsDBNull(11) ? null : reader.GetString(11),
                 NormalizeJsonText(reader.IsDBNull(12) ? null : reader.GetString(12)),
                 reader.IsDBNull(13) ? [] : reader.GetFieldValue<string[]>(13),
-                new DateTimeOffset(reader.GetDateTime(14), TimeSpan.Zero)), reader.IsDBNull(15) ? null : reader.GetString(15)));
-        }
-
-        return results;
+                new DateTimeOffset(reader.GetDateTime(14), TimeSpan.Zero)), reader.IsDBNull(15) ? null : reader.GetString(15)), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ReconciliationExceptionDto>> GetReconciliationExceptionsAsync(CancellationToken ct = default)
@@ -852,16 +853,20 @@ public sealed partial class PostgresDirectLendingStateStore
                 assigned_to = @assigned_to,
                 resolution_note = @resolution_note,
                 resolved_at = @resolved_at
-            where exception_id = @exception_id;
+            where exception_id = @exception_id
+              and resolved_at is null;
             """;
         command.Parameters.AddWithValue("status", "Resolved");
         command.Parameters.AddWithValue("assigned_to", (object?)assignedTo ?? DBNull.Value);
         command.Parameters.AddWithValue("resolution_note", resolutionNote);
         command.Parameters.AddWithValue("resolved_at", resolvedAt.UtcDateTime);
         command.Parameters.AddWithValue("exception_id", exceptionId);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        var resolved = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
-        return (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        var retained = (await GetReconciliationExceptionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(item => item.ExceptionId == exceptionId);
+        if (resolved == 0 && retained is not null)
+            ReconciliationExceptionResolution.EnsureSame(retained, resolutionNote, assignedTo);
+        return retained;
     }
 
     public async Task<ServicerReportBatchDto> SaveServicerBatchAsync(ServicerReportBatchDto batch, IReadOnlyList<ServicerPositionReportLineDto> positionLines, IReadOnlyList<ServicerTransactionReportLineDto> transactionLines, CancellationToken ct = default)
@@ -1196,7 +1201,13 @@ public sealed partial class PostgresDirectLendingStateStore
         return results;
     }
 
-    public async Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: false, ct);
+
+    public Task<IReadOnlyList<DirectLendingOutboxMessage>> GetPendingTenantOutboxMessagesAsync(int take, CancellationToken ct = default)
+        => ClaimOutboxMessagesAsync(take, requireTenant: true, ct);
+
+    private async Task<IReadOnlyList<DirectLendingOutboxMessage>> ClaimOutboxMessagesAsync(int take, bool requireTenant, CancellationToken ct)
     {
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -1207,7 +1218,9 @@ public sealed partial class PostgresDirectLendingStateStore
                 from {Qualified("outbox_message")}
                 where processed_at is null
                   and visible_after <= now()
-                order by occurred_at
+                  and (not @require_tenant or headers ->> 'tenantId' is not null)
+                -- Due time, not age: messages that keep failing are old, and would fill every batch.
+                order by visible_after, occurred_at, outbox_message_id
                 limit @take
                 for update skip locked
             )
@@ -1227,6 +1240,7 @@ public sealed partial class PostgresDirectLendingStateStore
                       message.last_error;
             """;
         command.Parameters.AddWithValue("take", take);
+        command.Parameters.AddWithValue("require_tenant", requireTenant);
 
         var results = new List<DirectLendingOutboxMessage>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1266,7 +1280,7 @@ public sealed partial class PostgresDirectLendingStateStore
             update {Qualified("outbox_message")}
             set error_count = error_count + 1,
                 last_error = @last_error,
-                visible_after = now() + interval '30 seconds'
+                visible_after = now() + least(interval '1 hour', interval '30 seconds' * power(2, least(error_count, 7)))
             where outbox_message_id = @outbox_message_id;
             """;
         command.Parameters.AddWithValue("last_error", error);
@@ -1435,54 +1449,48 @@ public sealed partial class PostgresDirectLendingStateStore
 
         await reader.CloseAsync().ConfigureAwait(false);
 
-        var results = new List<JournalEntryDto>();
-        foreach (var header in headers)
+        if (headers.Count == 0)
         {
-            await using var linesCommand = connection.CreateCommand();
-            linesCommand.CommandText =
-                $"""
-                select journal_line_id,
-                       line_no,
-                       account_code,
-                       debit_amount,
-                       credit_amount,
-                       currency,
-                       dimensions_json::text
-                from {Qualified("journal_line")}
-                where journal_entry_id = @journal_entry_id
-                order by line_no;
-                """;
-            linesCommand.Parameters.AddWithValue("journal_entry_id", header.JournalEntryId);
-
-            var lines = new List<JournalLineDto>();
-            await using var linesReader = await linesCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await linesReader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                lines.Add(new JournalLineDto(
-                    linesReader.GetGuid(0),
-                    linesReader.GetInt32(1),
-                    linesReader.GetString(2),
-                    linesReader.GetDecimal(3),
-                    linesReader.GetDecimal(4),
-                    ParseEnum<CurrencyCode>(linesReader.GetString(5)),
-                    NormalizeJsonText(linesReader.IsDBNull(6) ? null : linesReader.GetString(6))));
-            }
-
-            results.Add(new JournalEntryDto(
-                header.JournalEntryId,
-                header.LoanId,
-                header.AccountingDate,
-                header.EffectiveDate,
-                header.SourceEventId,
-                header.EntryType,
-                header.LedgerBasis,
-                header.Description,
-                header.RecordedAt,
-                header.PostedAt,
-                header.Status,
-                lines));
+            return [];
         }
 
-        return results;
+        await using var linesCommand = connection.CreateCommand();
+        linesCommand.CommandText =
+            $"""
+            select journal_line_id,
+                   line_no,
+                   account_code,
+                   debit_amount,
+                   credit_amount,
+                   currency,
+                   dimensions_json::text,
+                   journal_entry_id
+            from {Qualified("journal_line")}
+            where journal_entry_id = any(@journal_entry_ids)
+            order by line_no;
+            """;
+        var lines = await ReadByKeyAsync(linesCommand, "journal_entry_ids", headers.Select(static header => header.JournalEntryId).ToArray(), 7,
+            static reader => new JournalLineDto(
+                reader.GetGuid(0),
+                reader.GetInt32(1),
+                reader.GetString(2),
+                reader.GetDecimal(3),
+                reader.GetDecimal(4),
+                ParseEnum<CurrencyCode>(reader.GetString(5)),
+                NormalizeJsonText(reader.IsDBNull(6) ? null : reader.GetString(6))), ct).ConfigureAwait(false);
+
+        return headers.Select(header => new JournalEntryDto(
+            header.JournalEntryId,
+            header.LoanId,
+            header.AccountingDate,
+            header.EffectiveDate,
+            header.SourceEventId,
+            header.EntryType,
+            header.LedgerBasis,
+            header.Description,
+            header.RecordedAt,
+            header.PostedAt,
+            header.Status,
+            lines[header.JournalEntryId])).ToArray();
     }
 }

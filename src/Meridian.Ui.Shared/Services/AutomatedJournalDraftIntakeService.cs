@@ -188,6 +188,13 @@ public sealed class AutomatedJournalDraftIntakeService
         return IntakeCoreAsync(request, [], ct);
     }
 
+    /// <summary>Admits unit-register capital journals; the <c>AdmitCapitalJournalDrafts</c> port.</summary>
+    public async Task<IReadOnlySet<Guid>> AdmitCapitalDraftsAsync(PrivateCapitalScopeDto scope, IReadOnlyList<AutomatedJournalDraft> drafts,
+        string periodId, AccountingBasisKindDto accountingBasis, string actor, CancellationToken ct)
+        => (await IntakeDraftsAsync(new(scope.FundProfileId, scope.Currency, drafts, actor, scope.LedgerBookId, periodId,
+            scope.EntityId, scope.TenantId, scope.CompanyId, AccountingBasis: accountingBasis), ct).ConfigureAwait(false))
+            .Created.Select(static draft => draft.JournalEntryId).ToHashSet();
+
     private async Task<AutomatedJournalDraftIntakeResult> IntakeCoreAsync(
         AutomatedJournalPreparedDraftIntakeRequest request,
         List<AutomatedJournalDraftIntakeSkip> skipped,
@@ -432,6 +439,16 @@ public sealed class AutomatedJournalDraftIntakeService
 
     private sealed record ValuationScopeKey(Guid? SecurityId, string? Symbol, string? FinancialAccountId);
 
+    internal static ManualJournalEntryDraftDto PreviewPreparedDraft(
+        AutomatedJournalPreparedDraftIntakeRequest request, IReadOnlyList<ChartOfAccountsNodeDto> chart)
+    {
+        var draft = request.Drafts.Single();
+        var key = draft.Event.IdempotencyKey ?? throw new ArgumentException("A prepared draft identity is required.");
+        var links = draft.Metadata.EvidenceReferences.Select(r => r.Uri).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return BuildDraftDto(request, draft, BuildDeterministicJournalEntryId(request, key), key,
+            links, ChartAccountLookup.Build(chart), request.EvidenceAssessments?.GetValueOrDefault(key));
+    }
+
     private static ManualJournalEntryDraftDto BuildDraftDto(
         AutomatedJournalPreparedDraftIntakeRequest request,
         AutomatedJournalDraft draft,
@@ -533,7 +550,7 @@ public sealed class AutomatedJournalDraftIntakeService
             AutomatedJournalEventKind.WithholdingTaxAccrued => ManualJournalEntryTypeDto.AccruedExpense,
             AutomatedJournalEventKind.CorporateActionExpense or
             // Borrow fees and payments in lieu are period expenses paid in cash.
-            AutomatedJournalEventKind.ShortCarryCharged => ManualJournalEntryTypeDto.Expense,
+            AutomatedJournalEventKind.StatementCashPayment or AutomatedJournalEventKind.ShortCarryCharged => ManualJournalEntryTypeDto.Expense,
             // Closing entries carry a dedicated type so the workbench posts them as the sanctioned
             // ClosingEntry kind into the (closed) period being finalized.
             AutomatedJournalEventKind.PeriodCloseClosingEntries => ManualJournalEntryTypeDto.ClosingEntry,
@@ -544,6 +561,9 @@ public sealed class AutomatedJournalDraftIntakeService
             // A declared distribution posts as the sanctioned Distribution kind so the
             // private-capital projection reports it as one.
             AutomatedJournalEventKind.DistributionDeclared => ManualJournalEntryTypeDto.Distribution,
+            // A payment of either stays General: its capital effect was posted with the payable.
+            AutomatedJournalEventKind.FundUnitsSubscribed => ManualJournalEntryTypeDto.Subscription,
+            AutomatedJournalEventKind.FundUnitsRedeemed => ManualJournalEntryTypeDto.Redemption,
             _ => ManualJournalEntryTypeDto.General
         };
 

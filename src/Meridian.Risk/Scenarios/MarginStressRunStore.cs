@@ -1,6 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Meridian.Contracts.Workstation;
-using Meridian.Storage.Archival;
+using Meridian.Storage.Store;
 
 namespace Meridian.Risk.Scenarios;
 
@@ -19,74 +20,62 @@ public sealed record MarginStressRunRecord(MarginStressRunDto Run, IReadOnlyList
 public sealed class MarginStressRunStore(string dataRoot)
 {
     private const int MaxReadRuns = 5000;
-    private readonly string _directory = Path.Combine(dataRoot, "risk", "margin-stress-runs");
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
-    public async Task SaveAsync(MarginStressRunRecord record, CancellationToken ct = default)
+    private readonly WriteOnceJsonStore<MarginStressRunRecord> _runs = new(
+        Path.Combine(dataRoot, "risk", "margin-stress-runs"),
+        (JsonTypeInfo<MarginStressRunRecord>)JsonOptions.GetTypeInfo(typeof(MarginStressRunRecord)),
+        "stress run",
+        static record => record.Run is not null && record.Owners is not null);
+
+    public Task SaveAsync(MarginStressRunRecord record, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(record);
-        var path = PathFor(record.Run.RunId)
-            ?? throw new ArgumentException("A stress run id must be a 32-character hexadecimal id.", nameof(record));
-        if (File.Exists(path))
-            throw new InvalidOperationException($"Stress run {record.Run.RunId} is already retained and cannot be rewritten.");
-        Directory.CreateDirectory(_directory);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions);
-        await AtomicFileWriter.WriteAsync(path, bytes, ct).ConfigureAwait(false);
+        return _runs.SaveAsync(record.Run.RunId, record, ct);
     }
 
     /// <summary>Returns the run, or null when no run has that id. An unreadable file is an error, not absence.</summary>
-    public async Task<MarginStressRunRecord?> GetAsync(string runId, CancellationToken ct = default)
-    {
-        var path = PathFor(runId);
-        if (path is null || !File.Exists(path))
-            return null;
-        try
-        {
-            await using var stream = File.OpenRead(path);
-            return await JsonSerializer.DeserializeAsync<MarginStressRunRecord>(stream, JsonOptions, ct).ConfigureAwait(false)
-                ?? throw new InvalidDataException($"Retained stress run {runId} is empty.");
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidDataException($"Retained stress run {runId} could not be read.", ex);
-        }
-    }
+    public Task<MarginStressRunRecord?> GetAsync(string runId, CancellationToken ct = default) => _runs.GetAsync(runId, ct);
 
     /// <summary>Most recent retained runs first. Unreadable files are skipped and counted.</summary>
     public async Task<(IReadOnlyList<MarginStressRunRecord> Runs, int UnreadableCount)> ListAsync(CancellationToken ct = default)
     {
-        if (!Directory.Exists(_directory))
-            return ([], 0);
-        var files = new DirectoryInfo(_directory).GetFiles("*.json")
-            .OrderByDescending(static file => file.LastWriteTimeUtc)
-            .Take(MaxReadRuns)
-            .ToArray();
-        var runs = new List<MarginStressRunRecord>(files.Length);
-        var unreadable = 0;
-        foreach (var file in files)
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await using var stream = file.OpenRead();
-                var record = await JsonSerializer.DeserializeAsync<MarginStressRunRecord>(stream, JsonOptions, ct).ConfigureAwait(false);
-                if (record?.Run is null || record.Owners is null)
-                    unreadable++;
-                else
-                    runs.Add(record);
-            }
-            catch (Exception ex) when (ex is JsonException or IOException)
-            {
-                unreadable++;
-            }
-        }
-
+        var (runs, unreadable, _) = await _runs.ListAsync(MaxReadRuns, ct).ConfigureAwait(false);
         return (runs.OrderByDescending(static run => run.Run.ExecutedAtUtc).ToArray(), unreadable);
     }
 
-    private string? PathFor(string? runId)
-        => IsValidRunId(runId) ? Path.Combine(_directory, $"{runId}.json") : null;
+    internal sealed record Listing(DateTimeOffset ExecutedAtUtc, IReadOnlyList<MarginStressRunOwner> Owners,
+        Func<MarginStressRunSummaryDto> Summary);
 
-    internal static bool IsValidRunId(string? runId)
-        => runId is { Length: 32 } && runId.All(static c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    internal async Task<(IReadOnlyList<Listing> Runs, int UnreadableCount)> ListSummariesAsync(CancellationToken ct)
+    {
+        var (items, unreadable, _) = await _runs.ListProjectedAsync(MaxReadRuns, Project, ct).ConfigureAwait(false);
+        return (items.OrderByDescending(static item => item.ExecutedAtUtc).ToArray(), unreadable);
+    }
+
+    private static Listing Project(MarginStressRunRecord record)
+    {
+        try
+        {
+            var summary = new MarginStressRunSummaryDto(
+                RunId: record.Run.RunId,
+                ExecutedAtUtc: record.Run.ExecutedAtUtc,
+                ExecutedBy: record.Run.ExecutedBy,
+                ModelVersion: record.Run.ModelVersion,
+                Note: record.Run.Note,
+                ScenarioNames: record.Run.Scenarios.Select(static s => s.Scenario.Name).ToArray(),
+                AccountCount: record.Run.Baselines.Count,
+                ModeledBreachCount: record.Run.Scenarios.Sum(static s => s.Accounts.Count(static a => a.ModeledBreach == true)),
+                ProposalCount: record.Run.Proposals?.Count ?? 0,
+                SourceRunId: record.Run.SourceRunId);
+            return new(record.Run.ExecutedAtUtc, record.Owners, () => summary);
+        }
+        catch (Exception error) when (error is ArgumentNullException or NullReferenceException or OverflowException)
+        {
+            // As before, malformed nested data fails only if the run reaches the visible page.
+            return new(record.Run.ExecutedAtUtc, record.Owners, () => throw error);
+        }
+    }
+
+    internal static bool IsValidRunId(string? runId) => WriteOnceJsonStore<MarginStressRunRecord>.IsValidId(runId);
 }

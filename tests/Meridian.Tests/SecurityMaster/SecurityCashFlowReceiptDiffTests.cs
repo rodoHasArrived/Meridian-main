@@ -35,6 +35,9 @@ public sealed class SecurityCashFlowReceiptDiffTests
         coupons.Should().NotBeEmpty();
         foreach (var coupon in coupons)
         {
+            // 1,000,000 face × 25 basis points × 90/360.
+            coupon.ExactInterestDelta.Should().Be(625m);
+            coupon.ExactPrincipalDelta.Should().Be(0m);
             coupon.Change.Should().Be(SecurityCashFlowPeriodChange.Changed);
             coupon.AfterInterest.Should().Be(coupon.BeforeInterest!.Value * 5.25m / 5.00m,
                 "a full quarterly coupon scales with the rate");
@@ -291,6 +294,16 @@ public sealed class SecurityCashFlowReceiptDiffTests
         diff.Reason.Should().NotBeNullOrWhiteSpace();
         diff.Periods.Should().BeEmpty();
         diff.Timing.Should().BeNull();
+    }
+
+    [Fact]
+    public void IndependentCheck_PreservesDecimalsBeyondBrowserNumberPrecision()
+    {
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(
+            Synthetic(("2027-01-01", 0m, 100m)), Synthetic(("2027-01-01", 0.123456789012345678m, 99m))));
+        var row = JsonSerializer.SerializeToElement(diff.Periods.Single(), JsonSerializerOptions.Web);
+        row.GetProperty("exactInterestDelta").GetString().Should().Be("0.123456789012345678");
+        row.GetProperty("exactPrincipalDelta").GetString().Should().Be("-1");
     }
 
     private static async Task<SecurityCashFlowCalculationReceipt> CalculateAsync(SecurityDetailDto bond)

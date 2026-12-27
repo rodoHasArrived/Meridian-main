@@ -14,6 +14,7 @@ internal sealed class ProviderRoutingFeatureRegistration : IServiceFeatureRegist
     public IServiceCollection Register(IServiceCollection services, CompositionOptions options)
     {
         services.AddProviderCredentialOwnershipPolicy();
+        services.TryAddSingleton<ProviderConnectionOutcomeStore>();
         services.TryAddSingleton<IProviderConnectionHealthSource, DefaultProviderConnectionHealthSource>();
         services.TryAddSingleton<IProviderCertificationRunner, DefaultProviderCertificationRunner>();
         services.TryAddSingleton<IProviderFamilyCatalogService, ProviderFamilyCatalogService>();
@@ -29,8 +30,10 @@ internal sealed class ProviderRoutingFeatureRegistration : IServiceFeatureRegist
                 ? null!
                 : sp.GetRequiredService<LegacyProviderRuntimeCredentialStore>());
         services.TryAddSingleton<ProviderBindingService>();
+        services.TryAddSingleton<ProviderConnectionRuntimeService>();
         services.TryAddSingleton<ProviderConnectionCapabilityService>();
         services.TryAddSingleton<ProviderInstitutionRelationshipService>();
+        services.TryAddSingleton<ManifestConnectionLinkService>();
         services.AddDefaultProviderSetupHandlers();
         services.TryAddSingleton<IProviderSetupRegistry, ProviderSetupRegistry>();
         services.TryAddSingleton<ProviderSetupService>();

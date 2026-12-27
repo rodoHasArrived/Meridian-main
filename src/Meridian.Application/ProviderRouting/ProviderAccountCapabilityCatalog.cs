@@ -32,7 +32,8 @@ public sealed record ProviderAccountCapabilityDeclaration(
 
 /// <summary>
 /// What each provider family's adapters declare about accounts: order execution, balances,
-/// positions, execution history, cash transactions, bank statements and the reconciliation feed.
+/// positions, execution history, cash transactions, bank statements, the reconciliation feed, and
+/// the settlement, margin and stock-borrow facts an account read carries.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -59,6 +60,12 @@ public static class ProviderAccountCapabilityCatalog
         new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.AccountBalances, "Reads the account's broker-reported balances."),
         new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.AccountPositions, "Reads the account's broker-reported positions."),
         new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.ReconciliationFeed, "Reads the broker's positions and balances that the ledger is reconciled against."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.SettlementStatus, "Reads the settled or unsettled cash the broker reports."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.MarginAndFinancing, "Reads the margin loan the broker reports."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.MarginRequirements, "Reads the initial margin, maintenance margin and excess liquidity the broker reports."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.SecuritiesBorrow, "Reads the stock-borrow or lending terms the broker reports."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.BorrowAvailability, "Reads how much of a security the broker reports as available to borrow."),
+        new(typeof(IBrokeragePortfolioSync), ProviderCapabilityKind.CollateralHoldings, "Reads the collateral the broker reports against securities borrowed or lent."),
         new(typeof(IBrokerageActivitySync), ProviderCapabilityKind.ExecutionHistory, "Reads the account's fills and order activity."),
         new(typeof(IBrokerageActivitySync), ProviderCapabilityKind.CashTransactions, "Reads the account's cash activity: dividends, interest, fees and transfers.")
     ];
@@ -72,10 +79,21 @@ public static class ProviderAccountCapabilityCatalog
 
     // A contract can be implemented without delivering everything it can carry. The Interactive
     // Brokers gateway reads executions from the connected session and returns no cash activity;
-    // its Flex statements are the source for cash, dividends, interest and fees.
+    // its Flex statements are the source for cash, dividends, interest and fees. Its account summary
+    // carries no stock-borrow terms. Alpaca's account carries no settled-cash figure, and its borrow
+    // rows are its short positions restated, with no rate, availability, collateral or recall.
+    // No adapter reads a loan's limit, rate or maturity, so none declares FinancingTerms: a margin
+    // loan balance is an amount owed, not its terms.
     private static readonly HashSet<(string Family, ProviderCapabilityKind Capability)> NotDelivered =
     [
-        ("ibkr", ProviderCapabilityKind.CashTransactions)
+        ("ibkr", ProviderCapabilityKind.CashTransactions),
+        ("ibkr", ProviderCapabilityKind.SecuritiesBorrow),
+        ("ibkr", ProviderCapabilityKind.BorrowAvailability),
+        ("ibkr", ProviderCapabilityKind.CollateralHoldings),
+        ("alpaca", ProviderCapabilityKind.SettlementStatus),
+        ("alpaca", ProviderCapabilityKind.SecuritiesBorrow),
+        ("alpaca", ProviderCapabilityKind.BorrowAvailability),
+        ("alpaca", ProviderCapabilityKind.CollateralHoldings)
     ];
 
     private static readonly ProviderAccountCapabilityDeclaration[] NonBrokerageDeclarations =
@@ -98,7 +116,19 @@ public static class ProviderAccountCapabilityCatalog
         new("ib-flex", ProviderCapabilityKind.CashTransactions, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
             "Reads cash transactions, interest, fees and dividends from the Flex statement."),
         new("ib-flex", ProviderCapabilityKind.ReconciliationFeed, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
-            "The Flex statement is the broker's own record that the ledger is reconciled against.")
+            "The Flex statement is the broker's own record that the ledger is reconciled against."),
+        new("ib-flex", ProviderCapabilityKind.SettlementStatus, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads settled and unsettled cash from the Flex statement, when the query includes them."),
+        new("ib-flex", ProviderCapabilityKind.MarginAndFinancing, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads the margin loan from the Flex statement, when the query includes it."),
+        new("ib-flex", ProviderCapabilityKind.MarginRequirements, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads initial margin, maintenance margin and excess liquidity from the Flex statement, when the query includes them."),
+        new("ib-flex", ProviderCapabilityKind.SecuritiesBorrow, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads securities borrowed and lent from the Flex statement, when the query includes them."),
+        new("ib-flex", ProviderCapabilityKind.BorrowAvailability, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads the quantity available to borrow from the Flex statement, when the query includes it."),
+        new("ib-flex", ProviderCapabilityKind.CollateralHoldings, typeof(IbFlexStatementConnector), typeof(IFetchingStatementConnector),
+            "Reads the collateral against securities borrowed and lent from the Flex statement, when the query includes it.")
     ];
 
     private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<ProviderAccountCapabilityDeclaration>>> ByFamily =
@@ -116,7 +146,8 @@ public static class ProviderAccountCapabilityCatalog
             ProviderCapabilityKind.AccountPositions or
             ProviderCapabilityKind.CashTransactions or
             ProviderCapabilityKind.BankStatements or
-            ProviderCapabilityKind.ReconciliationFeed;
+            ProviderCapabilityKind.ReconciliationFeed ||
+            ProviderSafetyModes.IsReportedOnly(capability);
 
     /// <summary>The family's declarations, or an empty list when the catalog does not know the family.</summary>
     /// <remarks>

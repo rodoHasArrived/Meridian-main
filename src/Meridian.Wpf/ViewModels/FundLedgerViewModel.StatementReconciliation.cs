@@ -284,7 +284,9 @@ public sealed partial class FundLedgerViewModel
     internal static string DescribeBankReview(BankReconciliationReview review) =>
         $"\n{(review.Current ? "Current comparison" : "Bank evidence changed or is incomplete. Resume the statement report.")} · " +
         $"{review.MatchedMovements} matched to the ledger · {review.CorroboratedMovements} also confirmed by the bank · " +
-        $"{review.UnallocatedFeedMovements} bank movements without a statement match. Receipt {review.ReceiptId:D}";
+        $"{review.UnallocatedFeedMovements} bank movements without a statement match. Receipt {review.ReceiptId:D}" +
+        string.Concat((review.Categories ?? []).Select(row =>
+            $"\n{row.Category} · {row.Movements} total · {row.ReviewRequired} for classification review"));
 
     internal static string DescribeBankEvidence(BankActivityMatchEvidence bank)
     {
@@ -305,6 +307,10 @@ public sealed partial class FundLedgerViewModel
             $"Booked {bank.FeedTotal ?? "Unavailable"} · Difference {bank.Residual ?? "Unavailable"}\n" +
             $"Statement revision {bank.StatementRevision} · Receipt {bank.StatementReceiptId:D} · {bank.Rule}";
         return string.Join("\n", new[] { summary }
+            .Concat((bank.Classifications ?? []).Select(row =>
+                $"{row.Category} · {(row.ReviewRequired ? "Review required" : "Suggested classification")} · " +
+                $"{row.Amount} {bank.Currency} · Booked {row.BookingDate:yyyy-MM-dd} · Value {row.ValueDate:yyyy-MM-dd}\n" +
+                $"{row.Reason} · {row.Rule} · Line {row.LineId:D}"))
             .Concat(bank.StatementLineIds.Select(id => $"Statement line {id:D}"))
             .Concat(bank.Feed.Select(row => $"Bank line {row.LineId:D} · Revision {row.Revision} · {row.Amount} · Receipt {row.ReceiptId:D}"))
             .Concat(bank.LedgerEntryIds.Select(id => $"Ledger entry {id:D}")));

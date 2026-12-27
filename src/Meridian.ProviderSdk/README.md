@@ -46,7 +46,8 @@ balanced document with a retained Meridian idempotency key. Lookup can authorize
 after a conclusive absence check and with the same document identity.
 
 `Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
-bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown properties rejected,
+bars, corporate actions and reference exchange-rate fixings over REST; a definition declares only
+the capabilities its provider has). `DeclarativeConnectorDocument` parses with unknown properties rejected,
 validates identity, network policy, templates, constrained JSON paths and required financial
 semantics, and exports credential-free definitions with a `sha256:` revision.
 `DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
@@ -125,6 +126,8 @@ configuration, not connectivity, entitlement, or production readiness.
 tenant-scoped routing, trust and selection use it so family-wide telemetry shared with other owners
 cannot rank a tenant's connection. Its default delegates to `GetHealthAsync`, so sources that fall back
 to provider-family telemetry must override it.
+`GetAccountHealthAsync` narrows that to one external account, for a binding that names one; its default
+reports the whole connection.
 `ICapabilityRouter.RouteForTenantAsync` routes using only the authorized tenant's retained connections;
 tenant-bound consumers call it instead of `RouteAsync`. Its default refuses with `NotSupportedException`
 rather than falling back to unscoped routing.

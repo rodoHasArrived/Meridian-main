@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.Setup;
 using Meridian.Application.UI;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Sdk;
 using Meridian.Platform.Results;
 using Microsoft.Extensions.Configuration;
 
@@ -26,17 +27,9 @@ internal sealed class SetupReadinessCommand : ICliCommand
     internal const string Flag = "--setup-readiness";
     internal const string ProfileOption = "--setup-profile";
     internal const string CapabilitiesOption = "--setup-capabilities";
+    internal const string PageOption = "--setup-page";
     private const string JsonFlag = "--json";
     private const string BrokerageSection = "Execution:Brokerage";
-
-    /// <summary>Statuses that mean configuration must change before the capability can work.</summary>
-    internal static readonly IReadOnlySet<SetupCapabilityStatus> BlockingStatuses = new HashSet<SetupCapabilityStatus>
-    {
-        SetupCapabilityStatus.NotConfigured,
-        SetupCapabilityStatus.ConfigurationIncomplete,
-        SetupCapabilityStatus.ConfigurationInvalid,
-        SetupCapabilityStatus.DependencyUnavailable
-    };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -69,7 +62,7 @@ internal sealed class SetupReadinessCommand : ICliCommand
     /// </summary>
     internal static bool IsStandaloneQuery(string[] args)
     {
-        string[] options = [Flag, ProfileOption, CapabilitiesOption, JsonFlag, "--config"];
+        string[] options = [Flag, ProfileOption, CapabilitiesOption, PageOption, JsonFlag, "--config"];
         return CliArguments.HasFlag(args, Flag) && args.All(arg =>
             !arg.StartsWith('-') || options.Contains(arg, StringComparer.OrdinalIgnoreCase));
     }
@@ -102,6 +95,28 @@ internal sealed class SetupReadinessCommand : ICliCommand
             capabilityIds = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
+        if (CliArguments.HasFlag(args, PageOption))
+        {
+            var raw = CliArguments.GetValue(args, PageOption);
+            if (SetupPageCapabilities.NormalizePage(raw) is not { } page)
+            {
+                await error.WriteLineAsync($"Error: {PageOption} requires a workstation page path, for example {PageOption} /accounting/close.").ConfigureAwait(false);
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
+
+            // Exiting 0 here would read as "this page is ready" when nothing was assessed.
+            var pageCapabilities = SetupPageCapabilities.Resolve(page);
+            if (pageCapabilities.Count == 0)
+            {
+                await error.WriteLineAsync($"Error: No setup requirement is declared for {page}, so its readiness cannot be assessed.").ConfigureAwait(false);
+                await error.WriteLineAsync("Pages with declared requirements: " + string.Join(", ",
+                    SetupPageCapabilities.DeclaredRoutes.Where(static route => SetupPageCapabilities.Resolve(route).Count > 0))).ConfigureAwait(false);
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
+
+            capabilityIds = [.. capabilityIds ?? [], .. pageCapabilities];
+        }
+
         SetupAssistantPlanDto plan;
         try
         {
@@ -132,7 +147,7 @@ internal sealed class SetupReadinessCommand : ICliCommand
 
     /// <summary>
     /// Reads the brokerage posture from the same section the host binds
-    /// (<c>Execution:Brokerage</c>). Only the gateway name and the live-routing flag are read.
+    /// (<c>Execution:Brokerage</c>) and asks the host's order gate about it. No credentials are read.
     /// </summary>
     internal static SetupBrokerageEvidence? ReadBrokerage(string configPath)
     {
@@ -143,11 +158,11 @@ internal sealed class SetupReadinessCommand : ICliCommand
                 .AddEnvironmentVariables()
                 .Build();
             var section = configuration.GetSection(BrokerageSection);
-            var gateway = section["Gateway"];
-            var live = bool.TryParse(section["LiveExecutionEnabled"], out var enabled) && enabled;
-            return new SetupBrokerageEvidence(string.IsNullOrWhiteSpace(gateway) ? "paper" : gateway.Trim(), live);
+            var brokerage = new BrokerageConfiguration();
+            section.Bind(brokerage);
+            return SetupBrokerageEvidence.FromConfiguration(brokerage);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidDataException or InvalidOperationException or JsonException)
         {
             // An unreadable file cannot establish a brokerage posture; the planner shows it as unverified.
             return null;
@@ -304,10 +319,10 @@ internal sealed record SetupReadinessReport(
     {
         var selected = plan.Capabilities.Where(item => item.IsSelected).ToArray();
         var governed = selected.Where(item => item.Status == SetupCapabilityStatus.RestrictedByAuthorization).Select(item => item.Id).ToArray();
-        var blocked = selected.Where(item => SetupReadinessCommand.BlockingStatuses.Contains(item.Status)).Select(item => item.Id).ToArray();
+        var blocked = selected.Where(item => SetupAssistantPlanner.IsBlocking(item.Status)).Select(item => item.Id).ToArray();
         var notVerified = selected
             .Where(item => item.Status is not SetupCapabilityStatus.Ready and not SetupCapabilityStatus.RestrictedByAuthorization
-                && !SetupReadinessCommand.BlockingStatuses.Contains(item.Status))
+                && !SetupAssistantPlanner.IsBlocking(item.Status))
             .Select(item => item.Id)
             .ToArray();
 

@@ -236,6 +236,8 @@ public sealed class WebSocketHeartbeat : IAsyncDisposable
     private readonly TimeSpan _pongTimeout;
     private readonly ILogger _log;
     private readonly Func<ReadOnlyMemory<byte>, WebSocketMessageType, CancellationToken, ValueTask> _sendAsync;
+    private readonly Func<bool>? _expectsData;
+    private DateTimeOffset _lastQuietByDesign = DateTimeOffset.MinValue;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _heartbeatTask;
     private DateTimeOffset _lastPongReceived = DateTimeOffset.UtcNow;
@@ -265,8 +267,10 @@ public sealed class WebSocketHeartbeat : IAsyncDisposable
         ClientWebSocket ws,
         TimeSpan? pingInterval,
         TimeSpan? pongTimeout,
-        Func<ReadOnlyMemory<byte>, WebSocketMessageType, CancellationToken, ValueTask>? sendAsync)
+        Func<ReadOnlyMemory<byte>, WebSocketMessageType, CancellationToken, ValueTask>? sendAsync,
+        Func<bool>? expectsData = null)
     {
+        _expectsData = expectsData;
         _ws = ws ?? throw new ArgumentNullException(nameof(ws));
         _sendAsync = sendAsync ?? ((payload, messageType, token) =>
             _ws.SendAsync(payload, messageType, endOfMessage: true, token));
@@ -313,9 +317,18 @@ public sealed class WebSocketHeartbeat : IAsyncDisposable
                     break;
                 }
 
+                // With nothing subscribed the server may rightly stay silent; the ping above still
+                // finds a broken socket. The silence is measured from when data was expected again.
+                if (_expectsData?.Invoke() == false)
+                {
+                    _lastQuietByDesign = DateTimeOffset.UtcNow;
+                    continue;
+                }
+
                 // Check if we've received any data (pong or regular messages)
                 // within the expected window
-                var timeSinceLastPong = DateTimeOffset.UtcNow - _lastPongReceived;
+                var lastActivity = _lastPongReceived > _lastQuietByDesign ? _lastPongReceived : _lastQuietByDesign;
+                var timeSinceLastPong = DateTimeOffset.UtcNow - lastActivity;
                 if (timeSinceLastPong > _pongTimeout + _pingInterval)
                 {
                     _log.Warning(

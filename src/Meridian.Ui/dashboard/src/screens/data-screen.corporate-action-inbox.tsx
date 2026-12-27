@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { CorporateActionImpactSection } from "@/screens/data-screen.corporate-action-impact";
 import { CorporateActionEventCalendar } from "@/screens/corporate-action-event-calendar";
 import { CashDividendAttestationPanel } from "@/components/meridian/cash-dividend-attestation-panel";
 import type {
@@ -30,6 +31,8 @@ import type {
 } from "@/types";
 
 import { VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
+import { TimeText } from "@/components/ui/time-text";
 export const CORPORATE_ACTION_CASE_WORKSPACE_ID = "corporate-action-case-workspace";
 const EMPTY_CORPORATE_ACTION_ROWS: CorporateActionInboxRowModel[] = [];
 
@@ -229,26 +232,22 @@ function BasisComparison({ rows }: { rows: CorporateActionBasisComparison[] }) {
     return <UnavailableState title="Basis treatment not supplied" reason="GAAP, STAT, tax, and management treatment must come from the server-owned policy and preview service." />;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs" aria-label="Accounting basis comparison">
-        <thead><tr>
-          {["Basis", "Treatment", "Taxability", "Book value", "Gain / loss", "Holding period", "Status"].map((label) => (
-            <th key={label} scope="col" className="border-b border-border px-2 py-1.5 text-left">{label}</th>
-          ))}
-        </tr></thead>
-        <tbody>{rows.map((item) => (
-          <tr key={item.basis}>
-            <th scope="row" className="border-b border-border/60 px-2 py-1.5 text-left">{item.basis}</th>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.treatment}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.taxability}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.bookValueEffect}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.gainLossRecognition}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.holdingPeriodTreatment}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{item.status}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <DenseDataTable
+      ariaLabel="Accounting basis comparison"
+      emptyText="Basis treatment not supplied"
+      maxVisibleRows={null}
+      rows={rows}
+      getRowId={item => item.basis}
+      columns={[
+        { id: "basis", label: "Basis", rowHeader: true, render: item => item.basis },
+        { id: "treatment", label: "Treatment", render: item => item.treatment },
+        { id: "taxability", label: "Taxability", render: item => item.taxability },
+        { id: "bookValue", label: "Book value", render: item => item.bookValueEffect },
+        { id: "gainLoss", label: "Gain / loss", render: item => item.gainLossRecognition },
+        { id: "holdingPeriod", label: "Holding period", render: item => item.holdingPeriodTreatment },
+        { id: "status", label: "Status", render: item => item.status }
+      ]}
+    />
   );
 }
 
@@ -273,22 +272,20 @@ function JournalPreview({ rows }: { rows: CorporateActionJournalPreview[] }) {
     return <UnavailableState title="Journal preview unavailable" reason="No balanced, versioned journal preview was supplied. Accepting the canonical fact does not post accounting." />;
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-xs" aria-label="Journal preview">
-        <thead><tr>
-          {["Basis", "Account", "Debit", "Credit", "Currency"].map((label) => <th key={label} scope="col" className="border-b border-border px-2 py-1.5 text-left">{label}</th>)}
-        </tr></thead>
-        <tbody>{rows.map((line) => (
-          <tr key={line.lineId}>
-            <td className="border-b border-border/60 px-2 py-1.5">{line.basis}</td>
-            <th scope="row" className="border-b border-border/60 px-2 py-1.5 text-left">{line.account}</th>
-            <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono tabular-nums">{line.debit}</td>
-            <td className="border-b border-border/60 px-2 py-1.5 text-right font-mono tabular-nums">{line.credit}</td>
-            <td className="border-b border-border/60 px-2 py-1.5">{line.currency}</td>
-          </tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <DenseDataTable
+      ariaLabel="Journal preview"
+      emptyText="Journal preview unavailable"
+      maxVisibleRows={null}
+      rows={rows}
+      getRowId={line => line.lineId}
+      columns={[
+        { id: "basis", label: "Basis", render: line => line.basis },
+        { id: "account", label: "Account", rowHeader: true, render: line => line.account },
+        { id: "debit", label: "Debit", className: "text-right font-mono tabular-nums", render: line => line.debit },
+        { id: "credit", label: "Credit", className: "text-right font-mono tabular-nums", render: line => line.credit },
+        { id: "currency", label: "Currency", render: line => line.currency }
+      ]}
+    />
   );
 }
 
@@ -410,7 +407,7 @@ function CaseWorkspace({ row, panel }: { row: CorporateActionInboxRowModel; pane
             <ol className="grid gap-1">
               {durableCase.history.map((entry) => (
                 <li key={entry.eventId} className="rounded-[2px] border border-border px-2.5 py-2">
-                  <span className="font-mono">{entry.atUtc}</span> · {entry.actor} · {entry.action}
+                  <span className="font-mono"><TimeText value={entry.atUtc} precision="second" /></span> · {entry.actor} · {entry.action}
                   {entry.evidenceId ? <span className="block font-mono text-muted-foreground">Evidence {entry.evidenceId}</span> : null}
                 </li>
               ))}
@@ -485,7 +482,7 @@ function AcceptCanonicalFactDialog({ panel }: { panel: CorporateActionInboxViewM
   return (
     <Dialog open={Boolean(row)} onOpenChange={(open) => { if (!open) panel.cancelAcceptance(); }}>
       {row ? (
-        <DialogContent className="max-w-lg" aria-labelledby={titleId} aria-describedby={descriptionId}>
+        <DialogContent className="max-w-3xl" aria-labelledby={titleId} aria-describedby={descriptionId}>
           <DialogHeader>
             <DialogTitle id={titleId}>Accept {row.actionType} as a canonical fact?</DialogTitle>
             <DialogDescription id={descriptionId}>
@@ -502,6 +499,13 @@ function AcceptCanonicalFactDialog({ panel }: { panel: CorporateActionInboxViewM
             <div><dt className="text-muted-foreground">Scope</dt><dd className="font-mono">{row.acceptanceScope ? `${row.acceptanceScope.tenantId} / ${row.acceptanceScope.companyId}` : VALUE_STATE_LABELS.unavailable}</dd></div>
             <div><dt className="text-muted-foreground">Idempotency key</dt><dd className="break-all font-mono">{panel.pendingAcceptanceRequest?.idempotencyKey ?? VALUE_STATE_LABELS.unavailable}</dd></div>
           </dl>
+          {panel.pendingAcceptanceRequest ? (
+            <CorporateActionImpactSection
+              key={`${panel.pendingAcceptanceRequest.proposalId}:${panel.pendingAcceptanceRequest.expectedVersion}`}
+              proposalId={panel.pendingAcceptanceRequest.proposalId}
+              proposalVersion={panel.pendingAcceptanceRequest.expectedVersion}
+            />
+          ) : null}
           {panel.acceptErrors[row.rowId] ? <StatusBanner role="alert" tone="danger" title="Canonical fact not accepted" detail={panel.acceptErrors[row.rowId]} /> : null}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={panel.cancelAcceptance} disabled={panel.acceptingKey !== null}>Cancel</Button>

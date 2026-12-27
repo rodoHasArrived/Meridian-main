@@ -15,6 +15,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
 {
     private const string SecurityCreationProposedEventType = "security-creation-proposed";
 
+    /// <summary>The most open revisions read when looking for another draft of the same security.</summary>
+    private const int OpenRevisionScanLimit = 1000;
+
     private readonly ISecurityMasterCreateValidator? _createValidator;
 
     public async Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
@@ -49,6 +52,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 $"Security creation refused: revision '{staged.RevisionId:D}' is already staged for security '{securityId:D}'.",
                 nameof(request));
         }
+
+        await EnsureIdentifiersHaveNoOwnerAsync(security, ct).ConfigureAwait(false);
 
         // Validate as the create itself would, so an operator is not asked to approve a security that
         // publish would refuse.
@@ -107,6 +112,64 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             changedFields: [SecurityMasterSecurityCreation.FieldPath]);
 
         return new SecurityMasterEditResultDto(securityId, revision.RevisionId, 0, SecurityMasterRevisionStateDto.Draft, changeEntry);
+    }
+
+    /// <summary>
+    /// Refuses a creation naming an identifier another security, or another open creation draft, already
+    /// carries, so a duplicate is stopped before a reviewer is asked to approve it. Tickers and provider
+    /// symbols are reassigned over time, so only an active holder counts for them; every other kind keeps
+    /// its owner after the security matures.
+    /// </summary>
+    private async Task EnsureIdentifiersHaveNoOwnerAsync(CreateSecurityRequest security, CancellationToken ct)
+    {
+        var identifiers = (security.Identifiers ?? [])
+            .Where(static identifier => !string.IsNullOrWhiteSpace(identifier.Value)
+                && !SecurityIdentifierNormalizer.IsExcludedFromAmbiguityPairing(identifier.Kind))
+            .ToArray();
+        if (identifiers.Length == 0)
+        {
+            return;
+        }
+
+        if (_projectionStore is not null)
+        {
+            foreach (var identifier in identifiers)
+            {
+                var reassignable = identifier.Kind is SecurityIdentifierKind.Ticker
+                    || SecurityIdentifierNormalizer.IsProviderScoped(identifier.Kind);
+                var claims = await _projectionStore.FindIdentityClaimsAsync(
+                    identifier.Kind, identifier.Value, identifier.Provider, DateTimeOffset.UtcNow,
+                    ignoreValidityWindow: !reassignable, ct).ConfigureAwait(false);
+                var owner = claims?.FirstOrDefault(claim => claim.IsActive || !reassignable);
+                if (owner is not null)
+                {
+                    throw new ArgumentException(
+                        $"Security creation refused: {identifier.Kind} '{identifier.Value}' already belongs to security "
+                        + $"'{owner.SecurityId:D}'; edit that security instead of creating another.",
+                        nameof(security));
+                }
+            }
+        }
+
+        var open = await _revisions.ListByStatesAsync(
+            [SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved],
+            OpenRevisionScanLimit, ct).ConfigureAwait(false);
+        foreach (var revision in open.Where(SecurityMasterSecurityCreation.IsCreationRevision))
+        {
+            var clash = SecurityMasterSecurityCreation.TryRead(revision)?.Identifiers?.FirstOrDefault(staged =>
+                identifiers.Any(identifier => identifier.Kind == staged.Kind
+                    && string.Equals(SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value),
+                        SecurityIdentifierNormalizer.NormalizeValue(staged.Kind, staged.Value), StringComparison.Ordinal)
+                    && string.Equals(SecurityIdentifierNormalizer.GetIdentityScope(identifier),
+                        SecurityIdentifierNormalizer.GetIdentityScope(staged), StringComparison.Ordinal)));
+            if (clash is not null)
+            {
+                throw new ArgumentException(
+                    $"Security creation refused: {clash.Kind} '{clash.Value}' is already proposed by open creation revision "
+                    + $"'{revision.RevisionId:D}'; review or discard that draft first.",
+                    nameof(security));
+            }
+        }
     }
 
     /// <summary>The creation path is reserved for <see cref="ProposeSecurityCreationAsync"/>.</summary>

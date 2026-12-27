@@ -46,7 +46,7 @@ export interface FinancialArrangementPeriodComparison {
 }
 
 export type ArrangementLadderBucket = "Month" | "Quarter" | "Year";
-export type ArrangementObligationCertainty = "Contractual" | "ProjectedFromCurve";
+export type ArrangementObligationCertainty = "Contractual" | "ProjectedFromCurve" | "ProjectedFromAssumedDraws";
 export type ArrangementObligationComponent = "Advance" | "Interest" | "Principal" | "Fee";
 
 export interface FinancialArrangementObligationLadderRequest {

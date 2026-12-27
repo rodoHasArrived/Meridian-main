@@ -55,6 +55,38 @@ public sealed class CanonicalPaperPortfolioBootstrapperTests
             "legacy paper composition retains its established default account and balance");
     }
 
+    [Theory]
+    [InlineData("2026-12-26T15:00:00Z", "2026-12-28")] // Saturday: fills belong to Monday
+    [InlineData("2026-12-24T00:30:00Z", "2026-12-23")] // Wednesday 19:30 New York, already Thursday in UTC
+    [InlineData("2026-12-25T15:00:00Z", "2026-12-28")] // Christmas Day
+    public async Task Startup_and_order_admission_read_the_book_to_the_current_trade_date(string now, string expected)
+    {
+        var fixture = new Fixture(withHolding: false);
+        var tradeDate = DateOnly.Parse(expected, CultureInfo.InvariantCulture);
+        fixture.Snapshot = fixture.Snapshot with
+        { Period = fixture.Snapshot.Period! with { StartDate = tradeDate, EndDate = tradeDate } };
+        var portfolio = fixture.CreateWithFreshQuote();
+        await new CanonicalPaperPortfolioBootstrapper(fixture.Options, fixture.Context, portfolio, fixture.Journals,
+            fixture.Accounts, fixture.Securities, costs: fixture.Costs,
+            calendar: new Meridian.Platform.Scheduling.TradingCalendar(),
+            timeProvider: new FixedClock(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture))).InitializeAsync();
+        await using var oms = fixture.CreateOms(portfolio, new RecordingPublisher(fixture.Context));
+        await oms.StartAsync();
+
+        (await oms.PlaceOrderAsync(Buy(1m))).Success.Should().BeTrue();
+
+        var queries = ((ILedgerOpenPositionReportingSnapshotSource)fixture.Journals).ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILedgerOpenPositionReportingSnapshotSource.CaptureOpenPositionReportingSnapshotAsync))
+            .Select(call => (LedgerJournalEntryQuery)call.GetArguments()[0]!).ToArray();
+        queries.Should().HaveCountGreaterThanOrEqualTo(2, "startup and order admission each read the book");
+        queries.Should().OnlyContain(query => query.EffectiveTo == tradeDate);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     [Fact]
     public async Task Actual_OMS_default_fill_uses_configured_account_and_accounting_source_without_an_alias()
     {

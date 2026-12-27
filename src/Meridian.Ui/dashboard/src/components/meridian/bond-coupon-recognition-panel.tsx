@@ -7,6 +7,7 @@ import { StatusBanner } from "@/components/ui/status-banner";
 import { prepareBondCoupon, previewBondCoupon } from "@/lib/api/bond-workflow.api";
 import { describeApiError } from "@/lib/api-errors";
 import { bondDecimalText } from "@/lib/bond-decimal-format";
+import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import type { BondCouponRecognitionPreparation, BondCouponRecognitionPreview, BondCouponRecognitionRequest } from "@/types/bond-workflow.types";
 
 export function BondCouponRecognitionPanel({ bookId, accountId, lotId, throughDate, onLockChange, preview = previewBondCoupon, prepare = prepareBondCoupon }: {
@@ -74,7 +75,19 @@ export function BondCouponRecognitionPanel({ bookId, accountId, lotId, throughDa
     {result ? <section aria-label="Coupon recognition preview" className="space-y-3"><dl className="grid gap-3 sm:grid-cols-3"><div><dt className="text-xs text-muted-foreground">New earned coupon</dt><dd className="font-mono">{bondDecimalText(result.earnedDelta)}</dd></div><div><dt className="text-xs text-muted-foreground">Retained gross cash settled</dt><dd className="font-mono">{bondDecimalText(result.settledGross)}</dd></div><div><dt className="text-xs text-muted-foreground">Net remaining signed balance</dt><dd className="font-mono">{bondDecimalText(result.remainingSignedBalance)}</dd></div><div><dt className="text-xs text-muted-foreground">Remaining receivable</dt><dd className="font-mono">{bondDecimalText(result.remainingReceivable)}</dd></div><div><dt className="text-xs text-muted-foreground">Remaining payable</dt><dd className="font-mono">{bondDecimalText(result.remainingPayable)}</dd></div></dl>
       {request?.reversesReceiptId ? <StatusBanner tone="info" title="Posted coupon reversal preview" detail={`Receipt ${request.reversesReceiptId} · ${request.correctionRationale}. Preparation still requires accounting review.`} /> : null}
       <p className="break-all text-xs text-muted-foreground">{result.instruction.modelVersion} · {result.instruction.scope.baseCurrency} · Run {request?.runId} · Canonical event {result.instruction.eventId}</p>
-      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><caption className="mb-2 text-left font-medium">Proposed coupon accounting legs · pending review</caption><thead><tr><th className="p-2">Account</th><th className="p-2">Debit</th><th className="p-2">Credit</th><th className="p-2">Currency</th></tr></thead><tbody>{result.instruction.lines.map((line, index) => <tr className="border-t border-border" key={index}><th className="p-2 font-normal">{line.accountId}</th><td className="p-2">{bondDecimalText(line.debit)}</td><td className="p-2">{bondDecimalText(line.credit)}</td><td className="p-2">{line.currency}</td></tr>)}</tbody></table></div>
+      <div><p className="mb-2 text-left text-xs font-medium">Proposed coupon accounting legs · pending review</p><DenseDataTable
+        ariaLabel="Proposed coupon accounting legs · pending review"
+        emptyText="No proposed accounting legs"
+        maxVisibleRows={null}
+        rows={result.instruction.lines.map((line, index) => ({ line, index }))}
+        getRowId={({ index }) => String(index)}
+        columns={[
+          { id: "account", label: "Account", rowHeader: true, render: ({ line }) => line.accountId },
+          { id: "debit", label: "Debit", render: ({ line }) => bondDecimalText(line.debit) },
+          { id: "credit", label: "Credit", render: ({ line }) => bondDecimalText(line.credit) },
+          { id: "currency", label: "Currency", render: ({ line }) => line.currency }
+        ]}
+      /></div>
       {result.hasChanges ? <><Checkbox checked={reviewed} disabled={locked} onChange={(event) => setReviewed(event.target.checked)} label="I reviewed the coupon accrual, signed balance and retained cash allocations." /><Button type="button" disabled={busy !== null || !reviewed || prepared !== null} onClick={() => void prepareForReview()}>{busy === "prepare" ? "Preparing source…" : uncertain ? "Retry same coupon preparation" : "Prepare for review"}</Button></> : <p role="status" className="text-sm">No new earned or collected coupon amounts require preparation.</p>}
       {uncertain ? <p role="status" className="text-sm text-warning">The preparation outcome is uncertain. Retain this run and fingerprint and retry the same reviewed request.</p> : null}
       <details><summary className="cursor-pointer text-xs">Reviewed coupon fingerprint</summary><p className="break-all font-mono text-xs">{result.fingerprint}</p></details>

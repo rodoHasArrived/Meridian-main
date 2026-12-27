@@ -35,6 +35,7 @@ public static class HoldingsMigrationEndpoints
             catch (ArgumentException ex) { return Results.Problem(ex.Message, statusCode: 400); }
             catch (JsonException) { return Results.Problem("The holdings-migration request is malformed.", statusCode: 400); }
             catch (InvalidDataException ex) { return Results.Problem(ex.Message, statusCode: 422); }
+            catch (OverflowException) { return Results.Problem("The quantities or amounts are too large to be totalled exactly.", statusCode: 422); }
             catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 409); }
         });
 
@@ -66,6 +67,13 @@ public static class HoldingsMigrationEndpoints
                 fileName ?? "holdings.csv", context.Request.Body, context.RequestAborted);
             return Results.Json(stage, HoldingsMigrationJsonContext.Default.HoldingsMigrationStage);
         }).WithName("StageHoldingsMigrationFile").RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        group.MapGet("/stages", async (int? limit, HttpContext context) =>
+        {
+            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            var stages = await Service(context).ListStagesAsync(scope.TenantId!, scope.CompanyId!, limit, context.RequestAborted);
+            return Results.Json(stages, HoldingsMigrationJsonContext.Default.HoldingsStageList);
+        }).WithName("ListHoldingsMigrationStages");
 
         group.MapGet("/stages/{stageId}", async (string stageId, HttpContext context) =>
         {
@@ -109,13 +117,14 @@ public static class HoldingsMigrationEndpoints
         }).WithName("AcceptHoldingsMigrationStage").RequireFundScopedWriteTenant()
             .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        group.MapGet("/reconciliations", async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) =>
+        group.MapGet("/reconciliations", async (string sourceStageId, string? destinationStageId, Guid? destinationRunId,
+            ExchangeIdentityBasis? identityBasis, HttpContext context) =>
         {
             var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
             if (destinationRunId is { } runId)
                 await VerifyRunAccountAsync(context, runId);
             var report = await Service(context).ReconcileAsync(scope.TenantId!, scope.CompanyId!, sourceStageId,
-                destinationStageId, destinationRunId, context.RequestAborted);
+                destinationStageId, destinationRunId, context.RequestAborted, identityBasis ?? ExchangeIdentityBasis.SourceIdentifiers);
             return Results.Json(report, HoldingsMigrationJsonContext.Default.HoldingsReconciliationReport);
         }).WithName("ReconcileHoldingsMigration");
 
@@ -169,10 +178,7 @@ public static class HoldingsMigrationEndpoints
 
     private static IResult Csv(HttpContext context, HoldingsExportResult export)
     {
-        context.Response.Headers["X-Meridian-Exchange-Schema"] = $"{export.SchemaId}/{export.SchemaVersion}";
-        context.Response.Headers["X-Meridian-Exchange-Content-Hash"] = export.ContentHash;
-        context.Response.Headers["X-Meridian-Exchange-Omitted-Fields"] = export.OmittedFields.Count == 0
-            ? "none" : string.Join("; ", export.OmittedFields);
+        ExchangeExportHeaders.Write(context, export);
         return Results.Text(export.Csv, "text/csv");
     }
 }

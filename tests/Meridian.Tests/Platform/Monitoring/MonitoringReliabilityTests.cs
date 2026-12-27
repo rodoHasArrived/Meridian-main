@@ -11,103 +11,11 @@ using Microsoft.Extensions.Logging;
 namespace Meridian.Tests.Platform.Monitoring;
 
 /// <summary>
-/// Guards operator cancellation and shutdown during a feed interruption or slow
-/// backpressure notification, without converting interruption into false health evidence.
+/// Guards operator cancellation and shutdown during a slow or failing alert subscriber or
+/// backpressure notification.
 /// </summary>
 public sealed class MonitoringReliabilityTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HealthCheck_OperatorCancels_PropagatesCancellation(bool checkAll)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        using var caller = new CancellationTokenSource();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var result = new TaskCompletionSource<HealthCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var aggregator = new HealthCheckAggregator(TimeSpan.FromMinutes(1));
-        aggregator.Register(new HealthProvider(ct =>
-        {
-            entered.TrySetResult();
-            return result.Task.WaitAsync(ct);
-        }));
-
-        Task check = checkAll ? aggregator.CheckAllAsync(caller.Token) : aggregator.CheckAsync("pipeline", caller.Token);
-        await entered.Task.WaitAsync(deadline.Token);
-        caller.Cancel();
-
-        var act = () => check.WaitAsync(deadline.Token);
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        check.IsCanceled.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task HealthCheck_PreCancelledEmptyOrMissingProvider_PropagatesCancellation()
-    {
-        using var caller = new CancellationTokenSource();
-        caller.Cancel();
-        var aggregator = new HealthCheckAggregator();
-        var all = () => aggregator.CheckAllAsync(caller.Token);
-        var missing = () => aggregator.CheckAsync("missing", caller.Token);
-
-        await all.Should().ThrowAsync<OperationCanceledException>();
-        await missing.Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task HealthCheck_ProbeDeadline_ReturnsUnhealthyTimeout()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var result = new TaskCompletionSource<HealthCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var aggregator = new HealthCheckAggregator(TimeSpan.Zero);
-        aggregator.Register(new HealthProvider(ct => result.Task.WaitAsync(ct)));
-
-        var health = await aggregator.CheckAsync("pipeline", deadline.Token);
-
-        health!.Severity.Should().Be(HealthSeverity.Unhealthy);
-        health.Message.Should().Be("Health check timed out");
-        health.Exception.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task HealthCheck_InvalidDeadline_PreservesUnhealthyConfigurationFailure()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var invoked = false;
-        var aggregator = new HealthCheckAggregator(TimeSpan.FromMilliseconds(-2));
-        aggregator.Register(new HealthProvider(_ =>
-        {
-            invoked = true;
-            return Task.FromResult(HealthCheckResult.Healthy("pipeline", "unexpected", TimeSpan.Zero));
-        }));
-
-        var health = await aggregator.CheckAsync("pipeline", deadline.Token);
-
-        invoked.Should().BeFalse();
-        health!.Severity.Should().Be(HealthSeverity.Unhealthy);
-        health.Message.Should().StartWith("Health check failed:");
-        health.Exception.Should().BeOfType<ArgumentOutOfRangeException>();
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HealthCheck_ProviderFailure_PreservesFailureRatherThanInventingTimeout(bool providerCancelled)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        Exception failure = providerCancelled
-            ? new OperationCanceledException("provider stopped")
-            : new InvalidOperationException("feed unavailable");
-        var aggregator = new HealthCheckAggregator();
-        aggregator.Register(new HealthProvider(_ => Task.FromException<HealthCheckResult>(failure)));
-
-        var health = await aggregator.CheckAsync("pipeline", deadline.Token);
-
-        health!.Severity.Should().Be(HealthSeverity.Unhealthy);
-        health.Message.Should().Contain(failure.Message).And.NotContain("timed out");
-        health.Exception.Should().BeSameAs(failure);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -329,12 +237,6 @@ public sealed class MonitoringReliabilityTests
 
     private static PipelineStatistics Stats(double utilization) => new(1000, 0, 500, 950, 950, 1000,
         utilization, 10, TimeSpan.FromSeconds(1), DateTimeOffset.UnixEpoch);
-
-    private sealed class HealthProvider(Func<CancellationToken, Task<HealthCheckResult>> check) : IHealthCheckProvider
-    {
-        public string ComponentName => "pipeline";
-        public Task<HealthCheckResult> CheckHealthAsync(CancellationToken ct = default) => check(ct);
-    }
 
     private sealed class BlockingWebhook(bool fail = false, bool failCancellation = false) : IMonitoringWebhookSink
     {

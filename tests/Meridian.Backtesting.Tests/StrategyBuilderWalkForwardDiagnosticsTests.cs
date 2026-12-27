@@ -56,6 +56,30 @@ public sealed class StrategyBuilderWalkForwardDiagnosticsTests
         study.Windows.Should().OnlyContain(row => row.WithoutWindow == null);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void RetainedStudy_IsConsistentOnlyWithTheEmbargoItWasRunWith(int embargo)
+    {
+        var from = Start;
+        var to = Start.AddDays(40);
+        var windows = Meridian.Backtesting.WalkForward.WalkForwardService.BuildWindows(from, to, 10, 7, embargoDays: embargo);
+        var parameters = new Dictionary<string, double> { ["n"] = 1 };
+        var periods = windows.Select(w => new StrategyBuilderWalkForwardWindow(w.Index, w.TrainFrom, w.TrainTo, w.TestFrom, w.TestTo,
+            parameters, 1, new(parameters, 1, new(100, 101, 1, 0.01m, 0, null, 0, 0, null, 0, 0, 0, 5), null))).ToArray();
+        var diagnostics = StrategyBuilderWalkForwardDiagnostics.Measure(periods, false, null);
+        var (train, test) = diagnostics.PairedMeans();
+        var study = new StrategyBuilderWalkForwardEvidence(10, 7, 0, false, StrategyBuilderObjective.NetPnl,
+            [new StrategyBuilderParameterRange("n", [1])], windows.Count, windows.Count,
+            diagnostics.Windows.Sum(row => row.NetPnl), null, 0, null, train, test)
+        { Diagnostics = diagnostics, EmbargoDays = embargo };
+        var assumptions = new StrategyBuilderBacktestRequest(null, from, to);
+
+        diagnostics.IsConsistent(study, false, assumptions).Should().BeTrue();
+        diagnostics.IsConsistent(study with { EmbargoDays = embargo + 1 }, false, assumptions)
+            .Should().BeFalse("windows recorded under one embargo do not match a study that claims another");
+    }
+
     private static StrategyBuilderWalkForwardWindow Period(int index, decimal net, decimal? contribution = null, int days = 5)
     {
         var start = Start.AddDays(index * 7);

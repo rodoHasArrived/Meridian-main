@@ -57,6 +57,22 @@ export function InstrumentAvailabilityRegion({ panel, instrumentTypes }: { panel
                   </li>
                 ))}
               </ul>
+              {panel.model.backtesting.length > 0 ? (
+                <div className="grid gap-2">
+                  <h4 className="text-sm font-semibold">Backtests that can price it</h4>
+                  <ul className="grid gap-2" aria-label={`${panel.model.instrumentType} backtest support`}>
+                    {panel.model.backtesting.map((row) => (
+                      <li key={row.path} className="grid gap-1 rounded border border-border p-2" data-backtest-path={row.path} data-state={row.state}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold">{row.label}</span>
+                          <StatusBadge status={row.severity} label={row.stateLabel} dot={false} />
+                        </div>
+                        <p className="text-sm">{row.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <ul className="grid gap-1 text-xs text-muted-foreground" aria-label="Limitations">
                 {panel.model.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
               </ul>

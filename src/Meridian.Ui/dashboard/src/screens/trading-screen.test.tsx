@@ -6,6 +6,7 @@ import { GlobalRefreshProvider } from "@/lib/global-refresh";
 import userEvent from "@testing-library/user-event";
 import { resolveTradingRouteView, TradingScreen } from "@/screens/trading-screen";
 import * as api from "@/lib/api";
+import { createApiErrorFromResponseBody } from "@/lib/api-errors";
 import { getExecutionOrderTerms, previewExecutionOrder } from "@/lib/api/execution-workflows.api";
 import { paperOrderTerms, ticketAccount, ticketPreview } from "@/test/order-ticket";
 import { renderWithRouter, TestMemoryRouter, waitForAsyncEffects } from "@/test/render";
@@ -189,6 +190,9 @@ vi.mock("@/lib/api", async () => {
     approvePromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-1", newRunId: "paper-1", reason: "approved", auditReference: "audit-promo-1", approvedBy: "operator-7" }),
     rejectPromotion: vi.fn().mockResolvedValue({ success: true, promotionId: "promo-reject-1", newRunId: null, reason: "Promotion rejected: Run breached risk gate.", auditReference: "audit-reject-1", approvedBy: "operator-7" }),
     revokeLiveAuthorization: vi.fn(),
+    recordWalkForwardEvidence: vi.fn(),
+    getWalkForwardReports: vi.fn().mockResolvedValue({ reports: [], candidates: [] }),
+    createWalkForwardReport: vi.fn(),
     getPromotionHistory: vi.fn().mockResolvedValue([{
       promotionId: "promo-1",
       strategyId: "strat-1",
@@ -765,6 +769,19 @@ describe("TradingScreen", () => {
     expect(within(controls).getByText("Bypass order controls (AAPL)")).toBeInTheDocument();
   });
 
+  it("keeps the kill switch reachable when the trading host sends a list of brokerage notes", async () => {
+    await renderTradingScreen({
+      ...data,
+      brokerage: {
+        ...data.brokerage,
+        notes: [" Portfolio balances are reported by the selected book. ", "", "Live promotion remains blocked."]
+      }
+    }, "/trading/risk");
+
+    expect(screen.getByText("Portfolio balances are reported by the selected book. Live promotion remains blocked.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /open the execution circuit breaker to halt submission/i })).toBeEnabled();
+  });
+
   it("exposes a reachable kill switch on the browser lane and routes it through the confirmation gate", async () => {
     const user = userEvent.setup();
     await renderTradingScreen(data, "/trading/risk");
@@ -791,6 +808,39 @@ describe("TradingScreen", () => {
     ));
     // Settling the action re-reads the controls snapshot so the rendered breaker state is server truth.
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
+  });
+
+  it("requires a fresh broker acknowledgement in the reset dialog after an unresolved sweep", async () => {
+    const user = userEvent.setup();
+    const controls = await api.getExecutionControls();
+    vi.mocked(api.getExecutionControls).mockResolvedValueOnce({
+      ...controls, circuitBreaker: { ...controls.circuitBreaker, isOpen: true }
+    });
+    const update = vi.mocked(api.updateExecutionCircuitBreaker)
+      .mockRejectedValueOnce(createApiErrorFromResponseBody("/api/execution/controls/circuit-breaker", 409, JSON.stringify({
+        type: "urn:meridian:execution:unresolved-kill-switch-sweep",
+        detail: "One order needs verification at the broker.",
+        reviewedHalt: "4/123/"
+      })))
+      .mockResolvedValueOnce(controls);
+
+    await renderTradingScreen(data, "/trading/risk");
+    await user.click(await screen.findByRole("button", { name: /reset the execution circuit breaker/i }));
+    const dialog = within(await screen.findByRole("dialog", { name: /reset execution circuit breaker/i }));
+    const confirm = () => dialog.getByRole("button", { name: "Confirm reset execution circuit breaker" });
+    await user.click(dialog.getByRole("checkbox"));
+    await user.click(confirm());
+
+    const review = await dialog.findByRole("checkbox", { name: /I have verified at the broker/i });
+    expect(review).not.toBeChecked();
+    expect(confirm()).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenNthCalledWith(1, expect.not.objectContaining({ acknowledgeUnresolvedSweep: true }));
+    await user.click(review);
+    await user.click(confirm());
+    await waitFor(() => expect(update).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      isOpen: false, acknowledgeUnresolvedSweep: true, reviewedHalt: "4/123/"
+    })));
   });
 
   it("renders guardrail utilization bars from the live rule registry", async () => {
@@ -872,7 +922,9 @@ describe("TradingScreen", () => {
     expect(screen.getByText("Paper: Not paper ready")).toBeInTheDocument();
     expect(screen.getByText("Brokerage: No account sync")).toBeInTheDocument();
     expect(screen.getByText("As of: Apr 26, 2026, 16:00 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Replay verified")).toBeInTheDocument();
+    // A failing gate is titled by its problem, never by the condition it should meet.
+    expect(screen.getByText("Replay check blocked")).toBeInTheDocument();
+    expect(screen.queryByText("Replay verified")).not.toBeInTheDocument();
     expect(screen.getAllByText("Blocked").length).toBeGreaterThan(0);
     expect(screen.getByText("Replay mismatch in server gate.")).toBeInTheDocument();
     expect(screen.getByText("DK1 trust gate")).toBeInTheDocument();
@@ -1121,9 +1173,12 @@ describe("TradingScreen", () => {
     await screen.findByText("Checked; submission will revalidate.");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed the order preview and risk warnings/i }));
     await user.click(screen.getByRole("button", { name: "Submit order request" }));
-    await screen.findAllByText(/Submission outcome is unconfirmed/);
+    const journal = within(await screen.findByRole("region", { name: "Order journal" }));
     const id = vi.mocked(api.submitOrder).mock.calls[0][0].clientOrderId;
     expect(id).toMatch(/^meridian-/);
+    expect(journal.getByRole("status")).toHaveTextContent(`Submission ${id} is unconfirmed.`);
+    expect(journal.getByRole("status")).toHaveTextContent("Do not resubmit.");
+    expect(journal.getByRole("button", { name: "Check journal" })).toBeEnabled();
     const refresh = (status: "failed" | "available") => rerender(
       <TestMemoryRouter initialEntries={["/trading/orders"]}><WithHeaderRefresh>
         <TradingScreen data={status === "failed" ? null : book} readStatus={status} fundAccountId={account} />
@@ -1157,6 +1212,79 @@ describe("TradingScreen", () => {
     await user.click(submitButton);
 
     await waitFor(() => expect(api.getExecutionControls).toHaveBeenCalledTimes(2));
+  });
+
+  it("derives walk-forward evidence from retained backtests and shows the re-evaluated verdict", async () => {
+    const user = userEvent.setup();
+    const blocked = {
+      runId: "paper-7", strategyId: "strat-1", strategyName: "S1", sourceMode: "Paper", targetMode: "Live",
+      isEligible: false, sharpeRatio: 1.4, maxDrawdownPercent: 0.06, totalReturn: 0.12,
+      reason: "Promotion requires operator promotion review.", found: true, ready: true,
+      blockingReasons: ["No walk-forward/out-of-sample evidence is recorded for this run."],
+      requiresWalkForwardEvidence: true, walkForwardEvidence: null
+    };
+    const recorded = {
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71,
+      windowCount: 6, recordedAt: "2026-12-20T10:00:00Z", sourceReference: "wf1-paper-7", reportId: "wf1-paper-7"
+    };
+    const report = {
+      reportId: "wf1-paper-7", runId: "paper-7", windows: [{
+        trainingRunId: "bt-1", trainFrom: "2025-01-01", trainTo: "2025-06-30", trainSharpeRatio: 1.3,
+        testRunId: "bt-2", testFrom: "2025-07-01", testTo: "2025-09-30", testSharpeRatio: 0.92
+      }],
+      outOfSampleSharpeRatio: 0.92, outOfSampleMaxDrawdownPercent: 0.125, degradationRatio: 0.71, outOfSampleDays: 63,
+      disclosures: ["Every window ran one fixed strategy revision."], recordedBy: "ops", recordedAt: "2026-12-20T10:00:00Z"
+    };
+    vi.mocked(api.getWalkForwardReports).mockResolvedValue({
+      reports: [],
+      candidates: [
+        { runId: "bt-1", from: "2025-01-01", to: "2025-06-30", sharpeRatio: 1.3 },
+        { runId: "bt-2", from: "2025-07-01", to: "2025-09-30", sharpeRatio: 0.92 }
+      ]
+    });
+    vi.mocked(api.evaluatePromotion)
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce({ ...blocked, blockingReasons: ["A manual override is required."], walkForwardEvidence: recorded });
+    vi.mocked(api.createWalkForwardReport)
+      .mockRejectedValueOnce(new Error("The windows cannot be stitched."))
+      .mockResolvedValueOnce(report);
+    vi.mocked(api.recordWalkForwardEvidence).mockResolvedValueOnce(recorded);
+
+    await renderTradingScreen();
+    const gate = within(await openPromotionGate(user));
+    fireEvent.change(gate.getByLabelText("Run id"), { target: { value: "paper-7" } });
+    await user.click(gate.getByRole("button", { name: /evaluate gate checks/i }));
+
+    const panel = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    expect(panel.getByText(/No walk-forward evidence is recorded on this run/)).toBeVisible();
+
+    await panel.findAllByRole("option", { name: /bt-1/ });
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Choose a training and a test backtest for window 1.");
+    expect(api.createWalkForwardReport).not.toHaveBeenCalled();
+
+    await user.selectOptions(panel.getByLabelText("Window 1 training backtest"), "bt-1");
+    await user.selectOptions(panel.getByLabelText("Window 1 test backtest"), "bt-2");
+
+    // A server refusal keeps the chosen windows for correction and records nothing.
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("The windows cannot be stitched.");
+    expect(panel.getByLabelText("Window 1 training backtest")).toHaveValue("bt-1");
+    expect(api.recordWalkForwardEvidence).not.toHaveBeenCalled();
+    expect(api.evaluatePromotion).toHaveBeenCalledTimes(1);
+
+    await user.click(panel.getByRole("button", { name: "Derive report and re-evaluate" }));
+    expect(api.createWalkForwardReport).toHaveBeenLastCalledWith("paper-7", { windows: [{ trainingRunId: "bt-1", testRunId: "bt-2" }] });
+    await waitFor(() => expect(api.recordWalkForwardEvidence).toHaveBeenCalledExactlyOnceWith("paper-7", { reportId: "wf1-paper-7" }));
+    await waitFor(() => expect(api.evaluatePromotion).toHaveBeenCalledTimes(2));
+    const refreshed = within(await gate.findByRole("region", { name: "Walk-forward evidence" }));
+    const evidence = within(await refreshed.findByLabelText("Recorded walk-forward evidence"));
+    expect(evidence.getByText("wf1-paper-7")).toBeVisible();
+    expect(evidence.getByText("12.5%")).toBeVisible();
+    expect(refreshed.getByText("Recorded walk-forward evidence meets the out-of-sample thresholds.")).toBeVisible();
+    expect(refreshed.getByRole("status")).toHaveTextContent("Recorded 6-window walk-forward evidence on paper-7");
+    expect(refreshed.getByRole("button", { name: "Derive a new report and re-evaluate" })).toBeVisible();
+    expect(refreshed.getByText("Attached to this run")).toBeVisible();
   });
 
   it("requires a reason to revoke a live grant and displays its retained outcome", async () => {

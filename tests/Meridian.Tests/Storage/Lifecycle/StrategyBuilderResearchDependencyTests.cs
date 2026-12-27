@@ -284,6 +284,36 @@ public sealed class StrategyBuilderResearchDependencyTests : IDisposable
             Task.FromResult(new MarketDataDependencyScan(Name, MarketDataDependencyCoverageStatus.Complete, []));
     }
 
+    [Fact]
+    public async Task RetentionSweep_PreservesTheEarlierPricesAStudyReplayedToWarmUp()
+    {
+        // The study opens in March and trains for 120 days, so its first window read January prices.
+        var spy = WriteExpiredPartition("SPY");
+        var store = new StrategyBuilderEvidenceStore(_root);
+        await store.AppendEvidenceAsync("tenant", "company", Record(new DateOnly(2024, 3, 1), new DateOnly(2024, 6, 30)));
+
+        await Sweep(new StrategyBuilderResearchMarketDataDependencySource(store)).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+
+        File.Exists(spy).Should().BeTrue("running the study again needs those prices");
+    }
+
+    [Fact]
+    public async Task RetainedScope_StartsAtTheFirstDayRead_NotAtTheWindow()
+    {
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var from = new DateOnly(2024, 3, 1);
+        var plain = Record(from, new DateOnly(2024, 6, 30));
+        var warmed = Record(from, new DateOnly(2024, 6, 30));
+        warmed = warmed with { Assumptions = warmed.Assumptions with { WarmupFrom = from.AddDays(-10) } };
+        await store.AppendEvidenceAsync("tenant", "company", plain);
+        await store.AppendEvidenceAsync("tenant", "company", warmed);
+
+        var records = (await store.ScanRetainedScopesAsync()).Records;
+
+        records.Single(record => record.EvidenceId == plain.EvidenceId).From.Should().Be(from.AddDays(-120));
+        records.Single(record => record.EvidenceId == warmed.EvidenceId).From.Should().Be(from.AddDays(-130));
+    }
+
     private static StrategyBuilderEvidenceRecord Record(DateOnly from, DateOnly to)
     {
         var definition = StrategyDefinitionExamples.TrendAllocation("SPY", "TLT");

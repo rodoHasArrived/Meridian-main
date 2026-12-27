@@ -26,6 +26,7 @@ $preflight = Invoke-MeridianPreflight `
     -RequiredCommands @('dotnet', 'pwsh') `
     -RequiredPaths @(
         (Join-Path $repoRoot "tests/Meridian.Tests/Meridian.Tests.csproj"),
+        (Join-Path $repoRoot "tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj"),
         (Join-Path $repoRoot "scripts/dev/generate-dk1-pilot-parity-packet.ps1")
     ) `
     -WritableDirectories @($summaryDir) `
@@ -49,9 +50,10 @@ if ($preflight.status -eq 'blocked') {
 }
 
 $testProject = "tests/Meridian.Tests/Meridian.Tests.csproj"
-$commonTestArgs = @(
-    "test",
-    $testProject,
+# The Parquet suites live under tests/Meridian.Tests/Storage but compile only into this project
+# (StorageCoreTestSources.props), so a Meridian.Tests filter for them matches nothing.
+$storageTestProject = "tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj"
+$commonTestOptions = @(
     "-c", $Configuration,
     "--no-build",
     "--nologo",
@@ -84,8 +86,8 @@ $providerEvidence = [ordered]@{
 $crossCuttingEvidence = [ordered]@{
     Checkpoint = @("BackfillStatusStoreTests", "ParallelBackfillServiceTests", "GapBackfillServiceTests", "CheckpointEndpointTests")
     Execution = @(
-        "PaperSessionPersistenceServiceTests.TradeStationExecutionSlice_CreateUpdateCancelAndFillReconciliation_ProducesDeterministicCanonicalEvidence",
-        "PaperSessionPersistenceServiceTests.TradeStationExecutionSlice_DelayedOutOfOrderEvents_RemainsIdempotentAndDeterministic"
+        "PaperSessionReplayTests.TradeStationExecutionSlice_CreateUpdateCancelAndFillReconciliation_ProducesDeterministicCanonicalEvidence",
+        "PaperSessionReplayTests.TradeStationExecutionSlice_DelayedOutOfOrderEvents_RemainsIdempotentAndDeterministic"
     )
     Parquet = @("ParquetStorageSinkTests", "ParquetConversionServiceTests")
 }
@@ -106,12 +108,26 @@ $steps = @(
         )
     },
     [ordered]@{
+        Name = "Meridian.Storage.Tests build"
+        Kind = "build"
+        Command = @(
+            "dotnet",
+            "build",
+            $storageTestProject,
+            "-c", $Configuration,
+            "--nologo",
+            "--verbosity", "minimal",
+            "/p:EnableWindowsTargeting=true",
+            "-maxcpucount:1"
+        )
+    },
+    [ordered]@{
         Name = "Alpaca core provider confidence"
         Kind = "test"
         Evidence = $providerEvidence.Alpaca
         Command = @(
-            "dotnet"
-        ) + $commonTestArgs + @(
+            "dotnet", "test", $testProject
+        ) + $commonTestOptions + @(
             "--filter",
             (($providerEvidence.Alpaca | ForEach-Object { "FullyQualifiedName~$_" }) -join "|")
         )
@@ -121,8 +137,8 @@ $steps = @(
         Kind = "test"
         Evidence = $providerEvidence.Robinhood
         Command = @(
-            "dotnet"
-        ) + $commonTestArgs + @(
+            "dotnet", "test", $testProject
+        ) + $commonTestOptions + @(
             "--filter",
             (($providerEvidence.Robinhood | ForEach-Object { "FullyQualifiedName~$_" }) -join "|")
         )
@@ -132,8 +148,8 @@ $steps = @(
         Kind = "test"
         Evidence = $providerEvidence.Yahoo
         Command = @(
-            "dotnet"
-        ) + $commonTestArgs + @(
+            "dotnet", "test", $testProject
+        ) + $commonTestOptions + @(
             "--filter",
             (($providerEvidence.Yahoo | ForEach-Object { "FullyQualifiedName~$_" }) -join "|")
         )
@@ -143,8 +159,8 @@ $steps = @(
         Kind = "test"
         Evidence = @($crossCuttingEvidence.Checkpoint) + @($crossCuttingEvidence.Execution)
         Command = @(
-            "dotnet"
-        ) + $commonTestArgs + @(
+            "dotnet", "test", $testProject
+        ) + $commonTestOptions + @(
             "--filter",
             ((( @($crossCuttingEvidence.Checkpoint) + @($crossCuttingEvidence.Execution) ) | ForEach-Object { "FullyQualifiedName~$_" }) -join "|")
         )
@@ -154,8 +170,8 @@ $steps = @(
         Kind = "test"
         Evidence = @($crossCuttingEvidence.Parquet)
         Command = @(
-            "dotnet"
-        ) + $commonTestArgs + @(
+            "dotnet", "test", $storageTestProject
+        ) + $commonTestOptions + @(
             "--filter",
             ((( @($crossCuttingEvidence.Parquet) ) | ForEach-Object { "FullyQualifiedName~$_" }) -join "|")
         )

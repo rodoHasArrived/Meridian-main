@@ -65,9 +65,14 @@ public static class SecurityRecurringAccrualPolicies
     {
         if (policy is null || !All.Contains(policy))
             return Blocked("AccrualPolicyUnsupported", "The asset module has no registered recurring fixed-income accrual policy.");
-        // Keep every existing Bond/StructuredCredit calculation and refusal with its current owner.
+        // Keep every existing Bond/StructuredCredit calculation with its current owner. Structured credit
+        // must state its own conventions first; declared scheduleConventions carry their own refusals.
         if (policy.Profile == SecurityRecurringAccrualProfile.ExistingFixedIncome)
-            return null;
+            return SecurityStructuredCreditSupport.EvaluateStrip(security)
+                ?? (SecurityVersionedTerms.ReadDeclaredScheduleConventions(security.AssetClass, security.AssetSpecificTerms).Status
+                        == SecurityDeclaredConventionsStatus.None
+                    ? SecurityStructuredCreditSupport.EvaluateConventions(security.AssetClass, StructuredCashFlowTermsResolver.Resolve(security))
+                    : null);
         if (!SecurityBoundedProfileCommonTerms.IsIdentityContext(security.CommonTerms))
             return Blocked("AccrualEconomicsUnsupported", "Supplemental common-term economics require a separately supported accrual profile.");
         var descriptor = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass);

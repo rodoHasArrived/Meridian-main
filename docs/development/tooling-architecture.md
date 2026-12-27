@@ -54,7 +54,8 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | Gated-test coverage for a change | `python3 build/python/cli/buildctl.py gated-tests [--base REF] [--unlaned]` | `make gated-tests` |
 | Source consumers and review lanes of a change | `python3 build/python/cli/buildctl.py impact [--file PATH\|--from-git\|--base REF] [--verbose] [--json]` | `make impact` |
 | First-ring tests for a change | `python3 build/python/cli/buildctl.py first-ring [--base REF\|--from-git] [--explain] [--run]` | `make first-ring` |
-| Failing tests of a red CI run | `python3 build/python/cli/buildctl.py ci-failures [--pr N\|--run ID\|--branch B] [--run-local] [--find-prs]` | `make ci-failures` |
+| Failing tests of a red CI run | `python3 build/python/cli/buildctl.py ci-failures [--pr N\|--run ID\|--branch B] [--compare] [--run-local] [--find-prs]` | `make ci-failures` |
+| Checks on the merge with `main` before pushing | `python3 build/python/cli/buildctl.py push-readiness --merge-preview` ([git hooks](git-hooks.md)) | `make push-readiness MERGE=1` |
 | Fixture and known-defect discovery | `python3 build/python/cli/buildctl.py fixtures [terms]`, `... defects [ID] [--run]` | `make fixtures`, `make defects` |
 
 ## 3) Generated artifacts and ownership

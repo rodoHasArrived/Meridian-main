@@ -3,8 +3,7 @@
  *
  * These follow `LoanPortfolioSummaryDto` and `LoanSummaryDto` in
  * `src/Meridian.Contracts/DirectLending/DirectLendingDtos.cs`. Only the read surface is
- * mirrored: loan servicing commands (drawdowns, accruals, collateral, servicer statements)
- * remain desktop-owned, so nothing here describes a mutation.
+ * mirrored; the servicing commands and their records are in `loan-servicing.types.ts`.
  *
  * Money arrives as a decimal from the server and is typed `number` here to match the rest
  * of the dashboard's read models. Dates arrive as `DateOnly` and are carried as the raw

@@ -62,16 +62,80 @@ Search by purpose in the native implementations table, then look up the componen
 
 | Canonical component | Layer | Purpose | Browser | WPF |
 | --- | --- | --- | --- | --- |
+| `meridian.Accordion` | composites | Disclose grouped sections one at a time. | `src/Meridian.Ui/dashboard/src/components/ui/accordion.tsx` | Unmapped |
+| `meridian.AccountTree` | financial | Browse the chart of accounts as a hierarchy. | `src/Meridian.Ui/dashboard/src/components/accounting/AccountTree.tsx` | Unmapped |
+| `meridian.AgingTable` | financial | Show balances spread across age buckets. | `src/Meridian.Ui/dashboard/src/components/accounting/AgingTable.tsx` | Unmapped |
+| `meridian.AmountCell` | financial | Present one monetary amount with its sign, currency and evidence. | `src/Meridian.Ui/dashboard/src/components/accounting/AmountCell.tsx`<br>`src/Meridian.Ui/dashboard/src/components/accounting/EvidenceAmount.tsx` | `src/Meridian.Wpf/Controls/LedgerAmountProofDrawer.xaml` |
 | `meridian.Badge` | primitives | Show a compact label or count beside its subject. | `src/Meridian.Ui/dashboard/src/components/ui/badge.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/badge.tsx` | `src/Meridian.Wpf/Controls/ToneBadge.xaml` |
+| `meridian.Breadcrumb` | composites | Show the location path and allow return to an ancestor. | `src/Meridian.Ui/dashboard/src/components/ui/breadcrumb.tsx` | Unmapped |
 | `meridian.Button` | primitives | Invoke one operator action. | `src/Meridian.Ui/dashboard/src/components/ui/button.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/primitives/button.tsx` | `src/Meridian.Wpf/Styles/ThemeControls.xaml` |
+| `meridian.CandleChart` | analytics | Show open, high, low and close observations. | `src/Meridian.Ui/dashboard/src/components/charts/CandleChart.tsx` | Unmapped |
 | `meridian.ChartCard` | analytics | Frame a chart with its title, evidence and supporting controls. | `src/Meridian.Ui/dashboard/src/components/charts/ChartCard.tsx` | Unmapped |
+| `meridian.Checkbox` | primitives | Toggle one boolean operator choice. | `src/Meridian.Ui/dashboard/src/components/ui/checkbox.tsx` | Unmapped |
+| `meridian.Combobox` | composites | Choose one value from a searchable list. | `src/Meridian.Ui/dashboard/src/components/ui/combobox.tsx` | Unmapped |
+| `meridian.ComparisonPlate` | analytics | Compare several series on a shared geometry and scale. | `src/Meridian.Ui/dashboard/src/components/charts/ComparisonPlate.tsx` | Unmapped |
+| `meridian.ContextMenu` | composites | Offer actions for the item under the pointer or keyboard focus. | `src/Meridian.Ui/dashboard/src/components/ui/context-menu.tsx` | Unmapped |
+| `meridian.CorrelationHeatmap` | analytics | Show pairwise correlation across instruments. | `src/Meridian.Ui/dashboard/src/components/charts/CorrelationHeatmap.tsx` | Unmapped |
 | `meridian.DataGrid` | composites | Browse records with stable identity, headers, and optional selection or evidence drilldown. | `src/Meridian.Ui/dashboard/src/components/meridian/ui-kit-primitives.tsx` | `src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml`<br>`src/Meridian.Wpf/Workstation/Controls/DenseDataGridControl.xaml.cs` |
 | `meridian.DataStateSwitch` | composites | Select the appropriate content or recovery affordance for a read. | Unmapped | `src/Meridian.Wpf/Workstation/Controls/WorkstationStatePanelControl.xaml` |
+| `meridian.DatePicker` | composites | Choose one calendar date. | `src/Meridian.Ui/dashboard/src/components/ui/date-picker.tsx` | Unmapped |
+| `meridian.DateRangePicker` | composites | Choose a start and end date. | `src/Meridian.Ui/dashboard/src/components/ui/date-range-picker.tsx` | Unmapped |
+| `meridian.DensityToggle` | workstation | Let the operator choose row density for dense surfaces. | `src/Meridian.Ui/dashboard/src/components/ui/density-toggle.tsx` | Unmapped |
+| `meridian.DepthChart` | analytics | Show order-book depth by price level. | `src/Meridian.Ui/dashboard/src/components/charts/DepthChart.tsx` | Unmapped |
 | `meridian.Dialog` | composites | Move focus into a bounded inspection or confirmation task. | `src/Meridian.Ui/dashboard/src/components/ui/dialog.tsx` | Unmapped |
+| `meridian.DrawdownChart` | analytics | Show declines from prior peaks over time. | `src/Meridian.Ui/dashboard/src/components/charts/DrawdownChart.tsx` | Unmapped |
+| `meridian.Drawer` | composites | Present a side panel for inspection or a bounded edit beside the current context. | `src/Meridian.Ui/dashboard/src/components/ui/drawer.tsx` | Unmapped |
+| `meridian.EditableCell` | composites | Edit one table cell in place. | `src/Meridian.Ui/dashboard/src/components/data/editable-cell.tsx` | Unmapped |
+| `meridian.EmptyState` | composites | Explain why a region has no records and what the operator can do. | `src/Meridian.Ui/dashboard/src/components/data/empty-state.tsx` | `src/Meridian.Wpf/Controls/EmptyStatePanel.xaml` |
+| `meridian.EntitySummary` | composites | Identify the selected entity with its key facts. | `src/Meridian.Ui/dashboard/src/components/data/entity-summary.tsx` | Unmapped |
+| `meridian.EquityCurve` | analytics | Show cumulative value or return over time. | `src/Meridian.Ui/dashboard/src/components/charts/EquityCurve.tsx` | Unmapped |
+| `meridian.ErrorBoundary` | composites | Contain a rendering failure to one region and offer recovery. | `src/Meridian.Ui/dashboard/src/components/ui/error-boundary.tsx` | Unmapped |
+| `meridian.EvidenceLink` | financial | Reference retained evidence with its source and time. | `src/Meridian.Ui/dashboard/src/components/operations/evidence-link.tsx` | `src/Meridian.Wpf/Controls/EvidenceLinkChip.xaml` |
+| `meridian.FileUpload` | composites | Accept a file for an import or evidence workflow. | `src/Meridian.Ui/dashboard/src/components/ui/file-upload.tsx` | Unmapped |
+| `meridian.Form` | composites | Compose fields, rows, dividers and section labels into one submission. | `src/Meridian.Ui/dashboard/src/components/ui/form.tsx` | Unmapped |
+| `meridian.FreshnessIndicator` | composites | Show how current a displayed value is. | `src/Meridian.Ui/dashboard/src/components/ui/freshness-chip.tsx` | `src/Meridian.Wpf/Controls/FreshnessIndicator.xaml` |
+| `meridian.GateRail` | financial | Show the gates an action must pass. | `src/Meridian.Ui/dashboard/src/components/operations/gate-rail.tsx` | Unmapped |
+| `meridian.Histogram` | analytics | Show a distribution of observations. | `src/Meridian.Ui/dashboard/src/components/charts/Histogram.tsx` | Unmapped |
+| `meridian.Input` | primitives | Capture one line of operator text. | `src/Meridian.Ui/dashboard/src/components/ui/input.tsx` | Unmapped |
+| `meridian.IntervalBar` | analytics | Show a value's position within a range or interval. | `src/Meridian.Ui/dashboard/src/components/charts/IntervalBar.tsx` | Unmapped |
+| `meridian.JournalEntryForm` | financial | Draft a balanced journal entry. | `src/Meridian.Ui/dashboard/src/components/accounting/JournalEntryForm.tsx` | Unmapped |
+| `meridian.KeyValueGrid` | composites | Present a record's facts as labelled values. | `src/Meridian.Ui/dashboard/src/components/data/key-value-grid.tsx` | `src/Meridian.Wpf/Workstation/Controls/InspectorPanelControl.xaml` |
+| `meridian.LedgerTable` | financial | Browse posted journal lines within a ledger scope. | `src/Meridian.Ui/dashboard/src/components/accounting/LedgerTable.tsx` | Unmapped |
+| `meridian.LocalDateText` | composites | Render a calendar date in the operator's locale without shifting the day. | `src/Meridian.Ui/dashboard/src/components/ui/local-date-text.tsx` | Unmapped |
+| `meridian.MetricCard` | composites | Present one headline metric with its supporting context. | `src/Meridian.Ui/dashboard/src/components/data/metric-tile.tsx` | `src/Meridian.Wpf/Controls/MetricCard.xaml`<br>`src/Meridian.Wpf/Workstation/Controls/MetricTileControl.xaml` |
 | `meridian.Money` | financial | Display or format amounts with their financial context. | `src/Meridian.Ui/dashboard/src/components/accounting/money.ts` | Unmapped |
+| `meridian.MultiSelect` | composites | Choose several values from a bounded list. | `src/Meridian.Ui/dashboard/src/components/ui/multi-select.tsx` | Unmapped |
+| `meridian.NavRail` | workstation | Provide top-level operator navigation. | `src/Meridian.Ui/dashboard/src/design-system/nav-rail.tsx` | Unmapped |
+| `meridian.NumberInput` | primitives | Capture a numeric operator value. | `src/Meridian.Ui/dashboard/src/components/ui/number-input.tsx` | Unmapped |
+| `meridian.OptimisticCell` | patterns | Show a pending edit beside its confirmed value until the server answers. | `src/Meridian.Ui/dashboard/src/components/data/optimistic-cell.tsx` | Unmapped |
+| `meridian.Pagination` | composites | Move through a long record set in pages. | `src/Meridian.Ui/dashboard/src/components/data/pagination.tsx` | Unmapped |
+| `meridian.PanelSurface` | primitives | Provide the plate surface that groups related content. | `src/Meridian.Ui/dashboard/src/components/ui/panel-surface.tsx` | Unmapped |
+| `meridian.Popover` | composites | Show a small anchored surface with supporting detail or controls. | `src/Meridian.Ui/dashboard/src/components/ui/popover.tsx` | Unmapped |
+| `meridian.ProgressBar` | primitives | Show completion of a bounded operation. | `src/Meridian.Ui/dashboard/src/components/ui/progress.tsx` | Unmapped |
+| `meridian.ReadinessPanel` | financial | Summarize readiness checks for an operation or environment. | `src/Meridian.Ui/dashboard/src/components/operations/readiness-panel.tsx` | `src/Meridian.Wpf/Workstation/Controls/DiagnosticsChecklistControl.xaml` |
 | `meridian.ReconciliationPanel` | financial | Compare source and book records while retaining evidence for breaks. | `src/Meridian.Ui/dashboard/src/components/accounting/ReconciliationComparisonPanel.tsx` | `src/Meridian.Wpf/Views/FundLedgerPage.xaml` |
+| `meridian.RollforwardTrace` | financial | Trace a balance from opening through activity to closing. | `src/Meridian.Ui/dashboard/src/components/accounting/RollforwardTrace.tsx` | Unmapped |
+| `meridian.SegmentedControl` | composites | Choose one of a few mutually exclusive views or modes. | `src/Meridian.Ui/dashboard/src/components/ui/segmented-control.tsx` | Unmapped |
+| `meridian.Select` | primitives | Choose one value from a bounded list. | `src/Meridian.Ui/dashboard/src/components/ui/select.tsx` | Unmapped |
+| `meridian.SelectionCompare` | patterns | Compare the currently selected records side by side. | `src/Meridian.Ui/dashboard/src/components/charts/SelectionCompare.tsx` | Unmapped |
+| `meridian.SeverityBadge` | financial | Mark an item with operator severity. | `src/Meridian.Ui/dashboard/src/components/operations/severity-badge.tsx` | Unmapped |
+| `meridian.Skeleton` | composites | Hold layout while a read is pending. | `src/Meridian.Ui/dashboard/src/components/ui/skeleton.tsx`<br>`src/Meridian.Ui/dashboard/src/components/data/skeleton.tsx` | Unmapped |
+| `meridian.Sparkline` | analytics | Show a small trend beside a value. | `src/Meridian.Ui/dashboard/src/components/charts/Sparkline.tsx` | Unmapped |
+| `meridian.StatementTable` | financial | Present a financial statement section with subtotals. | `src/Meridian.Ui/dashboard/src/components/accounting/StatementTable.tsx` | Unmapped |
+| `meridian.Status` | financial | Name a workflow or health state with its severity. | `src/Meridian.Ui/dashboard/src/design-system/status.tsx` | `src/Meridian.Wpf/Workstation/Controls/HealthBadgeControl.xaml` |
 | `meridian.StatusBanner` | composites | Communicate the current outcome of a section or operation. | `src/Meridian.Ui/dashboard/src/components/ui/status-banner.tsx` | `src/Meridian.Wpf/Controls/InlineAlertPanel.xaml` |
+| `meridian.Stepper` | composites | Guide an ordered multi-step task. | `src/Meridian.Ui/dashboard/src/components/ui/stepper.tsx` | Unmapped |
+| `meridian.Tabs` | composites | Switch between views inside one surface. | `src/Meridian.Ui/dashboard/src/components/ui/tabs.tsx` | Unmapped |
+| `meridian.TaxLotTable` | financial | Browse tax lots for a position. | `src/Meridian.Ui/dashboard/src/components/accounting/TaxLotTable.tsx` | Unmapped |
+| `meridian.TextArea` | primitives | Capture multi-line operator text such as rationale or notes. | `src/Meridian.Ui/dashboard/src/components/ui/text-area.tsx` | Unmapped |
+| `meridian.TieOutPanel` | financial | Show whether two balances tie within tolerance. | `src/Meridian.Ui/dashboard/src/components/accounting/TieOutPanel.tsx` | Unmapped |
+| `meridian.Toast` | composites | Confirm a completed operator action briefly. | `src/Meridian.Ui/dashboard/src/components/ui/toast.tsx` | Unmapped |
+| `meridian.Toggle` | primitives | Switch one setting on or off immediately. | `src/Meridian.Ui/dashboard/src/components/ui/checkbox.tsx` | Unmapped |
+| `meridian.Tooltip` | primitives | Explain a control or abbreviation on hover and focus. | `src/Meridian.Ui/dashboard/src/components/ui/tooltip.tsx` | Unmapped |
 | `meridian.TrialBalance` | financial | Inspect debit and credit balances within the selected ledger scope. | `src/Meridian.Ui/dashboard/src/components/accounting/TrialBalanceTable.tsx` | `src/Meridian.Wpf/Views/FundLedgerPage.xaml` |
+| `meridian.TrustStrip` | financial | Show data provenance and trust posture for the current surface. | `src/Meridian.Ui/dashboard/src/components/operations/trust-strip.tsx`<br>`src/Meridian.Ui/dashboard/src/design-system/trust-strip.tsx` | Unmapped |
+| `meridian.ValidationIssueList` | financial | List validation issues with severity and location. | `src/Meridian.Ui/dashboard/src/components/operations/validation-issue-list.tsx` | Unmapped |
+| `meridian.WorkspaceSection` | patterns | Head a section of a workspace with its title, status and actions. | `src/Meridian.Ui/dashboard/src/components/operations/workspace-section.tsx` | `src/Meridian.Wpf/Controls/SectionHeaderBar.xaml` |
 | `meridian.WorkstationTopbar` | workstation | Expose global workstation context and navigation controls. | `src/Meridian.Ui/dashboard/src/components/meridian/workstation-topbar.tsx` | `src/Meridian.Wpf/MainWindow.xaml` |
 
 ## Retired portable exports

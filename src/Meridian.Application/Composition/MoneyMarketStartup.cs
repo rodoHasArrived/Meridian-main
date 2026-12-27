@@ -41,6 +41,7 @@ internal static class MoneyMarketStartup
         var options = serviceProvider.GetRequiredService<MoneyMarketStoreOptions>();
         var runner = new MoneyMarketMigrationRunner(options);
         await runner.EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        serviceProvider.GetService<DatabaseMigrationReadinessReceipt>()?.MarkMoneyMarketReady();
         logger?.LogInformation("Money market schema '{Schema}' is ready.", options.Schema);
     }
 }

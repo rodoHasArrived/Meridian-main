@@ -1,0 +1,445 @@
+{
+  "review_date": "2026-12-20",
+  "time_zone": "America/Phoenix",
+  "baseline": "ead94e5918cab13d6f59a82480c7d6f9a6380a7e",
+  "open_pull_requests": [
+    {
+      "number": 4480,
+      "title": "[Level 2] SM-02 Verify Polygon round-lot backfills without changing execution increments",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4480",
+      "head": "codex/sm02-polygon-backfill",
+      "head_sha": "2b78e479fcd2cd0b064949669b65f0f347b1c3d8",
+      "draft": false,
+      "updated_at": "2026-12-21T02:56:45Z"
+    },
+    {
+      "number": 4479,
+      "title": "[Level 2] Trace recurring portfolio cash shortfalls to their settlement evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4479",
+      "head": "codex/workstation-investigation",
+      "head_sha": "af1d2614eb554c5284d24ced65d6f402694e3f21",
+      "draft": true,
+      "updated_at": "2026-12-21T02:01:02Z"
+    },
+    {
+      "number": 4470,
+      "title": "[Level 2] Obligation agenda: investor capital-call funding from posted receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4470",
+      "head": "ccr-47a70f6b-nqnnl7",
+      "head_sha": "339331f657485918e1ab846cec67dfda82a67afe",
+      "draft": false,
+      "updated_at": "2026-12-21T00:41:20Z"
+    },
+    {
+      "number": 4469,
+      "title": "[Level 2] Record walk-forward evidence from the live promotion gate",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4469",
+      "head": "ccr-4807dc56-33aswp",
+      "head_sha": "ea2479b1679f01674de326e534325f91e379c88a",
+      "draft": false,
+      "updated_at": "2026-12-21T00:36:22Z"
+    },
+    {
+      "number": 4466,
+      "title": "[Level 2] Strategy and execution: approval readiness per item, random-timing comparison, and orders awaiting broker evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4466",
+      "head": "ccr-8b301da0-lskpar",
+      "head_sha": "0890c29403fdb529acde6f41a88c8810c66919b3",
+      "draft": false,
+      "updated_at": "2026-12-20T22:40:05Z"
+    },
+    {
+      "number": 4448,
+      "title": "Add dashboard control adoption ratchet",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4448",
+      "head": "copilot/ds-43-11-component-adoption-wave-2",
+      "head_sha": "fd8c6f297f1c512f81c1458709dfc433f0839bbd",
+      "draft": false,
+      "updated_at": "2026-12-21T01:52:11Z"
+    },
+    {
+      "number": 4443,
+      "title": "Add retained report evidence to WPF approval",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4443",
+      "head": "codex/report-review-wpf-parity",
+      "head_sha": "861589940d56e3f23592f507f9a208433fb3d2aa",
+      "draft": false,
+      "updated_at": "2026-12-21T03:03:47Z"
+    },
+    {
+      "number": 4428,
+      "title": "[Level 2] Financial contract economics: payment-in-kind interest and break-even rate, spread and fee terms",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4428",
+      "head": "ccr-7a75b0c7-n74w31",
+      "head_sha": "376e9611ef154ebb9488ef13f48d88e754c8e768",
+      "draft": false,
+      "updated_at": "2026-12-18T19:54:28Z"
+    },
+    {
+      "number": 4427,
+      "title": "[Level 2] Apply LEAN broker fee schedules in native backtests and presets (interop batch 6)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4427",
+      "head": "claude/bold-ramanujan-hs22xw",
+      "head_sha": "0bce97835d3b7d0a58f806f64e5ada81303b9c44",
+      "draft": false,
+      "updated_at": "2026-12-18T09:40:34Z"
+    },
+    {
+      "number": 4410,
+      "title": "[Level 2] Financial contract economics: retained call and prepayment scenarios in evidence, explicit installment authoring",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4410",
+      "head": "ccr-7a75b0c7-856bdk",
+      "head_sha": "647c0a5b8554871aa746eddf382667df519f3866",
+      "draft": false,
+      "updated_at": "2026-12-16T07:06:48Z"
+    },
+    {
+      "number": 4408,
+      "title": "[Level 2] Connect economic comparisons to linked brokerage evidence and scoped workstation receipts",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4408",
+      "head": "codex/governed-economic-scenarios",
+      "head_sha": "88a93d56ebb7db748364613090a92797c4aa81c0",
+      "draft": false,
+      "updated_at": "2026-12-21T02:22:22Z"
+    },
+    {
+      "number": 4396,
+      "title": "[financial-data-lifecycle] Bind desktop cleanup to host policy and preserve research and report evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4396",
+      "head": "codex/retention-preservation-followup",
+      "head_sha": "ce34b68524c13393a318387f622ebe0609e6d4af",
+      "draft": false,
+      "updated_at": "2026-12-16T07:07:11Z"
+    },
+    {
+      "number": 4383,
+      "title": "[Level 2] Route incomplete and unsupported Polygon references to Security Master review",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4383",
+      "head": "codex/polygon-reference-review",
+      "head_sha": "283b58b4f439e594fb1645f2b4ef6f1e8754d80c",
+      "draft": false,
+      "updated_at": "2026-12-21T02:35:09Z"
+    },
+    {
+      "number": 4382,
+      "title": "Require verified source coverage and retained dispositions for accounting close",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4382",
+      "head": "codex/source-coverage",
+      "head_sha": "7f2a21696a598c77f4efe8c92a21bf2703cb4c90",
+      "draft": false,
+      "updated_at": "2026-12-15T21:13:43Z"
+    },
+    {
+      "number": 4377,
+      "title": "[Level 2] Preview revolving facility terms and replay Lending movements",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/pull/4377",
+      "head": "codex/facility-preview",
+      "head_sha": "3e5521fdbc6d8ab2ea3c97fa8276cba5ca0ccc5e",
+      "draft": false,
+      "updated_at": "2026-12-16T06:30:35Z"
+    }
+  ],
+  "recent_open_issues": [
+    {
+      "number": 4452,
+      "title": "Preserve historical AssetOperations role and position metadata",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/4452",
+      "updated_at": "2026-12-18T20:08:45Z"
+    },
+    {
+      "number": 3514,
+      "title": "[DS-4.3-11] Component adoption wave 2: inventory dashboard screens still bypassing the shared 4.3 controls and roles",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3514",
+      "updated_at": "2026-12-18T19:16:04Z"
+    },
+    {
+      "number": 2758,
+      "title": "Planning backlog index (2026-10-28): roadmap and production readiness",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2758",
+      "updated_at": "2026-12-18T17:36:12Z"
+    },
+    {
+      "number": 2645,
+      "title": "[W10-PERF-001] Portfolio and investor return measurement",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2645",
+      "updated_at": "2026-12-04T22:24:57Z"
+    },
+    {
+      "number": 2612,
+      "title": "Consolidate remaining InMemory/Postgres FundStructure, Banking, MMF and FundAccount rules (scope widening fixed in #3330)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2612",
+      "updated_at": "2026-11-24T12:03:37Z"
+    },
+    {
+      "number": 3126,
+      "title": "Security Master: unify typed economic schedule validation and diagnostics",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3126",
+      "updated_at": "2026-11-24T12:03:36Z"
+    },
+    {
+      "number": 3503,
+      "title": "[DS-4.3] Tracking: remaining work for the Design System 4.3.0 integration (PR #3501)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3503",
+      "updated_at": "2026-11-24T12:03:34Z"
+    },
+    {
+      "number": 2625,
+      "title": "[W8-WPF-PARITY-001] WPF desktop workstation reactivation and web-UI parity",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2625",
+      "updated_at": "2026-11-24T12:03:33Z"
+    },
+    {
+      "number": 2001,
+      "title": "Security Master Passport Workbench — governed reference-data write surface",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2001",
+      "updated_at": "2026-11-24T12:03:32Z"
+    },
+    {
+      "number": 2813,
+      "title": "Verify CodeQL cleartext-storage alert state on BrokeragePortfolioSyncService; separately review plaintext ExternalAccountId persistence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2813",
+      "updated_at": "2026-11-24T12:03:30Z"
+    },
+    {
+      "number": 2649,
+      "title": "[PRD-002] Eliminate plaintext provider credential persistence and unify credential ownership",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2649",
+      "updated_at": "2026-11-24T12:03:28Z"
+    },
+    {
+      "number": 2653,
+      "title": "[PRD-006] Unify order truth and enforce pre-trade risk",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2653",
+      "updated_at": "2026-11-24T12:03:27Z"
+    },
+    {
+      "number": 2744,
+      "title": "[PRD-203] Archive unused dashboard template; wire or archive ProviderHealthService and ScheduledMaintenanceService",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2744",
+      "updated_at": "2026-11-24T12:03:25Z"
+    },
+    {
+      "number": 2745,
+      "title": "[PRD-204] Remove promotion scaffold and obsolete compatibility surface (StrategyLifecycleManager is live; blocked on PRD-106)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2745",
+      "updated_at": "2026-11-24T12:03:24Z"
+    },
+    {
+      "number": 2705,
+      "title": "Replace the endpoint-cancellation text scanner with a Roslyn analyzer",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2705",
+      "updated_at": "2026-11-24T12:03:23Z"
+    },
+    {
+      "number": 2618,
+      "title": "Migrate the 84 endpoint files that bypass EndpointHelpers",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2618",
+      "updated_at": "2026-11-24T12:03:21Z"
+    },
+    {
+      "number": 2614,
+      "title": "Consolidate private NormalizeOptional/RequireText/Normalize copies onto Meridian.Contracts.Text.TextPrimitives",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2614",
+      "updated_at": "2026-11-24T12:03:20Z"
+    },
+    {
+      "number": 2615,
+      "title": "No clock abstraction: 2,450 direct `DateTime.UtcNow` calls vs 167 `TimeProvider` uses",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2615",
+      "updated_at": "2026-11-24T12:03:19Z"
+    },
+    {
+      "number": 3509,
+      "title": "[DS-4.3-06] Make chart annotations and peer-comparison marks keyboard and screen-reader accessible",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3509",
+      "updated_at": "2026-11-23T12:05:42Z"
+    },
+    {
+      "number": 3506,
+      "title": "[DS-4.3-03] Repair the retained package Python suite (1 failure, 14 errors)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3506",
+      "updated_at": "2026-11-23T12:05:40Z"
+    },
+    {
+      "number": 3510,
+      "title": "[DS-4.3-07] Close the 17 fixture API gaps in the workstation design-system smoke harness",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3510",
+      "updated_at": "2026-11-23T12:05:36Z"
+    },
+    {
+      "number": 2738,
+      "title": "[PRD-112] Restore resource, soak, and test-inventory gates",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2738",
+      "updated_at": "2026-11-23T12:05:34Z"
+    },
+    {
+      "number": 2734,
+      "title": "[PRD-108] Repair the physical dependency graph and its enforcement",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2734",
+      "updated_at": "2026-11-23T12:05:33Z"
+    },
+    {
+      "number": 2731,
+      "title": "[PRD-105] Bound Evidence Vault resource use and finish document-runtime ownership",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2731",
+      "updated_at": "2026-11-23T12:05:31Z"
+    },
+    {
+      "number": 2647,
+      "title": "[PRD-000] Declare one supported production envelope and make its final dependency graph valid",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2647",
+      "updated_at": "2026-11-23T12:05:29Z"
+    },
+    {
+      "number": 2661,
+      "title": "[PRD-014] Certify every shipped artifact and its supply chain",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2661",
+      "updated_at": "2026-11-23T12:05:28Z"
+    },
+    {
+      "number": 2726,
+      "title": "[PRD-020] Close the designer-strategy activation gap and retire fabricated strategy lifecycles",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2726",
+      "updated_at": "2026-11-23T12:05:26Z"
+    },
+    {
+      "number": 2620,
+      "title": "Codebase audit (Aug 2026): findings index and prioritization",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2620",
+      "updated_at": "2026-11-23T12:05:25Z"
+    },
+    {
+      "number": 2680,
+      "title": "Composition tests race on process-global posture environment variables, reddening unrelated PRs",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2680",
+      "updated_at": "2026-11-23T12:05:24Z"
+    },
+    {
+      "number": 2642,
+      "title": "[W10-SEAM-001] Unified close-readiness projection behind one shared contract",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2642",
+      "updated_at": "2026-11-23T12:05:21Z"
+    },
+    {
+      "number": 2638,
+      "title": "[W10-PROV-001] Ledger-amount evidence subject and shared proof drawer",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2638",
+      "updated_at": "2026-11-23T12:05:20Z"
+    },
+    {
+      "number": 2640,
+      "title": "[W10-JRNL-001] Durable recurring journal schedules and draft runner",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2640",
+      "updated_at": "2026-11-23T12:05:17Z"
+    },
+    {
+      "number": 2636,
+      "title": "[W10-RECON-001] Durable break lineage identity and run-over-run break diff",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2636",
+      "updated_at": "2026-11-23T12:05:16Z"
+    },
+    {
+      "number": 2747,
+      "title": "[ACCT-CHECKLIST-01] Prove every accounting workflow is ledger-book-native end to end",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2747",
+      "updated_at": "2026-11-23T12:05:15Z"
+    },
+    {
+      "number": 2748,
+      "title": "[ACCT-CHECKLIST-02] Turn Accounting Configure into a complete enterprise configuration studio",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2748",
+      "updated_at": "2026-11-23T12:05:13Z"
+    },
+    {
+      "number": 2749,
+      "title": "[ACCT-CHECKLIST-03] Complete durable dimensional ledger persistence and query coverage",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2749",
+      "updated_at": "2026-11-23T12:05:12Z"
+    },
+    {
+      "number": 2751,
+      "title": "[ACCT-CHECKLIST-05] Add implementation-grade migration and rollout tooling for ledger-book scoping",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2751",
+      "updated_at": "2026-11-23T12:05:11Z"
+    },
+    {
+      "number": 2753,
+      "title": "[ACCT-CHECKLIST-07] Productize close management: plan editing, dependency authoring, and sign-off administration",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2753",
+      "updated_at": "2026-11-23T12:05:09Z"
+    },
+    {
+      "number": 2754,
+      "title": "[ACCT-CHECKLIST-08] Productize reporting with financial statements, capital statements, and export evidence",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2754",
+      "updated_at": "2026-11-23T12:05:08Z"
+    },
+    {
+      "number": 2756,
+      "title": "[ACCT-CHECKLIST-09] Add broader operational hardening across admin, authorization, and disaster recovery",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2756",
+      "updated_at": "2026-11-23T12:05:06Z"
+    },
+    {
+      "number": 2746,
+      "title": "[PRD-205] Confirm MCP server retirement status, remove stale references, bound subprocess termination",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2746",
+      "updated_at": "2026-11-20T12:03:32Z"
+    },
+    {
+      "number": 2641,
+      "title": "[W10-TAX-001] Tax character, wash-sale, and lot-relief operator surface",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2641",
+      "updated_at": "2026-11-20T12:03:31Z"
+    },
+    {
+      "number": 2635,
+      "title": "[W10-MARK-001] Fail-closed stale-mark policy and mark-age surfacing",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2635",
+      "updated_at": "2026-11-20T12:03:29Z"
+    },
+    {
+      "number": 2646,
+      "title": "[W10-CONSOL-001] Intercompany elimination on consolidated ledger views",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2646",
+      "updated_at": "2026-11-20T12:03:28Z"
+    },
+    {
+      "number": 2736,
+      "title": "[PRD-110] Remove polling/lifecycle hazards and reconcile the parity inventory",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2736",
+      "updated_at": "2026-11-19T12:07:12Z"
+    },
+    {
+      "number": 2727,
+      "title": "[PRD-100] Finish or explicitly remove active roadmap work from the supported release envelope",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2727",
+      "updated_at": "2026-11-19T12:07:10Z"
+    },
+    {
+      "number": 3512,
+      "title": "[DS-4.3-09] Add browser/package/WPF token parity test; verify IBM Plex rendering on Windows",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/3512",
+      "updated_at": "2026-11-19T12:06:55Z"
+    },
+    {
+      "number": 2695,
+      "title": "The API surface is served and documented but unversioned: 1 of ~1,168 routes carries a version",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2695",
+      "updated_at": "2026-11-19T12:06:46Z"
+    },
+    {
+      "number": 2697,
+      "title": "Decide cross-process lease posture for file stores (classified by CI; leases and tests remain)",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2697",
+      "updated_at": "2026-11-19T12:06:42Z"
+    },
+    {
+      "number": 2643,
+      "title": "[W10-RECON-003] Unified tolerance model and what-if replay workbench",
+      "url": "https://github.com/rodoHasArrived/Meridian-main/issues/2643",
+      "updated_at": "2026-11-19T12:06:31Z"
+    }
+  ],
+  "note": "Metadata is overlap/planning evidence; current source and tests establish implementation. No merge authorization."
+}

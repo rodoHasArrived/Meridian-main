@@ -14,7 +14,7 @@ namespace Meridian.Strategies.Live;
 /// mirroring the backtest engine's collect-then-route loop; they are then routed through the
 /// governed order management system rather than filled locally.
 /// </summary>
-public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionContext
+public sealed partial class LiveStrategyExecutionContext : IBacktestContext, IExecutionContext
 {
     private readonly ILiveFeedAdapter _feed;
     private readonly IPortfolioState _portfolio;
@@ -31,7 +31,7 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
     private readonly string _defaultAccountId;
     private readonly string? _accountingFinancialAccountId;
     private readonly string? _accountingStrategyRunId;
-    private readonly Meridian.Ledger.Ledger _sessionLedger = new();
+    private Meridian.Ledger.Ledger _sessionLedger = new();
 
     /// <summary>A context whose strategy sees <paramref name="portfolio"/> directly.</summary>
     public LiveStrategyExecutionContext(
@@ -225,6 +225,10 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
     /// <inheritdoc/>
     public IReadOnlyLedger Ledger => _sessionLedger;
 
+    /// <summary>Shows strategies the run's own journal. Called once, before the strategy starts.</summary>
+    internal void AttachRunLedger(Meridian.Ledger.Ledger ledger)
+        => _sessionLedger = ledger ?? throw new ArgumentNullException(nameof(ledger));
+
     /// <inheritdoc/>
     public decimal? GetLastPrice(string symbol)
     {
@@ -321,6 +325,7 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             {
                 _pendingOrders.RemoveAt(queuedIndex);
                 _decisionReferences.Remove(orderId);
+                _orderDecisions.Remove(orderId);
 
                 // This cancellation is already terminal and produces no execution report, so a
                 // strategy tracking the order would never hear about it. Recorded here so the run
@@ -551,6 +556,8 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             // an older price from the feed cache would be a guess about the decision.
             if (_eventInHand is { } inHand && string.Equals(inHand.Symbol, order.Symbol, StringComparison.OrdinalIgnoreCase))
                 _decisionReferences[order.OrderId] = inHand.Reference;
+            if (CurrentDecision() is { } decision)
+                _orderDecisions[order.OrderId] = decision;
         }
 
         return order.OrderId;

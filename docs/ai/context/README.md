@@ -8,6 +8,8 @@ This directory contains compact Meridian Development Intelligence Framework cont
 
 ## Packs
 
+For linked economic previews, protected receipts and rollout controls, see [connected economic comparisons](../../reference/decision-studies.md#connected-economic-comparisons).
+
 For linked portfolios and short-cover reviews, see [connected decision studies](../../reference/decision-studies.md#connected-workstations). For offline advisory scenarios, see the [decision study input and scope rules](../../examples/decision-studies/README.md).
 The CLI checks caller-declared evidence times and has no order or posting authority.
 
@@ -21,6 +23,8 @@ Keep packs short and rule-oriented. Do not duplicate full architecture or produc
 Cash-flow scenario work also reads [Contractual Cash-Flow Projection](../../domain/contractual-cash-flow-projection.md)
 for calculation contracts, optionality, forecast assumptions, replay and nonpostability boundaries.
 
+For contractual strategy research, see the [income portfolio study](../../examples/contractual-income/README.md) for packet requirements, scenario ranking, funding and nonpostable attribution.
+
 The [current charter](../../product/meridian-design-document.md#227-strategy-and-order-management-direction)
 includes strategy formulation, order management, and governed execution alongside financial
 operations. Load the [strategy, order, and execution dictionary](../../domain/strategy-order-execution.md)
@@ -28,6 +32,8 @@ for business meanings and the [expanded-objective tracker](../../product/history
 for remaining work. Earlier baselines and the close package do not exclude these objectives.
 
 ## Execution boundary context
+
+For shared paper depth and cumulative reports, see [partial fills](../../../src/Meridian.Execution/README.md#partial-fills-and-shared-paper-liquidity). For historical sensitivity, see the [offline execution comparison](../../../src/Meridian.Execution/README.md#comparing-decisions-with-executable-results).
 
 For order-entry and pre-trade risk changes, read the
 [execution workflow contract](../../../src/Meridian.Execution/README.md#important-workflows) and

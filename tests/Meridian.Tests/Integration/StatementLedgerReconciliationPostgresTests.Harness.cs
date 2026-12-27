@@ -102,7 +102,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         public StatementAccountingScope Scope => new(FundId.ToString("D"), Book.LedgerBookId, Period.PeriodId, PeriodEnd);
 
         public static async Task<ScenarioDatabase> CreateAsync(CancellationToken ct,
-            BankStatementScenario? scenario = null, bool bankEvidence = false)
+            BankStatementScenario? scenario = null, bool bankEvidence = false, bool entityBook = false)
         {
             var server = await PostgresTestServer.CreateAsync("MERIDIAN_REPORTING_CONNECTION_STRING", ct: ct);
             var database = new ScenarioDatabase(server, scenario ?? Bai2Scenario);
@@ -113,7 +113,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 await new ReportingMigrationRunner(database.ReportingOptions).EnsureMigratedAsync(ct);
                 if (bankEvidence)
                     database.BankStore = CreateBankStore(database.AccountOptions);
-                await database.SeedScopeAsync(ct);
+                await database.SeedScopeAsync(entityBook, ct);
                 return database;
             }
             catch
@@ -123,7 +123,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             }
         }
 
-        private async Task SeedScopeAsync(CancellationToken ct)
+        private async Task SeedScopeAsync(bool entityBook, CancellationToken ct)
         {
             var accounts = new PostgresFundAccountService(BankStore ?? new PostgresFundAccountStore(AccountOptions));
             await accounts.CreateAccountAsync(new CreateAccountRequest(AccountId, AccountTypeDto.Bank,
@@ -134,7 +134,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 .BindAsync(FundId.ToString("D"), TenantId, CompanyId, ct);
             var books = new PostgresLedgerBookService(new PostgresLedgerJournalStore(LedgerOptions));
             Book = await books.CreateBookAsync(new CreateLedgerBookRequest(FundId.ToString("D"),
-                FundId, FundStructureNodeKindDto.Fund, "Primary bank book", Scenario.Currency), ct);
+                entityBook ? EntityId : FundId, entityBook ? FundStructureNodeKindDto.Entity : FundStructureNodeKindDto.Fund, "Primary bank book", Scenario.Currency), ct);
             Period = await books.CreatePeriodAsync(new CreateLedgerPeriodRequest(Book.LedgerBookId,
                 2026, 5, "May 2026", PeriodStart, PeriodEnd)
             { CreatedBy = "controller" }, ct);
@@ -167,7 +167,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 artifacts, faultInjector, caseworkCommitStore: new FileStatementCaseworkCommitStore(Root, new AtomicFileWriterAdapter()));
             var catalog = new StatementMappingProfileCatalog(new FileStatementMappingProfileStore(Root));
             var imports = new StatementImportService(new StatementConnectorRegistry(
-                [new Bai2StatementConnector(), new Camt053StatementConnector()]),
+                [new Bai2StatementConnector(), new Camt053StatementConnector(), new CsvStatementConnector(catalog)]),
                 catalog, runs, Root, publications: BankStore is null ? null :
                     new StatementPublicationCoordinator(BankStore, accounts, BankStore));
             var queue = new FileReconciliationBreakQueueRepository(Path.Combine(Root, "workstation"),
@@ -183,7 +183,7 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
             var coordinator = new StatementReconciliationReportWorkflowService(imports,
                 new ReportingStatementImportEvidenceRetainer(authority, Root), runs, Root,
                 authority, logger: null, queue, intake);
-            return new Services(journals, imports, runs, artifacts, feed, queue, operations, authority, coordinator);
+            return new Services(journals, imports, runs, artifacts, feed, queue, operations, authority, coordinator, intake);
         }
 
         public StatementReconciliationReportStartCommand Command() => new(
@@ -193,22 +193,23 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
                 PeriodStart, PeriodEnd, null, "bank-operations"), TenantId, CompanyId);
 
         public LedgerJournalEntryWrite Journal(decimal amount, string? externalId = null, bool otherBook = false,
-            DateOnly? tradeDate = null, DateOnly? settlementDate = null)
+            DateOnly? tradeDate = null, DateOnly? settlementDate = null, string? accountName = null)
         {
+            accountName ??= AccountId.ToString("D");
             var book = otherBook ? OtherBook : Book;
             var period = otherBook ? OtherPeriod : Period;
             var id = Guid.NewGuid();
             var at = new DateTimeOffset(2026, 5, 31, 12, 0, 0, TimeSpan.Zero);
             var effectiveDate = tradeDate ?? PeriodEnd;
             const string description = "Reviewed bank movement";
-            var cash = new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: AccountId.ToString("D"));
+            var cash = new LedgerAccount("Cash", LedgerAccountType.Asset, FinancialAccountId: accountName);
             var contra = new LedgerAccount("Bank settlement clearing", LedgerAccountType.Liability,
-                FinancialAccountId: AccountId.ToString("D"));
+                FinancialAccountId: accountName);
             var entry = new JournalEntry(id, at, description,
             [
                 new LedgerEntry(Guid.NewGuid(), id, at, cash, Math.Max(amount, 0), Math.Max(-amount, 0), description),
                 new LedgerEntry(Guid.NewGuid(), id, at, contra, Math.Max(-amount, 0), Math.Max(amount, 0), description)
-            ], new JournalEntryMetadata(ActivityType: "transaction", FinancialAccountId: AccountId.ToString("D"),
+            ], new JournalEntryMetadata(ActivityType: "transaction", FinancialAccountId: accountName,
                 EffectiveDate: effectiveDate, SettlementReference: externalId,
                 Tags: settlementDate is { } settlement
                     ? new Dictionary<string, string>
@@ -263,5 +264,6 @@ public sealed partial class StatementLedgerReconciliationPostgresTests
         FileReconciliationBreakQueueRepository Queue,
         OperationsContinuityWorkflowService Operations,
         PostgresStatementReconciliationReportAuthorityStore Authority,
-        StatementReconciliationReportWorkflowService Coordinator);
+        StatementReconciliationReportWorkflowService Coordinator,
+        StatementReconciliationIntakeAuthority Intake);
 }

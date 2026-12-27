@@ -115,8 +115,8 @@ public static class FinancialArrangementRateShifts
             return new(hash, asOf, null, Methodology, 0, 0, [],
                 [new("RateShiftsNotApplicable", ArrangementDiagnosticSeverity.Info, "floating", "Only a floating-rate arrangement has a projected reference rate to shift; fixed cash flows do not change.")]);
 
-        var bounded = floating.Floor is not null || floating.Cap is not null;
-        var unboundedDefinition = bounded ? d with { Floating = floating with { Floor = null, Cap = null } } : d;
+        var bounded = floating.Floor is not null || floating.Cap is not null || floating.BoundSteps is not null;
+        var unboundedDefinition = bounded ? d with { Floating = floating with { Floor = null, Cap = null, BoundSteps = null } } : d;
         FinancialArrangementPreview Run(FinancialArrangementDefinition definition, StructuredCashFlowScenario scenario)
             => FinancialArrangementBuilder.Preview(new(definition, asOf, request.KnowledgeCutoff, scenario, request.CurvePins), calendars, curves);
 

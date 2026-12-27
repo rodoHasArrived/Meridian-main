@@ -3,9 +3,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster.CorporateActions;
+using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Contracts.Tenancy;
 using Meridian.Identity;
 using Meridian.Identity.Auth;
+using Meridian.Storage.AssetOperations;
+using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -16,6 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Xunit;
+using CorporateActionCaseTransitions = Meridian.FSharp.Ledger.CorporateActionCaseTransitions;
 
 namespace Meridian.Tests.Ui;
 
@@ -571,6 +576,73 @@ public sealed class CorporateActionOperationsEndpointTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ImpactPreview_ReturnsTheProposal_WithoutTheAcceptanceGate_AndHidesBooksOutsideTheCallersGrants()
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        service.GetSourceProposalAsync(ProposalId, Arg.Any<CancellationToken>()).Returns(ObservedProposal());
+        await using var app = await CreateAppAsync(service, ImpactReader, configure: AddImpactStores);
+
+        var response = await app.GetTestClient().GetAsync(ImpactRoute(ProposalId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await response.Content.ReadFromJsonAsync<CorporateActionImpactPreviewDto>(JsonOptions);
+        preview!.ProposalId.Should().Be(ProposalId);
+        preview.ProposalVersion.Should().Be(7);
+        preview.IsCorrection.Should().BeFalse();
+        // No scoped assignment covers the company's only book, so it is withheld rather than searched.
+        preview.SearchedBookCount.Should().Be(0);
+        preview.IsReadComplete.Should().BeFalse();
+        preview.Issues.Should().ContainSingle().Which.Code.Should().Be(CorporateActionImpactIssueCodes.BooksWithheld);
+    }
+
+    [Fact]
+    public async Task ImpactPreview_UnknownProposal_IsNotFound()
+    {
+        await using var app = await CreateAppAsync(
+            Substitute.For<ICorporateActionOperationsService>(), ImpactReader, configure: AddImpactStores);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(Guid.NewGuid()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData(UserPermission.ViewCorporateActions, "company-a")]
+    [InlineData(UserPermission.ViewLedgerReports, "company-a")]
+    [InlineData(UserPermission.ViewCorporateActions | UserPermission.ViewLedgerReports, null)]
+    public async Task ImpactPreview_NeedsBothPermissionsAndACompany(UserPermission permissions, string? companyId)
+    {
+        var service = Substitute.For<ICorporateActionOperationsService>();
+        await using var app = await CreateAppAsync(service, permissions, configure: AddImpactStores, companyId: companyId);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(ProposalId))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        service.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ImpactPreview_WithoutTheDurableStores_IsUnavailable()
+    {
+        await using var app = await CreateAppAsync(Substitute.For<ICorporateActionOperationsService>(), ImpactReader);
+
+        (await app.GetTestClient().GetAsync(ImpactRoute(ProposalId))).StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    private const UserPermission ImpactReader = UserPermission.ViewCorporateActions | UserPermission.ViewLedgerReports;
+
+    private static string ImpactRoute(Guid proposalId) => $"/api/security-master/corporate-actions/source-proposals/{proposalId}/impact";
+
+    private static void AddImpactStores(IServiceCollection services)
+    {
+        var now = new DateTimeOffset(2026, 8, 25, 12, 0, 0, TimeSpan.Zero);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.ListLedgerBooksAsync().ReturnsForAnyArgs(
+            [new LedgerBookRecord(Guid.NewGuid(), "fund-1", Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Fund book", "USD", now, now)]);
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("fund-1", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-1", "tenant-a", "company-a"));
+        services.AddSingleton(ledger);
+        services.AddSingleton(tenancy);
+        services.AddSingleton(Substitute.For<IInstrumentPositionProjectionStore>());
+    }
+
     private static ICorporateActionScopeFanOutGate PermissiveScopeFanOut()
     {
         var gate = Substitute.For<ICorporateActionScopeFanOutGate>();
@@ -617,7 +689,9 @@ public sealed class CorporateActionOperationsEndpointTests
     private static async Task<WebApplication> CreateAppAsync(
         ICorporateActionOperationsService service,
         UserPermission permissions,
-        ICorporateActionScopeFanOutGate? scopeFanOut = null)
+        ICorporateActionScopeFanOutGate? scopeFanOut = null,
+        Action<IServiceCollection>? configure = null,
+        string? companyId = "company-a")
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -633,6 +707,8 @@ public sealed class CorporateActionOperationsEndpointTests
             builder.Services.AddSingleton(scopeFanOut);
         }
 
+        configure?.Invoke(builder.Services);
+
         var app = builder.Build();
         app.UseRateLimiter();
         app.Use(async (context, next) =>
@@ -640,7 +716,7 @@ public sealed class CorporateActionOperationsEndpointTests
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "operations-user";
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant-a";
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company-a";
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = companyId;
             await next(context);
         });
         app.MapSecurityMasterEndpoints(JsonOptions);
@@ -715,7 +791,7 @@ public sealed class CorporateActionOperationsEndpointTests
                 CanManageOptions: true,
                 CanTransition: true,
                 CanApproveAccounting: false,
-                CorporateActionCaseTransitionPolicy.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
+                CorporateActionCaseTransitions.GetAllowedTargets(CorporateActionCaseStates.TermsConfirmed),
                 Blockers: []),
             SourceSnapshot: new CorporateActionCaseSourceSnapshotDto(
                 Dividend(),

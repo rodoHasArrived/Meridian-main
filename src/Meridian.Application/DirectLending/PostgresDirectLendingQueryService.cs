@@ -8,6 +8,8 @@ namespace Meridian.Application.DirectLending;
 /// </summary>
 public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQueryService
 {
+    private const int MaximumRebuildAttempts = 3;
+
     private readonly IDirectLendingStateStore _stateStore;
     private readonly IDirectLendingOperationsStore _operationsStore;
     private readonly DirectLendingEventRebuilder _rebuilder;
@@ -58,15 +60,36 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
 
     public async Task<LoanAggregateSnapshotDto?> RebuildStateFromHistoryAsync(Guid loanId, CancellationToken ct = default)
     {
-        var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var rebuilt = _rebuilder.Rebuild(loanId, history);
-        if (rebuilt is null)
-        {
-            return null;
-        }
+        var rebuilt = await RebuildAndSaveAsync(loanId, ct).ConfigureAwait(false);
+        return rebuilt is null
+            ? null
+            : new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+    }
 
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
-        return new LoanAggregateSnapshotDto(rebuilt.LoanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing);
+    // The history read and the save are separate transactions. When another command commits between
+    // them the store refuses the older state, so read the longer history and rebuild from that.
+    private async Task<PersistedDirectLendingState?> RebuildAndSaveAsync(Guid loanId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
+            var rebuilt = _rebuilder.Rebuild(loanId, history);
+            if (rebuilt is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
+                return rebuilt;
+            }
+            catch (DirectLendingCommandException exception)
+                when (exception.Error.Code == DirectLendingErrorCode.ConcurrencyConflict && attempt < MaximumRebuildAttempts)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     public Task<IReadOnlyList<LoanEventLineageDto>> GetHistoryAsync(Guid loanId, CancellationToken ct = default)
@@ -188,7 +211,12 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
         => _operationsStore.GetReconciliationExceptionsAsync(ct);
 
     public Task<ReconciliationExceptionDto?> ResolveReconciliationExceptionAsync(Guid exceptionId, ResolveReconciliationExceptionRequest request, CancellationToken ct = default)
-        => _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return DirectLendingServiceSupport.ValidateExceptionResolution(request) is { } invalid
+            ? throw new DirectLendingCommandException(invalid)
+            : _operationsStore.ResolveReconciliationExceptionAsync(exceptionId, request.ResolutionNote, request.AssignedTo, ct);
+    }
 
     public Task<ServicerReportBatchDto?> GetServicerReportBatchAsync(Guid batchId, CancellationToken ct = default)
         => _operationsStore.GetServicerBatchAsync(batchId, ct);
@@ -210,15 +238,7 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
             return stored;
         }
 
-        var history = await _stateStore.GetHistoryAsync(loanId, ct).ConfigureAwait(false);
-        var rebuilt = _rebuilder.Rebuild(loanId, history);
-        if (rebuilt is null)
-        {
-            return null;
-        }
-
-        await _stateStore.SaveStateAsync(loanId, rebuilt.AggregateVersion, rebuilt.Contract, rebuilt.Servicing, ct).ConfigureAwait(false);
-        return rebuilt;
+        return await RebuildAndSaveAsync(loanId, ct).ConfigureAwait(false);
     }
 
     public async Task<LoanPortfolioSummaryDto> GetPortfolioSummaryAsync(CancellationToken ct = default)
@@ -227,38 +247,42 @@ public sealed partial class PostgresDirectLendingQueryService : IDirectLendingQu
 
         var summaries = new List<LoanSummaryDto>(loanIds.Count);
         var collateral = new List<CollateralDto>();
-        foreach (var loanId in loanIds)
+        foreach (var ids in loanIds.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            // The narrow servicing projection omits collateral. Read the retained
-            // aggregate so balances and appraisals come from the same stored version.
-            var aggregate = await LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
-            if (aggregate is null)
+            var stored = await _stateStore.LoadManyAsync(ids, ct).ConfigureAwait(false);
+            foreach (var loanId in ids)
             {
-                continue;
+                // The narrow servicing projection omits collateral. Read the retained
+                // aggregate so balances and appraisals come from the same stored version.
+                var aggregate = stored.GetValueOrDefault(loanId) ?? await LoadAggregateAsync(loanId, ct).ConfigureAwait(false);
+                if (aggregate is null)
+                {
+                    continue;
+                }
+
+                var contract = aggregate.Contract;
+                var servicing = aggregate.Servicing;
+                collateral.AddRange(servicing.Collateral ?? []);
+
+                summaries.Add(new LoanSummaryDto(
+                    loanId,
+                    contract.FacilityName,
+                    contract.Borrower.BorrowerId,
+                    contract.Borrower.BorrowerName,
+                    contract.Status,
+                    contract.CurrentTerms.BaseCurrency,
+                    contract.CurrentTerms.CommitmentAmount,
+                    servicing.Balances.PrincipalOutstanding,
+                    servicing.Balances.InterestAccruedUnpaid,
+                    servicing.Balances.PenaltyAccruedUnpaid,
+                    servicing.AvailableToDraw,
+                    contract.CurrentTerms.OriginationDate,
+                    contract.CurrentTerms.MaturityDate,
+                    servicing.LastAccrualDate,
+                    servicing.LastPaymentDate,
+                    servicing.Balances.PrepaidInterest,
+                    servicing.Balances.UnappliedCash));
             }
-
-            var contract = aggregate.Contract;
-            var servicing = aggregate.Servicing;
-            collateral.AddRange(servicing.Collateral ?? []);
-
-            summaries.Add(new LoanSummaryDto(
-                loanId,
-                contract.FacilityName,
-                contract.Borrower.BorrowerId,
-                contract.Borrower.BorrowerName,
-                contract.Status,
-                contract.CurrentTerms.BaseCurrency,
-                contract.CurrentTerms.CommitmentAmount,
-                servicing.Balances.PrincipalOutstanding,
-                servicing.Balances.InterestAccruedUnpaid,
-                servicing.Balances.PenaltyAccruedUnpaid,
-                servicing.AvailableToDraw,
-                contract.CurrentTerms.OriginationDate,
-                contract.CurrentTerms.MaturityDate,
-                servicing.LastAccrualDate,
-                servicing.LastPaymentDate,
-                servicing.Balances.PrepaidInterest,
-                servicing.Balances.UnappliedCash));
         }
 
         return LoanPortfolioSummaryBuilder.Build(summaries, collateral);

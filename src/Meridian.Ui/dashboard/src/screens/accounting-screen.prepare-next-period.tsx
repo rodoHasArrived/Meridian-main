@@ -15,6 +15,7 @@ import { captureClosePlanTemplate, createPreparedClosePlan, getClosePreparationB
 import type { ClosePeriodPlan, LedgerBook, LedgerPeriod, OperationsContinuityWorkflowSummary } from "@/types";
 import type { CaptureClosePlanTemplateRequest, ClosePlanTemplate, ClosePreparationHistory, ClosePreparationPreview, PreparedClosePlanResult } from "@/types/close-preparation";
 import { ClosePreparationCalendarForm } from "./accounting-screen.prepare-next-period-calendar";
+import { TimeText } from "@/components/ui/time-text";
 
 const message = (error: unknown) => describeApiError(error, "Close preparation is unavailable. Retry when the service is available.").summary;
 const templateKey = (template: ClosePlanTemplate) => `${template.templateId}:${template.version}`;
@@ -181,7 +182,7 @@ function ClosePreparationTemplateEditor({ workflowId }: { workflowId: string }) 
       {loaded.plan.configuration?.preparation ? <section aria-label="Retained plan creation" className="space-y-2 rounded border border-border p-3 text-sm">
         <h4 className="font-semibold">Retained plan creation</h4>
         <p className="break-words">Template {loaded.plan.configuration.preparation.templateId} · v{loaded.plan.configuration.preparation.templateVersion}</p>
-        <p>Created by {loaded.plan.configuration.preparation.createdBy} at {loaded.plan.configuration.preparation.createdAtUtc} for {loaded.plan.configuration.preparation.periodStart} – {loaded.plan.configuration.preparation.periodEnd}.</p>
+        <p>Created by {loaded.plan.configuration.preparation.createdBy} at <TimeText value={loaded.plan.configuration.preparation.createdAtUtc} precision="second" /> for {loaded.plan.configuration.preparation.periodStart} – {loaded.plan.configuration.preparation.periodEnd}.</p>
         <ClosePreparationHistoryList history={loaded.plan.configuration.preparation.history} label="Retained creation history" />
       </section> : null}
       {loaded.templates.length > 0 ? <FormRow label="Retained template" labelFor="close-retained-template"><Select id="close-retained-template" disabled={busy || hasPending} value={selected} onChange={event => { setSelected(event.target.value); setPrevious(null); setError(null); }}>
@@ -189,7 +190,7 @@ function ClosePreparationTemplateEditor({ workflowId }: { workflowId: string }) 
         {loaded.templates.map(item => <option key={templateKey(item)} value={templateKey(item)}>{item.name} · v{item.version}</option>)}
       </Select></FormRow> : null}
       {!template ? <ClosePreparationCalendarForm key={previous ? templateKey(previous) : "new"} plan={loaded.plan} previous={previous} busy={busy} onCapture={request => void capture(request)} /> : <>
-        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm">Template <strong>{template.name} · v{template.version}</strong> captured by {template.capturedBy} on {template.capturedAtUtc}.</p><Button size="sm" variant="outline" disabled={hasPending} onClick={() => { setPrevious(template); setSelected(""); }}>Capture another version</Button></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm">Template <strong>{template.name} · v{template.version}</strong> captured by {template.capturedBy} on <TimeText value={template.capturedAtUtc} precision="second" />.</p><Button size="sm" variant="outline" disabled={hasPending} onClick={() => { setPrevious(template); setSelected(""); }}>Capture another version</Button></div>
         <ClosePreparationHistoryList history={template.history} label="Template history" />
         <ClosePreparationTarget key={templateKey(template)} template={template} books={loaded.books} onPendingChange={setHasPending} />
       </>}
@@ -324,7 +325,7 @@ function ClosePreparationTarget({ template, books, onPendingChange }: { template
     {preview ? <ClosePreparationPreviewDetails preview={preview} /> : null}
     {preview && !result ? <>
       {expired ? <StatusBanner tone="warning" title="Preview expired" detail="Recalculate the preview to recheck the source, target period, calendar and policies." role="status" /> : null}
-      <p className="text-xs text-muted-foreground">Preview valid until {preview.expiresAtUtc}. Creation rechecks current source and target versions.</p>
+      <p className="text-xs text-muted-foreground">Preview valid until <TimeText value={preview.expiresAtUtc} precision="second" />. Creation rechecks current source and target versions.</p>
       <Button disabled={!preview.canCreate || preview.issues.some(issue => issue.isBlocking) || Boolean(busy) || (expired && !retryCreate)} onClick={() => void create()}>{busy === "create" ? "Creating fresh plan…" : retryCreate ? "Retry creation" : "Create next-period plan"}</Button>
     </> : null}
     {result ? <div className="space-y-3" role="status">
@@ -360,5 +361,5 @@ function ClosePreparationPreviewDetails({ preview }: { preview: ClosePreparation
 }
 
 function ClosePreparationHistoryList({ history, label }: { history: ClosePreparationHistory[]; label: string }) {
-  return <details className="text-sm"><summary className="cursor-pointer font-medium">{label} ({history.length})</summary><ol className="mt-2 space-y-2">{history.map((entry, index) => <li key={`${entry.occurredAtUtc}-${index}`}><p>{entry.description}</p><p className="text-xs text-muted-foreground">{entry.actor} · {entry.occurredAtUtc} · {entry.eventType}</p></li>)}</ol></details>;
+  return <details className="text-sm"><summary className="cursor-pointer font-medium">{label} ({history.length})</summary><ol className="mt-2 space-y-2">{history.map((entry, index) => <li key={`${entry.occurredAtUtc}-${index}`}><p>{entry.description}</p><p className="text-xs text-muted-foreground">{entry.actor} · <TimeText value={entry.occurredAtUtc} precision="second" /> · {entry.eventType}</p></li>)}</ol></details>;
 }

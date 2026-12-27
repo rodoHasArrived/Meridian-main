@@ -913,12 +913,65 @@ public sealed partial class SecurityMasterCashFlowServiceTests
     }
 
     [Fact]
-    public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt()
+    public async Task CaptureOfAMalformedLeg_RetainsTheRefusalAndReplaysIt()
+    {
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-dddddddddddd");
+        var service = BuildService(
+            StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
+            SwapQueryWith(securityId, JsonSerializer.SerializeToElement(new
+            {
+                termsFormat = "flat",
+                maturityDate = "2030-01-01",
+                legs = new[] { new { legId = "pay", notional = 0m } }
+            })));
+
+        var receipt = await service.CaptureProjectionAsync(
+            securityId, StructuredCashFlowScenario.Base, new Meridian.Contracts.FixedIncome.BondCalculationContext(DateTimeOffset.UtcNow));
+
+        receipt!.Projection.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        receipt.Projection.BlockedReason.Should().Contain("legs[0].notional");
+        receipt.Projection.Schedule.Should().BeEmpty();
+        (await service.ReplayProjectionAsync(receipt)).Blocker.Should().Be(receipt.Projection.Blocker);
+    }
+
+    [Theory]
+    [InlineData("Swap", "legs", "legs[0].notional")]
+    [InlineData("Bond", "resetSchedule", "resetSchedule[0].resetDate")]
+    public async Task GetProjectionAsync_MalformedStoredSchedule_IsBlockedWithItsPath(string assetClass, string container, string path)
+    {
+        // The stored record is readable, so a projection request reports why it cannot be projected
+        // instead of failing, and the ledger gate refuses the result.
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-eeeeeeeeeeee");
+        var terms = new Dictionary<string, object>
+        {
+            ["termsFormat"] = "flat",
+            ["maturityDate"] = "2030-01-01",
+            ["couponType"] = "Floating",
+            ["indexName"] = "SOFR",
+            [container] = new[] { new Dictionary<string, object> { ["legId"] = "pay", ["notional"] = 0m } }
+        };
+        var query = Substitute.For<SecurityMasterQueryContract>();
+        query.GetByIdAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(BuildSecurity(securityId, JsonSerializer.SerializeToElement(terms)) with { AssetClass = assetClass });
+        var service = BuildService(StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet), query);
+
+        var projection = await service.GetProjectionAsync(securityId, StructuredCashFlowScenario.Base);
+
+        projection!.Blocker!.Code.Should().Be("InvalidEconomicSchedule");
+        projection.BlockedReason.Should().Be(projection.Blocker.Reason).And.Contain(path);
+        projection.Schedule.Should().BeEmpty();
+        StructuredCashFlowLedgerGate.EvaluateBlockReason(projection).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("USD")]
+    [InlineData("EUR")]
+    public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt(string receiveCurrency)
     {
         var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-cccccccccccc");
         var service = BuildService(
             StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
-            SwapQueryWith(securityId, CrossCurrencySwapTerms(WholePeriodIssueDate(), payCurrency: "EUR")));
+            SwapQueryWith(securityId, CrossCurrencySwapTerms(WholePeriodIssueDate(), payCurrency: "EUR", receiveCurrency: receiveCurrency)));
 
         var receipt = await service.CaptureProjectionAsync(
             securityId, StructuredCashFlowScenario.Base, new Meridian.Contracts.FixedIncome.BondCalculationContext(DateTimeOffset.UtcNow));
@@ -931,7 +984,7 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         replay.Schedule.Should().BeEmpty();
     }
 
-    private static JsonElement CrossCurrencySwapTerms(DateOnly effectiveDate, string payCurrency)
+    private static JsonElement CrossCurrencySwapTerms(DateOnly effectiveDate, string payCurrency, string receiveCurrency = "USD")
         => JsonSerializer.SerializeToElement(new
         {
             // Terms version 4 with a declared record unit, so the leg rates resolve and the walk reaches netting.
@@ -945,7 +998,7 @@ public sealed partial class SecurityMasterCashFlowServiceTests
             {
                 new
                 {
-                    legId = "receive-usd", legType = "Fixed", currency = "USD", direction = "Receive", fixedRate = 0.04m,
+                    legId = "receive-usd", legType = "Fixed", currency = receiveCurrency, direction = "Receive", fixedRate = 0.04m,
                     notional = 1_000_000m, paymentFrequency = "SemiAnnual", dayCount = "30/360", exchangesPrincipal = true
                 },
                 new

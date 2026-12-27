@@ -1121,6 +1121,15 @@ export interface TradingControlReadiness {
   manualOverrideCount: number;
   symbolLimitCount: number;
   defaultMaxPositionSize: number | null;
+  /** Limits that check nothing because no value is set. */
+  inactiveControls?: InactiveRiskControl[];
+}
+
+export interface InactiveRiskControl {
+  ruleName: string;
+  detail: string;
+  /** A live order is refused while this limit is unset. */
+  requiredForLive: boolean;
 }
 
 export interface TradingPromotionReadiness {
@@ -1173,6 +1182,8 @@ export interface WorkstationBrokerageSyncStatus {
   portfolioComplete?: boolean | null;
   activityReceived?: boolean | null;
   activityComplete?: boolean | null;
+  /** False when the broker's activity feed carries no cash transactions, so a zero count says nothing. */
+  cashTransactionsSupported?: boolean | null;
   fundAccountId: string;
   providerId: string | null;
   externalAccountId: string | null;

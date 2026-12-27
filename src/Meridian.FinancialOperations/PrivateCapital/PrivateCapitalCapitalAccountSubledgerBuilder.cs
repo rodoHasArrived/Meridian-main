@@ -17,58 +17,48 @@ public static class PrivateCapitalCapitalAccountSubledgerBuilder
         IReadOnlyList<PrivateCapitalLedgerImpactDto> ledgerImpacts,
         IReadOnlyList<PrivateCapitalReportOutputDto> reportOutputs,
         IReadOnlyList<AccountingConfigurationValidationIssueDto> projectionValidationIssues)
-        => BuildKeys(capitalAccounts, fundEventRecords, subledgerEntries)
-            .Select(key => BuildOne(
-                fundProfileId,
-                ledgerBookId,
-                projectedAtUtc,
-                key,
-                capitalAccounts,
-                fundEventRecords,
-                subledgerEntries,
-                ledgerImpacts,
-                reportOutputs,
-                projectionValidationIssues))
+    {
+        var index = new SubledgerIndex(
+            capitalAccounts,
+            fundEventRecords,
+            subledgerEntries,
+            ledgerImpacts,
+            reportOutputs,
+            projectionValidationIssues);
+        return BuildKeys(capitalAccounts, fundEventRecords, subledgerEntries)
+            .Select(key => BuildOne(fundProfileId, ledgerBookId, projectedAtUtc, key, index))
             .OrderBy(static item => item.CapitalAccountId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static item => item.InvestorId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static item => item.Currency, StringComparer.OrdinalIgnoreCase)
             .ToArray();
+    }
 
     private static PrivateCapitalCapitalAccountSubledgerDto BuildOne(
         string fundProfileId,
         Guid? ledgerBookId,
         DateTimeOffset projectedAtUtc,
         CapitalAccountSubledgerKey key,
-        IReadOnlyList<PrivateCapitalCapitalAccountActivityDto> capitalAccounts,
-        IReadOnlyList<PrivateCapitalFundEventLedgerRecordDto> fundEventRecords,
-        IReadOnlyList<PrivateCapitalCapitalAccountSubledgerEntryDto> subledgerEntries,
-        IReadOnlyList<PrivateCapitalLedgerImpactDto> ledgerImpacts,
-        IReadOnlyList<PrivateCapitalReportOutputDto> reportOutputs,
-        IReadOnlyList<AccountingConfigurationValidationIssueDto> projectionValidationIssues)
+        SubledgerIndex index)
     {
-        var account = capitalAccounts.FirstOrDefault(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key));
-        var records = fundEventRecords
-            .Where(item => MatchesFundEventRecordKey(item, key))
+        var matchKey = new MatchKey(key.CapitalAccountId, key.InvestorId, key.Currency);
+        var account = index.Accounts[matchKey].FirstOrDefault();
+        var records = index.Records[matchKey]
             .OrderByDescending(static item => item.EffectiveDate)
             .ThenBy(static item => item.FundEventId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var entries = subledgerEntries
-            .Where(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key))
+        var entries = index.Entries[matchKey]
             // Use the chronology that BuildCapitalAccountSubledgerEntries used for RunningNetActivity.
             .OrderBy(static item => item.EffectiveDate)
             .ThenBy(static item => item.UpdatedAtUtc)
             .ThenBy(static item => item.FundEventId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(static item => item.JournalEntryId)
             .ToArray();
-        var impacts = ledgerImpacts
-            .Where(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key))
+        var impacts = index.Impacts[matchKey]
             .OrderBy(static item => item.EffectiveDate)
             .ThenBy(static item => item.LedgerImpactId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var outputs = reportOutputs
-            .Where(item => MatchesKey(item.CapitalAccountId, item.InvestorId, item.Currency, key) ||
-                (IsEventLevelReportOutput(item) &&
-                 entries.Any(entry => string.Equals(entry.FundEventId, item.FundEventId, StringComparison.OrdinalIgnoreCase))))
+        var outputs = InSourceOrder(index.Outputs[matchKey]
+                .Concat(entries.SelectMany(entry => index.EventLevelOutputs[entry.FundEventId])))
             .OrderByDescending(static item => item.IsPublished)
             .ThenByDescending(static item => item.IsReportReady)
             .ThenBy(static item => item.EffectiveDate)
@@ -84,7 +74,8 @@ public static class PrivateCapitalCapitalAccountSubledgerBuilder
             .Concat(entries.SelectMany(static item => item.ValidationIssues))
             .Concat(impacts.SelectMany(static item => item.ValidationIssues))
             .Concat(outputs.SelectMany(static item => item.ValidationIssues))
-            .Concat(projectionValidationIssues.Where(issue => MatchesValidationIssue(issue, key.CapitalAccountId, fundEventIds, journalEntryIds)))
+            .Concat(InSourceOrder(fundEventIds.Concat(journalEntryIds).Append(key.CapitalAccountId)
+                .SelectMany(targetId => index.IssuesByTarget[targetId])))
             .DistinctBy(static item => $"{item.Severity}|{item.Code}|{item.TargetId}|{item.Message}|{item.SuggestedAction}")
             .OrderByDescending(static item => item.Severity)
             .ThenBy(static item => item.Code, StringComparer.OrdinalIgnoreCase)
@@ -296,29 +287,15 @@ public static class PrivateCapitalCapitalAccountSubledgerBuilder
             })
             .ToArray();
 
-    private static bool MatchesKey(string capitalAccountId, string? investorId, string currency, CapitalAccountSubledgerKey key)
-        => string.Equals(capitalAccountId, key.CapitalAccountId, StringComparison.OrdinalIgnoreCase) &&
-           string.Equals(investorId ?? string.Empty, key.InvestorId ?? string.Empty, StringComparison.OrdinalIgnoreCase) &&
-           string.Equals(currency, key.Currency, StringComparison.OrdinalIgnoreCase);
-
     private static bool IsEventLevelReportOutput(PrivateCapitalReportOutputDto output)
         => string.Equals(output.CapitalAccountId, "capital-account:unassigned", StringComparison.OrdinalIgnoreCase);
 
-    private static bool MatchesFundEventRecordKey(
-        PrivateCapitalFundEventLedgerRecordDto record,
-        CapitalAccountSubledgerKey key)
-        => MatchesKey(record.CapitalAccountId, record.InvestorId, record.Currency, key) ||
-           record.CapitalAccountSubledgerEntries.Any(entry => MatchesKey(entry.CapitalAccountId, entry.InvestorId, entry.Currency, key));
-
-    private static bool MatchesValidationIssue(
-        AccountingConfigurationValidationIssueDto issue,
-        string capitalAccountId,
-        IReadOnlySet<string> fundEventIds,
-        IReadOnlySet<string> journalEntryIds)
-        => issue.TargetId is not null &&
-           (string.Equals(issue.TargetId, capitalAccountId, StringComparison.OrdinalIgnoreCase) ||
-            fundEventIds.Contains(issue.TargetId) ||
-            journalEntryIds.Contains(issue.TargetId));
+    /// <summary>Restores source order and drops repeats when one item was reached through several keys.</summary>
+    private static IEnumerable<T> InSourceOrder<T>(IEnumerable<(int Position, T Item)> matches)
+        => matches
+            .DistinctBy(static match => match.Position)
+            .OrderBy(static match => match.Position)
+            .Select(static match => match.Item);
 
     private static decimal SumByType(
         IReadOnlyList<PrivateCapitalFundEventLedgerRecordDto> records,
@@ -331,4 +308,70 @@ public static class PrivateCapitalCapitalAccountSubledgerBuilder
         string CapitalAccountId,
         string? InvestorId,
         string Currency);
+
+    /// <summary>Account identity as stored, compared ignoring case. A missing investor equals an empty one.</summary>
+    private readonly struct MatchKey(string? capitalAccountId, string? investorId, string? currency) : IEquatable<MatchKey>
+    {
+        private readonly string? _capitalAccountId = capitalAccountId;
+        private readonly string _investorId = investorId ?? string.Empty;
+        private readonly string? _currency = currency;
+
+        public bool Equals(MatchKey other)
+            => string.Equals(_capitalAccountId, other._capitalAccountId, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(_investorId, other._investorId, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(_currency, other._currency, StringComparison.OrdinalIgnoreCase);
+
+        public override bool Equals(object? obj) => obj is MatchKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            hash.Add(_capitalAccountId, StringComparer.OrdinalIgnoreCase);
+            hash.Add(_investorId, StringComparer.OrdinalIgnoreCase);
+            hash.Add(_currency, StringComparer.OrdinalIgnoreCase);
+            return hash.ToHashCode();
+        }
+    }
+
+    /// <summary>Groups every input once, so building one account does not rescan the whole fund.</summary>
+    private sealed class SubledgerIndex(
+        IReadOnlyList<PrivateCapitalCapitalAccountActivityDto> capitalAccounts,
+        IReadOnlyList<PrivateCapitalFundEventLedgerRecordDto> fundEventRecords,
+        IReadOnlyList<PrivateCapitalCapitalAccountSubledgerEntryDto> subledgerEntries,
+        IReadOnlyList<PrivateCapitalLedgerImpactDto> ledgerImpacts,
+        IReadOnlyList<PrivateCapitalReportOutputDto> reportOutputs,
+        IReadOnlyList<AccountingConfigurationValidationIssueDto> projectionValidationIssues)
+    {
+        public ILookup<MatchKey, PrivateCapitalCapitalAccountActivityDto> Accounts { get; } = capitalAccounts
+            .ToLookup(static item => new MatchKey(item.CapitalAccountId, item.InvestorId, item.Currency));
+
+        // A record belongs to its own account and to every account its subledger entries name.
+        public ILookup<MatchKey, PrivateCapitalFundEventLedgerRecordDto> Records { get; } = fundEventRecords
+            .SelectMany(static item => item.CapitalAccountSubledgerEntries
+                .Select(static entry => new MatchKey(entry.CapitalAccountId, entry.InvestorId, entry.Currency))
+                .Prepend(new MatchKey(item.CapitalAccountId, item.InvestorId, item.Currency))
+                .Distinct()
+                .Select(key => (Key: key, Item: item)))
+            .ToLookup(static match => match.Key, static match => match.Item);
+
+        public ILookup<MatchKey, PrivateCapitalCapitalAccountSubledgerEntryDto> Entries { get; } = subledgerEntries
+            .ToLookup(static item => new MatchKey(item.CapitalAccountId, item.InvestorId, item.Currency));
+
+        public ILookup<MatchKey, PrivateCapitalLedgerImpactDto> Impacts { get; } = ledgerImpacts
+            .ToLookup(static item => new MatchKey(item.CapitalAccountId, item.InvestorId, item.Currency));
+
+        public ILookup<MatchKey, (int Position, PrivateCapitalReportOutputDto Item)> Outputs { get; } = reportOutputs
+            .Select(static (item, position) => (Position: position, Item: item))
+            .ToLookup(static match => new MatchKey(match.Item.CapitalAccountId, match.Item.InvestorId, match.Item.Currency));
+
+        public ILookup<string, (int Position, PrivateCapitalReportOutputDto Item)> EventLevelOutputs { get; } = reportOutputs
+            .Select(static (item, position) => (Position: position, Item: item))
+            .Where(static match => IsEventLevelReportOutput(match.Item))
+            .ToLookup(static match => match.Item.FundEventId, StringComparer.OrdinalIgnoreCase);
+
+        public ILookup<string, (int Position, AccountingConfigurationValidationIssueDto Item)> IssuesByTarget { get; } = projectionValidationIssues
+            .Select(static (item, position) => (Position: position, Item: item))
+            .Where(static match => match.Item.TargetId is not null)
+            .ToLookup(static match => match.Item.TargetId!, StringComparer.OrdinalIgnoreCase);
+    }
 }

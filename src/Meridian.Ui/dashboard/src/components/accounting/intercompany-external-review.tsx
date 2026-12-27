@@ -2,6 +2,7 @@ import { useId } from "react";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import type { AgreementExternalReview, AgreementExternalReviewAttestation } from "@/types/intercompany-agreements";
+import { TimeText } from "@/components/ui/time-text";
 
 export type ExternalReviewInput = Omit<AgreementExternalReview, "submittedHash">;
 export const newExternalReviewInput = (): ExternalReviewInput => ({ externalReviewer: "", reviewerReference: "", reviewedOn: new Date().toISOString().slice(0, 10), evidence: { reference: "", artifactId: "" }, rationale: "" });
@@ -25,5 +26,5 @@ export function isCompleteExternalReview(value: ExternalReviewInput) {
 }
 export function ExternalLegalReviewReceipt({ review }: { review: AgreementExternalReviewAttestation }) {
   const vaultId = /^evidence:\/\/evidence-vault\/([A-Za-z0-9_-]+)$/.exec(review.evidence.reference)?.[1];
-  return <div className="space-y-1 rounded border border-border p-3 text-sm"><p className="font-semibold">Externally reviewed; attested by {review.operator}</p><p>{review.externalReviewer} · {review.reviewerReference} · reviewed {review.reviewedOn}</p><p>{review.rationale} · recorded {review.recordedAtUtc}</p><p className="break-all">{vaultId ? <a className="underline underline-offset-4" href={`/workstation/evidence/vault/${encodeURIComponent(vaultId)}`} target="_blank" rel="noreferrer">{review.evidence.reference}</a> : review.evidence.reference} · artifact {review.evidence.artifactId} · SHA-256 {review.evidence.contentHash ?? "Retained by evidence authority"}</p><p className="break-all text-muted-foreground">Submitted subject {review.submittedHash}</p></div>;
+  return <div className="space-y-1 rounded border border-border p-3 text-sm"><p className="font-semibold">Externally reviewed; attested by {review.operator}</p><p>{review.externalReviewer} · {review.reviewerReference} · reviewed {review.reviewedOn}</p><p>{review.rationale} · recorded <TimeText value={review.recordedAtUtc} precision="second" /></p><p className="break-all">{vaultId ? <a className="underline underline-offset-4" href={`/workstation/evidence/vault/${encodeURIComponent(vaultId)}`} target="_blank" rel="noreferrer">{review.evidence.reference}</a> : review.evidence.reference} · artifact {review.evidence.artifactId} · SHA-256 {review.evidence.contentHash ?? "Retained by evidence authority"}</p><p className="break-all text-muted-foreground">Submitted subject {review.submittedHash}</p></div>;
 }

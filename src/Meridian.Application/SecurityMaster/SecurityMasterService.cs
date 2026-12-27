@@ -1,13 +1,12 @@
 using System.Text.Json;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FSharp.SecurityMasterInterop;
-using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
-public sealed partial class SecurityMasterService : ISecurityMasterService, ISecurityMasterAmender, IGovernedPublicationAmender, IDisposable
+public sealed partial class SecurityMasterService : ISecurityMasterService, ISecurityMasterImportWriter, ISecurityMasterAmender, IGovernedPublicationAmender, IDisposable
 {
     /// <summary>
     /// Per-security amendment serialization from the conflict pre-check (which reads per-field
@@ -28,7 +27,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     private readonly SecurityMasterOptions _options;
     private readonly ILogger<SecurityMasterService> _logger;
     private readonly ISecurityMasterConflictService? _conflictService;
-    private readonly IPolygonCorporateActionFetcher? _corporateActionFetcher;
+    private readonly ICorporateActionRefreshQueue? _corporateActionRefresh;
     private readonly SecurityMasterProjectionCache? _projectionCache;
     private readonly SecurityMasterCanonicalSymbolSeedService? _seedService;
     private readonly Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? _assetProfileCatalog;
@@ -53,7 +52,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         SecurityMasterOptions options,
         ILogger<SecurityMasterService> logger,
         ISecurityMasterConflictService? conflictService = null,
-        IPolygonCorporateActionFetcher? corporateActionFetcher = null,
+        ICorporateActionRefreshQueue? corporateActionRefresh = null,
         SecurityMasterProjectionCache? projectionCache = null,
         SecurityMasterCanonicalSymbolSeedService? seedService = null,
         Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null,
@@ -77,7 +76,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _options = options;
         _logger = logger;
         _conflictService = conflictService;
-        _corporateActionFetcher = corporateActionFetcher;
+        _corporateActionRefresh = corporateActionRefresh;
         _projectionCache = projectionCache;
         _seedService = seedService;
         _assetProfileCatalog = assetProfileCatalog;
@@ -85,7 +84,10 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         _termsCapabilityVerifier = termsCapabilityVerifier ?? new SecurityMasterTermsCapabilityVerifier(options, logger);
     }
 
-    public Task<SecurityDetailDto> CreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+    public async Task<SecurityDetailDto> CreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+        => (await ExecuteCreateAsync(request, ct).ConfigureAwait(false)).Security;
+
+    public Task<SecurityMasterCreateResult> CreateWithConflictsAsync(CreateSecurityRequest request, CancellationToken ct)
         => ExecuteCreateAsync(request, ct);
 
     /// <summary>
@@ -134,7 +136,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     {
         ArgumentNullException.ThrowIfNull(request);
         await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
-        return await ExecuteCreateAsync(request, ct).ConfigureAwait(false);
+        return (await ExecuteCreateAsync(request, ct, approvedPublication: true).ConfigureAwait(false)).Security;
     }
 
     private void EnsureDirectAmendmentPermitted()
@@ -191,8 +193,20 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     {
         await _termsCapabilityVerifier.VerifyAsync(ct).ConfigureAwait(false);
         var aliasProjection = await _store.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
-        var current = await _rebuilder.RebuildEconomicDefinitionAsync(request.SecurityId, aliasProjection, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Security '{request.SecurityId}' was not found.");
+        var (current, history) = await _rebuilder.ReadEconomicStateAsync(request.SecurityId, aliasProjection, ct).ConfigureAwait(false);
+        if (current is null)
+            throw new InvalidOperationException($"Security '{request.SecurityId}' was not found.");
+
+        Guid? approvedRevisionId = approvedPublication && Guid.TryParse(request.SourceRecordId, out var id) ? id : null;
+        // A later edit can restore the exact draft base. Value equality then passes the stale
+        // proposal check even though this revision has already consumed its one canonical write.
+        // Normal retries that still match the approved value converge in the publication handler.
+        if (approvedRevisionId is { } approved &&
+            history.FirstOrDefault(e => e.SecurityId == request.SecurityId && SecurityMasterWriteAuthority.BelongsToRevision(e, approved)) is { } prior)
+        {
+            throw new SecurityMasterWriteRefusedException(
+                $"Revision '{approved:D}' already committed at version {prior.StreamVersion}. Reconcile the later edit before publication.");
+        }
 
         var currentProjection = SecurityEconomicDefinitionAdapter.ToProjection(current, aliasProjection?.Aliases);
         // An unrecognized class is refused before the decode: its repair is on a node that supports the
@@ -289,7 +303,8 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
                 request.SourceSystem,
                 request.Reason,
                 projection.Version,
-                validFrom: request.EffectiveFrom);
+                validFrom: request.EffectiveFrom,
+                approvedRevisionId: approvedRevisionId);
 
             // A governed field that just changed invalidates any prior conflict-resolution attribution
             // for that path: the recorded winner no longer supplied the current value. Changed paths
@@ -344,28 +359,12 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             if (persistedProjection is not null)
                 await TryRecordConflictsAsync(persistedProjection, request.SecurityId, _serviceCts.Token).ConfigureAwait(false);
 
-            // Enqueue a best-effort corporate action re-fetch so that updated identifiers
-            // (e.g. ticker changes after a merger rename) are reflected in the backfill history.
-            if (_corporateActionFetcher is not null)
+            // This callback runs only after the canonical write commits. A provider outage or
+            // overloaded queue cannot turn the durable amendment into a retryable failure.
+            if (_corporateActionRefresh is not null && _options.EnableCorporateActionRefresh &&
+                (request.IdentifiersToAdd is { Count: > 0 } || request.IdentifiersToExpire is { Count: > 0 }))
             {
-                var ticker = projection.PrimaryIdentifierValue;
-                var securityId = projection.SecurityId;
-                var ct2 = _serviceCts.Token;
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await _corporateActionFetcher.FetchAndPersistAsync(ticker, securityId, ct2)
-                            .ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) { }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex,
-                            "Background corporate action sync failed after amendment for {Ticker} ({SecurityId})",
-                            ticker, securityId);
-                    }
-                }, ct2);
+                TryScheduleCorporateActionRefresh(projection, request.EffectiveFrom);
             }
         }
         if (PostgresSecurityMasterMutation.IsActiveFor(request.SecurityId))
@@ -381,6 +380,23 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             await AfterCanonicalCommitAsync().ConfigureAwait(false);
 
         return SecurityMasterMapping.ToDetail(projection);
+    }
+
+    private void TryScheduleCorporateActionRefresh(SecurityProjectionRecord projection, DateTimeOffset asOf)
+    {
+        try
+        {
+            var refresh = CorporateActionRefreshRequest.ForActiveTicker(projection.SecurityId, projection.Identifiers, asOf);
+            if (refresh is not null && !_corporateActionRefresh!.TryEnqueue(refresh))
+            {
+                _logger.LogWarning("Corporate action refresh queue unavailable for {SecurityId}", projection.SecurityId);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Corporate action refresh scheduling failed for {SecurityId} ({FailureType})",
+                projection.SecurityId, ex.GetType().Name);
+        }
     }
 
     public async Task<SecurityDetailDto> AmendPreferredEquityTermsAsync(Guid securityId, AmendPreferredEquityTermsRequest request, CancellationToken ct = default)
@@ -606,19 +622,24 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
         });
     }
 
-    private async Task TryRecordConflictsAsync(SecurityProjectionRecord projection, Guid securityId, CancellationToken ct)
+    private async Task<IReadOnlyList<Guid>?> TryRecordConflictsAsync(SecurityProjectionRecord projection, Guid securityId, CancellationToken ct)
     {
         if (_conflictService is null)
-            return;
+            return null;
 
         try
         {
+            if (_conflictService is IIdentifierConflictRecorder recorder)
+                return await recorder.RecordAndCollectConflictIdsAsync(projection, ct).ConfigureAwait(false);
+
             await _conflictService.RecordConflictsForProjectionAsync(projection, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Conflict detection failed for security {SecurityId}", securityId);
         }
+
+        return null;
     }
 
     /// <summary>

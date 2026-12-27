@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using System.Threading.RateLimiting;
 using FluentAssertions;
+using Meridian.Application.Composition.Startup;
 using Meridian.Application.Monitoring;
 using Meridian.Application.Pipeline;
 using Meridian.Application.Services;
@@ -13,6 +14,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Coordination;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Monitoring;
 using Meridian.Core.Config;
 using Meridian.Core.Performance;
@@ -114,6 +116,37 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
             summary.GetProperty("latencyMs").ValueKind.Should().Be(JsonValueKind.Null);
             summary.GetProperty("trafficLight").GetString().Should().Be("green");
         }
+    }
+
+    [Theory]
+    [InlineData(ProviderConnectionLifecycleState.Reconnecting, "yellow", "reconnecting")]
+    [InlineData(ProviderConnectionLifecycleState.Failed, "red", "failed")]
+    public async Task ProviderDashboard_ShowsAFailedFeedRed_EvenWhileItIsRetried(
+        ProviderConnectionLifecycleState state, string trafficLight, string connectionState)
+    {
+        Directory.CreateDirectory(_tempRoot);
+        var configPath = Path.Combine(_tempRoot, "appsettings.json");
+        await File.WriteAllTextAsync(configPath, """{"DataRoot":"."}""");
+        using var registry = new ProviderRegistry();
+        registry.Register(new DiagnosticProvider("alpaca", "Alpaca", new WebSocketConnectionDiagnostics(
+            ProviderName: "alpaca", LifecycleState: state, WebSocketState: WebSocketState.None,
+            IsConnected: false, IsReconnecting: true, ReconnectAttempts: 24, LastConnectedAt: null,
+            LastDisconnectedAt: null, LastHeartbeatReceivedAt: null, LastMessageReceivedAt: null,
+            LastReconnectAttemptAt: null, LastError: null, LastFailureKind: null, ConnectionAge: null, IdleDuration: null)));
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton(registry);
+            services.AddSingleton(new UiConfigStore(configPath));
+        }, app => app.MapProviderExtendedEndpoints(JsonOptions));
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(UiApiRoutes.ProvidersDashboard);
+
+        using var dashboard = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var summary = dashboard.RootElement.GetProperty("providers").EnumerateArray().Should().ContainSingle().Subject;
+        summary.GetProperty("trafficLight").GetString().Should().Be(trafficLight);
+        summary.GetProperty("connectionState").GetString().Should().Be(connectionState);
+        summary.GetProperty("reconnectAttempts").GetInt32().Should().Be(24);
     }
 
     [Theory]
@@ -443,32 +476,40 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
     [Fact]
     public async Task DiagnosticsMetrics_IncludesSanitizedShutdownSequenceStatus()
     {
-        var shutdownDiagnostics = new ShutdownDiagnosticsService();
-        shutdownDiagnostics.RecordStarted(
-            "shutdown-correlation",
-            ShutdownReason.Error,
-            DateTimeOffset.UtcNow.AddSeconds(-2),
-            flushableCount: 1,
-            disposableCount: 1,
-            callbackCount: 1);
-        shutdownDiagnostics.RecordCompleted(new ShutdownResult(
-            Success: true,
-            Reason: ShutdownReason.Error,
-            StartedAt: DateTimeOffset.UtcNow.AddSeconds(-2),
-            CompletedAt: DateTimeOffset.UtcNow,
-            DurationMs: 1250,
-            EventsFlushed: 0,
-            FlushTimeoutOccurred: false,
-            ComponentsDisposed: 1,
-            Warnings:
+        using var lifecycle = ApplicationLifecycleCoordinator.Create(Serilog.Core.Logger.None);
+        var accepted = await lifecycle.RequestShutdownAsync(new LifecycleShutdownRequestDto
+        {
+            Reason = LifecycleShutdownReason.Operator,
+            Detail = "operator note token=detail-secret",
+            RequestedBy = "operator-name"
+        });
+        var requestedAt = lifecycle.ActiveShutdownOperation!.RequestedAtUtc;
+        lifecycle.CompleteShutdown(new LifecycleShutdownReceiptDto
+        {
+            SessionId = lifecycle.Snapshot.SessionId,
+            OperationId = accepted.OperationId,
+            Reason = LifecycleShutdownReason.Operator,
+            Outcome = LifecycleShutdownOutcome.SucceededWithWarnings,
+            StartedAtUtc = requestedAt,
+            CompletedAtUtc = requestedAt.AddMilliseconds(1250),
+            ForcedTermination = false,
+            Participants =
             [
-                "Flush error for JsonlWriter: token=shutdown-secret accountNumber=ACCT-987654"
-            ],
-            CorrelationId: "shutdown-correlation"));
+                new LifecycleShutdownParticipantReceiptDto
+                {
+                    ParticipantId = "jsonl-writer",
+                    Stage = LifecycleShutdownStage.Flushing,
+                    Outcome = LifecycleShutdownOutcome.Failed,
+                    Critical = false,
+                    DurationMilliseconds = 10,
+                    Message = "token=shutdown-secret accountNumber=ACCT-987654"
+                }
+            ]
+        });
 
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(shutdownDiagnostics);
+            services.AddSingleton<IRuntimeLifecycleControlPlane>(lifecycle);
         });
 
         var response = await app.GetTestClient().GetAsync(UiApiRoutes.DiagnosticsMetrics);
@@ -476,7 +517,9 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadAsStringAsync();
         payload.Should().Contain("runtime.shutdown.sequence");
-        payload.Should().Contain("shutdown-correlation");
+        payload.Should().Contain(accepted.OperationId);
+        payload.Should().NotContain("detail-secret");
+        payload.Should().NotContain("operator-name");
         payload.Should().Contain("[REDACTED]");
         payload.Should().NotContain("shutdown-secret");
         payload.Should().NotContain("ACCT-987654");
@@ -485,6 +528,7 @@ public sealed class DiagnosticsEndpointsTests : IDisposable
         var shutdown = document.RootElement.GetProperty("shutdown");
         shutdown.GetProperty("available").GetBoolean().Should().BeTrue();
         shutdown.GetProperty("status").GetString().Should().Be("Completed");
+        shutdown.GetProperty("durationMs").GetDouble().Should().Be(1250);
         shutdown.GetProperty("incompleteFlushCount").GetInt32().Should().Be(1);
         shutdown.GetProperty("warningCount").GetInt32().Should().Be(1);
     }

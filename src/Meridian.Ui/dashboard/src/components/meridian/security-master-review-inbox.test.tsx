@@ -29,7 +29,10 @@ describe("SecurityMasterReviewInboxPanel", () => {
     expect(screen.getByText("30h")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(onOpenSecurity).toHaveBeenCalledWith(submitted.securityId, submitted.revisionId);
+    expect(screen.getByRole("region", { name: "Revision review" })).toBeInTheDocument();
+    expect(onOpenSecurity).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Open security" }));
+    expect(onOpenSecurity).toHaveBeenCalledWith(submitted.securityId);
   });
 
   it("discards a revision and reloads the inbox", async () => {

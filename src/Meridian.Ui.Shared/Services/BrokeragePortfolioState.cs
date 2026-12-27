@@ -13,6 +13,12 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
 {
     /// <summary>The local account owning the single retained broker observation.</summary>
     public Guid? FundAccountId => Observation()?.FundAccountId;
+
+    /// <summary>
+    /// False until a broker snapshot has been retained. The members below then read as an empty book,
+    /// which is not evidence that the account holds nothing.
+    /// </summary>
+    public bool HasSnapshot => Observation()?.Snapshot is not null;
     public bool IsConnected => Observation()?.IsConnected == true;
 
     public decimal Cash => Observation()?.Snapshot?.Balance.Cash ?? 0m;

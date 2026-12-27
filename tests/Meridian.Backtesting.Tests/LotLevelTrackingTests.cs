@@ -147,6 +147,23 @@ public sealed class LotLevelTrackingTests
         closed[0].RealizedPnl.Should().Be(500m); // (350-300)*10
     }
 
+    [Theory]
+    [InlineData(LotSelectionMethod.Fifo, 100)]
+    [InlineData(LotSelectionMethod.Lifo, 300)]
+    public void Relief_FollowsOpeningTime_WhenLotsArriveOutOfOrder(LotSelectionMethod method, int expectedEntryPrice)
+    {
+        // A ticker merge appends the older position's lots after newer ones; book order is not age.
+        var portfolio = MakePortfolio(lotMethod: method);
+        var start = new DateTimeOffset(2026, 2, 3, 14, 0, 0, TimeSpan.Zero);
+        portfolio.ProcessFill(Buy("AAPL", 10, 200m, start.AddDays(1)));
+        portfolio.ProcessFill(Buy("AAPL", 10, 300m, start.AddDays(2)));
+        portfolio.ProcessFill(Buy("AAPL", 10, 100m, start));
+
+        portfolio.ProcessFill(Sell("AAPL", 10, 350m, start.AddDays(3)));
+
+        portfolio.GetClosedLots("AAPL").Should().ContainSingle().Which.EntryPrice.Should().Be(expectedEntryPrice);
+    }
+
     // ── SpecificId selection ──────────────────────────────────────────────────
 
     [Fact]
@@ -183,6 +200,99 @@ public sealed class LotLevelTrackingTests
         portfolio.ProcessFill(Sell("NVDA", 5, 150m, targetLotId: Guid.NewGuid()));
 
         portfolio.GetClosedLots("NVDA")[0].EntryPrice.Should().Be(100m);
+        portfolio.SpecificIdLotFallbacks.Should().ContainSingle()
+            .Which.Reason.Should().Be(SpecificIdFallbackReason.TargetLotNotOpen);
+    }
+
+    [Fact]
+    public void SpecificId_WithoutTargetLotId_RelievesFifo_AndRecordsTheFallback()
+    {
+        var portfolio = MakePortfolio(lotMethod: LotSelectionMethod.SpecificId);
+        var closedAt = new DateTimeOffset(2024, 3, 1, 15, 0, 0, TimeSpan.Zero);
+
+        portfolio.ProcessFill(Buy("NVDA", 5, 100m, closedAt.AddDays(-2)));
+        portfolio.ProcessFill(Buy("NVDA", 5, 200m, closedAt.AddDays(-1)));
+        var sell = Sell("NVDA", 5, 150m, closedAt);
+        portfolio.ProcessFill(sell);
+
+        // Behaviour is unchanged: the oldest lot is relieved.
+        portfolio.GetClosedLots("NVDA").Should().ContainSingle().Which.EntryPrice.Should().Be(100m);
+        var fallback = portfolio.SpecificIdLotFallbacks.Should().ContainSingle().Subject;
+        fallback.Reason.Should().Be(SpecificIdFallbackReason.NoTargetLotId);
+        fallback.Symbol.Should().Be("NVDA");
+        fallback.CloseFillId.Should().Be(sell.FillId);
+        fallback.ClosedAt.Should().Be(closedAt);
+        fallback.AccountId.Should().Be(BacktestDefaults.DefaultBrokerageAccountId);
+    }
+
+    [Fact]
+    public void SpecificId_ShortCoverWithoutTargetLotId_RecordsTheFallback()
+    {
+        var portfolio = MakePortfolio(lotMethod: LotSelectionMethod.SpecificId);
+
+        portfolio.ProcessFill(Sell("TSLA", 5, 200m));
+        portfolio.ProcessFill(Sell("TSLA", 5, 210m));
+        portfolio.ProcessFill(Buy("TSLA", 5, 190m));
+
+        portfolio.SpecificIdLotFallbacks.Should().ContainSingle()
+            .Which.Reason.Should().Be(SpecificIdFallbackReason.NoTargetLotId);
+    }
+
+    [Fact]
+    public void SpecificId_CloseOfEveryOpenLotWithoutTargetLotId_RecordsNoFallback()
+    {
+        // A whole-book close (for example a delisting liquidation) relieves every lot, so naming
+        // none cannot change the lots or the basis relieved and is not disclosed as a fallback.
+        var portfolio = MakePortfolio(lotMethod: LotSelectionMethod.SpecificId);
+        portfolio.ProcessFill(Buy("NVDA", 5, 100m));
+        portfolio.ProcessFill(Buy("NVDA", 5, 200m));
+        portfolio.ProcessFill(Sell("TSLA", 5, 200m));
+
+        portfolio.ProcessFill(Sell("NVDA", 10, 150m));
+        portfolio.ProcessFill(Buy("TSLA", 5, 190m));
+
+        portfolio.GetClosedLots("NVDA").Should().HaveCount(2);
+        portfolio.SpecificIdLotFallbacks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SpecificId_FlipThroughZeroWithoutTargetLotId_RecordsNoFallbackForTheClosedSide()
+    {
+        var portfolio = MakePortfolio(lotMethod: LotSelectionMethod.SpecificId);
+        portfolio.ProcessFill(Buy("NVDA", 5, 100m));
+        portfolio.ProcessFill(Buy("NVDA", 5, 200m));
+
+        portfolio.ProcessFill(Sell("NVDA", 15, 150m));
+
+        portfolio.GetClosedLots("NVDA").Should().HaveCount(2);
+        portfolio.SpecificIdLotFallbacks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SpecificId_NamingAnOpenLot_RecordsNoFallback()
+    {
+        var portfolio = MakePortfolio(lotMethod: LotSelectionMethod.SpecificId);
+        portfolio.ProcessFill(Buy("NVDA", 5, 100m));
+        portfolio.ProcessFill(Buy("NVDA", 5, 200m));
+        var target = portfolio.GetOpenLots("NVDA").Single(lot => lot.EntryPrice == 200m).LotId;
+
+        portfolio.ProcessFill(Sell("NVDA", 5, 150m, targetLotId: target));
+
+        portfolio.SpecificIdLotFallbacks.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(LotSelectionMethod.Fifo)]
+    [InlineData(LotSelectionMethod.Lifo)]
+    [InlineData(LotSelectionMethod.Hifo)]
+    public void OrderedMethods_WithoutTargetLotId_RecordNoFallback(LotSelectionMethod method)
+    {
+        var portfolio = MakePortfolio(lotMethod: method);
+        portfolio.ProcessFill(Buy("NVDA", 5, 100m));
+
+        portfolio.ProcessFill(Sell("NVDA", 5, 150m));
+
+        portfolio.SpecificIdLotFallbacks.Should().BeEmpty();
     }
 
     [Property(MaxTest = 200)]

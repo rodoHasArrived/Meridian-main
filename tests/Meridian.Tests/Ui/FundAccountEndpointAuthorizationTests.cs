@@ -63,6 +63,7 @@ public sealed class FundAccountEndpointAuthorizationTests
         result.GetProperty("observation").GetProperty("amount").GetString().Should().Be("104.125");
         result.GetProperty("statement").GetProperty("batchId").GetGuid().Should().Be(statement.BatchId);
         result.GetProperty("difference").GetString().Should().Be("4.125");
+        result.GetProperty("comparisonStatus").GetString().Should().Contain("the bank did not say when it was last updated");
         (await accounts.GetReconciliationRunsAsync(accountId, timeout.Token)).Should().BeEmpty();
         (await accounts.GetBalanceHistoryAsync(accountId, ct: timeout.Token)).Should().HaveCount(2);
     }
@@ -111,6 +112,11 @@ public sealed class FundAccountEndpointAuthorizationTests
         using var manual = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
             new RecordAccountBalanceSnapshotRequest(accountId, date, "USD", 0m, " plaidcurrentdepositv1 "), timeout.Token);
         manual.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var claimed = await client.PostAsJsonAsync($"/api/fund-accounts/{accountId}/balance-snapshots",
+            new RecordAccountBalanceSnapshotRequest(accountId, date.AddDays(-1), "USD", 1m, "Manual",
+                ProviderBalanceAt: DateTimeOffset.UtcNow, FetchedAt: DateTimeOffset.UtcNow), timeout.Token);
+        var typedIn = await claimed.Content.ReadFromJsonAsync<AccountBalanceSnapshotDto>(timeout.Token);
+        (typedIn!.ProviderBalanceAt, typedIn.FetchedAt).Should().Be((null, null), "only provider ingestion can supply these times");
         var review = await client.GetFromJsonAsync<BankBalanceReviewDto>($"/api/fund-accounts/{accountId}/bank-balance-review", JsonOptions, timeout.Token);
 
         review!.Observation!.Amount.Should().Be(75m);
@@ -367,6 +373,61 @@ public sealed class FundAccountEndpointAuthorizationTests
         response.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
     }
 
+    // One of the fund's two broker accounts is synced through the real sync service. Its margin debit
+    // is shown beside the outside loan, and the account with no report is counted, not taken as zero.
+    [Fact]
+    public async Task ExternalLiabilityTotals_ShowBrokerMarginBesideOutsideBorrowingWithoutAddingThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-external-liability-{Guid.NewGuid():N}");
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var synced = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-SYNCED") with { AccountType = AccountTypeDto.Brokerage };
+            var unreported = BuildAccount(Guid.NewGuid(), TreasuryFund, "PA-UNREPORTED") with { AccountType = AccountTypeDto.Brokerage };
+            var registry = TreasuryRegistry();
+            registry.IsAccessibleAsync(TreasuryFund.ToString("D"), "tenant-test", "company-test", Arg.Any<CancellationToken>()).Returns(true);
+            await using var app = await CreateAppAsync([synced, unreported],
+                [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, synced.AccountId), (AccessScopeKindDto.Account, unreported.AccountId)],
+                UserPermission.ManageDirectLending | UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton(registry);
+                    services.AddSingleton<TimeProvider>(new FixedClock(now));
+                    services.AddSingleton(new Meridian.FinancialOperations.Banking.ExternalLiabilityService(
+                        new Meridian.Storage.FundAccounts.FilePrivateCapitalRecordStore(root), new FixedClock(now)));
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [new MarginAccountPortfolioAdapter(now.AddMinutes(-1))],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            await app.Services.GetRequiredService<BrokeragePortfolioSyncService>()
+                .RunSyncAsync(synced.AccountId, new WorkstationBrokerageSyncRunRequestDto("alpaca", "PA-SYNCED", "tests"));
+            using var client = app.GetTestClient();
+            using var recorded = await client.PostAsJsonAsync(UiApiRoutes.FundAccountExternalLiabilities + "?fundProfileId=treasury-demo",
+                new { lenderName = "First Bank", facilityKind = "CreditLine", currency = "USD", asOfDate = "2026-12-20", source = "Manual", principalOutstanding = "100" });
+            recorded.StatusCode.Should().Be(HttpStatusCode.Created);
+
+            var totals = await client.GetFromJsonAsync<JsonElement>(UiApiRoutes.FundAccountExternalLiabilityTotals + "?fundProfileId=treasury-demo");
+
+            totals.GetProperty("externalLiabilities").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("principalOutstanding").GetString().Should().Be("100");
+            totals.GetProperty("brokerMargin").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("borrowed").GetDecimal().Should().Be(12_500m);
+            totals.GetProperty("brokerMarginAccountsNotReported").GetInt32().Should().Be(1);
+            totals.GetRawText().Should().NotContain("12600");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     // Two accounts are synced through the real sync service; the caller may see one. The route
     // returns that account's retained figures and totals nothing from the other.
     [Fact]
@@ -431,6 +492,219 @@ public sealed class FundAccountEndpointAuthorizationTests
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ShouldRequireTradeViewing()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ShouldRequireTenantAndCompanyScope()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task BrokerAccountChangesRoute_WithoutBrokerageSync_SaysSoInsteadOfReportingNoChanges()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotImplemented);
+    }
+
+    // Two accounts are synced twice through the real sync service, and both lose short selling on
+    // the second sync. The caller may see one, and is told of that account's change only.
+    [Fact]
+    public async Task BrokerAccountChangesRoute_ReturnsChangesForVisibleAccountsOnly()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-account-changes-{Guid.NewGuid():N}");
+        try
+        {
+            var start = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var clock = new MovableClock(start);
+            var adapter = new ShortingPermissionAdapter(clock);
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            CreateAccountRequest Brokerage(Guid id, string code) => new(
+                id, AccountTypeDto.Brokerage, code, "Test brokerage", "USD", start.AddDays(-1), "tests");
+            await using var app = await CreateAppAsync(
+                [Brokerage(visible, "PA-VISIBLE"), Brokerage(hidden, "PA-HIDDEN")],
+                [(AccessScopeKindDto.Account, visible)],
+                UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton<TimeProvider>(clock);
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [adapter],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var sync = app.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+            foreach (var shortingEnabled in new[] { true, false })
+            {
+                adapter.ShortingEnabled = shortingEnabled;
+                foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+                    await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+                clock.Now = clock.Now.AddMinutes(15);
+            }
+
+            var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioBrokerAccountChanges);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var log = document.RootElement;
+            log.GetProperty("attentionCount").GetInt32().Should().Be(1);
+            log.GetProperty("accounts").EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            var transition = log.GetProperty("transitions").EnumerateArray().Should().ContainSingle().Subject;
+            transition.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            transition.GetProperty("previousConfirmedAt").GetDateTimeOffset().Should().Be(start);
+            transition.GetProperty("reportedAt").GetDateTimeOffset().Should().Be(start.AddMinutes(15));
+            var change = transition.GetProperty("changes").EnumerateArray().Should().ContainSingle().Subject;
+            change.GetProperty("subject").GetString().Should().Be("Short selling");
+            change.GetProperty("kind").GetString().Should().Be("Narrowed");
+            change.GetProperty("needsAttention").GetBoolean().Should().BeTrue();
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("PA-HIDDEN");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ShouldRequireTradeViewing()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ManageCredentials, includeTenantScope: true);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ShouldRequireTenantAndCompanyScope()
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // Valid dates reach the missing service (501), so a 400 here can only come from the dates.
+    [Theory]
+    [InlineData("", HttpStatusCode.NotImplemented)]
+    [InlineData("?from=2026-01-01&to=2027-01-01", HttpStatusCode.NotImplemented)]
+    [InlineData("?to=0001-01-02", HttpStatusCode.NotImplemented)]
+    [InlineData("?from=2026-01-01&to=2027-01-02", HttpStatusCode.BadRequest)]
+    [InlineData("?from=2026-12-02&to=2026-12-01", HttpStatusCode.BadRequest)]
+    [InlineData("?from=12/01/2026", HttpStatusCode.BadRequest)]
+    [InlineData("?from=2026-02-30", HttpStatusCode.BadRequest)]
+    [InlineData("?to=", HttpStatusCode.BadRequest)]
+    public async Task MarginLoanHistoryRoute_RefusesUnusableDates_AndSaysWhenSyncIsUnavailable(string query, HttpStatusCode expected)
+    {
+        await using var app = await CreateAppAsync([], [], UserPermission.ViewTrades, includeTenantScope: true);
+
+        (await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory + query)).StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task MarginLoanHistoryRoute_ReturnsVisibleAccountsOnly_WithExactAmountsAndNoRate()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-margin-loans-{Guid.NewGuid():N}");
+        try
+        {
+            var start = new DateTimeOffset(2026, 12, 21, 15, 0, 0, TimeSpan.Zero);
+            var visible = Guid.NewGuid();
+            var hidden = Guid.NewGuid();
+            CreateAccountRequest Brokerage(Guid id, string code) => new(
+                id, AccountTypeDto.Brokerage, code, "Test brokerage", "USD", start.AddDays(-1), "tests");
+            await using var app = await CreateAppAsync(
+                [Brokerage(visible, "PA-VISIBLE"), Brokerage(hidden, "PA-HIDDEN")],
+                [(AccessScopeKindDto.Account, visible)],
+                UserPermission.ViewTrades,
+                includeTenantScope: true,
+                configureServices: services =>
+                {
+                    services.AddSingleton<TimeProvider>(new MovableClock(start));
+                    services.AddSingleton<IFundAccountService>(provider => provider.GetRequiredService<InMemoryFundAccountService>());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [],
+                        portfolioAdapters: [new MarginAccountPortfolioAdapter(start)],
+                        activityAdapters: [new NoActivityAdapter()],
+                        services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var sync = app.Services.GetRequiredService<BrokeragePortfolioSyncService>();
+            foreach (var (id, external) in new[] { (visible, "PA-VISIBLE"), (hidden, "PA-HIDDEN") })
+                await sync.RunSyncAsync(id, new WorkstationBrokerageSyncRunRequestDto("alpaca", external, "tests"));
+
+            var response = await app.GetTestClient().GetAsync(UiApiRoutes.PortfolioMarginLoanHistory);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var body = await response.Content.ReadAsStringAsync();
+            body.Should().NotContain("PA-HIDDEN");
+            using var document = JsonDocument.Parse(body);
+            var history = document.RootElement;
+            history.GetProperty("from").GetString().Should().Be("2026-09-21", "the default is 92 days ending today");
+            history.GetProperty("to").GetString().Should().Be("2026-12-21");
+            history.GetProperty("rateUnavailableReason").GetString().Should().StartWith("No borrowing rate is shown.");
+            history.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+                "generatedAt", "from", "to", "accounts", "rateUnavailableReason", "notes");
+            var account = history.GetProperty("accounts").EnumerateArray().Should().ContainSingle().Subject;
+            account.GetProperty("externalAccountId").GetString().Should().Be("PA-VISIBLE");
+            account.GetProperty("daysRecorded").GetInt32().Should().Be(1);
+            var day = account.GetProperty("days").EnumerateArray().Should().ContainSingle().Subject;
+            day.GetProperty("loan").GetString().Should().Be("12500", "amounts are exact text, not JSON numbers");
+            day.GetProperty("currency").GetString().Should().Be("USD");
+            day.GetProperty("reportedAt").GetDateTimeOffset().Should().Be(start);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class MovableClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class ShortingPermissionAdapter(MovableClock clock) : IBrokeragePortfolioSync
+    {
+        public bool ShortingEnabled { get; set; }
+
+        public string ProviderId => "alpaca";
+
+        public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default)
+            => Task.FromResult(new BrokeragePortfolioSnapshotDto(
+                new BrokerageExternalAccountDto(ProviderId, externalAccountId, externalAccountId, "active", "USD", clock.Now),
+                new BrokerageBalanceSnapshotDto(1_000m, 5_000m, 10_000m, "USD"),
+                [],
+                clock.Now,
+                AccountSnapshot: new BrokerageAccountSnapshotDto(ProviderId, externalAccountId, clock.Now, "USD", "active",
+                    BrokerageMarginRegime.RegulationT, Cash: 1_000m, Equity: 5_000m, BuyingPower: 10_000m,
+                    ShortingEnabled: ShortingEnabled),
+                IsComplete: true));
     }
 
     private sealed class MarginAccountPortfolioAdapter(DateTimeOffset asOf) : IBrokeragePortfolioSync
@@ -833,6 +1107,52 @@ public sealed class FundAccountEndpointAuthorizationTests
         await registry.DidNotReceiveWithAnyArgs().BindAsync(default!, default!, default, default);
     }
 
+    [Fact]
+    public async Task TreasuryEvidence_ListsEveryAccountButTotalsOnlyTheOnesTheWorkspaceCounts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-treasury-evidence-{Guid.NewGuid():N}");
+        try
+        {
+            var bank = BuildAccount(Guid.NewGuid(), TreasuryFund, "BANK") with { AccountType = AccountTypeDto.Bank };
+            var paper = BuildAccount(Guid.NewGuid(), TreasuryFund, "PAPER") with { AccountType = AccountTypeDto.Brokerage };
+            await using var app = await CreateAppAsync([bank, paper],
+                [(AccessScopeKindDto.Fund, TreasuryFund), (AccessScopeKindDto.Account, bank.AccountId), (AccessScopeKindDto.Account, paper.AccountId)],
+                includeTenantScope: true, configureServices: services =>
+                {
+                    services.AddSingleton(TreasuryRegistry());
+                    services.AddSingleton(provider => new BrokeragePortfolioSyncService(
+                        new BrokeragePortfolioSyncOptions(root, TimeSpan.FromMinutes(30), "alpaca"),
+                        catalogs: [], portfolioAdapters: [], activityAdapters: [], services: provider,
+                        logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<BrokeragePortfolioSyncService>.Instance));
+                });
+            var link = (await app.Services.GetRequiredService<BrokeragePortfolioSyncService>().LinkAccountAsync(
+                paper.AccountId, new BrokerageAccountLinkRequestDto("alpaca", "private-account-number") { Environment = "paper" }))!;
+            var accounts = app.Services.GetRequiredService<InMemoryFundAccountService>();
+            var date = new DateOnly(2026, 12, 23);
+            await accounts.RecordBalanceSnapshotAsync(new(bank.AccountId, date, "USD", 40_000m, "bank"));
+            await accounts.RecordBalanceSnapshotAsync(new(paper.AccountId, date.AddDays(-1), "USD", 100_000m,
+                $"brokerage-sync:alpaca:{link.LinkId:N}:disjoint-components-v2", ExternalReference: link.ExternalAccountId));
+
+            using var response = await app.GetTestClient().GetAsync(TreasuryRoute);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadAsStringAsync()).Should().NotContain("private-account-number");
+            var evidence = (await response.Content.ReadFromJsonAsync<TreasuryEvidenceDto>())!;
+            evidence.Notes.Should().Equal("1 paper or test account(s) are left out of the totals: PAPER.");
+            var usd = evidence.Currencies.Should().ContainSingle().Which;
+            usd.Cash.Should().Be("40000");
+            usd.CashCount.Should().Be(1);
+            usd.OldestObservationDate.Should().Be(date);
+            usd.Accounts.Select(static account => (account.AccountCode, account.Cash, account.LeftOutReason)).Should().Equal(
+                ("BANK", "40000", null), ("PAPER", "100000", "Paper or test balance, kept apart from real money."));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false, true, true, "company-test")]
     [InlineData(true, false, true, "company-test")]
@@ -1162,7 +1482,7 @@ public sealed class FundAccountEndpointAuthorizationTests
             UserPermission.ManageDirectLending | UserPermission.ViewTrades, true, services => RegisterDiscovery(services));
         using var client = app.GetTestClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        foreach (var suffix in new[] { "cash-flow", "performance" })
+        foreach (var suffix in new[] { "cash-flow", "performance", "value-bridge" })
         {
             var denied = await client.GetAsync($"/api/fund-accounts/{hidden.AccountId:D}/{suffix}?{query}", timeout.Token);
             denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);

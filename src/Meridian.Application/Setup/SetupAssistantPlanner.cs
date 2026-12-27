@@ -9,10 +9,14 @@ namespace Meridian.Application.Setup;
 public sealed record SetupLifecycleCheckEvidence(LifecycleCheckStatus Status, string Message);
 
 /// <summary>Which PostgreSQL schemas the host attested as migrated during this process.</summary>
-public sealed record SetupSchemaEvidence(bool LedgerReady, bool FundAccountsReady, bool FundStructureReady);
-
-/// <summary>Brokerage gateway posture bound from the host's <c>Execution:Brokerage</c> section.</summary>
-public sealed record SetupBrokerageEvidence(string Gateway, bool LiveExecutionEnabled);
+public sealed record SetupSchemaEvidence(
+    bool LedgerReady,
+    bool FundAccountsReady,
+    bool FundStructureReady,
+    bool DirectLendingReady = false,
+    bool BankingReady = false,
+    bool MoneyMarketReady = false,
+    bool AssetOperationsReady = false);
 
 /// <summary>
 /// Connection evidence for one provider, taken from the host's provider readiness read model
@@ -43,7 +47,10 @@ public sealed record SetupAssistantEvidence(
     SetupBrokerageEvidence? Brokerage,
     SetupProviderEvidence? MarketDataProvider = null,
     SetupProviderEvidence? BrokerageProvider = null,
-    string EvaluatedBy = SetupAssistantPlanner.HostEvaluator)
+    string EvaluatedBy = SetupAssistantPlanner.HostEvaluator,
+    SetupPriceHistoryEvidence? PriceHistory = null,
+    bool MarketDataSourceChangePending = false,
+    SetupInstrumentIdentityEvidence? InstrumentIdentity = null)
 {
     /// <summary>
     /// True when the evidence was gathered by the offline command-line assessment rather than a
@@ -52,6 +59,14 @@ public sealed record SetupAssistantEvidence(
     /// </summary>
     public bool IsOffline => string.Equals(EvaluatedBy, SetupAssistantPlanner.OfflineEvaluator, StringComparison.Ordinal);
 }
+
+/// <summary>
+/// What the host's own Security Master validation gate decided for a few instruments that have
+/// stored bars. A backtest asks the same gate and is refused when any of its instruments fails.
+/// </summary>
+public sealed record SetupInstrumentIdentityEvidence(
+    IReadOnlyList<string> AcceptedSymbols,
+    IReadOnlyList<string> RefusedSymbols);
 
 /// <summary>Personal, secret-free setup progress for one operator.</summary>
 public sealed record SetupAssistantProgress(
@@ -74,8 +89,10 @@ public sealed record SetupAssistantProgress(
 public static class SetupAssistantPlanner
 {
     public const string DatabaseDocumentation = "docs/reference/environment-variables.md";
+    public const string SecurityMasterActivationDocumentation = "docs/operators/security-master-terms-contract-rollout.md";
     public const string LiveExecutionDocumentation = "docs/engineering/live-trading-engine.md";
     public const string ProviderDocumentation = "docs/operators/provider-credentials.md";
+    public const string PaperTradingDocumentation = "docs/operators/setup-assistant.md";
 
     /// <summary>Evidence gathered by the running Meridian host.</summary>
     public const string HostEvaluator = "host";
@@ -123,11 +140,22 @@ public static class SetupAssistantPlanner
         new("persistence-ledger", "Ledger database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-fund-accounts", "Fund accounts database connection", SetupConfigurationAuthority.HostEnvironment),
         new("persistence-fund-structure", "Fund structure database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-direct-lending", "Direct lending database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-banking", "Banking database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-money-market", "Money-market database connection", SetupConfigurationAuthority.HostEnvironment),
+        new("persistence-asset-operations", "Asset operations database connection", SetupConfigurationAuthority.HostEnvironment),
         new("schema-ledger", "Ledger schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-accounts", "Fund accounts schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("schema-fund-structure", "Fund structure schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-direct-lending", "Direct lending schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-banking", "Banking schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-money-market", "Money-market schema migrated", SetupConfigurationAuthority.HostEnvironment),
+        new("schema-asset-operations", "Asset operations schema migrated", SetupConfigurationAuthority.HostEnvironment),
         new("reporting-durability", "Durable reporting components", SetupConfigurationAuthority.HostEnvironment),
         new("market-data-source", "Market data source", SetupConfigurationAuthority.HostConfiguration),
+        new("price-history", "Stored price history", SetupConfigurationAuthority.HostData),
+        new("instrument-identity", "Instruments accepted by Security Master", SetupConfigurationAuthority.HostData),
+        new("paper-order-routing", "Simulated order routing", SetupConfigurationAuthority.HostConfiguration),
         new("brokerage-gateway", "Brokerage gateway", SetupConfigurationAuthority.HostConfiguration),
         new("live-execution-authority", "Live trading authority", SetupConfigurationAuthority.Governed)
     ];
@@ -135,12 +163,17 @@ public static class SetupAssistantPlanner
     // A prerequisite that cannot be acted on until another one is configured. When the
     // dependency is still unmet, the dependent step is folded into it instead of being listed
     // as separate work (a schema cannot be migrated before its database is configured).
-    private static readonly IReadOnlyDictionary<string, string> BlockedUntil = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly IReadOnlyDictionary<string, string[]> BlockedUntil = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        ["schema-ledger"] = "persistence-ledger",
-        ["schema-fund-accounts"] = "persistence-fund-accounts",
-        ["schema-fund-structure"] = "persistence-fund-structure",
-        ["reporting-durability"] = "persistence-ledger"
+        ["schema-ledger"] = ["persistence-ledger"],
+        ["schema-fund-accounts"] = ["persistence-fund-accounts"],
+        ["schema-fund-structure"] = ["persistence-fund-structure"],
+        ["schema-direct-lending"] = ["persistence-direct-lending"],
+        ["schema-banking"] = ["persistence-banking"],
+        ["schema-money-market"] = ["persistence-money-market"],
+        ["schema-asset-operations"] = ["persistence-asset-operations"],
+        ["reporting-durability"] = ["persistence-ledger"],
+        ["instrument-identity"] = ["persistence-security-master", "price-history"]
     };
 
     private static readonly CapabilityDefinition[] CapabilityCatalog =
@@ -148,7 +181,7 @@ public static class SetupAssistantPlanner
         new("local-workspace", "Local workstation", "Open Meridian and keep local workspace data.",
             ["configuration-file", "data-root", "workstation-assets"], [], "Open the workstation", "/"),
         new("historical-research", "Historical research and backtesting", "Backtest a strategy against stored price history.",
-            ["data-root", "market-data-source"], ["persistence-security-master"], "Open Strategy", "/strategy"),
+            ["data-root", "persistence-security-master", "price-history", "instrument-identity"], [], "Backtest a strategy", "/strategy/builder"),
         new("market-data-collection", "Market data collection", "Collect, store, and compare market data.",
             ["data-root", "market-data-source"], ["persistence-security-master"], "Open Data", "/data"),
         new("security-master", "Security Master", "Keep durable instrument identities and terms.",
@@ -157,10 +190,19 @@ public static class SetupAssistantPlanner
             ["persistence-fund-accounts", "schema-fund-accounts"], [], "Open Portfolio", "/portfolio"),
         new("investment-accounting", "Investment accounting", "Post to books, reconcile, and close periods with retained evidence.",
             ["persistence-ledger", "schema-ledger", "persistence-fund-structure", "schema-fund-structure"], ["persistence-security-master"], "Open Accounting", "/accounting"),
+        new("loan-servicing", "Loan servicing", "Set up loans and keep their servicing history.",
+            ["persistence-direct-lending", "schema-direct-lending"], [], "Open the loan book", "/portfolio/loan-book"),
+        new("payment-approvals", "Payment approvals", "Review payments and keep bank transactions.",
+            ["persistence-banking", "schema-banking"], [], "Open approvals", "/accounting/approvals"),
+        new("asset-operations", "Asset operations", "Keep instrument positions and their accounting events, such as factor paydowns.",
+            ["persistence-asset-operations", "schema-asset-operations"], ["persistence-security-master"], "Open factor paydown", "/accounting/factor-paydown"),
+        // Read through the API only: no workstation page shows these records yet.
+        new("money-market-funds", "Money-market funds", "Keep money-market fund records and liquidity settings.",
+            ["persistence-money-market", "schema-money-market"], [], null, null),
         new("governed-reporting", "Governed reporting", "Run reports whose evidence survives a restart.",
             ["persistence-ledger", "schema-ledger", "reporting-durability"], [], "Run a report", "/reporting/run"),
         new("paper-execution", "Paper trading", "Simulate orders against a paper gateway; no real orders are sent.",
-            ["brokerage-gateway", "market-data-source"], [], "Open Trading", "/trading"),
+            ["paper-order-routing", "market-data-source"], [], "Open Trading", "/trading"),
         new("live-execution", "Live trading", "Route real orders to a broker after promotion and approval.",
             ["brokerage-gateway", "live-execution-authority"], [], null, null)
     ];
@@ -168,8 +210,8 @@ public static class SetupAssistantPlanner
     private static readonly SetupProfileDto[] ProfileCatalog =
     [
         new("minimal-offline", "Minimal or offline",
-            "Local workspace and backtesting on bundled synthetic data. No database, provider, or internet connection required.",
-            ["local-workspace", "historical-research"]),
+            "Local workspace and market data on this machine, including generated synthetic prices. No database, provider account, or internet connection required. Backtesting also needs the Security Master database; add it when you want it.",
+            ["local-workspace", "market-data-collection"]),
         new("market-data", "Market data workstation",
             "Collect, store, and compare market data from configured providers.",
             ["local-workspace", "market-data-collection", "security-master"]),
@@ -223,6 +265,63 @@ public static class SetupAssistantPlanner
 
     public static string CanonicalPrerequisiteId(string id) =>
         PrerequisiteCatalog.First(prerequisite => prerequisite.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).Id;
+
+    /// <summary>
+    /// Statuses that mean something must change before the capability can work. Unverified states
+    /// are not blocking: the host could not check them, which is not evidence of a problem.
+    /// </summary>
+    public static bool IsBlocking(SetupCapabilityStatus status) => status
+        is SetupCapabilityStatus.NotConfigured
+        or SetupCapabilityStatus.ConfigurationIncomplete
+        or SetupCapabilityStatus.ConfigurationInvalid
+        or SetupCapabilityStatus.DependencyUnavailable;
+
+    /// <summary>
+    /// Evaluates the capabilities one workstation page needs. Each carries only its own remaining
+    /// setup steps. Personal goals and deferrals do not apply: deferring a step leaves the page
+    /// just as limited.
+    /// </summary>
+    public static SetupPageReadinessDto BuildPage(
+        string page,
+        IReadOnlyList<string> capabilityIds,
+        SetupAssistantEvidence evidence,
+        DateTimeOffset evaluatedAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(capabilityIds);
+
+        var plan = Build(evidence, SetupAssistantProgress.Empty with { AdditionalCapabilityIds = capabilityIds }, evaluatedAtUtc);
+        var capabilities = capabilityIds.Select(id =>
+        {
+            var capability = plan.Capabilities.First(item => item.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            var steps = plan.Plan
+                .Where(step => step.UnblocksCapabilityIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                .Select((step, index) => step with { Order = index + 1 })
+                .ToArray();
+            return new SetupPageCapabilityDto(
+                capability.Id,
+                capability.Label,
+                capability.Status,
+                Headline(capability.Label, capability.Status),
+                capability.StatusDetail,
+                IsBlocking(capability.Status) || capability.Status == SetupCapabilityStatus.Degraded,
+                steps);
+        }).ToArray();
+
+        return new SetupPageReadinessDto(plan.EvaluatedAtUtc, plan.EvaluatedBy, page, capabilities);
+    }
+
+    private static string Headline(string label, SetupCapabilityStatus status) => status switch
+    {
+        SetupCapabilityStatus.Ready => $"{label}: ready",
+        SetupCapabilityStatus.AvailableUnverified => $"{label}: configured but not verified",
+        SetupCapabilityStatus.Degraded => $"{label}: degraded",
+        SetupCapabilityStatus.NotConfigured => $"{label}: not configured on this host",
+        SetupCapabilityStatus.ConfigurationIncomplete => $"{label}: setup is incomplete",
+        SetupCapabilityStatus.ConfigurationInvalid => $"{label}: configuration was rejected",
+        SetupCapabilityStatus.DependencyUnavailable => $"{label}: a dependency is unavailable",
+        SetupCapabilityStatus.RestrictedByAuthorization => $"{label}: governed separately",
+        _ => $"{label}: not verified"
+    };
 
     public static SetupAssistantPlanDto Build(
         SetupAssistantEvidence evidence,
@@ -310,6 +409,14 @@ public static class SetupAssistantPlanner
             "persistence-ledger" => EvaluatePersistence(evidence, "ledger", "MERIDIAN_LEDGER_CONNECTION_STRING"),
             "persistence-fund-accounts" => EvaluatePersistence(evidence, "fund-accounts", "MERIDIAN_FUND_ACCOUNTS_CONNECTION_STRING"),
             "persistence-fund-structure" => EvaluatePersistence(evidence, "fund-structure", "MERIDIAN_FUND_STRUCTURE_CONNECTION_STRING"),
+            "persistence-direct-lending" => EvaluatePersistence(evidence, "direct-lending", "MERIDIAN_DIRECT_LENDING_CONNECTION_STRING"),
+            "persistence-banking" => EvaluatePersistence(evidence, "banking", "MERIDIAN_BANKING_CONNECTION_STRING"),
+            "persistence-money-market" => EvaluatePersistence(evidence, "money-market", "MERIDIAN_MONEY_MARKET_CONNECTION_STRING"),
+            "persistence-asset-operations" => EvaluatePersistence(evidence, "asset-operations", "MERIDIAN_ASSET_OPERATIONS_CONNECTION_STRING"),
+            "schema-direct-lending" => EvaluateSchema(evidence, "direct-lending", schemas => schemas.DirectLendingReady),
+            "schema-banking" => EvaluateSchema(evidence, "banking", schemas => schemas.BankingReady),
+            "schema-money-market" => EvaluateSchema(evidence, "money-market", schemas => schemas.MoneyMarketReady),
+            "schema-asset-operations" => EvaluateSchema(evidence, "asset-operations", schemas => schemas.AssetOperationsReady),
             "schema-ledger" => EvaluateSchema(evidence, "ledger", schemas => schemas.LedgerReady),
             "schema-fund-accounts" => EvaluateSchema(evidence, "fund-accounts", schemas => schemas.FundAccountsReady),
             "schema-fund-structure" => EvaluateSchema(evidence, "fund-structure", schemas => schemas.FundStructureReady),
@@ -317,6 +424,9 @@ public static class SetupAssistantPlanner
                 Remediate("Durable reporting uses the ledger database. Configure the ledger connection (or MERIDIAN_REPORTING_CONNECTION_STRING) and restart; the host applies the bundled reporting migrations at startup.",
                     null, null, ["MERIDIAN_DATABASE_URL", "MERIDIAN_REPORTING_CONNECTION_STRING"], requiresRestart: true, DatabaseDocumentation)),
             "market-data-source" => EvaluateMarketDataSource(evidence),
+            "price-history" => EvaluatePriceHistory(evidence),
+            "instrument-identity" => EvaluateInstrumentIdentity(evidence),
+            "paper-order-routing" => EvaluatePaperOrderRouting(evidence),
             "brokerage-gateway" => EvaluateBrokerageGateway(evidence),
             "live-execution-authority" => EvaluateLiveAuthority(evidence),
             _ => (SetupPrerequisiteStatus.Unverified, "No evaluation is defined for this prerequisite.", null)
@@ -437,11 +547,40 @@ public static class SetupAssistantPlanner
         }
 
         return (SetupPrerequisiteStatus.NotConfigured,
-            $"No {domain} database connection is configured; this store runs in memory and loses data on restart.",
+            $"No {domain} database connection is configured. {DescribeUnconfiguredStore(domain)}",
             Remediate(
-                $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database.",
-                null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true, DatabaseDocumentation));
+                $"Set MERIDIAN_DATABASE_URL (or {variable}) in the host environment and restart Meridian. The host applies its bundled migrations at startup; setup never creates or migrates a database. {NewSecurityMasterDatabase(domain)}",
+                null, null, ["MERIDIAN_DATABASE_URL", variable], requiresRestart: true,
+                domain == "security-master" ? SecurityMasterActivationDocumentation : DatabaseDocumentation));
     }
+
+    /// <summary>
+    /// The host refuses to start on a Security Master database whose terms capability floor was
+    /// never activated (<c>SecurityMasterTermsCapabilityVerifier</c>), and migrations only create the
+    /// empty table. MERIDIAN_DATABASE_URL configures Security Master too, so every step that names it
+    /// says so before the restart rather than after the host fails to come back.
+    /// </summary>
+    private static string NewSecurityMasterDatabase(string domain) => domain == "security-master"
+        ? "On a new database the host then stops until an authorized operator activates the Security Master terms capability floor; plan that before you restart."
+        : $"MERIDIAN_DATABASE_URL also configures Security Master: on a new database the host then stops until an authorized operator activates its terms capability floor ({SecurityMasterActivationDocumentation}).";
+
+    /// <summary>
+    /// What the host does without each database, as <c>StorageFeatureRegistration</c> and
+    /// <c>PortfolioRecordsServiceRegistration</c> compose it. The domains differ: some have no
+    /// store at all, others fall back to a local file or to memory.
+    /// </summary>
+    private static string DescribeUnconfiguredStore(string domain) => domain switch
+    {
+        "ledger" => "This host has no ledger store, so ledger books and journal posting are unavailable.",
+        "security-master" => "This host has no Security Master store: instruments cannot be created or amended, and lookups return no records.",
+        "fund-accounts" => "Fund accounts are kept in a local file under the data directory (governance/fund-accounts.json). That mode is for development only.",
+        "fund-structure" => "The fund structure is kept in a local file under the data directory (governance/fund-structure.json). That mode is for development only.",
+        "direct-lending" => "Loans and their servicing history are held in memory and lost when the host restarts. That mode is for development only.",
+        "banking" => "Payments and bank transactions are held in memory and lost when the host restarts. That mode is for development only.",
+        "money-market" => "Money-market fund records are held in memory and lost when the host restarts. That mode is for development only.",
+        "asset-operations" => "Instrument positions and their accounting events are held in memory and lost when the host restarts. That mode is for development only.",
+        _ => "This host has no database-backed store for it."
+    };
 
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateSchema(
         SetupAssistantEvidence evidence,
@@ -495,6 +634,16 @@ public static class SetupAssistantPlanner
                     "Open Settings", "/settings", ["DataSource"], requiresRestart: false, null));
         }
 
+        // Everything below describes the saved source. Until the host restarts it still runs the
+        // source it started with, so evidence about the saved one is not evidence of what is running.
+        if (evidence.MarketDataSourceChangePending)
+        {
+            return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                $"Market data source '{source}' is saved, but the running host has not confirmed it and may still use the source it started with.",
+                Remediate("Restart the Meridian host to use the saved market data source, then recheck readiness.",
+                    "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: true, ProviderDocumentation));
+        }
+
         if (source.Equals("synthetic", StringComparison.OrdinalIgnoreCase))
         {
             return (SetupPrerequisiteStatus.Satisfied,
@@ -507,6 +656,132 @@ public static class SetupAssistantPlanner
             "Open Provider Connections", "/settings/providers", ["DataSource"], requiresRestart: false, ProviderDocumentation);
         return FromProviderEvidence(evidence.MarketDataProvider, $"Market data source '{source}'", remediation,
             "A verified connection does not establish entitlement to every feed, exchange, or instrument the provider offers; entitlement shows only when data arrives.");
+    }
+
+    private const string BackfillRoute = "/data/backfills";
+
+    /// <summary>
+    /// A backtest replays bars already stored under the data directory, so a configured market
+    /// data source is no substitute for them.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePriceHistory(SetupAssistantEvidence evidence)
+    {
+        var history = evidence.PriceHistory;
+        switch (history?.State)
+        {
+            case SetupPriceHistoryState.DailyBarsStored:
+                var count = $"{(history.IsPartial ? "at least " : string.Empty)}{history.SymbolCount} {(history.SymbolCount == 1 ? "instrument" : "instruments")}";
+                var more = history.SymbolCount > history.ExampleSymbols.Count ? ", …" : string.Empty;
+                var origin = history.BarSources.Count == 0
+                    ? "Where the bars came from was not determined."
+                    : $"Sources seen: {string.Join(", ", history.BarSources)}.";
+                var refused = history.UnreplayableSymbols is { Count: > 0 } mixed
+                    ? $" A backtest over {string.Join(", ", mixed)} finds no bars: it reads only the instrument's own folder, and those bars are stored elsewhere."
+                    : string.Empty;
+                return (SetupPrerequisiteStatus.Satisfied,
+                    $"Daily bars are stored for {count} ({string.Join(", ", history.ExampleSymbols)}{more}). {origin}{refused} A backtest is still refused when no stored bars cover its own instruments and dates.",
+                    null);
+
+            case SetupPriceHistoryState.OtherMarketDataOnly:
+                return (SetupPrerequisiteStatus.ConfiguredUnverified,
+                    history.UnreplayableSymbols is { Count: > 0 } unreadable
+                        ? $"Daily bars are stored for {string.Join(", ", unreadable)}, but a backtest finds none: it reads only the instrument's own folder, and those bars are stored elsewhere."
+                        : "Market data files are stored, but no daily bars. Strategy Builder backtests read daily bars.",
+                    PriceHistoryRemediation(history));
+
+            case SetupPriceHistoryState.Empty:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    "No price history is stored in the data directory, so a backtest has nothing to replay. Choosing a market data source does not load any.",
+                    PriceHistoryRemediation(history));
+
+            default:
+                return (SetupPrerequisiteStatus.Unverified,
+                    "Stored price history could not be inspected completely, so whether any daily bars exist is unknown.",
+                    PriceHistoryRemediation(history));
+        }
+    }
+
+    /// <summary>
+    /// Every host checks a backtest's instruments with the Security Master validation gate before it
+    /// starts. Only that gate's own answer satisfies this; a configured database does not.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateInstrumentIdentity(SetupAssistantEvidence evidence)
+    {
+        if (!evidence.PersistenceConfiguredDomains.Contains("security-master", StringComparer.OrdinalIgnoreCase))
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                "Requires the Security Master database connection first. A backtest is refused when Security Master does not know its instruments.", null);
+        }
+
+        if (evidence.PriceHistory?.State == SetupPriceHistoryState.Empty)
+            return (SetupPrerequisiteStatus.NotConfigured, "Requires stored price history first.", null);
+
+        if (evidence.InstrumentIdentity is not { } identity)
+        {
+            return (SetupPrerequisiteStatus.Unverified,
+                evidence.IsOffline
+                    ? "Only the running host can ask Security Master whether it accepts the stored instruments."
+                    : "Security Master did not answer whether it accepts the stored instruments.",
+                null);
+        }
+
+        var remediation = Remediate(
+            "Create or correct the Security Master record for each instrument you want to backtest. Setup never creates instrument records.",
+            "Open Security Master", "/data/security-master", [], requiresRestart: false, null);
+        if (identity.AcceptedSymbols.Count == 0)
+        {
+            return (SetupPrerequisiteStatus.NotConfigured,
+                $"Security Master refuses every instrument checked ({string.Join(", ", identity.RefusedSymbols)}), so a backtest over them is refused.",
+                remediation);
+        }
+
+        var refused = identity.RefusedSymbols.Count == 0
+            ? string.Empty
+            : $" It refuses {string.Join(", ", identity.RefusedSymbols)}.";
+        return (SetupPrerequisiteStatus.Satisfied,
+            $"Security Master accepts {string.Join(", ", identity.AcceptedSymbols)}.{refused} Only a few instruments with stored bars are checked here; a backtest checks all of its own.",
+            identity.RefusedSymbols.Count == 0 ? null : remediation);
+    }
+
+    private static SetupRemediationDto PriceHistoryRemediation(SetupPriceHistoryEvidence? history)
+    {
+        const string import = "You can also import a CSV on the host with --import-bars-csv.";
+        const string enableSynthetic = "To work offline, turn on generated prices in the Setup Assistant in Settings.";
+        var sources = history?.HistoricalSources;
+
+        if (sources is null)
+        {
+            return Remediate($"Start the host and load daily bars from Backfills. {import}",
+                "Open Backfills", BackfillRoute, [], requiresRestart: false, null);
+        }
+
+        if (sources.Count == 0)
+        {
+            return Remediate($"No historical source is active on this host. Connect one in Provider Connections. {enableSynthetic} {import}",
+                "Open Provider Connections", "/settings/providers", [SetupGeneratedPricesService.ConfigurationKey], requiresRestart: false, ProviderDocumentation);
+        }
+
+        var simulated = sources.FirstOrDefault(source => source.IsSimulated);
+        var real = sources.Where(source => !source.IsSimulated).Select(source => source.DisplayName).ToArray();
+
+        // The link fills in the backfill form only when generated prices are the only choice. With a
+        // real source available the operator picks, so demonstration bars never land in a store of
+        // real ones by default.
+        if (simulated is not null && real.Length == 0)
+        {
+            return Remediate(
+                $"Load daily bars from Backfills. {simulated.DisplayName} needs no account or internet connection; its prices are generated for demonstration and are never real prices. No source of real prices is active. {import}",
+                "Load generated prices",
+                $"{BackfillRoute}?load=history&provider={Uri.EscapeDataString(simulated.ProviderId)}&symbols=SPY",
+                [], requiresRestart: false, null);
+        }
+
+        var offline = simulated is null
+            ? enableSynthetic
+            : $"{simulated.DisplayName} works offline but generates demonstration prices.";
+        return Remediate(
+            $"Load daily bars from Backfills. Sources of real prices: {string.Join(", ", real)}. {offline} {import}",
+            "Load price history", $"{BackfillRoute}?load=history", [], requiresRestart: false, null);
     }
 
     /// <summary>
@@ -589,6 +864,62 @@ public static class SetupAssistantPlanner
             "A verified connection does not grant trading authority or widen account scope; live orders stay governed by promotion and approval.");
     }
 
+    /// <summary>
+    /// Paper trading is judged by the answer of the host's own order gate, not by the gateway's
+    /// name: the gate refuses every paper order until they are switched on, and a host routed to a broker does not
+    /// simulate orders at all, however well that connection tests.
+    /// </summary>
+    private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluatePaperOrderRouting(SetupAssistantEvidence evidence)
+    {
+        if (evidence.Brokerage?.PaperOrders is not { } orders)
+            return (SetupPrerequisiteStatus.Unverified, "This host does not report whether it accepts simulated orders.", null);
+
+        var refusal = orders.Refusal is null ? string.Empty : $" The host answers: \"{orders.Refusal}\"";
+        const string unchanged = "Setup does not change order routing.";
+        switch (orders.State)
+        {
+            case SetupPaperOrderState.Admitted:
+                return (SetupPrerequisiteStatus.Satisfied,
+                    "The host's order gate accepts simulated orders, and none are sent to a broker. A paper ticket still needs a fund account, and every order still passes the host's risk checks.",
+                    null);
+
+            case SetupPaperOrderState.PaperOrdersDisabled:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    $"The paper gateway is selected, but the host refuses every paper order.{refusal}",
+                    Remediate($"To accept simulated orders, set {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration and restart. This does not enable live trading. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.PaperOrdersKey], requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.LiveSwitchOn:
+                // Switching live execution off alone would leave a named broker mismatched with the paper gateway.
+                var isPaperGateway = evidence.Brokerage.Gateway.Equals("paper", StringComparison.OrdinalIgnoreCase);
+                return (SetupPrerequisiteStatus.Invalid,
+                    $"Orders are simulated here, but live execution is switched on, so the host refuses every order.{refusal}",
+                    Remediate(isPaperGateway
+                            ? $"For paper trading, set {SetupBrokerageEvidence.LiveExecutionKey} to false in the host configuration and restart. {unchanged}"
+                            : $"For paper trading, set {SetupBrokerageEvidence.GatewayKey} to paper, {SetupBrokerageEvidence.LiveExecutionKey} to false and {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration, then restart. {unchanged}",
+                        null, null,
+                        isPaperGateway
+                            ? [SetupBrokerageEvidence.LiveExecutionKey]
+                            : [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.LiveExecutionKey, SetupBrokerageEvidence.PaperOrdersKey],
+                        requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.GatewayMismatch:
+                return (SetupPrerequisiteStatus.Invalid,
+                    $"Gateway '{evidence.Brokerage.Gateway}' is configured with live execution off. The host then runs the paper gateway and refuses every order because the two differ.{refusal}",
+                    Remediate($"For paper trading, set {SetupBrokerageEvidence.GatewayKey} to paper and {SetupBrokerageEvidence.PaperOrdersKey} to true in the host configuration, then restart. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.PaperOrdersKey], requiresRestart: true, PaperTradingDocumentation));
+
+            case SetupPaperOrderState.RoutedToBroker:
+                return (SetupPrerequisiteStatus.NotConfigured,
+                    $"This host routes orders to '{evidence.Brokerage.Gateway}', so Meridian does not simulate them. An accepted order goes to the broker account behind that connection.",
+                    Remediate($"For paper trading, use a host whose gateway is paper. {unchanged}",
+                        null, null, [SetupBrokerageEvidence.GatewayKey, SetupBrokerageEvidence.LiveExecutionKey], requiresRestart: true, PaperTradingDocumentation));
+
+            default:
+                return (SetupPrerequisiteStatus.Unverified, $"The host's answer about simulated orders was not recognized.{refusal}", null);
+        }
+    }
+
     private static (SetupPrerequisiteStatus, string, SetupRemediationDto?) EvaluateLiveAuthority(SetupAssistantEvidence evidence)
     {
         var remediation = Remediate(
@@ -638,6 +969,12 @@ public static class SetupAssistantPlanner
         if (usesSynthetic)
         {
             limitations.Add("Results use synthetic demonstration data until a market-data provider is connected.");
+        }
+
+        if (definition.Required.Contains("price-history") && evidence.PriceHistory?.HasSimulatedBars == true)
+        {
+            usesSynthetic = true;
+            limitations.Add("Some stored bars are synthetic demonstration prices. Results over them are not evidence about a real market.");
         }
 
         progress.LastVerifiedAtUtc.TryGetValue(definition.Id, out var lastVerified);
@@ -704,15 +1041,15 @@ public static class SetupAssistantPlanner
             if (prerequisite.Status is SetupPrerequisiteStatus.Satisfied or SetupPrerequisiteStatus.Restricted)
                 continue;
 
-            if (BlockedUntil.TryGetValue(prerequisite.Id, out var dependency)
-                && prerequisites.Any(item => item.Id.Equals(dependency, StringComparison.OrdinalIgnoreCase)
+            if (BlockedUntil.TryGetValue(prerequisite.Id, out var dependencies)
+                && prerequisites.Any(item => dependencies.Contains(item.Id, StringComparer.OrdinalIgnoreCase)
                     && item.Status == SetupPrerequisiteStatus.NotConfigured))
                 continue;
 
             var unblocks = selectedCapabilities
                 .Where(capability => capability.RequiredPrerequisiteIds.Any(id =>
                     id.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase)
-                    || (BlockedUntil.TryGetValue(id, out var blocker) && blocker.Equals(prerequisite.Id, StringComparison.OrdinalIgnoreCase))))
+                    || (BlockedUntil.TryGetValue(id, out var blockers) && blockers.Contains(prerequisite.Id, StringComparer.OrdinalIgnoreCase))))
                 .Select(capability => capability.Id)
                 .ToArray();
             if (unblocks.Length == 0)

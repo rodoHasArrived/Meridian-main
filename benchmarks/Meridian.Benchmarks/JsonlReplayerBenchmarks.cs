@@ -10,14 +10,14 @@ namespace Meridian.Benchmarks;
 
 /// <summary>
 /// Historical replay through <see cref="JsonlReplayer"/>, the reader every backtest uses: source
-/// validation, bounded external sort into spooled runs, multi-pass k-way merge and paged
-/// read-back of the final run.
+/// validation, bounded external sort into one spooled file of ordered segments, and paged
+/// read-back that merges those segments.
 /// </summary>
 /// <remarks>
 /// Data is a deterministic synthetic random walk (seed 42) of trades, one per symbol per second,
 /// one JSONL file per symbol in a shared directory, replayed with a symbol rank map the way
-/// <c>BacktestEngine.BuildSymbolStreamsAsync</c> does for a flat data root. 100k events produce
-/// 25 sorted runs and two merge passes; 400k events produce 98 runs and two merge passes. The
+/// <c>BacktestEngine.BuildSymbolStreamsAsync</c> does for a flat data root. Each file is
+/// in time order, so either size spools about one segment per symbol and needs no merge pass. The
 /// fixture is written once per parameter set and removed afterwards.
 /// </remarks>
 [MemoryDiagnoser]

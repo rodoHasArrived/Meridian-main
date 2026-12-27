@@ -56,7 +56,12 @@ public sealed class HighsOptimizationBackend : IOptimizationBackend
         if (problem.HasQuadraticTerm)
             Require(solver.setDoubleOptionValue("qp_regularization_value", 1e-10), "qp_regularization_value");
         if (problem.HasIntegerVariables)
+        {
             Require(solver.setDoubleOptionValue("mip_rel_gap", tolerances.MipRelativeGap), "mip_rel_gap");
+            // HiGHS otherwise accepts integers within 1e-6, looser than the primal tolerance above. A 0/1 switch that far
+            // from zero can carry real quantity past a fixed charge. HiGHS accepts no value below 1e-10.
+            Require(solver.setDoubleOptionValue("mip_feasibility_tolerance", Math.Clamp(tolerances.SolverPrimalFeasibility, 1e-10, 1e-6)), "mip_feasibility_tolerance");
+        }
 
         // Objective scaling: covariance entries are often ~1e-4, which leaves HiGHS' QP solver working
         // against absolute dual tolerances. Scaling c and Q by one positive constant does not move

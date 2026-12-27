@@ -63,45 +63,46 @@ public sealed class DirectLendingOperationsReadService
         var closeBlockers = new List<DirectLendingOperationsCloseBlockerDto>();
         var resultLoanMap = new Dictionary<Guid, LoanSummaryDto>();
 
-        foreach (var loan in portfolio.Loans)
+        var book = _directLendingService as IDirectLendingBookEvidenceReader;
+        foreach (var group in portfolio.Loans.Chunk(IDirectLendingBookEvidenceReader.LoansPerRead))
         {
-            ct.ThrowIfCancellationRequested();
-            var servicing = await _directLendingService.GetServicingStateAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var contract = await _directLendingService.GetLoanAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var unscopedJournals = await _directLendingService.GetJournalsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
-            var runs = await _directLendingService.GetReconciliationRunsAsync(loan.LoanId, ct).ConfigureAwait(false);
-            var projections = await _directLendingService.GetProjectionsAsync(loan.LoanId, ct).ConfigureAwait(false);
-
-            healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
-            collateralRows.Add(BuildCollateralCoverage(loan, servicing));
-            postureRows.Add(BuildStatusPosture(loan, contract, servicing));
-            calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
-            evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
-            journalRows.Add(BuildJournalPosture(loan, journals));
-
-            foreach (var run in runs)
+            var evidence = book is null
+                ? null
+                : await book.ReadOperationsEvidenceAsync(group.Select(static loan => loan.LoanId).ToArray(), ct).ConfigureAwait(false);
+            foreach (var loan in group)
             {
-                var results = await _directLendingService.GetReconciliationResultsAsync(run.ReconciliationRunId, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var (servicing, contract, unscopedJournals, runs, results, projections) = evidence is null
+                    ? await LoanOperationsEvidence.ReadAsync(_directLendingService, loan.LoanId, ct).ConfigureAwait(false)
+                    : evidence[loan.LoanId];
+                var journals = FilterJournalsByLedgerBook(unscopedJournals, ledgerBookId);
+
+                healthRows.Add(BuildLoanHealth(loan, contract?.CurrentTerms.SecurityMasterReference?.SecurityId));
+                collateralRows.Add(BuildCollateralCoverage(loan, servicing));
+                postureRows.Add(BuildStatusPosture(loan, contract, servicing));
+                calendarRows.AddRange(BuildServicingCalendar(loan, contract, servicing));
+                evidenceRows.AddRange(BuildEvidenceRows(loan, contract, servicing, journals, runs, projections));
+                journalRows.Add(BuildJournalPosture(loan, journals));
+
                 foreach (var result in results)
                 {
                     resultLoanMap[result.ReconciliationResultId] = loan;
                 }
-            }
 
-            closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
-            if (_ledgerJournalStore is not null && servicing is not null)
-            {
-                // Subledger-to-GL tie-out: the loan's servicing balances against the control
-                // accounts the authoritative ledger holds for it.
-                var generalLedgerEntries = await _ledgerJournalStore
-                    .QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, AggregateId: loan.LoanId), ct)
-                    .ConfigureAwait(false);
-                closeBlockers.AddRange(BuildSubledgerTieOutBlockers(
-                    loan.LoanId,
-                    loan.FacilityName,
-                    servicing,
-                    generalLedgerEntries.SelectMany(static record => record.Entry.Lines).ToArray()));
+                closeBlockers.AddRange(BuildCloseBlockers(loan, contract, servicing, journals, runs, ledgerBookId, unscopedJournals));
+                if (_ledgerJournalStore is not null && servicing is not null)
+                {
+                    // Subledger-to-GL tie-out: the loan's servicing balances against the control
+                    // accounts the authoritative ledger holds for it.
+                    var generalLedgerEntries = await _ledgerJournalStore
+                        .QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, AggregateId: loan.LoanId), ct)
+                        .ConfigureAwait(false);
+                    closeBlockers.AddRange(BuildSubledgerTieOutBlockers(
+                        loan.LoanId,
+                        loan.FacilityName,
+                        servicing,
+                        generalLedgerEntries.SelectMany(static record => record.Entry.Lines).ToArray()));
+                }
             }
         }
 
@@ -262,19 +263,32 @@ public sealed class DirectLendingOperationsReadService
         LoanSummaryDto loan,
         LoanServicingStateDto? servicing)
     {
-        var collateralValue = servicing?.Collateral?.Sum(static item => item.EstimatedValue) ?? 0m;
         var principal = loan.PrincipalOutstanding;
+        var collateral = servicing?.Collateral ?? [];
+        var otherCurrency = collateral.Where(item => item.Currency != loan.BaseCurrency).ToArray();
+        // Collateral in another currency cannot be measured against this principal without an
+        // exchange rate, so it neither adds to coverage nor is ignored: the row asks for review.
+        var collateralValue = collateral.Where(item => item.Currency == loan.BaseCurrency).Sum(static item => item.EstimatedValue);
         var ratio = principal == 0m ? (collateralValue > 0m ? 999m : 0m) : collateralValue / principal;
         var status = principal == 0m
             ? "Ready"
             : collateralValue <= 0m
-                ? "Blocked"
+                ? otherCurrency.Length > 0 ? "ReviewRequired" : "Blocked"
                 : ratio < 1m
                     ? "ReviewRequired"
                     : "Ready";
         var detail = collateralValue <= 0m
             ? "No retained collateral value covers the outstanding principal."
             : $"Collateral coverage is {ratio:P1} against outstanding principal.";
+        if (otherCurrency.Length > 0)
+        {
+            var amounts = otherCurrency
+                .GroupBy(static item => item.Currency)
+                .OrderBy(static group => group.Key)
+                .Select(static group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Sum(static item => item.EstimatedValue):#,##0.00}"));
+            detail = $"{(collateralValue <= 0m ? $"No retained collateral is valued in {loan.BaseCurrency}." : detail)} Collateral valued in other currencies ({string.Join(", ", amounts)}) is not converted and is not counted in coverage.";
+        }
+
         return new DirectLendingOperationsCollateralCoverageDto(
             loan.LoanId,
             loan.FacilityName,

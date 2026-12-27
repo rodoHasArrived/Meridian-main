@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { activatePostingGrant, getIntegrationMapping, getPostingGrant, revokePostingGrant } from "@/lib/api/accounting-integration.api";
 import type { AccountingIntegrationScope, AutomatedPostingGrant } from "@/types/accounting-integration";
 import { IntegrationScopePicker, integrationError, isGuid, scopeIdentity } from "./accounting-integration.scope";
+import { TimeText } from "@/components/ui/time-text";
 
 export function AutomaticPostingAuthorityPanel() {
   const [scope, setScope] = useState<AccountingIntegrationScope | null>(null);
@@ -57,7 +58,7 @@ function GrantCommands({ scope }: { scope: AccountingIntegrationScope }) {
     {grant ? <div className="rounded border border-border p-3 text-xs" aria-label="Retained posting grant">
       <p className="font-semibold">{grant.isActive ? "Active" : "Revoked"} · Version {grant.reference.version}</p>
       <p className="break-all">Account {grant.reference.financialAccountId} · Book {grant.reference.ledgerBookId} · Period {grant.reference.periodId}</p>
-      <p>Activated by {grant.activatedBy} at {grant.activatedAtUtc}. {grant.revokedBy ? `Revoked by ${grant.revokedBy} at ${grant.revokedAtUtc ?? "time unavailable"}.` : ""}</p>
+      <p>Activated by {grant.activatedBy} at <TimeText value={grant.activatedAtUtc} precision="second" />. {grant.revokedBy ? `Revoked by ${grant.revokedBy} at ${grant.revokedAtUtc ?? "time unavailable"}.` : ""}</p>
       {!sameScope ? <p role="alert" className="text-warning">This grant belongs to another selected scope. Revocation is unavailable here.</p> : null}
     </div> : null}
     {!grant || grant.isActive ? <Checkbox checked={confirmed} disabled={busy} onCheckedChange={setConfirmed}

@@ -115,6 +115,8 @@ public sealed partial class IBBrokerageGateway :
     /// <inheritdoc />
     public bool IsConnected => _connected && _client.IsConnected;
 
+    internal int ConnectionClientId => _client.ClientId;
+
     /// <inheritdoc />
     public string BrokerDisplayName => "Interactive Brokers";
 
@@ -187,6 +189,10 @@ public sealed partial class IBBrokerageGateway :
         SupportsShortSelling = true,
         SupportsFractionalShares = false,
         SupportsExtendedHours = true,
+        // Overnight orders need includeOvernight or the OVERNIGHT exchange, which Meridian does not send.
+        SupportsOvernightTrading = false,
+        // OutsideRth lets a limit order fill in any session IBKR runs outside regular hours.
+        SupportsEarlyCloseLateSession = true,
         SupportedAssetClasses = ["equity", "option", "futures", "forex", "bond"],
         SupportedMarkets = ["US", "EU", "APAC"],
         Extensions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -204,7 +210,7 @@ public sealed partial class IBBrokerageGateway :
 
         _logger.LogInformation(
             "IB brokerage connecting to {Host}:{Port} (clientId={ClientId}, paper={Paper})",
-            _options.Host, _options.Port, _options.ClientId, _options.UsePaperTrading);
+            _options.Host, _options.Port, _client.ClientId, _options.UsePaperTrading);
 
         // Begin the session before the transport can be observed. After a loss _connected stays
         // true, so IsConnected turns true as soon as the client connects, before priming ends, and
@@ -711,7 +717,7 @@ public sealed partial class IBBrokerageGateway :
             router,
             options.Host,
             options.Port,
-            options.ClientId);
+            options.ResolveClientIds().Brokerage);
 #else
         return new UnsupportedIBBrokerageClient(options);
 #endif
@@ -1765,6 +1771,7 @@ public sealed partial class IBBrokerageGateway :
     {
         public int? SubmissionEpoch { get; init; }
         public string? BrokerAccountId { get; init; }
+        public OrderSessionIntent? SessionIntent { get; init; }
 
         public static SubmittedOrderContext FromRequest(int gatewayOrderId, string meridianOrderId, OrderRequest request)
             => new(
@@ -1782,7 +1789,10 @@ public sealed partial class IBBrokerageGateway :
                 request.OptionContract,
                 request.Legs,
                 request.Metadata,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow)
+            {
+                SessionIntent = request.SessionIntent
+            };
 
         public OrderRequest ToModifiedRequest(OrderModification modification)
             => new()
@@ -1798,6 +1808,8 @@ public sealed partial class IBBrokerageGateway :
                 StrategyId = StrategyId,
                 OptionContract = OptionContract,
                 Legs = Legs,
+                // IB replaces the whole order, so an omitted choice would turn extended hours off.
+                SessionIntent = SessionIntent,
                 Metadata = Metadata
             };
     }
@@ -1833,7 +1845,7 @@ public sealed partial class IBBrokerageGateway :
         {
             Host = options.Host;
             Port = options.Port;
-            ClientId = options.ClientId;
+            ClientId = options.ResolveClientIds().Brokerage;
             GuidanceMessage = IBBuildGuidance.BuildRealProviderMessage("IBBrokerageGateway")
                 + " Brokerage order routing is guidance-only until the official vendor runtime is enabled.";
         }

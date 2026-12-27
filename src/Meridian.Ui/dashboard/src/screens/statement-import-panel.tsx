@@ -17,16 +17,17 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { WORKSTATION_ROUTE_CATALOG, workstationRouteWithQuery } from "@/lib/workspace";
 import {
   useStatementImportPanelViewModel,
   type StatementImportPanelViewModel,
   type UseStatementImportPanelOptions
 } from "@/screens/statement-import-panel.view-model";
+import { FinancialBatchPanel } from "@/screens/financial-batch-panel";
 import { StatementFetchPanel } from "@/screens/statement-fetch-panel";
 import type { StatementFetchPanelServices } from "@/screens/statement-fetch-panel.view-model";
 import { StatementImportPreviewDetails } from "@/screens/statement-import-preview";
-import { statementCloseRoute, StatementReportContinuation, StatementReportPage } from "./statement-import-panel.report";
+import { StatementReportContinuation, StatementReportPage } from "./statement-import-panel.report";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 
 export interface StatementImportPanelProps extends UseStatementImportPanelOptions {
@@ -43,10 +44,11 @@ function StatementImportForm(options: StatementImportPanelProps) {
   const [search] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const sourceMode = search.get("sourceMode") === "scheduled" ? "scheduled" : "file";
+  const requestedMode = search.get("sourceMode");
+  const sourceMode = requestedMode === "scheduled" || requestedMode === "batches" ? requestedMode : "file";
   const setSourceMode = (mode: string) => {
     const next = new URLSearchParams(search);
-    if (mode === "file") next.delete("sourceMode"); else next.set("sourceMode", "scheduled");
+    if (mode === "file") next.delete("sourceMode"); else next.set("sourceMode", mode);
     navigate({ pathname: location.pathname, search: next.toString(), hash: location.hash });
   };
 
@@ -71,7 +73,8 @@ function StatementImportForm(options: StatementImportPanelProps) {
         onValueChange={setSourceMode}
         tabs={[
           { id: "file", label: "File upload" },
-          { id: "scheduled", label: "Scheduled fetch" }
+          { id: "scheduled", label: "Scheduled fetch" },
+          { id: "batches", label: "Period batches" }
         ]}
       >
         <TabPanel>
@@ -113,6 +116,11 @@ function StatementImportForm(options: StatementImportPanelProps) {
               services={options.fetchServices}
             />
           ) : null}
+        </TabPanel>
+        <TabPanel>
+          {sourceMode === "batches" && (viewModel.loading
+            ? <p role="status">Loading statement accounts and connectors…</p>
+            : <FinancialBatchPanel accounts={viewModel.accounts} connectors={viewModel.connectors} profiles={viewModel.profiles} />)}
         </TabPanel>
       </Tabs>
     </section>
@@ -764,7 +772,18 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
     );
   }
 
-  const closeRoute = statementCloseRoute(workflowId, scope);
+  const handoff = result?.closeHandoff;
+  const complete = handoff != null && !!handoff.fundAccountId?.trim() && handoff.entityId?.trim()
+    && Number.isSafeInteger(handoff.workflowVersion) && handoff.workflowVersion >= 0;
+  const closeRoute = workstationRouteWithQuery(complete ? "accountingClose" : "accountingOperationsContinuity", {
+    workflowId,
+    ledgerBookId: scope.ledgerBookId,
+    periodId: scope.accountingPeriodId,
+    ...(complete ? {
+      fundProfileId: scope.fundProfileId, fundAccountId: handoff.fundAccountId, entityId: handoff.entityId,
+      workflowVersion: String(handoff.workflowVersion), asOfDate: scope.asOfDate, recordScope: "1"
+    } : {})
+  });
 
   return (
     <div
@@ -778,7 +797,9 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
             <Badge variant="success">Scoped</Badge>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Review the linked account and period in Operations Continuity. Approval and close remain separate decisions.
+            {complete
+              ? "Review this account and period in Close. Current evidence is checked again before publication."
+              : "Review the imported cases in Operations. Select the account and entity in Close to verify the full scope before publication."}
           </p>
         </div>
         <Button asChild size="sm">
@@ -792,6 +813,10 @@ function TrustedCloseHandoff({ result }: { result: StatementImportPanelViewModel
         </Button>
       </div>
       <dl className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Trusted close scope">
+        {complete && <>
+          <div className="min-w-0"><dt>Account</dt><dd className="break-all font-mono">{handoff.fundAccountId}</dd></div>
+          <div className="min-w-0"><dt>Entity</dt><dd className="break-all font-mono">{handoff.entityId}</dd></div>
+        </>}
         <div className="min-w-0">
           <dt className="font-mono text-xs uppercase tracking-[0.14em] text-muted-foreground">Fund profile</dt>
           <dd className="break-all font-mono text-foreground">{scope.fundProfileId}</dd>

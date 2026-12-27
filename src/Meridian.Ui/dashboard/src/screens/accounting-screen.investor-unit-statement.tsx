@@ -205,7 +205,7 @@ function percent(value: DecimalValue | null): string {
   return value === null ? UNAVAILABLE : formatRatioAsPercent(Number(value), { minimumFractionDigits: 4, maximumFractionDigits: 4, fallback: UNAVAILABLE });
 }
 
-function DistributionResult({ allocation }: { allocation: FundUnitDistributionResult }) {
+export function DistributionResult({ allocation }: { allocation: FundUnitDistributionResult }) {
   return <section className="space-y-2" aria-label="Distribution allocation">
     <StatusBanner tone={allocation.status === "Allocated" ? "success" : "warning"}
       title={allocation.status === "Allocated" ? "Distribution allocated to holders of record (payable, not paid)" : "Distribution not allocated"}
@@ -226,7 +226,7 @@ function DistributionResult({ allocation }: { allocation: FundUnitDistributionRe
   </section>;
 }
 
-function StatementResult({ statement }: { statement: FundInvestorUnitStatement }) {
+export function StatementResult({ statement }: { statement: FundInvestorUnitStatement }) {
   const complete = statement.status === "Complete";
   return <section className="space-y-3" aria-label="Investor statement result">
     <StatusBanner tone={complete ? "success" : "warning"}

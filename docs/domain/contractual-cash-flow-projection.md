@@ -65,6 +65,12 @@ that does not amend terms or replace an assigned provider/client schedule.
   forecast prepayment follows on the surviving balance. Full payoff ends future accrual. Unpaid
   earned coupons retain their declared payment dates after principal reduction or redemption;
   only the open period's accrued interest settles with redemption.
+- A stream can state dated `Advances` that raise the balance after issue. Each accrues from its date,
+  after interest and repayments due that day, and enters net cash against the stream's direction. A
+  zero balance before a later advance is unfunded, not paid off. Advances require bullet or explicit
+  principal without notional resets, PIK, prepayment, exercises or dated opening balances. Contracts
+  without advances keep their serialized bytes and hashes. See
+  [delayed draws](financial-arrangement-builder.md#delayed-draws-and-commitment-fees).
 - Formula amortization supports equal principal and level payments. A recast recalculates remaining
   formula installments; preserved payments shorten the term. Arbitrary schedules cannot recast.
   Absolute notional resets cannot also carry elective balance reductions.

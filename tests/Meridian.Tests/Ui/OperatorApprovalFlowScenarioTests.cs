@@ -3,6 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
+using Meridian.Tests.Shared.Execution;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -136,16 +137,8 @@ public sealed class OperatorApprovalFlowScenarioTests
         // Record a fill on each symbol.
         foreach (var symbol in new[] { "AAPL", "MSFT" })
         {
-            var fill = new ExecutionFill
-            {
-                SessionId = session.SessionId,
-                Symbol = symbol,
-                Quantity = 5,
-                FillPrice = symbol == "AAPL" ? 175m : 420m,
-                FilledAt = DateTimeOffset.UtcNow,
-                FillType = FillType.Trade
-            };
-            await sessionService.RecordPaperFillAsync(session.SessionId, fill);
+            var fill = PaperFillReports.Trade(symbol, 5m, symbol == "AAPL" ? 175m : 420m, DateTimeOffset.UtcNow);
+            await sessionService.RecordFillAsync(session.SessionId, fill);
 
             await auditTrail.RecordAsync(
                 category: "Trade",

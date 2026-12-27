@@ -64,7 +64,12 @@ This review is refreshed at the 2026-12-17 inspected revision. The source and ro
 | `SOG` | Strategy, order management and governed execution | 2026-12-03 | 15 + 4 cross-cutting | 2 built, 10 partial, 7 not started | [pinned](https://github.com/rodoHasArrived/Meridian-main/blob/1773916f6700219f8c57999eed788c3582577031/docs/product/brainstorms/strategy-oms-governance-brainstorm-2026-12-03.md) |
 | `CAP` | Fund capital architecture and development opportunities | 2026-12-11, updated 2026-12-14 | ranked list | Kept in place: [fund-capital-discovery.md](fund-capital-discovery.md) | — |
 | `CUR` | Current-state operator, evidence and close opportunities | 2026-12-17 | 4 | Open: cross-lane action handoff, close replay, Number Passport and reciprocal intercompany review | — |
+| `REV` | Report approval evidence and desktop parity | 2026-12-17 | 2 | One approval-evidence parity slice implemented in the task branch; one evidence drill-through opportunity remains open | — |
 | `IDR` | Investment discovery and research origination | 2026-12-17 | 20 | Research hypotheses and existing workflow boundaries; [review](../reviews/investment-discovery-review-2026-12-17.md) | — |
+| `HLS` | Holdings risk and cross-domain product review | 2026-12-21 | 28 | 4 built (holdings loss study); the rest open: [review](../reviews/holdings-loss-study-2026-12-21.md) | — |
+| `HSC` | Forward-looking scenarios and financial resilience | 2026-12-22 | 24 | 5 built (holdings scenario); the rest open: [review](../reviews/holdings-scenario-2026-12-22.md) | — |
+| `HPR` | Loss studies on current holdings and product review | 2026-12-23 | 26 | 6 built (period replay); the rest open: [review](../reviews/holdings-period-replay-2026-12-23.md) | — |
+| `HSR` | Kept scenarios, comparisons over time and choices side by side | 2026-12-24 | 26 | 7 built (kept scenarios and choices); the rest open: [review](../reviews/holdings-scenario-records-2026-12-24.md) | — |
 | `PAH` | Historical attribution and research continuity | 2026-12-18 | 3 | Browser date selection builds on the retained attribution comparison; evidence-linked financing and cross-surface continuity remain hypotheses | — |
 
 Related follow-up reviews: [Strategy/OMS governance review (2026-12-06)](../reviews/strategy-oms-governance-review-2026-12-06.md)
@@ -143,11 +148,11 @@ reach a strategy decision or an order.
 | `SOG-O2` | Order lifecycle timeline with raw broker observations | Partial. `GET /api/execution/journal/orders/{orderId}` exists; the browser journey view omits reference and authority; nothing in WPF. | M | `W13-OMS-001` | Carry `reference` and `authority` through the TS `JournalEvent` |
 | `SOG-O5` | Scripted broker-fault harness over `PaperTradingGateway` | Not started | M | `W13-OMS-001` | Fault-injecting decorator with a duplicate-fill scenario |
 | `SOG-G5` | One-click kill-switch drill on paper with a dated record | Not started. Kill switch and cancel-all exist; promotion only has a review flag. | S | `W9-SAFETY-007` follow-up | Write the drill as an integration-test scenario first |
-| `SOG-G2` | Limit-headroom board (strategies × rules) | Partial. Per-rule `UtilizationPercent` via `RiskRuleRuntimeService`; no board. | M | `W13-OMS-001` | Shared headroom contract (rule, limit, used, as-of) |
+| `SOG-G2` | Limit-headroom board (strategies × rules) | Partial. `GET /api/risk/headroom` and the Trading → Risk board show used, limit and room left per rule and symbol, nearest first ([guide](../../operators/risk-limit-board.md)). No per-strategy split and no desktop board. | M | `W13-OMS-001` | Per-strategy attribution of positions, then a strategy column |
 | `SOG-X1` | One ID chain: decision → intent → order → fill → ledger | Partial. `IntentId` binds to the order; `DesignerDecisionRecorder` exists unlinked. A strategy run now retains its decision price on each order (`OrderRequest.DecisionReference`) and execution quality splits cost into decision→dispatch and dispatch→fill. No decision ID is carried, and unfilled quantity has no opportunity cost. | M–L | `W13-OMS-001` | Add `DecisionId` to the intent contract |
 | `DEP-11` | Full order state machine with legal transitions | Partial. `OrderLifecycleManager` was replaced by `OrderStateTable`, which blocks terminal→non-terminal moves only. | S | `W13-OMS-001` | Explicit transition table with rejection tests |
-| `DEP-1` | Risk residuals | Partial. `Var95: "—"` placeholder remains, now in `WorkstationEndpoints.PositionValuation.cs`. `RiskContext.RecentOrderRate` was removed; order rate lives in `OrderRateThrottle`. | S | — | Compute VaR or remove the field from the DTO |
-| `HV-1` | Paper/live TCA and best-execution report pack | Partial. `SessionTcaReporter` behind `GET .../sessions/{id}/tca`; no dashboard consumer and no report pack. Shortfall from the decision price is in the journal's execution-quality report, not in the session report. | M | — | Browser panel over the existing session TCA endpoint |
+| `DEP-1` | Risk residuals | Partial. The workstation no longer shows the empty VaR tile; the [holdings loss study](../../operators/holdings-loss-study.md) calculates it with its evidence (2026-12-21). The always-empty `Var95` contract field remains in `WorkstationEndpoints.PositionValuation.cs`. `RiskContext.RecentOrderRate` was removed; order rate lives in `OrderRateThrottle`. | S | — | Remove the `Var95` field once no client reads it |
+| `HV-1` | Paper/live TCA and best-execution report pack | Partial. Session cost analysis is shown in the browser (`trading-screen.paper-session-tca.tsx`) and on the desktop (`PaperSessionTcaViewModel`); there is no report pack. Shortfall from the decision price is in the journal's execution-quality report, not in the session report. | M | — | Report pack over the existing session TCA endpoint |
 | `HV-2` | Alpaca gateway inside promotion and governance | Partial. Gateway is wired through `ProviderFactory` and used by brokerage sync and reconciliation; promotion and governance do not reference it. Live authority stays out of scope under `W13-OMS-001`. | M | `W13-OMS-001` | None until live authority is in scope |
 
 ### 4. Reconciliation and close
@@ -165,7 +170,7 @@ reach a strategy decision or an order.
 
 | Origin | Opportunity | State at baseline | Effort | Roadmap owner | Smallest next increment |
 | --- | --- | --- | --- | --- | --- |
-| `DEP-2` | One alerting spine: SLO evaluation loop, dispatcher in DI, delivery | Partial (built, not wired). `SloDefinitionRegistry`, `AlertRunbookRegistry`, `AlertDispatcher` are tested but not registered; only an optional `GetService<IAlertDispatcher>()` exists. | M | — | Register the registries and a hosted evaluation loop that writes to the notification center |
+| `DEP-2` | One alerting spine: SLO evaluation loop, dispatcher in DI, delivery | Mostly implemented. `ServiceObjectiveMonitor` evaluates the objectives in the workstation host and alerts reach the browser notification center and the desktop System Health page. Alerts are in memory only and leave the host only through Prometheus. | S | — | Persist alerts across a restart; route `BackpressureAlertService` and disk alerts through the dispatcher |
 | `DEP-6` | Approval matrix that enforces: route binding, governed policy changes, delegation and escalation | Not started. Routes use per-route `RequireAnyPermission`. | M | — | Endpoint filter that binds one approval-matrix row to one route |
 | `DEP-9` | Closed-loop backfill: market-calendar sweeps, post-remediation verification | Partial. `ScheduledBackfillService` is now hosted (`BackfillScheduleStartup`) with endpoints; it uses UTC calendar days and does not verify remediation. | M | — | Market-calendar session filter, then a re-check after each gap fill |
 | `DEP-10` | Mark source and age on every position surface; fail-closed stale marks | Partial. `StalePricePolicy` exists but defaults to `Disabled`; `ExecutionPosition.MarkSource` exists; position DTOs carry no mark age. | S | `W10-MARK-001` (in progress) | Follow the roadmap row |
@@ -178,11 +183,11 @@ its "next" items at the baseline:
 
 | Origin | Opportunity | State at baseline |
 | --- | --- | --- |
-| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Not started. `accounting-screen.capital-liquidity.tsx` still parses CSV. |
-| `CAP-2` | Retain struck dealings, statements, ladders and class returns with the report-pack workflow by input digest | Not started. All `FundCapitalEndpoints` routes are stateless previews. |
-| `CAP-3` | WPF parity for the fund-capital previews | Not started |
-| `CAP-4` | Post unit-distribution payables through the governed journal path | Partial. The private-capital waterfall already posts payables through `FundEconomicsJournalFactory`; the unit distribution preview does not. |
-| `CAP-5` | Feed the class register from posted dealing journals | Partial. `PrivateCapitalUnitRegisterPreview` reconciles to hard-close journals but does not build from them. |
+| `CAP-1` | Feed the liquidity ladder from the commitment register, funding intake and struck dealings instead of pasted CSV | Done for one ledger book (`FundCapitalLiquidityService`). Bank cash and redemption payment days are still entered. |
+| `CAP-2` | Retain struck dealings, statements, ladders and class returns with the report-pack workflow by input digest | Partial. Dealings, distributions and statements are retained in the unit register (`FundUnitRegisterService`). Ladders, class returns and the report-pack link are not. |
+| `CAP-3` | WPF parity for the fund-capital previews | Not started. This now includes the unit register, its journal and payment drafts, and the cash plan. |
+| `CAP-4` | Post unit-distribution payables through the governed journal path | Done as drafts (`FundUnitJournalIntakeService`), with payments and an unpaid balance per investor. Payments are not yet matched to bank lines. |
+| `CAP-5` | Feed the class register from posted dealing journals | Superseded. The register is the source and drafts the journals; the comparison covers orders and distributions. |
 
 ### 7. Onboarding, integrations and data access
 
@@ -213,13 +218,19 @@ its "next" items at the baseline:
 | `CUR-1` | Durable cross-lane action handoff | Partial. Browser endpoints already expose operator inbox, triage and worklist contracts; PostgreSQL/file triage stores and WPF inbox presentation exist, but browser and WPF do not yet present one durable claim, handoff and resolution journey. | M | `W8-WPF-PARITY-001`, `W10-SEAM-001`, `W10-PROV-001` | Give each work item one stable `WorkItemId`, owner state and auditable next action in the shared triage contract; consume it consistently in browser and WPF without granting extra authority |
 | `CUR-3` | Number Passport cover strip | Partial. Amount provenance, evidence graphs, proof drawers and ledger report packs exist, but not every amount has the same one-line passport across screens. | M | `W10-PROV-001`, `W11-PASSPORT-001`, `W10-SEAM-001` | Render subject, as-of date, source, validation state, journal/report linkage and first-blocker reason beside ledger and report amounts; drill to the existing evidence drawer rather than duplicating detail |
 
+### 9. Reporting evidence and approval
+
+| Origin | Opportunity | State at baseline | Effort | Roadmap owner | Smallest next increment |
+| --- | --- | --- | --- | --- | --- |
+| `REV-2` | Report-line source evidence drill-through | Partial. The browser comparison links a changed line to run evidence, while WPF presents retained source IDs; neither opens the exact contributing source row or calculation evidence from that line. | M | `W10-PROV-001`, `W11-PASSPORT-001`, `W12-FINRPT-001` | Route one changed monetary line from the retained review into the existing amount/evidence surface using its exact run and snapshot references; absent references stay unavailable and are never recomputed |
+
 ## Cross-cutting patterns
 
 Each session found the same few problems from a different angle.
 
 1. **Built but not wired, declared but dead.** Tested components with no runtime caller: the
-   alerting registries (`DEP-2`), cross-provider reconciliation outside the data layer (`SOG`),
-   session TCA with no screen (`HV-1`), `DataSamplingService` (`SOG-X4`). Wiring or deleting these
+   cross-provider reconciliation outside the data layer (`SOG`), `DataSamplingService` (`SOG-X4`).
+   The alerting registries (`DEP-2`) were in this group until 2026-12-22. Wiring or deleting these
    is usually cheaper than any new surface.
 2. **Silent failure is the common enemy.** Swallowed errors, "enabled" shown as "connected",
    cost-basis marks shown as live, previews that look like postings. Each fix replaces a silent gap

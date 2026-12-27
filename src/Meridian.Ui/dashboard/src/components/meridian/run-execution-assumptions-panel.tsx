@@ -40,6 +40,9 @@ export interface CommissionSettings {
   commissionRate: number;
   commissionMinimum: number;
   commissionMaximum?: number | null;
+  /** Broker fee schedule id and pinned version when commissionKind is BrokerSchedule. */
+  commissionScheduleId?: string | null;
+  commissionScheduleVersion?: string | null;
 }
 
 /** "$0.005 per share, $1.00 minimum", "2 bps of notional, $1.00 minimum", or "None". */
@@ -48,6 +51,10 @@ export function formatCommission(settings: CommissionSettings): string {
   switch (commissionKind) {
     case "Free":
       return "None";
+    case "BrokerSchedule":
+      return settings.commissionScheduleId
+        ? `Broker fee schedule ${settings.commissionScheduleId} (version ${settings.commissionScheduleVersion ?? "not recorded"})`
+        : "Broker fee schedule (not recorded)";
     case "Percentage":
       return `${formatBasisPoints(commissionRate)} of notional, ${usd.format(commissionMinimum)} minimum`;
     case "PerShare": {
@@ -63,6 +70,19 @@ export function formatParticipation(rate: number): string {
   return rate > 0 ? `Up to ${plain.format(rate * 100)}% of each bar's volume` : "No volume cap";
 }
 
+/** Only bar-midpoint fills (the Auto default for bar data) scale slippage with the bar's range. */
+function formatSlippage(assumptions: StrategyRunExecutionAssumptions): string {
+  const stated = formatBasisPoints(assumptions.slippageBasisPoints);
+  const multiplier = assumptions.slippageVolatilityMultiplier;
+  const scales = assumptions.executionModel === "Auto" || assumptions.executionModel === "BarMidpoint";
+  if (multiplier == null || !scales || assumptions.slippageBasisPoints === 0) {
+    return stated;
+  }
+  return multiplier === 0
+    ? `${stated}, not scaled by bar range`
+    : `${stated} stated; ${formatBasisPoints(assumptions.slippageBasisPoints * (1 + 0.02 * multiplier))} on a bar with a 2% range (multiplier ${plain.format(multiplier)})`;
+}
+
 function formatDelisting(assumptions: StrategyRunExecutionAssumptions): string {
   const policy = humanizeEnumName(assumptions.delistingPolicy);
   const haircut = assumptions.delistingHaircutPercent > 0
@@ -75,7 +95,7 @@ function formatDelisting(assumptions: StrategyRunExecutionAssumptions): string {
 export function buildExecutionAssumptionRows(assumptions: StrategyRunExecutionAssumptions): ExecutionAssumptionRow[] {
   return [
     { id: "commission", label: "Commission", value: formatCommission(assumptions) },
-    { id: "slippage", label: "Slippage", value: formatBasisPoints(assumptions.slippageBasisPoints) },
+    { id: "slippage", label: "Slippage", value: formatSlippage(assumptions) },
     {
       id: "fill-timing",
       label: "Fill timing",

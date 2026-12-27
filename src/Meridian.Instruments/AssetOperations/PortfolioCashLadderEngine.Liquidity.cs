@@ -12,8 +12,16 @@ public static partial class PortfolioCashLadderEngine
         private bool _minimumAtOpening = true;
         private decimal _minimum = opening;
         private DateOnly _minimumDate = start;
-        private DateOnly? _firstBreach = opening < threshold ? start : null;
-        private DateOnly? _firstRecovery;
+        // Delay subtraction until Summary has checked the largest gap for overflow.
+        private sealed record Shortfall(DateOnly Start, bool Opening, DateOnly LowDate,
+            bool OpeningLow, decimal Low, DateOnly? Recovery = null);
+
+        private readonly List<Shortfall> _episodes = opening < threshold
+            ? [new(start, true, start, true, opening)] : [];
+
+        public IReadOnlyList<PortfolioCashLiquidityEpisodeDto> Episodes() =>
+            _episodes.Select(e => new PortfolioCashLiquidityEpisodeDto(
+                e.Start, e.Opening, e.LowDate, e.OpeningLow, e.Low, threshold - e.Low, e.Recovery)).ToArray();
 
         public void Observe(DateOnly date, decimal balance)
         {
@@ -24,14 +32,22 @@ public static partial class PortfolioCashLadderEngine
                 _minimumDate = date;
             }
 
-            if (balance < threshold)
-                _firstBreach ??= date;
-            else if (_firstBreach.HasValue)
-                _firstRecovery ??= date;
+            if (_episodes.LastOrDefault() is { Recovery: null } active)
+            {
+                if (balance >= threshold)
+                    _episodes[^1] = active with { Recovery = date };
+                else if (balance < active.Low)
+                    _episodes[^1] = active with { LowDate = date, OpeningLow = false, Low = balance };
+            }
+            else if (balance < threshold)
+            {
+                _episodes.Add(new(date, false, date, false, balance));
+            }
         }
 
         public PortfolioCashLiquidityDto Summary() => new(
-            _minimum, _minimumDate, _minimumAtOpening, _firstBreach, _firstRecovery,
+            _minimum, _minimumDate, _minimumAtOpening,
+            _episodes.FirstOrDefault()?.Start, _episodes.FirstOrDefault()?.Recovery,
             _minimum < threshold ? threshold - _minimum : 0m);
     }
 

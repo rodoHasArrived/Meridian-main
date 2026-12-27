@@ -998,6 +998,8 @@ export interface LedgerTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   entryCount: number;
@@ -1077,6 +1079,8 @@ export interface LedgerPeriodTrialBalanceLine {
   balanceProofSubjectId?: string | null;
   balanceProofScope?: import("./ledger-amount-proof").LedgerAmountScope | null;
   balanceProofCurrency?: string | null;
+  /** Server-issued Number Passport handle for the net balance; absent when the row is not bound to one population. */
+  balanceAmountPassport?: import("./amount-passport").AmountPassportReference | null;
   journalEntryIds?: string[];
   ledgerEntryIds?: string[];
   accountName: string;
@@ -1459,6 +1463,10 @@ export type StrategyRunPromotionState =
   | "LiveManaged";
 
 export interface StrategyRunSummary {
+  netPnlValue?: WorkstationFinancialValueDto | null;
+  totalReturnValue?: WorkstationFinancialValueDto | null;
+  sharpeRatio?: number | null;
+  sharpeMethodology?: string | null;
   fundAccountId?: string | null;
   runId: string;
   strategyId: string;
@@ -1479,6 +1487,8 @@ export interface StrategyRunSummary {
   lastUpdatedAt: string;
   auditReference: string | null;
   parameters?: Record<string, string> | null;
+  reproducibility?: import("./workstation-1").StrategyRunReproducibility | null;
+  datasetIdentity?: string | null;
 }
 
 export interface StrategySweepResultGroup {
@@ -1556,7 +1566,8 @@ export type StrategyRunExecutionAssumptionsOrigin = "Recorded" | "DerivedFromReq
 
 /**
  * Cost, fill, and corporate-action settings a backtest's numbers depend on. Commission rate is
- * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free.
+ * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free and
+ * BrokerSchedule (the named schedule supplies its own rates).
  */
 export interface StrategyRunExecutionAssumptions {
   origin: StrategyRunExecutionAssumptionsOrigin;
@@ -1568,7 +1579,12 @@ export interface StrategyRunExecutionAssumptions {
   commissionMinimum: number;
   /** Null when the commission is uncapped. */
   commissionMaximum: number | null;
+  /** Broker fee schedule id and pinned version when commissionKind is BrokerSchedule. */
+  commissionScheduleId?: string | null;
+  commissionScheduleVersion?: string | null;
   slippageBasisPoints: number;
+  /** How strongly bar fills scale slippage with the range of each bar; zero charges the stated figure. */
+  slippageVolatilityMultiplier?: number | null;
   maxParticipationRate: number;
   marketImpactCoefficient: number;
   adjustForCorporateActions: boolean;
@@ -1638,6 +1654,7 @@ export interface StrategyRunCashFlowDigest {
 }
 
 export interface ReconciliationRunSummary {
+  hasExplicitCheckScopes?: boolean;
   reconciliationRunId: string;
   runId: string;
   bankEntityId?: string | null;

@@ -12,8 +12,10 @@ import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
 import type { MarginBorrowFinancing, MarginControlAccount, MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { BrokerAccountChangesPanel } from "@/screens/margin-control-center-screen.broker-changes";
 import { BrokerFinancingPanel } from "@/screens/margin-control-center-screen.broker-financing";
 import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
+import { MarginLoanHistoryPanel } from "@/screens/margin-control-center-screen.loan-history";
 import { MarginStressPanel } from "@/screens/margin-control-center-screen.stress";
 import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
@@ -93,6 +95,10 @@ export function MarginControlCenterScreen() {
 
       <BrokerFinancingPanel />
 
+      <BrokerAccountChangesPanel />
+
+      <MarginLoanHistoryPanel />
+
       <FinancingCostPanel />
 
       <MarginStressPanel accounts={(data?.accounts ?? []).map((account) => ({
@@ -119,7 +125,7 @@ function SummaryCards({ data, loading }: { data: MarginControlCenter | null; loa
         <Card key={label}>
           <CardContent className="p-4">
             <p className={cn("text-xs font-medium text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</p>
-            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{loading || (value == null && data != null && label === "Ready to certify") ? VALUE_STATE_LABELS.unavailable : value ?? 0}</p>
+            <p className="mt-2 font-mono text-xl font-semibold tabular-nums">{formatNumber(loading ? null : value)}</p>
           </CardContent>
         </Card>
       ))}

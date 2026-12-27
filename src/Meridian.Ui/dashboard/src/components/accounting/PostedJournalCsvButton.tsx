@@ -41,7 +41,7 @@ export function PostedJournalCsvButton({ periodId, bookId }: { periodId: string 
   return <div className="grid justify-items-start gap-1">
     <Button type="button" size="sm" variant="outline" disabled={!scope || busy} onClick={() => void download()}
       title="Download complete posted journals for the selected period, including entries outside the table filters.">
-      <Download className="mr-2 h-4 w-4" aria-hidden="true" />{busy ? "Downloading journal…" : "Download journal CSV"}
+      <Download className="mr-2 h-4 w-4" aria-hidden="true" />{busy ? "Downloading journal CSV (complete period)…" : "Download journal CSV (complete period)"}
     </Button>
     {message ? <p role="status" className="text-xs text-muted-foreground">{message}</p> : null}
   </div>;

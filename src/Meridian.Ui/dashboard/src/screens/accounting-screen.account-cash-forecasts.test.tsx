@@ -11,7 +11,7 @@ import type {
 } from "@/types/account-oversight";
 
 vi.mock("@/lib/api/account-oversight.api", () => ({
-  investigateCashForecast: vi.fn(), previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
+  stressReceipts: vi.fn(), investigateCashForecast: vi.fn(), previewAccountFunding: vi.fn(), listCashForecasts: vi.fn(), getCashForecast: vi.fn(), captureCashForecast: vi.fn(),
   parseCashForecastImport: vi.fn((text: string) => JSON.parse(text))
 }));
 const api = vi.mocked(oversightApi);
@@ -442,4 +442,34 @@ it.each([
   })]);
   render(view());
   expect(await screen.findByText(`First breach ${firstBreachDate ?? "None"} · Recovery ${recovery}`)).toBeInTheDocument();
+});
+
+it("recovers from unavailable receipt evidence and explains the joint trough without capturing", async () => {
+  const user = userEvent.setup();
+  const input = request({ recordedAtUtc: "2026-10-08T12:00:00Z" });
+  const retained = snapshot(input, { engineVersion: "account-cash-forecast-v4", currencyLadders: [snapshot().forecastLadder] });
+  api.listCashForecasts.mockResolvedValue([retained]);
+  const baseline = { minimumCash: "64", minimumCashDate: "2026-10-12", minimumAtOpening: false,
+    firstBreachDate: null, firstRecoveryDate: null, additionalFundingRequired: "0" };
+  api.stressReceipts.mockRejectedValueOnce(new Error("Evidence unavailable")).mockResolvedValueOnce({
+    snapshotId: retained.snapshotId, method: "native-receipt-deferral-v1", scope: input.scope,
+    through: input.periodEnd, recordedAtUtc: input.recordedAtUtc,
+    currencies: [{ currency: "EUR", baseline, reserve: "0", jointOnlyIncrease: true, jointIncrease: "6",
+      joint: { ...baseline, minimumCash: "-6", firstBreachDate: "2026-10-12", additionalFundingRequired: "6" },
+      baselineAtJointMinimum: "64", withheldAtJointMinimum: "70",
+      receipts: ["coupon-1", "principal"].map((expectedFlowId, i) => ({ expectedFlowId,
+        versionId: i ? "principal-v1" : "coupon-expected-v1", amount: i ? "30" : "40",
+        deferred: { ...baseline, minimumCash: i ? "34" : "24" }, receiptDate: "2026-10-10", increase: "0" })) }]
+  });
+  render(view(scope, { ...context, canWrite: false }));
+  const button = await screen.findByRole("button", { name: "Compare receipt delays" });
+  await user.click(button);
+  expect(await screen.findByText(/Evidence unavailable/)).toBeInTheDocument();
+  await user.click(button);
+  expect(await screen.findByText(/Only the combined delay/)).toBeInTheDocument();
+  expect(screen.getByText(/baseline cash 64 less deferred receipts 70 leaves -6 EUR/)).toBeInTheDocument();
+  await user.click(screen.getByText("coupon-1 · Coupon"));
+  expect(within(screen.getByRole("region", { name: "Receipt dependencies" })).getByText(/Version coupon-expected-v1/)).toBeVisible();
+  expect(api.captureCashForecast).not.toHaveBeenCalled();
+  expect(api.previewAccountFunding).not.toHaveBeenCalled();
 });

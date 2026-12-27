@@ -35,7 +35,7 @@ public sealed class SecurityMasterOperatorWorkflowClient : ISecurityMasterOperat
         => (await ApiClientService.Instance
             .GetWithResponseAsync<SecurityMasterConflict[]>("/api/security-master/conflicts", ct)
             .ConfigureAwait(false)).DataOrLoggedNull("Get open security master conflicts")
-            ?? [];
+            ?? throw new System.InvalidOperationException("The current Security Master conflict list could not be loaded.");
 
     public async Task<SecurityMasterConflict?> ResolveConflictAsync(
         Guid conflictId,

@@ -38,3 +38,37 @@ Relevant proof is in `SecurityAssetPackAdmissionTests`, `SchemaTermsValidationTe
 `SecurityAssetClassParityGuardTests` and the existing canonical create/amend suites. This document
 states the implemented boundary; deployment and a passing hosted integration gate remain separate
 proof.
+
+## Polygon ticker onboarding
+
+Run `--security-master-ingest --provider polygon --dry-run` with optional `--exchange`
+and `--type` filters before importing. This reads Polygon and prints both admission rates
+without writing files or securities. Both policies evaluate all fetched rows.
+Completion is the fraction eligible for a create request. Exceptions are the remainder.
+The previous policy required a supported type, ticker and nonblank `currency_name`.
+The proposed policy preserves the type and ticker requirements and checks currency
+evidence. These rates exclude downstream domain validation, storage and duplicate checks.
+
+The [ticker contract](https://massive.com/docs/rest/stocks/tickers/all-tickers) identifies
+the trading currency separately from the base currency. A recognized code from
+`currency_symbol` or `currency_name` is observed, including after trimming and uppercasing.
+A supported explicit currency name such as Euro maps to a derived ISO code. Missing,
+unrecognized or conflicting evidence leaves currency unresolved. No default is enabled.
+A default requires an independent provider guarantee for that instrument and a recorded
+derivation rule. Locale, exchange, security type and base currency cannot establish it.
+
+Without `--dry-run`, the command repeats the comparison and saves a batch under
+`<data root>/security-master/polygon/<batch id>.json` before calling Security Master.
+Inspect `Rows` with status `Incomplete` or `Unsupported` and their `ReviewAction`.
+Each row retains the original ticker object in `Evidence` and the resolved code,
+status and reason in `Currency`. Obtain corrected provider evidence and rerun the import.
+Staged rows never reach creation. The command reports a validation failure if any row
+was staged, even when other rows were imported. Use the import summary for actual writes.
+
+Evidence scope is synthetic-verified and live-untested. The eight-row
+`MixedBatch_ComparesAdmissionBeforeWrites_AndRetainsStagedEvidence` fixture gives
+4/8 completion (50%) and 4/8 exceptions (50%) under the legacy policy.
+The proposed policy gives 3/8 completion (37.5%) and 5/8 exceptions (62.5%).
+It admits two observed codes and one derived code, staging absent, null, blank,
+unrecognized and contradictory currency evidence. The fixture deliberately
+overrepresents exceptions. Use a representative dry run to assess rollout impact.

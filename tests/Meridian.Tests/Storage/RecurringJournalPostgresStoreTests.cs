@@ -35,6 +35,22 @@ public sealed class RecurringJournalPostgresStoreTests
     }
 
     [LedgerDatabaseFact]
+    public async Task Stop_SurvivesAReopen_AndKeepsTheDraftedRunCurrent()
+    {
+        await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        await using (var session = await (await SeedAsync(database)).OpenSessionAsync())
+        {
+            var first = await session.ClaimAsync("schedule-a", Date, 1, 1, At);
+            await session.SetOutcomeAsync(first.OccurrenceKey, RecurringOccurrenceState.Drafted, null, "october", null, null, At);
+            await session.StopScheduleAsync("schedule-a", 1, Date, "controller", "Fee renegotiated", At.AddDays(40));
+        }
+
+        await using var reopened = await new PostgresRecurringJournalStore(database.Options).OpenSessionAsync();
+        reopened.LastRunLimit(reopened.GetCurrentSchedule("schedule-a")).Should().Be(Date);
+        reopened.Occurrences.Should().ContainSingle().Which.State.Should().Be(RecurringOccurrenceState.Drafted);
+    }
+
+    [LedgerDatabaseFact]
     public async Task Restart_RetainsExactDefinitionsEvidenceAndDraftIdentity()
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();

@@ -120,6 +120,7 @@ public sealed class FieldValidationStage : IConfigValidationStage
             "IB.Host" => "Set the TWS or IB Gateway host, usually 127.0.0.1 for a local workstation",
             "IB.Port" => "Use 7497 for paper TWS, 7496 for live TWS, or your configured Gateway socket port",
             "IB.ClientId" => "Use a non-negative client id that does not conflict with another active IB API session",
+            "IB.ClientIds" => "Give each role in IB.ClientIds its own id; unset Data, Backfill and DataServices default to ClientId + 1, + 2 and + 3",
             "IB.UsePaperTrading" => "Keep paper trading enabled unless you explicitly intend to route live orders",
             "IBClientPortal.Enabled" => "Enable this only when Client Portal Gateway is running and you want portfolio/account import",
             "IBClientPortal.BaseUrl" => $"Point this at the Client Portal HTTP endpoint, typically {ApiEndpointDefaults.IbClientPortalBaseUrl}",

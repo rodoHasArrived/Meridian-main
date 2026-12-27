@@ -66,6 +66,9 @@ public static class CostAndFillPresetPresentation
         return settings.CommissionKind switch
         {
             "Free" => "None",
+            "BrokerSchedule" => settings.CommissionScheduleId is { } scheduleId
+                ? $"Broker fee schedule {scheduleId} (version {settings.CommissionScheduleVersion ?? "not recorded"})"
+                : "Broker fee schedule (not recorded)",
             "Percentage" => $"{Number(settings.CommissionRate)} bps of notional, {Money(settings.CommissionMinimum)} minimum",
             "PerShare" => $"{Money(settings.CommissionRate)} per share, {Money(settings.CommissionMinimum)} minimum"
                 + (settings.CommissionMaximum is { } maximum ? $", {Money(maximum)} maximum" : string.Empty),

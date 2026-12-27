@@ -74,6 +74,7 @@ export function findingLabel(code: string): string {
 export function priceBasisLabel(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "Any declared basis";
   if (typeof value === "string") {
+    if (value === "notApplicable") return "Not applicable (no price bars)";
     const known = HISTORICAL_PRICE_BASES.find((basis) => basis.toLowerCase() === value.toLowerCase());
     return known ? PRICE_BASIS_LABELS[known] : value;
   }

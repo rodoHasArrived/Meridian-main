@@ -299,6 +299,27 @@ describe("StatementImportPanel", () => {
     expect(summary).toHaveTextContent("The bank changed its columns");
   });
 
+  it("shows missing and zero measurements separately and explains a blocked draft", () => {
+    const source = { sourceTransactionId: "TXN-1", sourceRevision: 2, currency: "USD" };
+    const record = { ...preview.kindSummaries[0]!.sampleRecords[0]!, journalPreview: {
+      classification: "bond-purchase", ruleId: "activity.bond-purchase.v1", reviewReason: "Check accrued interest",
+      cash: { ...source, sourceField: "netCash", componentId: "cash", amount: -100 },
+      components: [
+        { ...source, sourceField: "accruedInt", componentId: "component.accruedInterest", amount: null },
+        { ...source, sourceField: "ibCommission", componentId: "component.commission", amount: 0 }
+      ],
+      remainingCashDifference: null, journalLines: []
+    } };
+    renderWithRouter(<StatementImportPreviewDetails selectedKind="Transaction" onSelectKind={vi.fn()}
+      preview={{ ...preview, kindSummaries: [{ kind: "Transaction", recordCount: 1, sampleRecords: [record] }] }} />);
+    const section = screen.getByLabelText("Journal preview");
+    expect(section).toHaveTextContent("TXN-1 · Revision 2");
+    expect(section).toHaveTextContent("Check accrued interest");
+    expect(section).toHaveTextContent("Missing");
+    expect(section).toHaveTextContent("0 USD");
+    expect(section).toHaveTextContent("Remaining cash difference");
+  });
+
   it("renders the source controls, previews an uploaded file, and stays accessible", async () => {
     const user = userEvent.setup();
     const services = makeServices();
@@ -408,9 +429,15 @@ describe("StatementImportPanel", () => {
     expect(screen.getByLabelText("Quarantine review ID")).toHaveValue("");
   });
 
-  it("links committed statement imports to Evidence Vault and reconciliation review", async () => {
+  it.each([true, false])("links committed statement imports to evidence and review (complete close handoff: %s)", async (complete) => {
     const user = userEvent.setup();
     const services = makeServices();
+    const handoff = {
+      fundAccountId: "bc687dcc-ef22-484b-8947-6d5be877ee28",
+      entityId: "2b9f5320-c7cd-4571-aa1e-1443b125914c",
+      workflowVersion: 12
+    };
+    if (complete) services.commitImport = vi.fn(async () => ({ ...commitResult, closeHandoff: handoff }));
     const { container } = renderWithRouter(<StatementImportPanel services={services} />, {
       initialEntries: ["/accounting/statement-import"]
     });
@@ -443,10 +470,15 @@ describe("StatementImportPanel", () => {
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("5dca0d66-b576-44d9-a24a-9f2651bf163c");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("44a5b4ac-7068-4775-8978-d76138a9428e");
     expect(screen.getByLabelText("Trusted close scope")).toHaveTextContent("2026-06-30");
-    expect(screen.getByRole("link", { name: /Continue trusted close for accounting period/ })).toHaveAttribute(
-      "href",
-      "/accounting/operations-continuity?workflowId=35995e0d-4726-41c2-9b18-275129868c6a&ledgerBookId=5dca0d66-b576-44d9-a24a-9f2651bf163c&periodId=44a5b4ac-7068-4775-8978-d76138a9428e"
-    );
+    const link = screen.getByRole("link", { name: /Continue trusted close for accounting period/ });
+    const target = new URL(link.getAttribute("href")!, "https://meridian.test");
+    expect(target.pathname).toBe(complete ? "/accounting/close" : "/accounting/operations-continuity");
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      workflowId: commitResult.operationsWorkflowId,
+      ledgerBookId: commitResult.accountingScope!.ledgerBookId,
+      periodId: commitResult.accountingScope!.accountingPeriodId,
+      ...(complete ? { ...handoff, workflowVersion: "12", fundProfileId: "fund-profile-alpha", asOfDate: "2026-06-30", recordScope: "1" } : {})
+    });
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("case:break-cash-1");
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("Cash break case");
     expect(screen.getByLabelText("Statement import reconciliation cases")).toHaveTextContent("High");

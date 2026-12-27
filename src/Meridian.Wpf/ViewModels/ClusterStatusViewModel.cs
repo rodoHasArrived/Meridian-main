@@ -6,6 +6,7 @@ using Meridian.Core.Logging;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
 using Serilog;
+using BrushRegistry = Meridian.Wpf.Services.BrushRegistry;
 
 namespace Meridian.Wpf.ViewModels;
 
@@ -269,8 +270,8 @@ public sealed class ClusterStatusViewModel : BindableBase, IDisposable
                 var lastRenewed = group.Max(l => l.LastRenewedAtUtc);
                 var ageSpan = capturedAtUtc - lastRenewed;
                 var statusColor = isLocal
-                    ? new SolidColorBrush(Color.FromRgb(76, 175, 80))
-                    : new SolidColorBrush(Color.FromRgb(255, 193, 7));
+                    ? BrushRegistry.Success
+                    : BrushRegistry.Warning;
 
                 return new ClusterNodeItem
                 {

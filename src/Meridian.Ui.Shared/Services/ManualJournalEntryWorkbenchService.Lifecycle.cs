@@ -121,7 +121,9 @@ public sealed partial class ManualJournalEntryWorkbenchService
             return null;
         }
 
-        return draft.LifecycleTransitions.LastOrDefault(transition =>
+        // Steps from before a relink decided other terms. They cannot answer for these.
+        return draft.LifecycleTransitions.Reverse().TakeWhile(static transition => transition.Action != JournalEntryLifecycleActionDto.Relink)
+            .FirstOrDefault(transition =>
             transition.Action == action &&
             string.Equals(transition.Actor, normalizedActor, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(transition.CorrelationId, normalizedCorrelationId, StringComparison.OrdinalIgnoreCase));
@@ -537,9 +539,12 @@ public sealed partial class ManualJournalEntryWorkbenchService
                 }
             }
             if (capitalReason is not null)
-                issues.Add(Issue("manual-je.capital-authority-required", AccountingConfigurationValidationSeverityDto.Critical,
+                issues.Add(Issue(CapitalAuthorityRequired, AccountingConfigurationValidationSeverityDto.Critical,
                     capitalReason, "privateCapitalAuthority", "Recreate the draft from an approved commitment and retained call plan."));
         }
+        if (await FindUnitRegisterConflictAsync(draft, ct).ConfigureAwait(false) is { } registerReason)
+            issues.Add(Issue("manual-je.unit-register-source-required", AccountingConfigurationValidationSeverityDto.Critical,
+                registerReason, "treasuryContext.idempotencyKey", "Review the unit register, then prepare the journal from it again."));
         if (draft.AssetAccountingDraft is not null)
             issues.Add(Issue("manual-je.asset-approval-workflow-required", AccountingConfigurationValidationSeverityDto.Warning,
                 "Asset candidate source and financial lines are immutable; approval and posting require fresh server capabilities.",
@@ -772,6 +777,9 @@ public sealed partial class ManualJournalEntryWorkbenchService
         ValidateTreasuryContext(treasuryContext, entryType, allowIncomplete, issues,
             intercompanyCounterpart: draft.IntercompanyProposalId is not null);
         await ValidateAgreementDraftAsync(draft, lines, chartByPath, issues, ct).ConfigureAwait(false);
+
+        await ValidateBankMovementAsync(draft with { Lines = lines, TreasuryContext = treasuryContext },
+            path => chartByPath.GetValueOrDefault(path)?.AccountName, issues, ct).ConfigureAwait(false);
 
         var totalDebits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Debit).Sum(line => line.Amount);
         var totalCredits = lines.Where(line => line.Side == AccountingTemplateLineSideDto.Credit).Sum(line => line.Amount);

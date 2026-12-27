@@ -175,13 +175,15 @@ public static class FundInvestorUnitStatementBuilder
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal);
 
+        var movementsByInvestor = inPeriod.ToLookup(static movement => movement.InvestorId, StringComparer.Ordinal);
+        var distributionsByInvestor = periodDistributions.ToLookup(static entitlement => entitlement.InvestorId, StringComparer.Ordinal);
         var lines = new List<FundInvestorUnitStatementLine>();
         foreach (var investorId in investors)
         {
-            var own = inPeriod.Where(movement => movement.InvestorId == investorId).ToArray();
+            var own = movementsByInvestor[investorId];
             var subscriptions = own.Where(static movement => movement.Kind == FundDealingOrderKind.Subscription).ToArray();
             var redemptions = own.Where(static movement => movement.Kind == FundDealingOrderKind.Redemption).ToArray();
-            var paid = periodDistributions.Where(entitlement => entitlement.InvestorId == investorId).ToArray();
+            var paid = distributionsByInvestor[investorId].ToArray();
             var unitsOpen = opening.GetValueOrDefault(investorId);
             var unitsClose = closing.GetValueOrDefault(investorId);
             var subscribed = subscriptions.Sum(static movement => movement.CashAmount);
@@ -240,6 +242,8 @@ public static class FundInvestorUnitStatementBuilder
     {
         var keys = new HashSet<(string, string)>();
         var recordDates = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
+        // One declaration names many investors, all measured against the same class-wide holdings.
+        var holdings = new Dictionary<DateOnly, IReadOnlyDictionary<string, decimal>>();
         var normalized = new List<FundInvestorDistributionEntitlement>();
         foreach (var entitlement in distributions ?? [])
         {
@@ -253,7 +257,9 @@ public static class FundInvestorUnitStatementBuilder
             recordDates[trimmed.DistributionId] = trimmed.RecordDate;
             if (trimmed.Amount <= 0m || LedgerCurrencyRounding.RoundCurrency(trimmed.Amount, currency) != trimmed.Amount)
                 throw new ArgumentException($"Distribution '{trimmed.DistributionId}' for '{trimmed.InvestorId}' must be a positive {currency} amount at currency precision.", nameof(distributions));
-            if (FundUnitMovementRegister.HoldingsAt(movements, trimmed.RecordDate).GetValueOrDefault(trimmed.InvestorId) <= 0m)
+            if (!holdings.TryGetValue(trimmed.RecordDate, out var atRecord))
+                holdings[trimmed.RecordDate] = atRecord = FundUnitMovementRegister.HoldingsAt(movements, trimmed.RecordDate);
+            if (atRecord.GetValueOrDefault(trimmed.InvestorId) <= 0m)
                 throw new ArgumentException($"Investor '{trimmed.InvestorId}' held no units at the record date of '{trimmed.DistributionId}', so is not a holder of record.", nameof(distributions));
             normalized.Add(trimmed);
         }

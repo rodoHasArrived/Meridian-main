@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import type { useDataViewModel } from "./data-screen.view-model";
 import type { AcquisitionCostEstimate, BackfillExecutionHistoryRow, BackfillPreviewResult, BackfillProviderAlternative, BackfillQuotaEstimate, BackfillQuotaReceipt } from "@/types";
 import { BackfillBatchReceipts } from "@/screens/data-screen.backfill-batch-receipts";
+import { BackfillInterruption } from "@/screens/data-screen.backfill-interruption";
+import { BackfillStorageNotice } from "@/screens/data-screen.backfill-storage";
 
 function duration(seconds: number) {
   if (seconds >= 3600) return `${formatNumber(seconds / 3600, { maximumFractionDigits: 1 })} hr`;
@@ -259,6 +261,7 @@ export function WorkstationBackfillReceipts({ rows, error }: { rows: BackfillExe
               </p>
             )}
             {row.errorMessage && <p className="text-xs text-muted-foreground">{row.errorMessage}</p>}
+            {row.interruptedByRestart && <BackfillInterruption executionId={row.executionId} />}
             {row.batchReceipts?.length || row.routingAttempts?.length ? (
               <BackfillBatchReceipts executionId={row.executionId} receipts={row.batchReceipts ?? []} attempts={row.routingAttempts ?? []} />
             ) : null}
@@ -285,6 +288,7 @@ export function BackfillSubmissionPanel({ vm, providerField }: {
           providerField.current?.focus();
           vm.selectBackfillAlternative(alternative);
         }} />}
+      {vm.preview?.storage && !vm.submission && <BackfillStorageNotice storage={vm.preview.storage} />}
       {quota && !vm.submission && (
         <div className="mt-3 space-y-2 text-sm">
           <label className="flex w-fit items-center gap-2">

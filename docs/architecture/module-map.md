@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-11-30
+**Reviewed:** 2026-12-21
 
 This map gives maintainers a quick layer-oriented view of Meridian.
 
@@ -58,13 +58,14 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 | Host | `src/Meridian` | Compose services, expose CLI/API modes, and host workstation endpoints |
 | Installed runtime | `src/Meridian.Launcher`, `src/Meridian.LifecycleSupervisor`, `src/Meridian.Setup` | Setup installs the payload; the launcher verifies the request-bound startup outcome; the supervisor owns host/database processes, readiness, and browser opening |
 | Application | `src/Meridian.Application` | Coordinate workflows; keep UI and provider specifics out |
-| Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
+| Domain/Core/Contracts | `src/Meridian.Domain`, `src/Meridian.Core`, `src/Meridian.Contracts`, `src/Meridian.Contracts.Workflows` | Keep business and contract types UI-independent, including workstation, private-capital, reporting, and identity payloads consumed by multiple surfaces |
 | Providers/Infrastructure | `src/Meridian.Infrastructure*`, `src/Meridian.ProviderSdk` | Isolate external API integration behind provider contracts |
 | Storage | `src/Meridian.Storage`, `src/Meridian.Storage.Accounting` | Preserve WAL and atomic-write durability expectations |
 | Execution/Risk | `src/Meridian.Execution*`, `src/Meridian.Risk`, `src/Meridian.Connectivity.Fix` | Own order lifecycle and broker gateways, paper/live controls, execution recovery, and pre-trade validation within their published contracts; `Connectivity.Fix` is a read-only QuickFIX/n drop copy that references only `Execution.Sdk` and never sends application messages |
 | Accounting and Ledger | `src/Meridian.Ledger`, `src/Meridian.FSharp.Ledger` (F# kernels for other domains: `src/Meridian.FSharp`, `src/Meridian.FSharp.Trading`, `src/Meridian.FSharp.DirectLending.Aggregates`) | Own ledger behavior, private-capital fund-event reconstruction, capital-account subledger impact, treasury ledger metadata, and accounting-record boundaries |
 | Financial Operations | `src/Meridian.FinancialOperations` | Own close, reconciliation, accounting-basis workflows, and preparation of governed ledger instructions |
 | Instruments | `src/Meridian.Instruments` | Own instrument economics, Security Master-keyed Asset Operations, cash-flow projections, and factor-paydown projections |
+| Pricing kernel | `src/Meridian.FSharp.Pricing` | Value options and dated cash flows from caller-supplied observations, terms and model choice; references only `Meridian.Contracts` and has no service, broker, clock or persistence dependency. Consumers include `Instruments`, `Backtesting.Sdk`, `Infrastructure` (synthetic provider), `Application`, `FSharp` and `FSharp.Trading` |
 | Reference Data | `src/Meridian.ReferenceData` | Own asset-class/instrument-kind mapping, profile catalog contracts, and seeded approved asset-profile templates |
 | Reporting | `src/Meridian.Reporting` | Own template-governance lifecycle and access policy, governed report-pack behavior, report-writer grids, filters, formulas, lineage, publication, restatement, and report-generation semantics |
 | Reporting read models | `src/Meridian.Reporting.ReadModels` | Own leaf reporting and journal-backed readers over Contracts, Ledger, Reporting, and Storage.Accounting, with no UI, host, or provider implementation reference |
@@ -77,10 +78,26 @@ Reporting or UI project; those are reached through `Meridian.Ui.Shared` and the 
 
 ## Feature composition and workflow projections
 
-`ServiceCompositionRoot` pairs market-data registration modules with activation predicates in one
-ordered plan. Host presets and custom flags select entries without changing the plan's order;
-configuration, coordination, storage, and ledger remain unconditional. Production composition and
-startup guards run after registration.
+`ServiceCompositionRoot` pairs market-data registration modules with activation
+predicates in one ordered plan. Configuration, coordination, storage and ledger
+are unconditional. Other modules use the existing host switches. Startup checks
+validate the final graph after registration. The [capability catalog](modularity-capabilities.md)
+describes registrations without starting workers. Authorization and financial
+readiness stay with the endpoint and the service that performs each action.
+
+| Change | Owner and authority |
+| --- | --- |
+| Workflow or strategy version | [Explicit providers](modularity-registration.md) feed a validated action registry and exact strategy lookup. Use the [contract fixtures and template](../development/modularity-extensions.md) for extensions. |
+| Reconciliation check | [Strategies](modularity-domain.md) orders normalized contributors. The run service retains history. [Storage capabilities](modularity-persistence.md) distinguish the two run stores from transactional break casework. |
+| Statement file | [Financial Operations](modularity-ingestion.md) selects a parser and records its executed mapping. The workflow retains approval and commit. |
+| Security Master | Application owns conflict policy, conditional command and refresh queue. Composition selects the vendor adapter. [Workstation readers](modularity-workspace.md) assemble the scoped view. |
+| Bond and pricing | Instrument modules select calculated treatments. [Economic evidence](modularity-economics.md) pins the principal inputs, price freshness and comparison policies. |
+| Workstation | `SecurityMasterWorkstationEndpoints` and `ReconciliationWorkstationEndpoints` map their own groups. [Browser and desktop](modularity-presentation.md) own selection and cancellation and display shared decisions. |
+| Report and release | Reporting owns declared formats. Reporting.ReadModels projects downloads and shared grid checks. [Scheduling and distribution](modularity-reporting.md) check the retained release and lease before relay. |
+
+Review [migration evidence and compatibility owners](modularity-migration.md)
+before retiring an adapter. The [extension packaging decision](modularity-extension-decision.md)
+records the conditions for an external publisher or a generator.
 
 Within Financial Operations, `OperationsContinuityWorkflowService` owns governed transitions and
 persistence coordination. Its internal `OperationsReviewedAutomationProjection` builds reviewed-
@@ -91,8 +108,13 @@ writes and grants no posting, approval, publication, or close authority.
 
 - The installed launcher accepts only `start` and `open`. Maintenance commands go directly
   to `Meridian.LifecycleSupervisor.exe`; keep process ownership and readiness checks in the supervisor.
-- Domain, core, storage, providers, execution, strategy, and backtesting projects
-  must not depend on UI projects.
+- Only `Meridian`, `Meridian.Ui.Services`, `Meridian.Ui.Shared` and `Meridian.Wpf` may
+  depend on UI projects or hosts. Check each configuration for cycles. The
+  [modularity baseline](modularity-baseline.md) maps the five pilot workflows and
+  documents the boundary tests and remaining vendor imports.
+- `Meridian.Contracts`, `ProviderSdk`, `Domain`, `Core`, `Storage`, `Infrastructure`, `Ledger`,
+  `Execution.Sdk` and the F# libraries must not reach `Meridian.Contracts.Workflows`, so a workflow
+  contract can change without recompiling them.
 - Browser workstation logic should prefer view-model/read-model seams instead of
   hardcoding workflow state in React components.
 - Browser workstation work and WPF desktop workstation work are two active co-equal operator UI lanes over shared contracts; WPF's current focus is web-UI parity (`W8-WPF-PARITY-001`).
