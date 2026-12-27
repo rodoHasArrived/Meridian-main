@@ -60,9 +60,16 @@ public sealed record NYSEOptions
     public int ReconnectDelaySeconds { get; init; } = 5;
 
     /// <summary>
-    /// Maximum reconnection attempts before giving up.
+    /// Reconnection attempts before giving up for good. The default, -1, never gives up; 0 never
+    /// reconnects.
     /// </summary>
-    public int MaxReconnectAttempts { get; init; } = 5;
+    public int MaxReconnectAttempts { get; init; } = Resilience.ProviderConnectionSupervisor.UnlimitedReconnectAttempts;
+
+    /// <summary>
+    /// With unlimited reconnection, failed attempts before the feed is reported as failed (which
+    /// triggers streaming failover) while it keeps retrying.
+    /// </summary>
+    public int ReconnectAttemptsBeforeFailed { get; init; } = 5;
 
     /// <summary>
     /// Whether to subscribe to Level 2 (depth) data when available.

@@ -79,15 +79,17 @@ public sealed class ExecutionWorkflowWorker(ExecutionJournal journal, ExecutionA
     {
         if (orders is null)
             return;
-        var retained = await journal.ReadAsync(ct: ct).ConfigureAwait(false);
         var states = orders is OrderManagementSystem oms ? oms.GetAllRetainedOrderStates().ToList()
             : orders.GetOpenOrders().Concat(orders.GetCompletedOrders(500)).ToList();
         if (gateway is not IBrokerageGateway && sessions is not null)
             foreach (var session in await sessions.LoadAllSessionsAsync(ct).ConfigureAwait(false))
                 states.AddRange(await sessions.LoadOrderHistoryAsync(session.SessionId, ct).ConfigureAwait(false));
+        // Read after the states: an order is journaled before the OMS lists it, so one being submitted
+        // right now is known here and is not mistaken for legacy evidence.
+        var known = await journal.GetKnownOrdersAsync(scope, ct).ConfigureAwait(false);
         foreach (var state in states.Where(state => state.FundAccountId.HasValue))
         {
-            if (retained.Any(entry => entry.Scope == scope && entry.AccountId == state.FundAccountId && entry.OrderId == state.OrderId))
+            if (known.Contains((state.FundAccountId, state.OrderId)))
                 continue;
             if (gateway is IBrokerageGateway && (state.BrokerAccountId is null
                 || gateway is not IBrokerageAccountIdentity identity || !identity.IdentifiesConnectedAccount(state.BrokerAccountId)))
