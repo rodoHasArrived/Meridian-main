@@ -208,6 +208,7 @@ export function useHostedDesigner(
   async function newDraft(source: StrategyDesignDocument | null) {
     if (!source || busy) return;
     if (document.dirty && !await requestConfirmation(DISCARD_DRAFT_CONFIRMATION)) return;
+    if (pending.current || !mounted.current) return;
     replaceDraft(fromStrategyDesignDocument({
       ...source,
       documentId: "strategy-design-" + crypto.randomUUID(),
